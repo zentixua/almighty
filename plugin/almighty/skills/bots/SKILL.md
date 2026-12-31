@@ -20,7 +20,7 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   `{"if": ...}`, `{"repeat": ...}`, `{"find": ...}`, `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
   `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
   `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
-  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet"|"select_trade"..., "data": base64}`.
 - `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
   blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over
   water, down ladders, through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
@@ -103,6 +103,11 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
+- What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
+  right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
+  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
+  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (the book and quill it
+  holds). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

@@ -79,6 +79,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- A bot chooses a trade, names an item in an anvil, sets a beacon and writes a book, and its state lists a trader's offers.
+  Whom it goes for is named by the same words as in the game master's lists: `zombie` is enough, and a word there is none
+  of is refused.
 - People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's

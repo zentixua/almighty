@@ -156,6 +156,7 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
+- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`offers`, `cost`, `costs`).
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries
   and a NeoForge connection, like the network layer); handle with the mod's normal handler through the bot's

@@ -232,7 +232,7 @@ public final class GmBotProgramGameTests {
         Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(14.5, GROUND, 10.5));
         pig.setCustomName(net.minecraft.network.chat.Component.literal("x run kill @a"));
         for (String bad : new String[] {"[{\"repeat\":[{\"slot\":1}]}]", "[{\"if\":{\"health\":1},\"then\":[{\"slot\":99}]}]", "[{\"look_at\":{\"near\":3}}]",
-                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[{\"find\":{\"nearest\":{\"holding\":\"minecraft:bow\"}}}]", "[{\"find\":{\"nearest\":{\"type\":\"zombei\"}}}]", "[{\"find\":\"Bob\",\"as\":\"health\"}]", "[7]", "[]"}) {
+                "[{\"payload\":\"minecraft:chat\",\"data\":\"AA==\"}]", "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[{\"find\":{\"nearest\":{\"holding\":\"minecraft:bow\"}}}]", "[{\"find\":{\"nearest\":{\"type\":\"zombei\"}}}]", "[{\"find\":\"Bob\",\"as\":\"health\"}]", "[7]", "[]"}) {
             boolean refused = false;
             try {
                 act(h, "GmTestRefuses", bad);

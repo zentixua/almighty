@@ -856,6 +856,27 @@ public final class Bot {
         }
         o.add("items", items);
         o.add("carried", Steps.item(menu.getCarried()));
+        // What the screen says beside its slots, and a choice is made by.
+        if (menu instanceof net.minecraft.world.inventory.MerchantMenu trader) {
+            JsonArray offers = new JsonArray();
+            for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
+                JsonObject one = new JsonObject();
+                JsonArray wants = new JsonArray();
+                wants.add(Steps.item(offer.getCostA()));
+                if (!offer.getCostB().isEmpty()) wants.add(Steps.item(offer.getCostB()));
+                one.add("wants", wants);
+                one.add("gives", Steps.item(offer.getResult()));
+                if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
+                offers.add(one);
+            }
+            o.add("offers", offers);
+        }
+        if (menu instanceof net.minecraft.world.inventory.AnvilMenu anvil) o.addProperty("cost", anvil.getCost());
+        if (menu instanceof net.minecraft.world.inventory.EnchantmentMenu table) {
+            JsonArray costs = new JsonArray();
+            for (int cost : table.costs) costs.add(cost);
+            o.add("costs", costs);
+        }
         if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
         return o;
     }

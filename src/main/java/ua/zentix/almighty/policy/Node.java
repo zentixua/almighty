@@ -28,7 +28,7 @@ public enum Node {
     SPEAK_ALL("speak.all", "speak to everyone, titles"),
     BUILD("build", "build and undo own builds"),
     BOTS("bots", "bots in survival or adventure"),
-    BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
+    BOTS_ADMIN("bots.admin", "creative or spectator bots, mods' client packets, skins"),
     // Principle 7: bots are labelled. A bot that looks like a player (no marker, or the name or skin of a
     // player this server knows) is a row the owner lifts; players see it lifted when they join.
     BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),

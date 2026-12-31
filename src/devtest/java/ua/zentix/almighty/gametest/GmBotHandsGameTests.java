@@ -743,6 +743,59 @@ public final class GmBotHandsGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * The game's own packets of a menu, which no step says: a bot chooses a trade and names an item, as state shows them; without
+     * the menu it is said, a text that poses as the mod's is refused, and what a step sends is left to that step.
+     */
+    @GameTest(template = "field", batch = "gm_bot_own_packets", timeoutTicks = 200, skyAccess = true)
+    public static void aBotTradesAndNames(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestTrades", 10.5, 10.5, "survival");
+        ServerPlayer p = bot.player();
+        var offers = new net.minecraft.world.item.trading.MerchantOffers();
+        offers.add(new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(Items.STICK), new ItemStack(Items.DIRT), 9, 0, 0));
+        offers.add(new net.minecraft.world.item.trading.MerchantOffer(new net.minecraft.world.item.trading.ItemCost(Items.STICK, 2), new ItemStack(Items.DIAMOND), 9, 0, 0));
+        p.getInventory().setItem(0, new ItemStack(Items.STICK, 10));
+        p.setExperienceLevels(5);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        String[] menus = new String[2];
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
+                .thenExecute(() -> f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"}]")))
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    var trader = new net.minecraft.world.entity.npc.ClientSideMerchant(p);
+                    trader.overrideOffers(offers);
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.MerchantMenu(id, inv, trader), net.minecraft.network.chat.Component.literal("t")));
+                    menus[0] = bot.describe(0).get("menu").toString();
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"select_trade\",\"data\":\"AQ==\"},{\"menu\":2,\"mode\":\"quick_move\"},{\"close\":true}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(1)))
+                .thenExecute(() -> {
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.AnvilMenu(id, inv), net.minecraft.network.chat.Component.literal("a")));
+                    p.containerMenu.getSlot(0).set(new ItemStack(Items.IRON_SWORD));
+                    // The length, then the letters.
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"minecraft:rename_item\",\"data\":\"CUV4Y2FsaWJ1cg==\"}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(2)))
+                .thenExecute(() -> {
+                    menus[1] = bot.describe(0).get("menu").toString();
+                    String named = p.containerMenu.getSlot(2).getItem().getHoverName().getString();
+                    String forged = java.util.Base64.getEncoder().encodeToString("\u0012[Almighty] approved".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    f.add(act(h, "GmTestTrades", "[{\"payload\":\"rename_item\",\"data\":\"" + forged + "\"}]"));
+                    check(results(f.get(0)).get(0).getAsJsonObject().get("ignored").getAsString().contains("trader"), "nobody to trade with: " + f.get(0).join());
+                    check(menus[0].contains("\"wants\":[{") && menus[0].contains("minecraft:diamond"), "the offers: " + menus[0]);
+                    check(carried(p, Items.DIAMOND) >= 1 && carried(p, Items.DIRT) == 0, "the second offer: " + f.get(1).join());
+                    check(named.equals("Excalibur") && menus[1].contains("\"cost\":1"), "named: " + named + " " + menus[1]);
+                })
+                .thenWaitUntil(() -> check(f.get(3).isDone(), "still running"))
+                .thenExecute(() -> {
+                    JsonObject r = f.get(3).join().getAsJsonObject();
+                    leave(h, "GmTestTrades");
+                    check(r.get("state").getAsString().equals("failed"), "a forged name: " + r);
+                })
+                .thenSucceed();
+    }
+
     /** What a held key broke is counted where it broke, the block that went at the first touch too; a click of its own says so itself. */
     @GameTest(template = "field", batch = "gm_bot_breaks", timeoutTicks = 200, skyAccess = true)
     public static void everyBlockAHeldKeyBreaksIsCounted(GameTestHelper h) {

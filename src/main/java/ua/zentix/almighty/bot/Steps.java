@@ -420,6 +420,8 @@ final class Steps {
                 throw RpcException.badRequest("data: packet bytes in base64");
             }
             if (data.length > MAX_BYTES) throw RpcException.badRequest("data: at most " + MAX_BYTES + " bytes");
+            String step = ClientPackets.step(id.toString());
+            if (step != null) throw RpcException.badRequest("payload: " + id + " is what the step " + step + " sends: use that");
             return new Payload(id, data);
         }
 
@@ -427,13 +429,15 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "payload");
             out.addProperty("id", id.toString());
+            ClientPackets.Own own = ClientPackets.of(id.toString());
+            if (own != null && !own.open().test(p)) return ignored(out, own.needs() + " is not there");
             RegistryFriendlyByteBuf buf = Platform.get().registryBuffer(Unpooled.buffer(data.length + 64), Mc.server(p).registryAccess());
-            ServerboundCustomPayloadPacket packet;
+            Packet<?> packet;
             int left;
             try {
-                buf.writeResourceLocation(id);
+                if (own == null) buf.writeResourceLocation(id);
                 buf.writeBytes(data);
-                packet = ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
+                packet = own != null ? own.codec().decode(buf) : ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
                 left = buf.readableBytes();
             } catch (Exception | StackOverflowError | LinkageError e) {
                 // Netty catches this for a client and disconnects it; in the server tick a codec error would crash the server.
@@ -441,7 +445,13 @@ final class Steps {
             } finally {
                 buf.release();
             }
-            if (packet.payload() instanceof DiscardedPayload) throw new Failed("no client packet " + id + " among the server's mods");
+            if (packet instanceof ServerboundCustomPayloadPacket mod && mod.payload() instanceof DiscardedPayload) {
+                throw new Failed("no client packet " + id + " among the server's mods; of the game's own: " + String.join(", ", ClientPackets.names()));
+            }
+            if (own != null) for (String text : own.texts().apply(packet)) {
+                String why = ua.zentix.almighty.policy.Forgery.text(text, true);
+                if (why != null) throw new Failed(why);
+            }
             // The network layer would disconnect a client for a packet longer than the codec consumed.
             if (left > 0) throw new Failed("packet " + id + ": extra bytes after decoding: " + left);
             bot.send(packet);

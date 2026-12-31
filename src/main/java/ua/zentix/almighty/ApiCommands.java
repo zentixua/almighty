@@ -23,11 +23,9 @@ import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.policy.effect.EffectDecisions;
-import ua.zentix.almighty.policy.effect.EffectTable;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * The {@code command} and {@code function} methods of {@link Api}: decided by effect, recorded line by line in the
@@ -96,7 +94,7 @@ final class ApiCommands {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
+        JsonArray out = gm.globalChanges().run(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
         searches.submit();
         return out;
     }

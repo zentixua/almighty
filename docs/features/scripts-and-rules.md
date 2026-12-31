@@ -26,7 +26,8 @@ A rule acts with the rights of whoever it was made for, checked again at every e
 player's, an owner's too: `~` and `@s` are the player, and to act where the event happened the command names the
 event's dimension and coordinates (in a rule made below the owner, the coordinates only). A rule file, or a rule
 nobody asked for, runs its commands at the event's place. A rule made below the owner lives at most 7 days, and pauses
-while its creator lacks a right it needs. The blocks its commands change are one undoable change.
+while its creator lacks a right it needs. What its commands change (blocks, items given,
+the time, game rules) is one undoable change.
 
 How long a rule is kept is part of it, and the game master's answer says which it is:
 

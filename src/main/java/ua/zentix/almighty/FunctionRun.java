@@ -177,7 +177,7 @@ final class FunctionRun extends Job {
 
     private void run(String line, CommandRunner runner, List<CommandZones.Shape> shapes, List<Effect> effects) throws RpcException {
         // The lane and the journal: the line's global setting is numbered and recorded once it ran.
-        JsonArray one = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line, (success, value) -> {
+        JsonArray one = gm.globalChanges().run(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line, (success, value) -> {
             // The first one reached: a line that forks ends there too.
             if (returned != null) return;
             returned = new JsonObject();

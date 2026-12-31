@@ -4,8 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import com.mojang.brigadier.ParseResults;
-import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -13,9 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.act.CommandRunner;
-import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Caller;
-import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.CommandTree;
@@ -38,8 +34,7 @@ import java.util.Set;
 
 /**
  * Calls that change what the whole server shares (the time, the weather, a game rule, the border, objectives, teams, boss
- * bars): what a line changed goes into the journal's change, so an undo puts it back ({@link Globals}), and into the
- * {@link GlobalLane}, so two requests that set the same thing each learn what holds in the end: the later call's answer names
+ * bars) go into the {@link GlobalLane}, so two requests that set the same thing each learn what holds in the end: the later call's answer names
  * what it overrides, the earlier one's mind gets a note ({@link #tick}), and its player is told ({@link #answered}).
  * Server thread unless a method says otherwise.
  */
@@ -55,16 +50,6 @@ public final class GlobalChanges {
         return lane;
     }
 
-    /**
-     * Whether a script's or rule's command changes what only {@link #runRecorded} records: a global-lane setting
-     * (its shape's {@code global}), an objective, team or boss bar it adds, or the score, team and boss bar edits nothing
-     * records. Read from the same parse as the lane's ({@link CommandZones#shape}). Server thread.
-     */
-    public boolean unrecordedGlobal(ParseResults<CommandSourceStack> command) {
-        CommandZones.Shape s = Consistency.shape(gm, command);
-        return s != null && (s.global() != null || adds(s) || unrecorded(s));
-    }
-
     /** Runs line {@code i} of a call and returns its results (one per command). */
     @FunctionalInterface
     public interface LineRunner {
@@ -75,22 +60,12 @@ public final class GlobalChanges {
      * Run a call's lines one at a time (server thread), each global setting a line changed going into the lane as soon
      * as it ran ({@link #global}): a later line that throws (refused at run time) cannot lose an earlier line's change.
      */
-    public JsonArray runRecorded(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, LineRunner run)
-            throws RpcException {
+    public JsonArray run(Caller caller, JsonObject params, List<CommandZones.Shape> shapes, List<String> lines, LineRunner run) throws RpcException {
         JsonArray out = new JsonArray();
-        MinecraftServer server = gm.server();
         for (int i = 0; i < lines.size(); i++) {
-            CommandZones.Shape shape = i < shapes.size() ? shapes.get(i) : null;
-            // What the line's global setting was before it, so its change can put it back on undo.
-            Journal.Change change = Journal.current();
-            Globals.Recorded before = change != null && shape != null && shape.global() != null
-                    ? Globals.before(server, Globals.kind(shape.global(), shape.dim())) : null;
-            Map<String, Set<String>> objectives = change != null && shape != null && adds(shape) ? Globals.added(server) : null;
             JsonArray r = run.run(i);
-            if (r.size() > 0 && r.get(0) instanceof JsonObject first) {
-                if (shape != null) global(caller, params, shape, lines.get(i), first);
-                if (change != null && changed(first)) record(server, change, shape, before, objectives);
-            }
+            CommandZones.Shape shape = i < shapes.size() ? shapes.get(i) : null;
+            if (shape != null && r.size() > 0 && r.get(0) instanceof JsonObject first) global(caller, params, shape, lines.get(i), first);
             out.addAll(r);
         }
         return out;
@@ -100,57 +75,6 @@ public final class GlobalChanges {
     private static boolean changed(JsonObject r) {
         return r.has("partly") || r.get("ok") instanceof JsonPrimitive ok && ok.getAsBoolean()
                 && !(r.get("ran") instanceof JsonPrimitive ran && !ran.getAsBoolean());
-    }
-
-    /** What takes away an objective, team or boss bar, before its name. */
-    private static final Map<String, String> REMOVE = Map.of("objective", "scoreboard objectives remove ", "team", "team remove ", "bossbar", "bossbar remove ");
-
-    /**
-     * A global setting a line changed goes into its change with what restores the value before; an
-     * objective, team or boss bar it added, as its removal (a team or boss bar only while it is as the line left it);
-     * other objective, team and boss bar edits, which nothing records, make the change's undo partial (scores:
-     * {@code audit/CommandRecord}).
-     */
-    private static void record(MinecraftServer server, Journal.Change change, CommandZones.Shape shape, Globals.Recorded before,
-                               Map<String, Set<String>> objectives) {
-        if (before != null) {
-            String after = Globals.fingerprint(server, before.kind());
-            if (!after.equals(before.after())) change.global(before.kind(), after, before.restore());
-        }
-        if (objectives != null) {
-            Map<String, Set<String>> now = Globals.added(server);
-            for (String type : List.of("objective", "team", "bossbar")) {
-                for (String name : now.get(type)) {
-                    String kind = type + " " + name;
-                    if (!objectives.get(type).contains(name)) change.global(kind, Globals.fingerprint(server, kind), List.of(REMOVE.get(type) + name));
-                }
-            }
-        }
-        if (shape != null && unrecorded(shape)) change.unrecorded();
-    }
-
-    /** Whether a command adds an objective, a team or a boss bar (each undone by removing it). */
-    private static boolean adds(CommandZones.Shape s) {
-        List<String> words = s.path();
-        return objectiveAdd(words) || words.size() > 1 && (words.get(0).equals("team") || words.get(0).equals("bossbar")) && words.get(1).equals("add");
-    }
-
-    private static boolean objectiveAdd(List<String> words) {
-        return words.size() > 2 && words.subList(0, 3).equals(List.of("scoreboard", "objectives", "add"));
-    }
-
-    /** Objective edits other than add, a score's display and trigger lock, team and boss bar edits other than add: undo does not put them back. */
-    private static boolean unrecorded(CommandZones.Shape s) {
-        List<String> words = s.path();
-        if (words.size() < 2) return false;
-        String next = words.get(1);
-        return switch (words.get(0)) {
-            case "scoreboard" -> !objectiveAdd(words) && !(next.equals("objectives") && words.contains("list"))
-                    && !(next.equals("players") && !words.contains("display") && !words.contains("enable"));
-            case "team" -> !next.equals("list") && !next.equals("add");
-            case "bossbar" -> !next.equals("list") && !next.equals("get") && !next.equals("add");
-            default -> false;
-        };
     }
 
     /**

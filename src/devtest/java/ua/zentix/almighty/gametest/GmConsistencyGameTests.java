@@ -550,7 +550,7 @@ public final class GmConsistencyGameTests {
             java.util.List<String> lines = java.util.List.of("weather thunder", "weather clear");
             long laneBefore = gm.globalChanges().lane().describe(1).isEmpty() ? 0 : gm.globalChanges().lane().describe(1).get(0).getAsJsonObject().get("lane").getAsLong();
             try {
-                gm.globalChanges().runRecorded(GM, new JsonObject(), shapes, lines, i -> {
+                gm.globalChanges().run(GM, new JsonObject(), shapes, lines, i -> {
                     if (i == 1) throw new IllegalArgumentException("denied: at run time");
                     return ua.zentix.almighty.act.CommandRunner.run(h.getLevel().getServer(), h.getLevel(), net.minecraft.world.phys.Vec3.ZERO, null,
                             java.util.List.of(lines.get(i)), true);

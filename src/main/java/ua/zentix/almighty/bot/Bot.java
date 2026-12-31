@@ -738,9 +738,9 @@ public final class Bot {
         o.addProperty("marked", marked);
         if (scope != null) o.addProperty("scope", scope);
         o.add("keys", keys());
-        // As in the state: what runs is told apart from what waits.
         if (current != null) o.addProperty("running", true);
-        o.addProperty("programs_queued", programs.size());
+        // With the running one, unlike the state: saved scripts go by it, more than 0 means at work.
+        o.addProperty("programs_queued", programs.size() + (current != null ? 1 : 0));
         return o;
     }
 

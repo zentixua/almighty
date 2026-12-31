@@ -191,7 +191,7 @@ public final class GmBotProgramGameTests {
                 .thenExecute(() -> {
                     JsonObject listed = now(call(h, "bots", new JsonObject())).getAsJsonArray().asList().stream().map(JsonElement::getAsJsonObject)
                             .filter(b -> b.get("name").getAsString().equals("GmTestQueue")).findFirst().orElseThrow();
-                    check(listed.has("running") && listed.get("programs_queued").getAsInt() == 1 && bot.describe(0).get("programs_queued").getAsInt() == 1, "one runs, one waits: " + listed);
+                    check(listed.has("running") && listed.get("programs_queued").getAsInt() == 2 && bot.describe(0).get("programs_queued").getAsInt() == 1, "one runs, one waits: " + listed);
                     call(h, "bot.act", params("{\"name\":\"GmTestQueue\",\"actions\":[{\"slot\":5}],\"replace\":true,\"wait\":0}"));
                 })
                 .thenIdle(2)

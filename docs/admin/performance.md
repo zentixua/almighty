@@ -14,7 +14,9 @@ share of each tick: `work.ms_per_tick`, 3 ms by default. This share is fixed: Al
 or switches off because the server lags, since anyone able to lag the server (a redstone clock) could then switch the
 game master off. A script runs on its own thread, never the server's. A bot costs the server as much as a player;
 `bots.max` (8) caps them, and all bots together take at most `bots.ms_per_tick` (10 ms) of a tick: past it they take
-turns. `status` shows the measured tick rate and tick time as information. Keys:
+turns. At a save (each autosave, `/save-all`, `/reload`) a bot's advancements are written only when it earned or lost
+one since the last; a player's are written every time, as the game does. `status` shows the measured tick rate and
+tick time as information. Keys:
 [Configuration](../reference/configuration.md) and [`[defaults]`](../reference/policy.md#defaults).
 
 A Minecraft 26.x server without players pauses itself (`pause-when-empty-seconds`); it wakes while the game master

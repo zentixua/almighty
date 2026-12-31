@@ -254,3 +254,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   runs on the server did not end, and goes on by itself ([Minds](../features/game-master.md)).
 - Rolling back the world's history (with a logging mod such as Ledger) no longer fails now and then while another rollback
   is being undone.
+- The server stands still for less time at each autosave when many bots are on: a bot's advancements are written only when
+  it earned or lost one since the last save. With 5,301 advancements and 100 bots a save took about half as long in a
+  test. No bot loses what it earned, and players are saved as before ([Performance](../admin/performance.md#the-servers-tick)).

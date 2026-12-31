@@ -15,7 +15,7 @@ import ua.zentix.almighty.stream.Streams;
 
 import java.util.List;
 
-/** What every call passes before it runs, in this order: the call rate, the deny list, the owner's pause, a stopped scope's fence, the gate. */
+/** What every call passes before it runs, in this order: the call rate, the deny list, the owner's pause, a stopped scope's fence, what a rule never does, the gate. */
 public final class CallChecks {
     private final Policies policies;
     private final CallRate rate;
@@ -39,7 +39,7 @@ public final class CallChecks {
     }
 
     public List<Dispatch.Check> inOrder() {
-        return List.of(Dispatch.Check.once(this::rate), this::denied, this::paused, this::fenced, gate);
+        return List.of(Dispatch.Check.once(this::rate), this::denied, this::paused, this::fenced, this::standing, gate);
     }
 
     /**
@@ -57,6 +57,12 @@ public final class CallChecks {
         long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.callsPerMinute();
         String scope = caller.scope() == null && caller.mind() != null ? "mind:" + caller.mind() : caller.scope();
         rate.charge(caller.name(), caller.worker(), scope, own, limits.agentCallsPerMinute());
+    }
+
+    /** What no rule's call does, whoever made the rule ({@code rules/RuleCalls#allowed}); the gate decides the rest. */
+    private void standing(Caller caller, String method, JsonObject params) throws RpcException {
+        if (!caller.standing()) return;
+        ua.zentix.almighty.rules.RuleCalls.allowed(method, params, gate.nodeOf(method, params), caller.agent() == null || gate.rights(caller, params).owner());
     }
 
     private void denied(Caller caller, String method, JsonObject params) throws RpcException {

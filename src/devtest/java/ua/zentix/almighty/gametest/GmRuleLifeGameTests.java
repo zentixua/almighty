@@ -165,7 +165,7 @@ public final class GmRuleLifeGameTests {
             c.rules.tick();
             c.rules.tick();
             check(c.said.stream().sorted().toList().equals(List.of("all", "all", "once")), "as after a downtime: " + c.said);
-            c.minutes(31);
+            c.minutes(30.5);
             c.rules.tick();
             check(c.said.stream().filter("skips"::equals).count() == 1, "the hours go on from where they were: " + c.said);
         }

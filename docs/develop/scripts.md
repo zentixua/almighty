@@ -217,14 +217,16 @@ a last `{"script"}` action.
 A call is decided when it runs, by the same rights, limits and deny list as any call of the creator's, and its writes
 belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
 the program and is an error of the rule. A rule asks nobody: a call that needs a yes is refused. No call of a rule
-writes the owner's tables or a player's consent, changes roles or moves to another scope, and a rule made below the
-owner makes no rules. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects
-too.
+writes the owner's tables or a player's consent or puts them back by an undo, changes roles or moves to another scope. A
+rule made below the owner makes no rules, and speaks only by its own `say` step. Fields fill a call's arguments only
+with plain names, ids and numbers, inside lists and objects too.
 
 What waits for nothing happens within the event. The rest goes on after it, one program at a time for each rule: while
 it does, further events run only the rule's cancels and are counted as `busy` in the list. A program stands still while
-the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour) or at a server
-restart. A rule removed by its `limit` still finishes what it began.
+the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart
+or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
+until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after the
+program ends; its scope's stop reaches it.
 
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [

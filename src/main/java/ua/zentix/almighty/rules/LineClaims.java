@@ -41,7 +41,7 @@ public final class LineClaims {
         List<Rule> out = new ArrayList<>();
         String lower = stream.toLowerCase(Locale.ROOT);
         for (Rule r : rules.ordered()) {
-            if (!r.spec.claim() || r.off != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (!r.spec.claim() || r.off != null || r.ending != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), lower) == null) continue;
             // The owner's rule files are never released (a release kept under the name of an earlier rule does not count).
             if (person != null && r.spec.file() == null && rules.released(r.label()).contains(person)) continue;
@@ -63,7 +63,7 @@ public final class LineClaims {
         String stream = "player/" + name.toLowerCase(Locale.ROOT);
         int n = 0;
         for (Rule r : rules.ordered()) {
-            if (!r.spec.claim() || r.off != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
+            if (!r.spec.claim() || r.off != null || r.ending != null || r.spec.file() != null || !(r.spec.trigger() instanceof Trigger.Stream s)) continue;
             if (Trigger.bind(s.pattern(), stream) == null || !rules.released(r.label()).contains(person)) continue;
             if (!r.byGrant || !covers.test(r.spec.creator())) continue;
             rules.unrelease(r.label(), person);

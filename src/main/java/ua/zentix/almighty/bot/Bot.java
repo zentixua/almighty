@@ -291,6 +291,12 @@ public final class Bot {
         return p == null ? null : p.requester;
     }
 
+    /** The mind whose program runs (or is next; with none, whose bot this is), or null: what it may not do, its bot may not. */
+    String mind() {
+        Program p = current != null ? current : programs.peek();
+        return ua.zentix.almighty.scope.ScopePaths.mind(p == null ? scope : p.scope);
+    }
+
     /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();

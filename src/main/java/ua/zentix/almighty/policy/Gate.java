@@ -747,7 +747,20 @@ public final class Gate implements Dispatch.Check {
      * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
      */
     public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
+        return actorRefusal(agent, requester, null, kind, node, dim, pos);
+    }
+
+    /**
+     * As {@link #actorRefusal(String, UUID, String, Node, String, int[])} for what a {@code mind}'s program does (null: no mind's):
+     * its own rows bind it here as they do its calls. What its opener dropped is asked by {@link #dropped}, for the acts it is about.
+     */
+    public String actorRefusal(String agent, UUID requester, String mind, String kind, Node node, String dim, int[] pos) {
         var s = subject(agent, requester);
+        if (mind != null) {
+            Rights r = authority.creator(agent, requester, mind);
+            if (r == null) return "not allowed: mind " + mind + " is closed";
+            s = subject(r);
+        }
         Role role = s.role();
         if (role == Role.OWNER) return null;
         var place = new RightsTable.Place(dim, pos, pos);
@@ -761,6 +774,13 @@ public final class Gate implements Dispatch.Check {
             if (deny != null) return deny;
         }
         return null;
+    }
+
+    /** Why {@code mind} may not do in the world what {@code node} is about: its opener dropped it. Null: not dropped, or no mind's. */
+    public String dropped(String agent, UUID requester, String mind, Node node) {
+        Rights r = mind == null ? null : authority.creator(agent, requester, mind);
+        return r == null || !subject(r).drop().contains(node.kind()) ? null
+                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it; nobody can give it back to this mind";
     }
 
     /**

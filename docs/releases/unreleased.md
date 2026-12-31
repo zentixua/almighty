@@ -43,3 +43,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
   effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
   changing their mode still does.
+- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
+  places closed to the mind are closed to its bots.

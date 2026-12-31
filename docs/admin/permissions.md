@@ -98,6 +98,7 @@ stricter:
 - Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
   on a server open to strangers.
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
+  Without `build` its bots change no block either.
 
 ## Presets
 

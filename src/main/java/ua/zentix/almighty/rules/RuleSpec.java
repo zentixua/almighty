@@ -156,6 +156,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
             then = list;
         }
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
+        if (!saved) NeverFires.check(trigger, decl, a.caller());
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
         boolean claim = a.bool("claim", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {

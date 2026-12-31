@@ -18,7 +18,7 @@ public interface Guard {
     String TURNS_OFF = "turns_off";
 
     /**
-     * Why a claimed line found nobody (a detail of a {@link #deliver} refusal): {@code host} (no host agent connected),
+     * Why a claimed line, or a note to a companion, found nobody (a detail of a {@link #deliver} refusal): {@code host} (no host agent connected),
      * {@code mind} (no mind may be opened for the person: a limit) or absent (another error).
      */
     String NOBODY = "nobody";
@@ -82,7 +82,7 @@ public interface Guard {
     /**
      * Hand the event to mind {@code mind}: a person's own line when {@code line} is the line this rule claimed
      * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.
-     * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took a claimed line.
+     * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took it.
      */
     default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, LineClaims.Line line) throws RpcException {
         return null;

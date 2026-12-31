@@ -315,6 +315,60 @@ public final class GmProgramGameTests {
         h.succeed();
     }
 
+    /** Lines nobody could take, as no host was there, turn off no rule: once a host is back, the next line is taken. */
+    @GameTest(template = "floor", batch = "gm_program_outage")
+    public static void anOutageIsNotTheRulesFault(GameTestHelper h) throws Exception {
+        boolean[] host = {false};
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                new Streams(), new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("deliver")) {
+                if (!host[0]) throw RpcException.unavailable("no host").detail(ua.zentix.almighty.rules.Guard.NOBODY, new com.google.gson.JsonPrimitive("host"));
+                return "d1";
+            }
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        try {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"route\",\"then\":[{\"deliver\":\"mind/companion-{p}\"}]}"))));
+            var line = new ua.zentix.almighty.rules.LineClaims.Line(new UUID(7, 1), "Ann", 1, "t", "hi", "chat", null);
+            JsonObject said = params("{\"stream\":\"player/ann\",\"player\":\"Ann\",\"text\":\"hi\"}");
+            for (int i = 0; i < 15; i++) check("host".equals(rules.claims().take("player/ann", said, line).nobody()), "no host: " + rules.describe());
+            host[0] = true;
+            check("route".equals(rules.claims().take("player/ann", said, line).rule()), "taken again: " + rules.describe());
+        } finally {
+            rules.stop();
+        }
+        h.succeed();
+    }
+
+    /** A {@code when} on what a loader event does not have is refused with what it has. */
+    @GameTest(template = "floor", batch = "gm_program_fields")
+    public static void aFieldTheEventLacksIsRefused(GameTestHelper h) {
+        GmServer gm = gm(h);
+        String rest = "\"then\":[" + say("pg-field", "x") + "]";
+        try {
+            add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{\"victim.name\":\"Ann\"}," + rest);
+            throw new GameTestAssertException("added");
+        } catch (GameTestAssertException e) {
+            check(e.getMessage().contains("has no field victim") && e.getMessage().contains("source"), e.getMessage());
+        }
+        add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{\"source.by.name\":\"Ann\",\"entity.name\":\"Bob\"}," + rest);
+        // Asked of every type of event there is: a client's, whose getters name classes a server lacks, have nothing.
+        var events = ua.zentix.almighty.platform.Platform.get().events();
+        try {
+            for (Class<?> t = events.resolve(Gt.DAMAGE_EVENT).type(); t != null && t != Object.class; t = t.getSuperclass()) {
+                events.fieldsBelow(new ua.zentix.almighty.platform.GameEvents.Found(t, t.getSimpleName(), "test"));
+            }
+        } catch (RpcException e) {
+            throw new GameTestAssertException(e.getMessage());
+        }
+        // One that holds without the field is added.
+        for (String parent : new String[] {"\"never_there\":{\"exists\":false}", "\"entity.name\":\"Ann\""}) add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{" + parent + "}," + rest);
+        add(gm, "pg-field", "tick", "\"when\":{\"server\":\"none\"}," + rest);
+        remove(gm, "pg-field");
+        h.succeed();
+    }
+
     /** What happens to a mob is about the player who did it: each one's program runs. */
     @GameTest(template = "floor", batch = "gm_program_hits")
     public static void aHitIsAboutWhoDealtIt(GameTestHelper h) {

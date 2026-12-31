@@ -288,6 +288,11 @@ public final class Json {
         return out;
     }
 
+    /** The names {@link #fields} gives the getters of an event of this class. */
+    public static java.util.Set<String> properties(Class<?> type) {
+        return GETTERS.get(type).stream().map(Getter::property).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     record Getter(String property, Method method) {}
 
     static List<Getter> getters(Object event) {

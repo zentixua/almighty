@@ -21,7 +21,7 @@ against your rights, run within the server's tick budget, journaled): `gm.call('
 [0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
-server method by its own name (`gm.call('changes')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+server method by its own name (`gm.call('ships')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
@@ -60,9 +60,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
-  change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
-  players (items, place, game mode, effects, experience, health, food), entities spawned, global settings (time, weather,
-  game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.
+  change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
+  players, entities spawned, global settings (time, weather, game rules). Not recorded: entities killed, moved or
+  rewritten and players' effects, experience, game mode and place; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the
@@ -89,13 +89,12 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     acts for, decided when it runs. `as` keeps the answer: `{r.0.ok}` in later steps, `r` in their conditions. The next step waits
     for the answer. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
     Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
-    another scope, by an undo either; below the owner no new rules, and `say` only as the step of that name.
+    another scope, by an undo either; below the owner no new rules, no `mind open` or `set` (open it now, the rule wakes it), and `say` only as the step of that name.
   - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
     that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
-  - A program that waits goes on after its event, one at a time for each rule: events meanwhile only run the rule's `cancel`s and count
-    as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
+  - A program that waits goes on after its event, one at a time for each player the events are about (16 together): events about them meanwhile, or about anybody past 16, only run the rule's `cancel`s and count as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
     restart: what must last is a rule on `clock:every`.
   - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
     `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the

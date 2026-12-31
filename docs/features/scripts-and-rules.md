@@ -32,7 +32,8 @@ nobody asked for, runs its commands at the event's place. A rule made below the 
 while its creator lacks a right it needs. What its commands change (blocks, items given,
 the time, game rules) is one undoable change.
 
-A rule that waits or repeats goes on after its event, one run at a time; while it does, further events only run what it
+A rule that waits or repeats goes on after its event, one run at a time for each player; while
+it does, further events about them only run what it
 cancels. So a raid in three waves, or a door that closes again after ten seconds, is one rule, made without the right to
 run scripts. It stops with its game, stands still while it is paused, and never asks anybody for a yes: what would need
 one is refused.
@@ -182,7 +183,8 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.
-- A rule's steps: 1 to 64. A rule runs one program at a time, for an hour at most, and a server restart ends it.
+- A rule's steps: 1 to 64. A rule runs one program at a time for each player its events are about, 16 together (past
+  that an event is skipped), each for an hour at most, and a server restart ends them.
 
 See also: [Zones, quotas and limits](../admin/limits.md#rules-made-for-players) · [Audit, undo and the stop
 button](../admin/audit-and-undo.md) · [Performance](../admin/performance.md) · [Tools](../reference/tools.md#rule)

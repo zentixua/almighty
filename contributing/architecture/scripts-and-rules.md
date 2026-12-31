@@ -22,7 +22,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
 - `gm` (`ScriptCalls`) is the agent's tools: `gm.call(name, args)` with a tool's name is routed by `Tools.route` (as the
   MCP endpoint and chat buttons route it, with its argument checks; a `ToolError` is a 400 `CallError` with the tool's
   text; game 07.12b: 106 failed calls of scripts written with the tools' names). Tool names win where a tool and a
-  method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`players`,
+  method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`ships`,
   `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
   `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`, #745:
@@ -299,7 +299,7 @@ Conditions are `query/Condition`s on the fields the host gives at that moment. A
 
 A rule's `then` is one (`Declarative.Decl.then`), `rules/Firing` its host. The first `tick` runs within the event, up to the first
 wait or call; `Declarative.late` knows which actions come after that, so a `cancel` there is refused as the rule is added. What is
-left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
+left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each player its events are about (`Rule.about`), `Rule.MAX_RUNS` together: a further event about them only runs the cancels it
 reaches (`Rule.cancels`, as for somebody who has not logged in) and counts as `busy`, so a rule that protects something has no gap.
 Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, replaced, off, expired, held, its scope
 stopped), a pause holds it. A rule over by its `limit` or its time stays in the list (`Rule.ending`) until what it began ends, takes no event and is

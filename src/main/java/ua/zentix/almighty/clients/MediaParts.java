@@ -42,7 +42,7 @@ final class MediaParts {
     static final int MAX_ASKS = 8;
     /** Bytes for one client: at once, then so many a second. Past that its questions wait; one that asks and never reads fills no more than this of the server's memory until it times out. */
     static final int BURST = 16 << 20, PER_SECOND = 2 << 20;
-    private static final int MAX_PATH = 200;
+    static final int MAX_PATH = 200;
 
     /** What a question costs at least: a page of many small pictures asks once for each. */
     static final int LEAST = 4 << 10;

@@ -12,6 +12,7 @@
     "EntitySelectorAccess",
     "FriendlyByteBufMixin",
     "IdDispatchCodecMixin",
+    "ItemEntityAccess",
     "ResourcePackMixin",
     "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",

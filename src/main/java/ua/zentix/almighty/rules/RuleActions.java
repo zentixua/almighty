@@ -421,12 +421,16 @@ public final class RuleActions implements Guard {
                 ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
     }
 
-    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. */
-    public void mayAsk(RuleSpec spec) throws RpcException {
+    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. What to tell of one that could not be read whole, else null. */
+    public String mayAsk(RuleSpec spec) throws RpcException {
         var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+        String note = null;
         for (Declarative.Action a : spec.decl().then().questions()) {
-            asker(spec.creator(), source, Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : Asks.conditions(source, a.text()));
+            Asks.Shape shape = Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : new Asks.Shape(Asks.conditions(source, a.text()), null);
+            asker(spec.creator(), source, shape.conditions());
+            if (shape.note() != null) note = shape.note();
         }
+        return note;
     }
 
     @Override

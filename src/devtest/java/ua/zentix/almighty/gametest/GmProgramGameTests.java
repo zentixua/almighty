@@ -414,8 +414,9 @@ public final class GmProgramGameTests {
             check(breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 1, "too large: " + described(gm, "pg-asks"));
             // Fields stand for what a question takes anywhere, however many there are.
             for (String fields : new String[] {"if entity @e[type={player.type},x={pos.0},y={pos.1},z={pos.2},distance=..5]", "if block {pos.0} {pos.1} {pos.2} {state}",
-                    "if block ~ ~ ~ piston[facing={player.name}]", "if items entity @s weapon.{player.name} *", "if entity @a[gamemode={player.name}]"}) {
-                add(gm, "pg-asks", Gt.BREAK_EVENT, asks(fields, "\"cancel\""));
+                    "if block ~ ~ ~ piston[facing={player.name}]", "if items entity @s weapon.{player.name} *", "if items entity @s {pos.0} {state}{player.name}", "if blocks {pos.0} {pos.1} {pos.2} 5000 64 5000 ~{player.name} ~ ~ all"}) {
+                String made = call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-asks\",\"persist\":false," + asks(fields, "\"cancel\"") + "}").toString();
+                check(made.contains("not all of it was checked") == fields.contains("{player.name}"), fields + ": " + made);
             }
             // What cannot be judged is no "no", first in a chain or last, asked with if or unless.
             for (String unknown : new String[] {"if block 20000000 0 20000000 stone if score state pg_duel matches 1", "if score state pg_duel matches 1 unless block 20000000 0 20000000 stone",
@@ -460,6 +461,7 @@ public final class GmProgramGameTests {
                 {Gt.BREAK_EVENT, asks("if block {pos.0} {pos.1} {pos.2} stone if skore {player.name} pg_duel matches 1", "\"cancel\""), "whatever its fields are"},
                 {Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""), "32768"},
                 {Gt.BREAK_EVENT, asks("if entity @s[\\\"predicate\\\"=x:y]", "\"cancel\""), "no predicate"},
+                {Gt.BREAK_EVENT, asks("if score {player.name}", "\"cancel\""), "whatever its fields are"},
                 {Gt.BREAK_EVENT, asks("if score {playr.name} pg_duel matches 1", "\"cancel\""), "has no field playr"},
                 {Gt.BREAK_EVENT, asks("if entity @s[tag=a,predicate=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if wind blows", "\"cancel\""), "wind"},

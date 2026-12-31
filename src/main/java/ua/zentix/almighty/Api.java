@@ -328,9 +328,9 @@ public final class Api {
             return gm.<JsonElement>onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                gm.ruleActions().mayAsk(spec);
+                String unread = gm.ruleActions().mayAsk(spec);
                 JsonObject out = gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
-                if (note != null) out.addProperty("note", note);
+                if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
                 return out;
             }).whenComplete((added, refused) -> {
                 if (refused != null) spec.close();

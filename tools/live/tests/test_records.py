@@ -98,7 +98,7 @@ class HostLog(unittest.TestCase):
         {"t": 11, "kind": "deliver", "mind": "companion-Alex", "delivery": "d9", "item": "line"},
         {"t": 12, "kind": "deliver", "mind": "companion-Alex", "delivery": "d14", "item": "note"},
         {"t": 13, "kind": "deliver", "mind": "companion-Bea", "delivery": "d15", "item": "line"},
-        {"t": 20, "kind": "result", "mind": "companion-Alex", "read": ["delivery:d9", "notice:restart"]},
+        {"t": 20, "kind": "result", "mind": "companion-Alex", "read": ["delivery:d9", "work:restart"]},
         {"t": 30, "kind": "tasks", "mind": "companion-Alex", "tasks": [{"id": "t1"}]},
         {"t": 40, "kind": "tasks", "mind": "companion-Alex", "tasks": []},
         {"t": 50, "kind": "deliver", "mind": "companion-Alex", "delivery": "d12", "item": "line", "redelivered": True},

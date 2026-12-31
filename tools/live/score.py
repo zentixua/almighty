@@ -243,7 +243,7 @@ def c5(runs):
         res["not_answered"] = [x["text"] for x in lines if not x["read_before_kill"] and not x["replied_after_restart"]]
         res["redelivered_after_restart"] = [x["delivery"] for x in lines if x["redelivered"]]
         res["resumed"] = [{"mind": e["mind"], "resume": e.get("resume")} for e in host if e["kind"] == "mind_start" and e["t"] > t_up]
-        res["lost_tasks_told"] = [e.get("read") for e in host if e["kind"] == "result" and e["t"] > t_up and "notice:restart" in (e.get("read") or [])]
+        res["lost_tasks_told"] = [e.get("read") for e in host if e["kind"] == "result" and e["t"] > t_up and "work:restart" in (e.get("read") or [])]
         res["post_restart_says"] = [plain(e["text"])[:240] for e in after_says]
         res["orphans"] = next((s.get("procs") for s in steps if s.get("type") == "orphans"), None)
         # calls with effects by the player's mind that reached the server while the host was down (the audit)

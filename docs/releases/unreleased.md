@@ -7,6 +7,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays

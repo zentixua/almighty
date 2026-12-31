@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.Commands;
 import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
@@ -341,6 +342,20 @@ public final class GmStreamsGameTests {
             check(scoutFiles.equals(List.of("file/games/wp1-secret.md", "file/games/wp1-open.md")), "its reader sees both: " + scoutFiles);
             JsonObject page = gm.dispatch().invoke(SPY, "events", params(ask)).join().getAsJsonObject();
             check(page.get("next").getAsLong() == gm.streams().last(), "the cursor still passes what was hidden: " + page);
+            // where: only what matches, of what the caller may read; the cursor passes the rest, hidden or not.
+            String where = ask.substring(0, ask.length() - 1) + ", \"where\": {\"text\": {\"contains\": \"only for\"}}}";
+            JsonObject found = gm.dispatch().invoke(GM, "events", params(where)).join().getAsJsonObject(), none = gm.dispatch().invoke(SPY, "events", params(where)).join().getAsJsonObject();
+            check(found.getAsJsonArray("events").size() == 1 && found.getAsJsonArray("events").get(0).getAsJsonObject().get("text").getAsString().equals("only for gm")
+                    && found.get("next").getAsLong() == gm.streams().last(), "found by its words: " + found);
+            check(none.getAsJsonArray("events").isEmpty() && none.get("next").equals(found.get("next")) && none.get("dropped").equals(found.get("dropped")), "the filter tells nothing of what is hidden: " + none);
+            for (String bad : new String[] {"games/*", "player", "system/rule.off"}) {
+                try {
+                    gm.dispatch().invoke(GM, "events", params("{\"streams\": [\"" + bad + "\"]}")).join();
+                    throw new GameTestAssertException(bad + " was read");
+                } catch (ua.zentix.almighty.bridge.RpcException e) {
+                    check(e.status() == 400 && e.getMessage().contains(bad.split("/")[0]), bad + ": " + e.getMessage());
+                }
+            }
             // Without a cursor: the latest events, the older ones counted (those the caller may read: both files above, for the scout);
             // after 0 reads the log from its start.
             JsonObject latest = gm.dispatch().invoke(scout, "events", params("{\"streams\": [\"file/*\"], \"limit\": 1}")).join().getAsJsonObject();

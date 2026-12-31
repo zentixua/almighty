@@ -268,7 +268,12 @@ on past its budget (an owner's file, a guard) says `rule.slow` from that same ov
 first time links Groovy's calls and loads classes on the rule's thread, about a millisecond for a script and tens of them when it is the first to
 touch a game class (Groovy reads all its methods), and does so with each new way through the
 script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
-untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
+untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) counts the time between two checks only
+once the script has gone from the one to the other before, in any run: the first pass loads classes and links calls, and a rule whose
+first run did nothing but that was cut at 100 ms before its first line (30.12, #990). So each check has a number of its own
+(`StopChecks`, over Groovy's `AbstractInterruptibleASTTransformation`; `@ConditionalInterrupt` asks the same question everywhere and
+leaves static methods out). A loop counts from its second pass, and code that repeats nothing ends by itself; no figure is chosen
+for how long a first run may take. The deadline asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the
 wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not an overrun. Where the JVM has no CPU time, the wall clock
 counts as before. What shares out or reports the tick itself stays on the wall clock: jobs, bots, `Pacer`,

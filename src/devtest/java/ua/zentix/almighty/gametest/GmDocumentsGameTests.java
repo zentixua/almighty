@@ -184,7 +184,7 @@ public final class GmDocumentsGameTests {
             // A rule of the owner's (here the owner-ceiling gm's) comes back only for the owner, or an admin's
             // undo.any would make owner rules (no TTL, no re-checks).
             call(gm, "rule.add", String.format(Locale.ROOT, "{\"on\":\"%s\",\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}", event));
-            call(gm, "rule.remove", "{\"name\":\"e52-own\",\"then\":[" + Gt.EMIT + "]}");
+            call(gm, "rule.remove", "{\"name\":\"e52-own\"}");
             long ownRemoved = newest(gm, "rule.remove");
             boolean refused = false;
             try {

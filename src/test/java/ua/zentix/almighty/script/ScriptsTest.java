@@ -53,13 +53,67 @@ class ScriptsTest {
                 "[1].each { while (true) {} }",
                 "def spin() { spin() }\nwhile (true) { try { spin() } catch (StackOverflowError e) {} }",
                 "class Spin { void spin() { while (true) {} } }\nnew Spin().spin()",
+                "class Spin { static void spin() { while (true) {} } }\nSpin.spin()",
         }) {
             try (Scripts.Compiled script = compile(code)) {
                 Scripts.Result result = Scripts.run(script, Map.of());
                 assertTrue(result.timedOut(), code + " → " + result.message());
             }
         }
-        assertFalse(Scripts.expired(), "no deadline after the call");
+        assertFalse(Scripts.expired(0), "no deadline after the call");
+    }
+
+    private static void compute(long ms) {
+        long start = ua.zentix.almighty.work.CpuTime.nanos();
+        while (ua.zentix.almighty.work.CpuTime.nanos() - start < ms * 1_000_000L) Thread.onSpinWait();
+    }
+
+    /**
+     * What a script does for the first time (classes loaded, calls linked) is not its time, in whichever run and way through it that
+     * comes; what it does again is (game of 30.12: a button's first press after a start was cut at 100 ms).
+     */
+    @Test
+    void theFirstWayThroughAScriptIsNotItsTime() throws Exception {
+        Runnable slow = () -> compute(2 * TIMEOUT_MS);
+        try (Scripts.Compiled script = compile("""
+                slow.run()
+                [1].each { slow.run() }
+                for (x in [1, 2]) {}
+                slow.run()
+                if (other) [1].each { slow.run() }
+                [1].each {}
+                'done'""")) {
+            assertEquals("done", Scripts.run(script, Map.of("slow", slow, "other", false)).value(), "the first run");
+            Scripts.Result again = Scripts.run(script, Map.of("slow", slow, "other", false));
+            assertTrue(again.computedTooLong(), "the same again is its own work: " + again.message());
+            Runnable quick = () -> {};
+            assertEquals("done", Scripts.run(script, Map.of("slow", quick, "other", false)).value());
+        }
+        // A way not gone before, in a later run.
+        try (Scripts.Compiled script = compile("if (other) { [1].each { slow.run() }; [1].each {} }\n'done'")) {
+            assertEquals("done", Scripts.run(script, Map.of("slow", slow, "other", false)).value());
+            assertEquals("done", Scripts.run(script, Map.of("slow", slow, "other", true)).value(), "a new way through it");
+            assertTrue(Scripts.run(script, Map.of("slow", slow, "other", true)).computedTooLong(), "gone a second time");
+        }
+        // A loop repeats its ways from its second pass on, in the first run too.
+        try (Scripts.Compiled script = compile("int n = 0; for (i in 1..100) { n++; seen[0] = n; slow.run() }")) {
+            int[] seen = {0};
+            assertTrue(Scripts.run(script, Map.of("slow", slow, "seen", seen)).computedTooLong());
+            assertTrue(seen[0] <= 4, "cut after " + seen[0] + " passes");
+        }
+    }
+
+    /** The JSON module a Groovy author expects is there, by its short names too, in every kind of script. */
+    @Test
+    void scriptsReadAndWriteJson() throws Exception {
+        String code = "def d = new JsonSlurper().parseText('{\"a\": [1, {\"b\": \"x\"}]}')\nd.a << 2.5\n[d.a[1].b, groovy.json.JsonOutput.toJson(d)]";
+        for (boolean offThread : new boolean[] {false, true}) {
+            try (Scripts.Compiled script = Scripts.compile("test", code, 1000, offThread)) {
+                Scripts.Result r = Scripts.run(script, Map.of());
+                assertEquals(java.util.List.of("x", "{\"a\":[1,{\"b\":\"x\"},2.5]}"), r.value(), r.message());
+                assertEquals("[\"x\",\"{\\\"a\\\":[1,{\\\"b\\\":\\\"x\\\"},2.5]}\"]", Json.exact(r.value()).toString());
+            }
+        }
     }
 
     /** Past its deadline by its own work, which it did whatever else ran on the machine. */
@@ -129,7 +183,7 @@ class ScriptsTest {
             assertTrue(result.ok(), result.message());
             assertEquals(true, result.value());
         }
-        assertFalse(Scripts.expired(), "no deadline after the call");
+        assertFalse(Scripts.expired(0), "no deadline after the call");
     }
 
     /** Text a script compiles while it runs passes the same guard, also when that text compiles more. */

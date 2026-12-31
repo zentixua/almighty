@@ -16,7 +16,8 @@ without an answer.
   its `[agents.<name>]` table in `policy.toml`. Stretched letters still count ("almiiighty"), and a name in
   `typo_names` ("almighty" by default) is heard with one typo.
 - **A conversation** stays open for 3 minutes after the player addressed the game master or got an answer: their
-  chat lines reach it without the name.
+  chat lines reach it without the name. With such a line it sees what others had just said in chat, so when you answer
+  another player it can tell and stays silent.
 - **A player alone on the server** reaches it with any chat line.
 
 Server lines follow the player's game language: Russian for a Russian game, English otherwise. A renamed game master

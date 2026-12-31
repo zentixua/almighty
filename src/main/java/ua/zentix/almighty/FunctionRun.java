@@ -32,7 +32,7 @@ import java.util.concurrent.CompletableFuture;
  * function; what is left goes on as a job by the same share, in the same order, and the call answers when it is done.
  */
 final class FunctionRun extends Job {
-    /** How long the call waits for the rest, then it answers with the job: with the wait for its names, less than the bridge waits. */
+    /** How long the call waits for the rest at most ({@code wait}), then it answers with the job: with the wait for its names, less than the bridge waits. */
     private static final int WAIT_SECONDS = 20;
 
     private static final Logger LOG = LogUtils.getLogger();
@@ -69,6 +69,7 @@ final class FunctionRun extends Job {
 
     /** Runs {@code lines}, those of a function that run a command, for its caller. Server thread. */
     static CompletableFuture<JsonElement> run(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) throws RpcException {
+        int wait = Math.min(WAIT_SECONDS, a.integer("wait", WAIT_SECONDS, 0, Api.MAX_WAIT));
         FunctionRun run = new FunctionRun(gm, begun, a, r, lines);
         // A call made on the server thread (GameTest, gm.sync) could not wait for the next tick: it runs whole. An approved
         // one is begun there by the yes, and whoever asked hears of its end when it comes.
@@ -77,7 +78,7 @@ final class FunctionRun extends Job {
         if (run.over()) return CompletableFuture.completedFuture(run.result());
         // Not refused for the number of its jobs: its first lines ran.
         gm.jobs().submit(run);
-        return gm.await(run, WAIT_SECONDS).thenApply(job -> run.answer != null ? run.answer : job);
+        return gm.await(run, wait).thenApply(job -> run.answer != null ? run.answer : job);
     }
 
     private boolean over() {

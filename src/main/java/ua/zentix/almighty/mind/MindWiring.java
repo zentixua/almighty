@@ -65,7 +65,7 @@ public final class MindWiring {
                 params = params.deepCopy();
                 params.remove("for");
             }
-            return method.equals("script") && params.has("path") ? Api.scriptFile(gm, caller, params) : params;
+            return Api.SCRIPTS.contains(method) && params.has("path") ? Api.scriptFile(gm, caller, method, params) : params;
         });
         gm.dispatch().as((caller, params) -> gm.gate().as(caller, params));
         // A call's own scope (a mind's subagent): resolved in the caller's tree, before anything reads where it acts.

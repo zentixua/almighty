@@ -42,8 +42,8 @@ List the entities near a point or in a box, nearest first, with counts by type o
 |---|---|---|
 | `center` | array | [x, y, z]; goes with radius |
 | `radius` | integer | Blocks around center |
-| `start` | array | [x, y, z]: one corner of a box (instead of center and radius) |
-| `end` | array | [x, y, z]: the opposite corner |
+| `from` | array | [x, y, z]: one corner of a box (instead of center and radius) |
+| `to` | array | [x, y, z]: the opposite corner |
 | `type` | string | Entity type, minecraft:zombie or zombie |
 | `limit` | integer | default `50`; How many entities to list (the counts cover all) |
 | `dimension` | string | Dimension id, minecraft:overworld by default |
@@ -59,6 +59,7 @@ Run Minecraft commands, as typed in chat without the slash, or the lines of a fu
 | `args` | object | Macro values for $(name) in lines |
 | `pos` | array | [x, y, z] the commands run at (world spawn by default; with for, the player's own position and this is ignored) |
 | `override` | boolean | Only for the owner's own work: edit blocks in a box another request holds |
+| `wait` | integer | default `20`; lines: seconds to wait for a long function, 20 at most; then its job comes back and goes on |
 | `dimension` | string | Dimension id, minecraft:overworld by default |
 
 ## say
@@ -67,21 +68,21 @@ Deliver messages: the only way anything you write reaches a person or another mi
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `deliveries` | array | required |
+| `deliveries` | array | required; Empty only to say that the line you have just read was not for you (it came via conversation or alone, and went to somebody else): nobody hears anything |
 
 ## script
 
-Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('\<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (undo {change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {"code": "(1..5).each { gm.command(\\"summon minecraft:firework_rocket ${it \* 2} 80 0\\"); gm.sleep(500) }"}.
+Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('\<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code (or the file at path) is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (undo {change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {"code": "(1..5).each { gm.command(\\"summon minecraft:firework_rocket ${it \* 2} 80 0\\"); gm.sleep(500) }"}.
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `on` | string | Run code once as JavaScript on this player's client instead of Groovy on the server, alone with code: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/\<name> program has (see file); one that goes on is such a program. Not undoable. Example: {"on": "Alex", "code": "return new Date().getHours()"} |
+| `on` | string | Run code once as JavaScript on this player's client instead of Groovy on the server, with code or path and version, args and wait: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/\<name> program has (see file); one that goes on is such a program. Not undoable. Example: {"on": "Alex", "code": "return new Date().getHours()"} |
 | `code` | string | Groovy source; the last expression is the result (with on: JavaScript) |
-| `path` | string | Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version |
+| `path` | string | Run the text of this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version |
 | `version` | string | With path: the file's version you wrote or read (file write and file read answer it), whole; a file changed since is not run (409) |
 | `name` | string | Run the owner-approved config/almighty/scripts/\<name>.groovy instead of code (builder and up; it runs as the owner's code, with gm.sync, and also gets requester) |
 | `args` | object | Values the script reads as args |
-| `wait` | integer | default `30`; Seconds to wait for the result; past it the running job comes back (it goes on); with on: until the code is done, 35 at most |
+| `wait` | integer | default `30`; Seconds to wait for the result; past it the running job comes back (it goes on); with on: 35 at most, and an answer that comes later is lost |
 | `timeout_s` | integer | Stop the script by itself after this many seconds (none by default: it runs until it ends, you cancel it or its scope stops) |
 | `sync_ms` | integer | default `50`; How long each gm.sync block may compute on the server thread before it is interrupted; one that waits, after at most twice that (owner only) |
 
@@ -122,15 +123,15 @@ Read streams from your cursor: the durable log of what happened, each event stam
 
 ## view
 
-Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): read it again later to see exactly what changed (whose blocks are new in a plot); with find, how many of some blocks stand in a large box and where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {"kind": "map", "center": [0, 0], "size": 128}; {"kind": "blocks", "start": [10, 64, 10], "end": [20, 70, 20]}; {"kind": "eye", "who": "Alex"}; {"kind": "history", "start": [10, 60, 10], "end": [20, 75, 20], "since": 86400}.
+Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): read it again later to see exactly what changed (whose blocks are new in a plot); with find, how many of some blocks stand in a large box and where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {"kind": "map", "center": [0, 0], "size": 128}; {"kind": "blocks", "from": [10, 64, 10], "to": [20, 70, 20]}; {"kind": "eye", "who": "Alex"}; {"kind": "history", "from": [10, 60, 10], "to": [20, 75, 20], "since": 86400}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `kind` | string | required; one of `map`, `look`, `blocks`, `eye`, `history` |
 | `center` | array | map: [x, z] the map is centred on |
 | `size` | integer | default `128`; map: width in blocks |
-| `start` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks as text: up to 64 per axis, 32768 in all; a larger box is counted by block) |
-| `end` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] |
+| `from` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks as text: up to 64 per axis, 32768 in all; a larger box is counted by block) |
+| `to` | array | map: corner [x, z]; look, blocks and history: corner [x, y, z] |
 | `below` | integer | map: look under a ceiling from this height (caves, the Nether) |
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
 | `properties` | boolean | default `true`; blocks: include block states (text only, not a count) |
@@ -150,7 +151,7 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `since` | integer | history: from this many seconds back (3600: the last hour, 86400: the last day) |
 | `until` | integer | history: up to this many seconds back (0 by default: now) |
 | `by` | string | history: only this player's doings (a name, offline too), or a cause: @tnt, @creeper, @command |
-| `page` | string | history: the next of the answer before, with the same start, end, dimension and by and no since |
+| `page` | string | history: the next of the answer before, with the same from, to, dimension and by and no since |
 
 ## build
 
@@ -161,20 +162,20 @@ Change blocks in portions between ticks, so the server keeps running, with undo.
 | `ops` | array | In order: {"op": "fill", "from", "to", "block", "mode": "replace\|keep\|hollow\|outline"}, {"op": "set", "pos", "block"}, {"op": "layers", "origin": [x,y,z], "palette": {"#": "stone"}, "layers": [["#.#", ...], {"rows": [...], "times": 5}, ...]} (a symbol not in the palette leaves the block as it is; times: that many alike, one above another), {"op": "save", "from", "to", "template": "a new name"}, {"op": "template", "origin": [x,y,z] (its lowest corner), "template": "its name"} (saved ones, datapacks' and mods') |
 | `picture` | object | Instead of ops, a picture on a wall for every player, with nothing installed: {"file": "media/logo.png", "at": [x,y,z] (its top left as its viewer sees it: the free place before the wall), "facing": "north\|south\|east\|west" (the way it looks), "wide": 3 (blocks, 1 by default; its height follows)}. PNG, JPEG, GIF (first frame) or BMP. It stays across restarts, one undo takes it down, and the answer shows it as it hangs, with maps (their ids, for /give filled_map[map_id=N]) and tag (the frames, for commands) |
 | `undo_change` | integer/string | A change id to revert, except where something changed the block since (conflicts); "latest" (with for) is the requester's own latest change, the one /gm undo would take |
-| `undo_history` | object | {"start": [x,y,z], "end": [x,y,z], "since": seconds back, "until": seconds back (now by default), "by": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is |
+| `undo_history` | object | {"from": [x,y,z], "to": [x,y,z], "since": seconds back, "until": seconds back (now by default), "by": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is |
 | `override` | boolean | Only for the owner's own work: write over a box another request holds |
 | `dimension` | string | Dimension id, minecraft:overworld by default |
 | `wait` | integer | default `30`; Seconds to wait for the job to finish before answering with it |
 
 ## area
 
-Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box start..end [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {"action": "prepare", "start": [2000, -500], "end": [2100, -400], "wait": 30}.
+Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box from..to [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {"action": "prepare", "from": [2000, -500], "to": [2100, -400], "wait": 30}.
 
 | Parameter | Type | Notes |
 |---|---|---|
 | `action` | string | one of `prepare`, `release`, `list`; default `"list"` |
-| `start` | array | prepare: corner [x, z] |
-| `end` | array | prepare: opposite corner [x, z] |
+| `from` | array | prepare: corner [x, z] |
+| `to` | array | prepare: opposite corner [x, z] |
 | `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile |
 | `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready; past them it goes on as a job. 0 (the default) starts no job, so nothing tells you when they are ready |
 | `id` | integer | release: the area's id |

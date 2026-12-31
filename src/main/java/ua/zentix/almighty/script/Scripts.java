@@ -4,21 +4,14 @@ import groovy.lang.Binding;
 import groovy.lang.GroovyClassLoader;
 import groovy.lang.GroovyCodeSource;
 import groovy.lang.Script;
-import groovy.transform.ConditionalInterrupt;
 import com.mojang.logging.LogUtils;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.players.PlayerList;
-import org.codehaus.groovy.ast.ClassHelper;
-import org.codehaus.groovy.ast.Parameter;
-import org.codehaus.groovy.ast.VariableScope;
-import org.codehaus.groovy.ast.expr.ArgumentListExpression;
-import org.codehaus.groovy.ast.expr.ClosureExpression;
-import org.codehaus.groovy.ast.expr.StaticMethodCallExpression;
-import org.codehaus.groovy.ast.stmt.ExpressionStatement;
 import org.codehaus.groovy.control.CompilationFailedException;
 import org.codehaus.groovy.control.CompilerConfiguration;
-import org.codehaus.groovy.control.customizers.ASTTransformationCustomizer;
 import org.codehaus.groovy.control.customizers.ImportCustomizer;
 import org.codehaus.groovy.runtime.InvokerHelper;
 import org.codehaus.groovy.runtime.InvokerInvocationException;
@@ -36,8 +29,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * GM Groovy scripts. Check the deadline at each loop, method and closure entry ({@link ConditionalInterrupt}
- * with {@link #expired}): the deadline applies only while {@link #run} executes on this thread. A script closure
+ * GM Groovy scripts. Check the deadline at each loop, method and closure entry ({@link StopChecks}, which asks
+ * {@link #expired}): the deadline applies only while {@link #run} executes on this thread. A script closure
  * or object handed to the game and called later (ticket comparison, deferred task, listener) sees no deadline:
  * {@code @TimedInterrupt} measures from instance creation and would throw {@link TimeoutException} in such a
  * closure during a world tick, crashing the server. The deadline cannot interrupt Java code called by a script
@@ -56,27 +49,48 @@ public final class Scripts {
     private static final ThreadLocal<Deadline> DEADLINE = new ThreadLocal<>();
 
     /**
-     * A run's limit on its own work: its thread's CPU time ({@link CpuTime}), asked for only once the wall clock passes the
-     * limit: a pause of the whole JVM or a busy machine may have held the run up. A run that waits holds the tick without
+     * A run's limit on its own work. Two things are not it. What the script does for the first time: the JVM loads classes and Groovy
+     * links the calls on the way, which costs up to a hundred times what the same code costs later, in a script's first run and with
+     * each new way through it. So the time between two checks ({@link StopChecks}) counts only once the script has gone from the one to
+     * the other before; a loop, which is what a limit is for, repeats its ways from its second pass on, and code that repeats
+     * nothing ends by itself. And time in which its thread did not compute ({@link CpuTime}, asked for only once the wall clock passes
+     * the limit): a pause of the whole JVM or a busy machine may have held the run up. A run that waits holds the tick without
      * computing too, so from then on it has at most the limit once more by the wall clock.
      */
-    private static final class Deadline {
+    static final class Deadline {
+        /** The ways the script has gone before, from check to check. */
+        private final LongSet ways;
         private final long limit, cpuStart = CpuTime.nanos();
         /** When to ask again, and, once asked, when the run is over whatever it did ({@link System#nanoTime}). */
-        private long next = System.nanoTime(), last;
+        private long next, last;
         private boolean asked;
         /** It computed for all of its limit. */
         private boolean computed;
+        /** The check passed last, when, and the way that led to it. */
+        private int place;
+        private long checked = System.nanoTime(), way;
+        /** The time of the ways gone for the first time. */
+        private long first;
 
-        Deadline(long ms) {
+        Deadline(long ms, LongSet ways) {
+            this.ways = ways;
             limit = ms * 1_000_000L;
-            next += limit;
+            next = checked + limit;
         }
 
-        boolean passed() {
-            long now = System.nanoTime();
+        boolean passed(int at) {
+            long now = System.nanoTime(), came = (long) place << 32 | at;
+            if (came != way && ways.add(came)) {
+                long took = now - checked;
+                first += took;
+                next += took;
+                last += took;
+            }
+            way = came;
+            place = at;
+            checked = now;
             if (now - next < 0) return false;
-            long left = limit - (CpuTime.nanos() - cpuStart);
+            long left = limit - (CpuTime.nanos() - cpuStart - first);
             if (left <= 0) return computed = true;
             if (!asked) {
                 asked = true;
@@ -87,6 +101,12 @@ public final class Scripts {
             return false;
         }
     }
+
+    /** For {@link Deadline#ways}: empty, for a script not run yet. */
+    static LongSet untrodden() {
+        return new LongOpenHashSet();
+    }
+
     /** Common classes available without an {@code import} in the script. */
     private static final String[] IMPORTS = {
             "net.minecraft.core.BlockPos", "net.minecraft.core.Direction", "net.minecraft.core.registries.BuiltInRegistries",
@@ -98,6 +118,9 @@ public final class Scripts {
             "net.minecraft.world.level.block.state.BlockState", "net.minecraft.world.phys.AABB", "net.minecraft.world.phys.Vec3",
     };
 
+    /** What a script needs of Groovy's own modules, beside the game's classes; any code may name them ({@link ScriptGuard}). */
+    private static final String[] TOOLS = {"groovy.json.JsonGenerator", "groovy.json.JsonOutput", "groovy.json.JsonSlurper"};
+
     private Scripts() {}
 
     /** The refusal while the owner has scripts turned off. */
@@ -105,8 +128,8 @@ public final class Scripts {
         return RpcException.unavailable("Scripts are disabled: scripts.enabled = false in " + ua.zentix.almighty.policy.ConfigFiles.SETTINGS_WHERE);
     }
 
-    /** Compiled script: a class in its own loader, a deadline for one run and the guard it passed. */
-    public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard) implements AutoCloseable {
+    /** Compiled script: a class in its own loader, a deadline for one run, the guard it passed and the ways its runs have gone ({@link Deadline}). */
+    public record Compiled(Class<? extends Script> type, GroovyClassLoader loader, String file, long timeoutMs, ScriptGuard guard, LongSet ways) implements AutoCloseable {
         /** Unload script classes (after the final run). */
         @Override
         public void close() {
@@ -235,38 +258,31 @@ public final class Scripts {
         config.setOptimizationOptions(Map.of(CompilerConfiguration.INVOKEDYNAMIC, false));
         ImportCustomizer imports = new ImportCustomizer();
         imports.addImports(IMPORTS);
+        imports.addImports(TOOLS);
         // Accident guard: calls known to crash or freeze the server are refused from the parse.
-        config.addCompilationCustomizers(guard, imports, new ASTTransformationCustomizer(
-                Map.of("value", expiredCondition(), "thrown", TimeoutException.class), ConditionalInterrupt.class));
+        config.addCompilationCustomizers(guard, imports, new StopChecks());
         GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {
             Class<? extends Script> type = loader.parseClass(new GroovyCodeSource(code, file, "/groovy/almighty"));
             // What Groovy reads of the script and its closures before their first call, here and not on the server thread.
             for (Class<?> c : loader.getLoadedClasses()) read(c);
-            return new Compiled(type, loader, file, timeoutMs, guard);
+            return new Compiled(type, loader, file, timeoutMs, guard, untrodden());
         } catch (CompilationFailedException e) {
             closeQuietly(loader);
             throw e;
         }
     }
 
-    /** Check condition in script code: {@code { Scripts.expired() }}. */
-    private static ClosureExpression expiredCondition() {
-        ClosureExpression condition = new ClosureExpression(Parameter.EMPTY_ARRAY, new ExpressionStatement(
-                new StaticMethodCallExpression(ClassHelper.make(Scripts.class), "expired", ArgumentListExpression.EMPTY_ARGUMENTS)));
-        condition.setVariableScope(new VariableScope());
-        return condition;
-    }
-
     /**
      * Whether the call on this thread has expired: its deadline passed, or, on a script's own thread, the script was
-     * stopped ({@link ScriptWorkers#stop}). False outside {@link #run}. Called by script code.
+     * stopped ({@link ScriptWorkers#stop}). False outside {@link #run}. Called by script code at
+     * each check, {@code place} its number ({@link StopChecks}).
      */
-    public static boolean expired() {
+    public static boolean expired(int place) {
         if (Thread.currentThread() instanceof ScriptWorkers.Worker w && w.stopped) return true;
         Deadline deadline = DEADLINE.get();
-        return deadline != null && deadline.passed();
+        return deadline != null && deadline.passed(place);
     }
 
     /** The simple names of the game classes imported for every script ({@link ScriptGuard}: off-thread code may not name them). */
@@ -278,11 +294,11 @@ public final class Scripts {
 
     /**
      * Run {@code work} on this thread with a deadline of {@code ms} for the script code it calls (a {@code gm.sync} block
-     * on the server thread), restoring the outer deadline after. Past it, script code throws {@link TimeoutException}.
+     * on the server thread), restoring the outer deadline after; {@code ways}: kept over the blocks of one script. Past it, script code throws {@link TimeoutException}.
      */
-    static <T> T within(long ms, java.util.function.Supplier<T> work) {
+    static <T> T within(long ms, LongSet ways, java.util.function.Supplier<T> work) {
         Deadline outer = DEADLINE.get();
-        DEADLINE.set(new Deadline(ms));
+        DEADLINE.set(new Deadline(ms, ways));
         try {
             return work.get();
         } finally {
@@ -308,7 +324,7 @@ public final class Scripts {
         vars.forEach(binding::setVariable);
         binding.setVariable("out", new PrintWriter(text, true));
         long start = System.nanoTime();
-        Deadline outer = DEADLINE.get(), deadline = timeoutMs <= 0 ? null : new Deadline(timeoutMs);
+        Deadline outer = DEADLINE.get(), deadline = timeoutMs <= 0 ? null : new Deadline(timeoutMs, script.ways());
         DEADLINE.set(deadline);
         try {
             Object value = create(script, binding).run();

@@ -147,12 +147,17 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
 const HAND_OVER = 'Nobody is heard while you think or write: a line sent then waits until you finish. So hand over work ' +
   'that needs planning or more than a few calls (a build, a script, a game, a search) before you plan it, right after the ' +
   'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
-  'done). A fork is you with this whole conversation, working in the background, so it needs no brief. ' +
+  'done). A fork is you with this whole conversation, working in the background, so it needs no brief; the short answer ' +
+  'was given, so its own first words to the person are news. ' +
   '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours.';
 
-/** What the host tells a mind about its own tools (appended to its instruction). */
+/** What stands under a line that called nobody (`deliveryText`). */
+const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
+  'called nobody, so theirs may be an answer to one of those: then it is not yours.';
+
+/** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${HAND_OVER}`;
+  return `${toolsText(s, work)}\n\n${HAND_OVER}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {

@@ -37,7 +37,7 @@ When a mind's work changes by itself, not in reply to a call, the event's source
 `scope`: `rule.off` (budget, errors in a row, an event flood, an off-thread event), `rule.error` (when a rule begins
 to fail or fails in another way; after each note the next waits longer: a minute, ten, up to a day), `work.held` (held
 for a lost right; `rule.held` itself stays unmarked, so one hold is one note), `rule.resumed`, a `job` that ended with
-no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent), and a guard's first `rule.slow`. One listener on the streams
+no call waiting on it (below), a `bot` the server removed (kicked, its bot minutes spent), a prepared area that gave way (`area.released`), and a guard's first `rule.slow`. One listener on the streams
 (`mind/News`) routes each marked event to the live mind whose tree holds its scope, as a note on `mind/<m>`
 (`text`, the event under `event`) carrying nobody, and so without the fields the event marks `untrusted`: a failing
 rule or job is told by the error's kind and line, never with its text, value or output, and `events` shows those. The text is built from the

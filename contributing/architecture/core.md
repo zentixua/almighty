@@ -48,7 +48,12 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
-- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
+- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors. What is held and not used gives way to what is
+  wanted (`Areas.makeRoom`; 30.12: one helper's area left the others none, #989): work that finds too few chunks left takes them from
+  prepared areas nobody has used for 5 minutes, the longest unused first and only if that is enough, and each one's mind hears
+  of it (`area.released`, `unasked`, [minds](minds.md#the-servers-own-changes-to-a-minds-work)). Use is the game master's own work there: another
+  lease, block writes (`Consistency.claim`), the views; a player or bot standing in it loads the place itself. Leases of running work
+  never give way. A script that reads such a place only in `gm.sync` is not seen.
 
 - `ApiPicture` with `view/MapPicture`: a picture on a wall for clients with nothing installed. The colours are matched on a
   pool thread; the maps are the world's own `MapItemSavedData`, locked, so a restart keeps them and no hand redraws them (maps

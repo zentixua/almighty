@@ -121,7 +121,7 @@ public final class Observe {
 
     /** {@code players}: whether the caller may see where other players are (observe.players), as {@link #crosshair}. */
     public static JsonElement player(MinecraftServer server, Args args, boolean players) throws RpcException {
-        String name = args.string("name");
+        String name = args.string("player");
         ServerPlayer p = ua.zentix.almighty.policy.Logins.byName(server, name);
         if (p == null) throw RpcException.notFound("Not online: " + name);
         return details(server, p, players);

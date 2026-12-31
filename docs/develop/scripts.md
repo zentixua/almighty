@@ -45,7 +45,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 
 | Name | What it does |
 |---|---|
-| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
 | `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
@@ -80,6 +80,15 @@ anywhere else is refused at compile time.
 Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `CompoundTag`, `Component`,
 `ResourceLocation`, `ServerLevel`, `ServerPlayer`, `Entity`, `EntityType`, `LivingEntity`, `ItemStack`, `Items`,
 `Block`, `Blocks`, `BlockState`, `AABB`, `Vec3`.
+
+Groovy's JSON classes are there for every script and rule, imported too: `JsonSlurper` reads a text into maps and lists,
+`JsonOutput` writes them, `JsonGenerator` writes with options:
+
+```groovy
+def state = new JsonSlurper().parseText(gm.call('file', [action: 'read', path: 'games/war/state.json']).text)
+state.round++
+gm.call('file', [action: 'write', path: 'games/war/state.json', text: JsonOutput.toJson(state)])
+```
 
 ### Undo
 
@@ -285,6 +294,9 @@ Code costs far more when it runs for the first time: Groovy links each call and 
 of the script is not timed, and the first two overruns, which another way through the script may cause, only count.
 Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
 waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
+
+The same holds for the limit of a single run and of a `gm.sync` block: time counts only on ways through the script it has
+gone before, so a first run is never cut for the loading of classes, and a loop counts from its second pass.
 
 A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note
 when the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a

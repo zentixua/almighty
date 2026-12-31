@@ -24,8 +24,8 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   its own `GroovyClassLoader` over the mod's loader; call `Compiled.close` after the last run, or classes never unload.
 - Scripts reach Java classes through one `MetaClassCreationHandle` (`ScriptMetaClasses`), global to the Groovy copy.
   Groovy's fast call path takes only its own metaclass classes, so a subclass goes to the classes that need one, never to all.
-- Script deadline: `@ConditionalInterrupt` with `Scripts.expired()`, checked at loop, method and closure entry
-  (except static methods; the transform leaves them alone, as does `@TimedInterrupt`). The deadline is `ThreadLocal`,
+- Script deadline: `StopChecks` asks `Scripts.expired(place)` at loop, method and closure entry; time counts only on a way (check to
+  check) the script has gone before, so linking and class loading never do. The deadline is `ThreadLocal`,
   present only while `Scripts.run` executes on that thread. Nested runs (a rule triggered by a script command) have
   their own deadline, then restore the outer one. `@TimedInterrupt` measures from instance creation and is unsuitable:
   `DistanceManager.purgeStaleTickets` calls a closure given to the game as a ticket comparator (`TicketType.create`)

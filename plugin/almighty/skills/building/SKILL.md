@@ -33,11 +33,12 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
     (`data_left_out`), or their items would be made twice; those still standing are left as they are.
   - `template` lays down datapacks' and mods' structures too, always as they were saved (no rotation).
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
-  `area {action: "prepare", start: [x,z], end: [x,z], wait: 30}`; release it when done.
-- Check your work: `view {kind: "blocks", start, end}` returns the blocks as text in the same layer format as
+  `area {action: "prepare", from: [x,z], to: [x,z], wait: 30}`; release it when done. One nobody has looked at or
+  worked in for 5 minutes may give its chunks to other work that finds too few left: a note tells you, prepare it again.
+- Check your work: `view {kind: "blocks", from, to}` returns the blocks as text in the same layer format as
   `build`, `times` included (fed back into `build`, `.` and `?` are not in the palette and leave blocks as they are: map
-  air to `air` in the palette to clear); `view {kind: "look", start, end, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
-- What stands in a large place, and where: `view {kind: "blocks", start, end, find: ["fire", "#minecraft:logs",
+  air to `air` in the palette to clear); `view {kind: "look", from, to, direction: "north"}` and `view {kind: "map", center, size}` return pictures.
+- What stands in a large place, and where: `view {kind: "blocks", from, to, find: ["fire", "#minecraft:logs",
   "oak_door[open=true]"]}` counts those blocks in up to 1,024 blocks each way and lists the first 64 places of each, in
   one call and without a script. A box too large for text, without `find`, is counted by block.
 - A whole structure goes in one `build`, within the limits the owner set (a refusal names the one it met): the server

@@ -44,6 +44,25 @@ class DispatchTest {
         assertEquals(0, runs.get(), "a refused call never runs");
     }
 
+    /** A parameter a method does not take, or one it lacks, is refused by one wording that says what came and what goes, before any other check. */
+    @Test
+    void aRefusedParameterIsNamedWithWhatWasGivenAndWhatIsTaken() throws Exception {
+        List<String> asked = new java.util.ArrayList<>();
+        Dispatch d = new Dispatch(Map.of("blocks", a -> CompletableFuture.completedFuture(new JsonPrimitive(a.ints("from", 1).length)),
+                "other", a -> CompletableFuture.completedFuture(new JsonPrimitive(1))), List.of((c, m, p) -> asked.add(m)), (m, p) -> true);
+        d.takes(m -> m.equals("blocks") ? List.of("from", "to") : null);
+        RpcException e = assertThrows(RpcException.class, () -> d.invoke(gm, "blocks", json("{\"start\":[1],\"to\":[2],\"for\":\"Ann\"}")));
+        assertEquals("400 blocks: does not take start; it takes from, to", e.status() + " " + e.getMessage());
+        assertTrue(asked.isEmpty(), "nobody is asked about a call that cannot run");
+        e = assertThrows(RpcException.class, () -> d.invoke(gm, "blocks", json("{\"to\":[2],\"scope\":\"s\"}")));
+        assertEquals("400 blocks: missing parameter from; given: to; it takes from, to", e.status() + " " + e.getMessage());
+        // What every call may carry, the server's own notes and a null are no parameters of the method.
+        assertEquals(1, d.invoke(gm, "blocks", json("{\"from\":[1],\"for\":\"Ann\",\"summary\":\"s\",\"_note\":1,\"x\":null}")).get().getAsInt());
+        assertEquals(1, d.invoke(gm, "other", json("{\"anything\":1}")).get().getAsInt(), "not declared: not checked");
+        e = assertThrows(RpcException.class, () -> new Args(json("{\"b\":1}")).string("a"));
+        assertEquals("missing parameter a; given: b", e.getMessage(), "an object inside a call");
+    }
+
     /**
      * Listeners (the audit, receipts) never
      * see a file write's text, only its length; the method itself gets it whole.

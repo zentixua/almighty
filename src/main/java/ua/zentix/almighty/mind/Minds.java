@@ -676,8 +676,11 @@ public final class Minds {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
     }
 
-    /** Where a person stands and what they look at ({@code PersonLines#place}): on their line's event and the host's item. */
-    static final String[] PLACE = {"dimension", "x", "y", "z", "looking_at"};
+    /**
+     * What was around a person as they spoke: where they stood and what they looked at ({@code PersonLines#place}), what others had just
+     * said ({@code PersonLines#chat}). On their line's event and the host's item.
+     */
+    static final String[] AROUND = {"dimension", "x", "y", "z", "looking_at", "chat"};
 
     /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where,
@@ -693,7 +696,7 @@ public final class Minds {
             if (via != null) e.addProperty("via", via);
             e.addProperty("text", text);
             e.addProperty("line", lineSeq);
-            if (where != null) for (String k : PLACE) if (where.has(k)) e.add(k, where.get(k));
+            if (where != null) for (String k : AROUND) if (where.has(k)) e.add(k, where.get(k));
             if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             // #618: the box and the web serve everyone the mind serves; the mind treats a speaker who lacks one like for.
             // With each, who can give it to that person, so a refusal says who can allow it (principle 4).
@@ -712,6 +715,7 @@ public final class Minds {
             }
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
+            if (e.has("chat")) untrusted.add("chat");
             e.add("untrusted", untrusted);
             long seq = streams.append("mind/" + mind, Streams.Source.player(name), e);
             String id = "d" + seq;
@@ -827,6 +831,28 @@ public final class Minds {
             if (m == null) return;
             for (Mind.Delivery d : m.inbox.values())
                 if (d.line() && d.item > 0 && people.contains(d.person)) d.spokenTo = true;
+        }
+    }
+
+    /**
+     * The mind says a line of {@code person} it has read was not for it (a {@code say} of no deliveries): its turn may end without a word to
+     * them, and what it writes for itself reaches nobody. Only a line that came without calling the game master
+     * ({@link PersonLines#uncalled}); one that called is owed an answer. How many lines it passed over.
+     */
+    public int passOver(String mind, UUID person) throws RpcException {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            List<Mind.Delivery> theirs = new ArrayList<>();
+            if (m != null) for (Mind.Delivery d : m.inbox.values()) if (d.line() && d.item > 0 && !d.spokenTo && (person == null || person.equals(d.person))) theirs.add(d);
+            if (theirs.isEmpty()) throw RpcException.badRequest("deliveries: at least one (none only says that a line you have just read was not for you)");
+            for (Mind.Delivery d : theirs) {
+                JsonObject e = streams.get(d.seq);
+                if (e == null || !PersonLines.uncalled(ua.zentix.almighty.platform.JsonFields.string(e, "via"))) {
+                    throw RpcException.badRequest("deliveries: at least one: " + d.personName + " called you, so they are owed an answer");
+                }
+            }
+            for (Mind.Delivery d : theirs) d.spokenTo = true;
+            return theirs.size();
         }
     }
 

@@ -47,6 +47,12 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
+        if (a.caller().mind() != null && a.array("deliveries").isEmpty()) {
+            JsonObject out = new JsonObject();
+            out.add("deliveries", new JsonArray());
+            out.addProperty("passed_over", gm.minds().passOver(a.caller().mind(), a.caller().requester()));
+            return CompletableFuture.completedFuture(out);
+        }
         List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
         Streams.Source source = Streams.Source.of(a.caller());
         return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));

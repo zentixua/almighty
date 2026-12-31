@@ -84,6 +84,26 @@ class ReferenceCoverageTest {
         return out;
     }
 
+    /** Every method with a row on docs/develop/methods.md, and in it each parameter it takes ({@code dimension} stands above the tables). */
+    @Test
+    void everyParameterOfAMethodIsDocumented() throws IOException {
+        Map<String, List<String>> told = new LinkedHashMap<>();
+        for (Row r : rows(root().resolve("docs/develop/methods.md"))) {
+            List<String> words = new ArrayList<>();
+            for (String c : code(r.second())) words.addAll(List.of(c.split("[^a-z0-9_]+")));
+            for (String m : code(r.first())) told.put(m, words);
+        }
+        List<String> errors = new ArrayList<>();
+        for (String m : ua.zentix.almighty.policy.Methods.names()) {
+            if (m.startsWith("host.")) continue;
+            if (!told.containsKey(m)) errors.add("no row for " + m);
+            else for (String p : ua.zentix.almighty.policy.Methods.takes(m)) {
+                if (!p.equals("dimension") && !told.get(m).contains(p) && !(m.equals("mind.set") && told.get("mind.open").contains(p))) errors.add(m + ": " + p);
+            }
+        }
+        assertEquals(List.of(), errors);
+    }
+
     /** Whether a default as the page writes it is the setting's own. */
     private static boolean sameDefault(Setting<?> s, String written) {
         Object v = s.fallback();

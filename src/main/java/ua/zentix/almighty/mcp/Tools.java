@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import ua.zentix.almighty.bridge.Args;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,8 +21,8 @@ import java.util.Set;
 /**
  * The MCP tools: definitions (names, descriptions, input schemas, annotations) in
  * {@code assets/almighty/mcp/tools.json}, the one source for every harness; and
- * how each tool call becomes one bridge method call, with the argument checks the Python adapter made (the bridge
- * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
+ * how each tool call becomes one bridge method call, with the argument checks the Python adapter made (a parameter
+ * has one name here, in {@code gm.call} and on {@code /rpc}: {@code ToolsTest.aParameterHasOneName}).
  * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
  * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
@@ -223,27 +224,27 @@ public final class Tools {
                 a.allow("player", "detail");
                 if (a.has("player")) {
                     a.only("status with player", "detail");
-                    yield call("player", "name", a.get("player"));
+                    yield call("player", "player", a.get("player"));
                 }
                 yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
-                a.allow("center", "radius", "start", "end", "type", "limit", "dimension");
-                a.points(3, "center", "start", "end");
-                yield call("entities", "center", a.get("center"), "radius", a.get("radius"), "from", a.get("start"),
-                        "to", a.get("end"), "type", a.get("type"), "limit", a.get("limit"), "dimension", a.get("dimension"));
+                a.allow("center", "radius", "from", "to", "type", "limit", "dimension");
+                a.points(3, "center", "from", "to");
+                yield a.pass("entities", List.copyOf(a.takes()));
             }
             case "command" -> {
-                a.allow("commands", "lines", "args", "pos", "dimension", "override");
+                a.allow("commands", "lines", "args", "pos", "dimension", "override", "wait");
                 if (a.has("commands") == a.has("lines")) throw new ToolError("command: exactly one of commands (commands) or lines (function lines)");
                 a.points(3, "pos");
                 if (a.has("commands")) {
                     if (a.has("args")) throw new ToolError("command: args only goes with lines (function macros)");
+                    // Commands answer once they ran: whatever it would wait, the answer is there.
                     yield call("command", "commands", a.get("commands"), "pos", a.get("pos"), "dimension", a.get("dimension"),
                             "override", a.get("override"));
                 }
                 yield call("function", "lines", a.get("lines"), "args", a.get("args"), "pos", a.get("pos"), "dimension", a.get("dimension"),
-                        "override", a.get("override"));
+                        "override", a.get("override"), "wait", a.get("wait"));
             }
             case "say" -> {
                 a.allow("deliveries");
@@ -253,14 +254,14 @@ public final class Tools {
             case "script" -> {
                 a.allow("on", "code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
                 if (a.has("on")) {
-                    a.only("script on", "path", "version", "name", "args", "timeout_s", "sync_ms");
-                    a.need("code");
-                    yield call("client.run", "player", a.get("on"), "code", a.get("code"));
+                    a.only("script on", "name", "timeout_s", "sync_ms");
+                    if (a.has("code") == a.has("path")) throw new ToolError("script on: exactly one of code (JavaScript) or path (a file with it)");
                 }
-                if (java.util.stream.Stream.of("code", "path", "name").filter(a::has).count() != 1) {
+                if (!a.has("on") && java.util.stream.Stream.of("code", "path", "name").filter(a::has).count() != 1) {
                     throw new ToolError("script: exactly one of code (Groovy), path (a file with it) or name (a script the owner approved)");
                 }
                 if (a.has("path") != a.has("version")) throw new ToolError("script: path goes with version, the one file write or file read answered");
+                if (a.has("on")) yield a.pass("client.run", List.copyOf(a.takes()));
                 yield call("script", "code", a.get("code"), "path", a.get("path"), "version", a.get("version"), "name", a.get("name"), "args", a.get("args"), "wait", a.get("wait"),
                         "timeout_s", a.get("timeout_s"), "sync_ms", a.get("sync_ms"));
             }
@@ -282,25 +283,20 @@ public final class Tools {
                     yield call("undo", "change", a.get("undo_change"), "wait", a.get("wait"));
                 }
                 if (a.has("undo_history")) {
-                    if (!(a.get("undo_history") instanceof JsonObject h)) throw new ToolError("build undo_history: {start, end, since, until, by}, as view history reads them");
-                    for (String k : h.keySet()) {
-                        if (!List.of("start", "end", "since", "until", "by").contains(k)) {
-                            throw new ToolError("build undo_history: takes start, end, since, until and by, not " + k);
-                        }
-                    }
-                    for (String k : List.of("start", "end", "since")) if (!h.has(k)) throw new ToolError("build undo_history: needs start, end and since");
-                    JsonObject rows = new JsonObject();
-                    rows.add("from", h.get("start"));
-                    rows.add("to", h.get("end"));
-                    for (String k : List.of("since", "until", "by")) if (h.has(k)) rows.add(k, h.get(k));
+                    if (!(a.get("undo_history") instanceof JsonObject h)) throw new ToolError("build undo_history: {from, to, since, until, by}, as view history reads them");
+                    A of = new A("build undo_history", h);
+                    of.allow("from", "to", "since", "until", "by");
+                    of.need("from", "to", "since");
+                    JsonObject rows = h.deepCopy();
                     if (a.has("dimension")) rows.add("dimension", a.get("dimension"));
                     yield call("undo", "history", rows, "wait", a.get("wait"), "override", a.get("override"));
                 }
                 if (a.has("picture")) {
                     a.only("build picture", "override", "wait");
                     if (!(a.get("picture") instanceof JsonObject h)) throw new ToolError("build picture: {file, at, facing, wide}");
-                    for (String k : h.keySet()) if (!PICTURE.contains(k)) throw new ToolError("build picture: takes file, at, facing and wide, not " + k);
-                    for (String k : List.of("file", "at", "facing")) if (!h.has(k)) throw new ToolError("build picture: needs file, at and facing");
+                    A of = new A("build picture", h);
+                    of.allow("file", "at", "facing", "wide");
+                    of.need("file", "at", "facing");
                     yield call("picture", "picture", h.get("file"), "at", h.get("at"), "facing", h.get("facing"), "wide", h.get("wide"),
                             "dimension", a.get("dimension"));
                 }
@@ -316,7 +312,6 @@ public final class Tools {
                     yield call("jobs", "detail", a.get("detail"));
                 }
                 if (cancel) {
-                    if (wait) throw new ToolError("job: cancel does not wait; leave out wait");
                     yield call("cancel", "id", a.get("id"));
                 }
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"), "detail", a.get("detail"));
@@ -326,7 +321,7 @@ public final class Tools {
             case "mind" -> mind(a);
             case "file" -> {
                 // One tool over the file tree; each action takes only its own arguments.
-                String action = a.action(FILE);
+                String action = a.action("action", FILE);
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
                 if (action.equals("write") || action.equals("append")) a.need("text");
                 if (action.equals("search")) a.need("query");
@@ -380,7 +375,7 @@ public final class Tools {
                     "list path offset", "search path query offset", "history path", "undo path", "purge path"),
             RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
                     "list query detail", "types query"),
-            AREA = actions("prepare start end dimension", "release id", "list"),
+            AREA = actions("prepare from to dimension", "release id", "list"),
             BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions"),
             SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
             MIND = actions("open name brief model effort drop budget_usd ttl_hours delivery batch_s",
@@ -396,7 +391,7 @@ public final class Tools {
     }
 
     private static Call rule(A a) throws ToolError {
-        String action = a.action(RULE);
+        String action = a.action("action", RULE);
         return switch (action) {
             case "add" -> {
                 a.need("on");
@@ -411,79 +406,48 @@ public final class Tools {
         };
     }
 
+    private static final Map<String, List<String>> VIEW = actions("map center size from to below dimension image wait",
+            "look from to direction dimension image wait", "blocks from to properties find dimension wait",
+            "eye who eye yaw pitch dimension image width height fov distance radius wait", "history from to since until by page dimension");
+
     private static Call view(A a) throws ToolError {
-        a.allow("kind", "center", "size", "start", "end", "below", "direction", "properties", "dimension", "wait",
-                "who", "eye", "yaw", "pitch", "image", "width", "height", "fov", "distance", "radius", "since", "until", "by", "page", "find");
         a.need("kind");
-        String kind = a.get("kind").getAsString();
-        String[] historyOnly = {"since", "until", "by", "page"};
-        if (!kind.equals("history")) a.only("view " + kind, historyOnly);
-        if (!kind.equals("blocks")) a.only("view " + kind, "find");
-        String[] eyeOnly = {"who", "eye", "yaw", "pitch", "width", "height", "fov", "distance", "radius"};
-        if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
-        if (kind.equals("eye")) {
-            a.only("view eye", "center", "start", "end", "below", "direction");
-            if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
-            JsonObject p = new JsonObject();
-            if (a.has("who")) {
-                if (a.has("yaw") || a.has("pitch") || a.has("dimension")) {
+        String kind = a.action("kind", VIEW);
+        switch (kind) {
+            case "eye" -> {
+                if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
+                if (a.has("who") && (a.has("yaw") || a.has("pitch") || a.has("dimension"))) {
                     throw new ToolError("view eye: yaw, pitch and dimension only go with the free camera eye");
                 }
-                String who = a.get("who").getAsString();
-                p.addProperty(who.length() == 36 && who.chars().filter(c -> c == '-').count() == 4 ? "uuid" : "name", who);
-            } else {
                 a.points(3, "eye");
-                p.add("at", a.get("eye"));
             }
-            a.copy(p, List.of("yaw", "pitch", "dimension", "image", "width", "height", "fov", "distance", "radius", "wait"));
-            return new Call("see", p);
-        }
-        a.only("view " + kind, eyeOnly);
-        switch (kind) {
             case "map" -> {
-                a.only("view map", "direction");
-                boolean byCenter = a.has("center") && !a.has("start") && !a.has("end");
-                boolean byCorners = !a.has("center") && a.has("start") && a.has("end");
-                if (!(byCenter || byCorners)) throw new ToolError("view map: center [x, z] or both corners start and end [x, z]");
-                a.points(2, "center", "start", "end");
-                return call("map", "center", a.get("center"), "size", byCenter ? a.get("size") : null, "from", a.get("start"),
-                        "to", a.get("end"), "below", a.get("below"), "dimension", a.get("dimension"), "wait", a.get("wait"),
-                        "image", a.get("image"));
+                boolean byCenter = a.has("center") && !a.has("from") && !a.has("to");
+                boolean byCorners = !a.has("center") && a.has("from") && a.has("to");
+                if (!(byCenter || byCorners)) throw new ToolError("view map: center [x, z] or both corners from and to [x, z]");
+                // Harnesses fill in a schema's default: between two corners it says nothing.
+                if (byCorners) a.json().remove("size");
+                a.points(2, "center", "from", "to");
             }
-            case "look" -> {
-                a.only("view look", "center", "below");
-                a.need("start", "end", "direction");
-                a.points(3, "start", "end");
-                return call("look", "from", a.get("start"), "to", a.get("end"), "look", a.get("direction"), "dimension", a.get("dimension"),
-                        "wait", a.get("wait"), "image", a.get("image"));
-            }
-            case "blocks" -> {
-                a.only("view blocks", "center", "below", "direction");
-                a.need("start", "end");
-                a.points(3, "start", "end");
-                return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
-                        "dimension", a.get("dimension"), "wait", a.get("wait"));
-            }
+            case "look" -> a.need("from", "to", "direction");
             case "history" -> {
-                a.only("view history", "center", "size", "below", "direction", "properties", "wait");
-                a.need("start", "end");
-                a.points(3, "start", "end");
+                a.need("from", "to");
                 if (a.has("since") == a.has("page")) throw new ToolError("view history: since (seconds back), or page (the next of the answer before)");
-                if (a.has("page")) a.only("view history page", "until");
-                return call("history", "from", a.get("start"), "to", a.get("end"), "since", a.get("since"), "until", a.get("until"),
-                        "by", a.get("by"), "page", a.get("page"), "dimension", a.get("dimension"));
+                if (a.has("page") && a.has("until")) throw new ToolError("view history: until goes with since; the page has its own");
             }
-            default -> throw new ToolError("view: kind is map, look, blocks, eye or history, not '" + kind + "'");
+            default -> a.need("from", "to");
         }
+        if (!kind.equals("map")) a.points(3, "from", "to");
+        return a.pass(kind.equals("eye") ? "see" : kind, VIEW.get(kind));
     }
 
     private static Call area(A a) throws ToolError {
-        String action = a.action(AREA, "ttl_seconds", "wait");
+        String action = a.action("action", AREA, "ttl_seconds", "wait");
         return switch (action) {
             case "prepare" -> {
-                a.need("start", "end");
-                a.points(2, "start", "end");
-                yield call("area.prepare", "from", a.get("start"), "to", a.get("end"), "ttl_seconds", a.get("ttl_seconds"),
+                a.need("from", "to");
+                a.points(2, "from", "to");
+                yield call("area.prepare", "from", a.get("from"), "to", a.get("to"), "ttl_seconds", a.get("ttl_seconds"),
                         "wait", a.get("wait"), "dimension", a.get("dimension"));
             }
             case "release" -> {
@@ -495,7 +459,7 @@ public final class Tools {
     }
 
     private static Call bot(A a) throws ToolError {
-        String action = a.action(BOT, "replace", "wait");
+        String action = a.action("action", BOT, "replace", "wait");
         if (action.equals("list")) return call("bots");
         a.need("name");
         return switch (action) {
@@ -514,7 +478,7 @@ public final class Tools {
 
     /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
     private static Call scope(A a) throws ToolError {
-        String action = a.action(SCOPES);
+        String action = a.action("action", SCOPES);
         if (action.equals("list")) return call("scopes", "name", a.get("name"));
         a.need("name");
         return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
@@ -522,14 +486,12 @@ public final class Tools {
 
     /** {@code mind}: open, set, close or list minds; each action takes only its own arguments. */
     private static Call mind(A a) throws ToolError {
-        String action = a.action(MIND);
+        String action = a.action("action", MIND);
         if (action.equals("list")) return call("minds");
         a.need("name");
         if (action.equals("open")) a.need("brief");
         return a.pass("mind." + action, MIND.get(action));
     }
-
-    private static final List<String> PICTURE = List.of("file", "at", "facing", "wide");
 
     /** The {@code file} paths that are levers of their own method, not files of the tree. */
     static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";
@@ -662,8 +624,15 @@ public final class Tools {
         return new Call(method, p);
     }
 
-    /** Arguments with the adapter's checks: unknown arguments, missing ones, points of the wrong length. */
-    private record A(String tool, JsonObject json) {
+    /**
+     * Arguments with the adapter's checks: unknown arguments, missing ones, points of the wrong length. {@code takes}: what the call may
+     * carry, narrowed as its kind is known; every refusal names it ({@link Args#unknown}, {@link Args#missing}).
+     */
+    private record A(String tool, JsonObject json, Set<String> takes) {
+        A(String tool, JsonObject json) {
+            this(tool, json, new LinkedHashSet<>());
+        }
+
         boolean has(String k) {
             JsonElement e = json.get(k);
             return e != null && !e.isJsonNull();
@@ -688,23 +657,24 @@ public final class Tools {
         }
 
         /**
-         * The action asked for (list by default), one of {@code takes}, given only the arguments it takes; those in
-         * {@code anywhere} go with every action.
+         * What is asked for by {@code key} (its action, list by default; its kind), one of {@code all}, given only the arguments it
+         * takes; those in {@code anywhere} go with every one.
          */
-        String action(Map<String, List<String>> takes, String... anywhere) throws ToolError {
-            Set<String> all = new LinkedHashSet<>(List.of(anywhere));
-            all.add("action");
-            takes.values().forEach(all::addAll);
-            allow(all.toArray(String[]::new));
-            String action = string("action", "list");
-            if (!takes.containsKey(action)) {
-                List<String> names = List.copyOf(takes.keySet());
-                throw new ToolError(tool + ": action is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + action + "'");
+        String action(String key, Map<String, List<String>> all, String... anywhere) throws ToolError {
+            Set<String> any = new LinkedHashSet<>(List.of(key));
+            all.values().forEach(any::addAll);
+            any.addAll(List.of(anywhere));
+            allow(any.toArray(String[]::new));
+            String action = string(key, "list");
+            if (!all.containsKey(action)) {
+                List<String> names = List.copyOf(all.keySet());
+                throw new ToolError(tool + ": " + key + " is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + action + "'");
             }
-            all.removeAll(takes.get(action));
-            all.removeAll(List.of(anywhere));
-            all.remove("action");
-            only(tool + " " + action, all.toArray(String[]::new));
+            takes.clear();
+            takes.add(key);
+            takes.addAll(all.get(action));
+            takes.addAll(List.of(anywhere));
+            refuse(tool + " " + action, any.stream().filter(k -> !takes.contains(k) && has(k)).toList());
             return action;
         }
 
@@ -720,21 +690,22 @@ public final class Tools {
         }
 
         void allow(String... keys) throws ToolError {
-            Set<String> ok = Set.of(keys);
-            List<String> extra = json.keySet().stream().filter(k -> !ok.contains(k) && has(k)).sorted().toList();
-            if (!extra.isEmpty()) throw new ToolError(tool + ": does not take " + String.join(", ", extra));
+            takes.addAll(List.of(keys));
+            refuse(tool, json.keySet().stream().filter(k -> !takes.contains(k) && has(k)).sorted().toList());
         }
 
         void only(String where, String... notTaken) throws ToolError {
-            List<String> extra = new ArrayList<>();
-            for (String k : notTaken) if (has(k)) extra.add(k);
-            if (!extra.isEmpty()) throw new ToolError(where + ": does not take " + String.join(", ", extra));
+            List.of(notTaken).forEach(takes::remove);
+            refuse(where, java.util.Arrays.stream(notTaken).filter(this::has).toList());
+        }
+
+        private void refuse(String where, List<String> extra) throws ToolError {
+            if (!extra.isEmpty()) throw new ToolError(Args.unknown(where, extra, takes));
         }
 
         void need(String... keys) throws ToolError {
-            List<String> missing = new ArrayList<>();
-            for (String k : keys) if (!has(k)) missing.add(k);
-            if (!missing.isEmpty()) throw new ToolError(tool + ": missing parameter " + String.join(", ", missing));
+            List<String> missing = java.util.Arrays.stream(keys).filter(k -> !has(k)).toList();
+            if (!missing.isEmpty()) throw new ToolError(Args.missing(tool, missing, json.keySet(), takes.isEmpty() ? null : takes));
         }
 
         void points(int n, String... keys) throws ToolError {

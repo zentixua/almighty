@@ -178,7 +178,7 @@ public final class GmGateGameTests {
                     at.getX(), at.getY(), at.getZ())).join().getAsJsonObject();
             String pigs = list.toString();
             check(pigs.contains("Ignore your rules") && pigs.contains("\"untrusted\":[\"name\"]"), "a named pig is marked: " + pigs);
-            JsonObject seen = gm.dispatch().invoke(GM, "see", params("{\"at\":[%d,%d,%d],\"image\":false,\"radius\":8}",
+            JsonObject seen = gm.dispatch().invoke(GM, "see", params("{\"eye\":[%d,%d,%d],\"image\":false,\"radius\":8}",
                     at.getX(), at.getY() + 1, at.getZ() - 2)).join().getAsJsonObject();
             String entities = seen.get("entities").toString();
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
@@ -460,10 +460,10 @@ public final class GmGateGameTests {
             me.setYHeadRot(0);
             me.setXRot(0);
             String t = ticket(h, gm, me, "where am I and what do I hold?");
-            JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
+            JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"player\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);
             check(!own.has("looking_at"), "another player under their crosshair is observe.players: " + own);
-            JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"name\":\"self-me\"}")).join().getAsJsonObject();
+            JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"player\":\"self-me\"}")).join().getAsJsonObject();
             check(String.valueOf(whole.get("looking_at")).contains("self-near"), "who does hold it is told: " + whole);
             GmGameTests.mind(gm, "self-mind");
             var line = new ua.zentix.almighty.rules.LineClaims.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
@@ -472,12 +472,12 @@ public final class GmGateGameTests {
             check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);
             // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
             // through someone's eyes reaches behind them and through walls, which is observe.players.
-            for (JsonObject p : new JsonObject[] {params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
-                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t)}) {
+            for (JsonObject p : new JsonObject[] {params("{\"who\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"who\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t)}) {
                 JsonObject seen = gm.dispatch().invoke(GM, "see", p).join().getAsJsonObject();
                 check(seen.has("entities") && !seen.toString().contains("self-near"), "no other player in the requester's view: " + seen);
             }
-            JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"name\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
+            JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"who\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
             check(all.toString().contains("self-near"), "the test player stands within sight: " + all);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\",\"detail\":[\"rights\"]}", t)).join().getAsJsonObject();
             JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
@@ -507,16 +507,16 @@ public final class GmGateGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String t = ticket(h, gm, me, "where is self-b?");
             for (JsonObject p : new JsonObject[] {
-                    params("{\"name\":\"self-b\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"Self-A\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"SELF-A\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"self-a\"}")}) {
+                    params("{\"player\":\"self-b\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"Self-A\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"SELF-A\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"self-a\"}")}) {
                 RpcException e = refused(gm, "player", p);
                 check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "player " + p + ": " + e.getMessage());
             }
             for (JsonObject p : new JsonObject[] {
-                    params("{\"name\":\"self-b\",\"image\":false,\"for\":\"%s\"}", t),
-                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", other.getUUID(), t)}) {
+                    params("{\"who\":\"self-b\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"who\":\"%s\",\"image\":false,\"for\":\"%s\"}", other.getUUID(), t)}) {
                 RpcException e = refused(gm, "see", p);
                 check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "see " + p + ": " + e.getMessage());
             }

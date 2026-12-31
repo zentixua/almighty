@@ -53,17 +53,17 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 
 ## Methods
 
-`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
-`command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
-`map {center+size | from/to [x,z], below?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
+`status`, `players`, `player {player}`, `entities {center+radius | from/to, type, limit}`,
+`command {commands, pos?, dimension?}`, `function {lines, args?, pos?, wait? ≤20}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
+`map {center+size | from/to [x,z], below?, image?}`, `look {from, to, direction, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
 `area.release {id}`, `areas`, `events {streams?, after? (without it the latest), wait? ≤50, limit? ≤1000}`,
-`script {code | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
+`client.run {on, code | path+version, args?, wait? ≤35}`, `script {code | path+version | name, args?, wait? ≤50, timeout_s?, sync_ms? ≤1000}` → its job, ended `{ok, value | error+line, output, ms, calls, change}` or running `{id, state, calls, output}`,
 `rule.add {on, script? | when?+then?, files?, name?, every?, limit?, priority?, budget_ms?, persist? (true | "server" | false), ttl_hours?, claim?, missed?}` → the rule and `kept` (`file` is set only by `RuleFiles`; a call's is dropped), `rule.remove {id | name}`,
 `rules {query?, detail?}`, `event.types {query, limit?}`, `bots`, `bot {name, after?}`,
 `bot.spawn {name, pos?, dimension?, yaw?, pitch?, gamemode?, skin? (account name | {value, signature}), marker?, auto_respawn?}`,
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
-`see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
+`see {who | eye+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
@@ -93,7 +93,15 @@ JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` 
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
 effects only (a read passes a given `for` through). Before adding something, consider a script or rule;
-add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.
+add a separate tool only if it really prevents errors.
+
+**One name for one thing.** A parameter is called the same in a tool, in `gm.call` and on `/rpc` (`from`/`to` were `start`/`end` in
+the tools, for the Python adapter's sake, whose keyword `from` is; a script written with the other name failed, games of 29 and
+30.12), so a tool's arguments pass through under their own names (`ToolsTest.aParameterHasOneName`; the exceptions are
+the two that name an act of another method: `build {undo_change, undo_history, picture}`). What a method takes stands in its row
+of `policy/Methods`; `Dispatch` refuses anything else before the gate asks anybody, and every refusal for a missing or
+unknown parameter, a tool's, a method's or an operation's inside a call, has its words from `Args.missing` and `Args.unknown`: what
+was given and what is taken. `docs/develop/methods.md` is held to the rows by `ReferenceCoverageTest`.
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by

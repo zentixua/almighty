@@ -54,8 +54,7 @@ public final class GmUndoKindGameTests {
     private static final Caller GM = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
 
     /** The test classes whose methods may carry {@link UndoCase}. */
-    private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class,
-            GmPlayerUndoGameTests.class);
+    private static final List<Class<?>> CLASSES = List.of(GmUndoKindGameTests.class, GmUndoGameTests.class, GmJournalGameTests.class);
 
     /** A GM command call, run at once on the server thread: its result and its change id. */
     private static JsonArray command(GmServer gm, String... commands) throws Exception {
@@ -126,8 +125,8 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * What does not come back whole is never called journal: a player moved or put in another mode (partial), a harmful
-     * effect on a player, a slot of theirs the journal does not keep, a border setting other than its center and size.
+     * What the journal does not record is never called journal: a player moved (only items are recorded of players), an
+     * effect on a player, a border setting other than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
     public static void whatTheJournalCannotRestoreIsNotJournal(GameTestHelper h) {
@@ -139,22 +138,19 @@ public final class GmUndoKindGameTests {
             BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
-            expected.put("tp e38not ~ ~ ~", "partial");
+            expected.put("tp e38not ~ ~ ~", "none");
             // A mob moved is not put back: the journal records no entity's before.
             expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
-            expected.put("item replace entity e38not player.cursor with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
             /*expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "partial");
             *///?} else {
             expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "journal");
+            expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "journal");
             //?}
             expected.put("effect give e38not minecraft:slowness 10", "none");
-            expected.put("gamemode creative e38not", "partial");
-            expected.put("effect clear e38not", "none");
-            expected.put("xp add e38not 7 levels", "journal");
-            expected.put("effect give e38not minecraft:speed 10", "journal");
-            expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "none");
+            expected.put("gamemode creative e38not", "none");
+            expected.put("xp add e38not 7 levels", "none");
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
             expected.put("worldborder damage amount 5", "none");
@@ -183,7 +179,7 @@ public final class GmUndoKindGameTests {
      * journal records no entity's before), its commands read {@code undoable: none}, and below the owner that still does
      * not ask the owner (the world's mobs are the GM's to play with; only others' things and the world are). Another
      * player's pet or a named mob is not put back either and, being someone's, asks the owner; so does another player
-     * moved (they come back only while they are still there). The change records nothing of the mob, so there is nothing for an undo to put back.
+     * moved (only their items are recorded). The change records nothing of the mob, so there is nothing for an undo to put back.
      */
     @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 100)
     public static void movedAndRewrittenMobsStayAsTheyAre(GameTestHelper h) throws Exception {
@@ -199,7 +195,7 @@ public final class GmUndoKindGameTests {
                         + ", owner asked " + e.unrestorable());
             }
             // Someone's entity (another player's tamed wolf, a named mob) is not put back either, and it is theirs: below
-            // the owner that asks the owner. So does another player moved: that comes back only in part.
+            // the owner that asks the owner. So does another player moved: only a player's items are recorded.
             ServerPlayer bob = player(h, "g53bob", UUID.randomUUID());
             var server = h.getLevel().getServer();
             BlockPos wolfAt = h.absolutePos(new BlockPos(6, 2, 6));
@@ -220,7 +216,7 @@ public final class GmUndoKindGameTests {
                 }
                 Effect moved = gm.effects().read(source.withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4)))),
                         List.of("tp g53bob ~ ~ ~"), null).get(0);
-                check("partial".equals(moved.undoable()) && moved.unrestorable(), "another player moved is undoable in part and asks the owner: "
+                check("none".equals(moved.undoable()) && moved.unrestorable(), "another player moved is not undoable and asks the owner: "
                         + moved.undoable() + " " + moved.unrestorable());
             } finally {
                 named.discard();

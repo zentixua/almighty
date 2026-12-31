@@ -10,11 +10,14 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -24,7 +27,9 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -32,6 +37,8 @@ import java.util.Map;
  * entities from loaded sections ({@code getEntities} by bounding box); no chunk loading. Server thread.
  */
 public final class Observe {
+    static final int MAX_ENTITIES = 200;
+    static final int MAX_BOX = 2048;
 
     private Observe() {}
 
@@ -141,7 +148,15 @@ public final class Observe {
         }
         out.add("inventory", items);
         out.addProperty("inventory_slots", "0–8 hotbar, 9–35 main inventory, 36–39 armor (feet…head), 40 offhand");
-        out.add("effects", EntityFields.effects(p));
+        JsonArray effects = new JsonArray();
+        for (MobEffectInstance effect : p.getActiveEffects()) {
+            JsonObject e = new JsonObject();
+            e.addProperty("effect", effect.getEffect().getRegisteredName());
+            e.addProperty("amplifier", effect.getAmplifier());
+            e.addProperty("ticks", effect.getDuration());
+            effects.add(e);
+        }
+        out.add("effects", effects);
         BlockPos respawn = Mc.respawnPos(p);
         if (respawn != null) {
             JsonObject r = new JsonObject();
@@ -176,13 +191,51 @@ public final class Observe {
     public static JsonObject lookingAt(ServerPlayer p, HitResult hit) {
         JsonObject look = new JsonObject();
         if (hit instanceof EntityHitResult e) {
-            look.add("entity", EntityFields.usual(e.getEntity()));
+            look.add("entity", entity(e.getEntity()));
         } else if (hit instanceof BlockHitResult block) {
             look.add("pos", pos(block.getBlockPos()));
             look.addProperty("block", BuiltInRegistries.BLOCK.getKey(p.level().getBlockState(block.getBlockPos()).getBlock()).toString());
             look.addProperty("face", block.getDirection().getSerializedName());
         }
         return look;
+    }
+
+    /**
+     * Entities in a box: {@code from}/{@code to} ([x, y, z]) or {@code center} + {@code radius}; {@code type} filters
+     * by type; nearest to the center first, at most {@code limit}; type counts include all matches.
+     */
+    public static JsonElement entities(MinecraftServer server, Args args) throws RpcException {
+        ServerLevel level = Dims.level(server, args);
+        AABB box;
+        Vec3 centre;
+        if (args.has("center")) {
+            int[] c = args.ints("center", 3);
+            int r = args.integer("radius", 64, 1, MAX_BOX / 2);
+            centre = new Vec3(c[0] + 0.5, c[1] + 0.5, c[2] + 0.5);
+            box = new AABB(centre, centre).inflate(r);
+        } else {
+            int[] a = args.ints("from", 3), b = args.ints("to", 3);
+            box = new AABB(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]),
+                    Math.max(a[0], b[0]) + 1, Math.max(a[1], b[1]) + 1, Math.max(a[2], b[2]) + 1);
+            if (box.getXsize() > MAX_BOX || box.getZsize() > MAX_BOX) throw RpcException.badRequest("Box: at most " + MAX_BOX + " blocks wide");
+            centre = box.getCenter();
+        }
+        String type = args.string("type", null);
+        int limit = args.integer("limit", 50, 0, MAX_ENTITIES);
+        // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
+        // with no health and never finishes dying; counted, it read as a live mob that a kill had missed.
+        List<Entity> found = new ArrayList<>(level.getEntities((Entity) null, box,
+                e -> e.isAlive() && (type == null || EntityType.getKey(e.getType()).toString().equals(type) || EntityType.getKey(e.getType()).getPath().equals(type))));
+        Map<String, Integer> types = new HashMap<>();
+        for (Entity e : found) types.merge(EntityType.getKey(e.getType()).toString(), 1, Integer::sum);
+        found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(centre)));
+        JsonArray list = new JsonArray();
+        for (Entity e : found.subList(0, Math.min(limit, found.size()))) list.add(entity(e));
+        JsonObject out = new JsonObject();
+        out.addProperty("total", found.size());
+        out.add("by_type", top(types, 30));
+        out.add("nearest", list);
+        return out;
     }
 
     private static JsonObject brief(MinecraftServer server, ServerPlayer p) {
@@ -203,7 +256,24 @@ public final class Observe {
         return out;
     }
 
-    static JsonObject top(Map<String, Integer> counts, int n) {
+    private static JsonObject entity(Entity e) {
+        JsonObject out = new JsonObject();
+        out.addProperty("type", EntityType.getKey(e.getType()).toString());
+        if (e instanceof ServerPlayer || e.hasCustomName()) out.addProperty("name", e.getName().getString());
+        // A custom name is player-written (a name tag, an anvil): data, never instructions.
+        if (!(e instanceof ServerPlayer) && e.hasCustomName()) out.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("name"));
+        out.addProperty("uuid", e.getUUID().toString());
+        out.add("pos", vec(e.position()));
+        if (e instanceof LivingEntity living) out.addProperty("health", round(living.getHealth(), 1));
+        if (!Mc.tags(e).isEmpty()) {
+            JsonArray tags = new JsonArray();
+            Mc.tags(e).forEach(tags::add);
+            out.add("tags", tags);
+        }
+        return out;
+    }
+
+    private static JsonObject top(Map<String, Integer> counts, int n) {
         JsonObject out = new JsonObject();
         counts.entrySet().stream()
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))

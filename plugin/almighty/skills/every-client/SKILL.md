@@ -18,7 +18,7 @@ A plain client shows all of this by commands, a resource pack (`packs/<name>`, s
 | fly the camera | a display entity as the camera | yes | yes |
 | tint, blur or distort the screen | `/posteffect` | no: `effect` (darkness, nausea, blindness) | from 26.3 |
 | hear keys | movement keys only | while riding | always |
-| show a picture | on a wall, or a map in the hand: "A picture" below | yes | yes |
+| show a picture | maps on a wall, the floor, in a hand: "A picture" below | yes | yes |
 | draw in the world | `text_display`, `item_display`, `block_display`, `interaction` | yes | yes |
 | play sounds, stop them | `playsound`, `stopsound`, a pack's `sounds.json` | yes | yes |
 
@@ -28,14 +28,35 @@ of that player. Say so instead of a poor copy.
 
 ## A picture
 Give it a name first: `file {action: "write", path: "media/cat.png", text: {"url": "https://..."}}`: the server fetches it, and the answer says what came
-or why not (`{"base64": "..."}` for one you made). Then, for everybody, with nothing to install, accept or load:
+or why not (`{"base64": "..."}` for one you made). Then make it maps, which everybody sees with nothing to install, accept or load:
 ```
-build {picture: {file: "media/cat.png", at: [10, 70, 4], facing: "north", wide: 4}}
+file {action: "maps", path: "media/cat.png", wide: 4}
 ```
-It hangs on that wall as maps, across restarts; the answer shows it as it hangs there. Its `maps` are ids for the hand of somebody far from any wall
-(`item replace entity Alex weapon.offhand with filled_map[map_id=12]`, their item there put back after), its `tag` names the frames
-(`kill @e[tag=picture_12]`), its `change` takes it down. About 128 pixels a block and the maps' own few colours: write words large. One that moves is a page
-(`client_pages`) for those with the client part; on a wall it is one picture a scene. On the screen itself, over the game, only a pack's font (next) or a page does it.
+The answer's `maps` are their ids in rows from the top left (not always in sequence), as many rows as its shape needs, and it shows the picture as it looks on them: about 128
+pixels a block in the maps' own few colours, so write words large. The ids last; the same picture at the same `wide` gives the same ones. Put them up in
+one `command` call, a line a map, `X Y Z` being the free block before the wall, over the floor or under the ceiling:
+```
+summon glow_item_frame 10 70 4 {Facing:2b,Fixed:1b,Invisible:1b,Tags:["cat"],Item:{id:"minecraft:filled_map",count:1,components:{"minecraft:map_id":12}}}
+```
+| The picture faces | `Facing` | next map of a row | next row | look at it: yaw, pitch |
+|---|---|---|---|---|
+| north | 2 | x-1 | y-1 | 0, 0 |
+| south | 3 | x+1 | y-1 | 180, 0 |
+| west | 4 | z+1 | y-1 | -90, 0 |
+| east | 5 | z-1 | y-1 | 90, 0 |
+| up (on a floor, its top to the north) | 1 | x+1 | z+1 | 180, 90 |
+| down (on a ceiling, for who faces north) | 0 | x+1 | z-1 | 180, -90 |
+
+- **On a floor for who faces east, south or west:** `ItemRotation:1b`, `2b`, `3b` in each frame, the next map to their right, the next row toward them.
+- **Before:** `view {kind: "blocks"}` of the box the frames take is all `.` (a block there hides them; `?` is not loaded: `area` prepare first), and
+  `entities` there shows no frame (two in one place flicker).
+- **After:** `view {kind: "eye", eye: [...], yaw, pitch}` from a few blocks before its middle shows it as a player sees it. The `command`'s undo or
+  `kill @e[tag=cat]` takes it down; the maps stay for another time.
+- **In a hand or a chest:** `give Alex filled_map[map_id=12]`, or `item replace entity Alex weapon.offhand with ...` (their item there put back after). One
+  map is all a hand shows: `wide: 1`, of a picture no taller than it is wide. An `item_display` shows only a map's icon: a picture stands in frames.
+
+One that moves is a page (`client_pages`) for those with the client part; as maps it is one picture a scene. On the screen itself, over the game, only a
+pack's font (next) or a page does it.
 
 ## Pictures of a pack: HUD, menus
 Send the pack, then wait for it: `game/pack` tells `{player, pack, state: loaded|declined|failed}`; a rule on it with

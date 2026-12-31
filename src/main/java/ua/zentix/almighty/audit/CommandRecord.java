@@ -274,6 +274,7 @@ public final class CommandRecord {
                 boolean stores = CommandWalk.complete(parsed);
                 Plan target = new Plan();
                 if (score) scores(target, c, b, sources);
+                else if (into != null) shared(target, sources.getFirst().getServer(), into, b);
                 else target.unrecorded = true;
                 target.stores = stores;
                 // Who runs it may be unknown already (as @r … store … @s).
@@ -318,7 +319,10 @@ public final class CommandRecord {
                 if (!match.entry().kind(EffectTable.Target.NONE).equals(ua.zentix.almighty.policy.effect.Effect.READ)) shared(plan, ctx.getSource().getServer(), CommandWalk.path(parsed), lastBuilt);
             }
             case SETTINGS -> {
-                settings(plan, CommandZones.shape(parsed, t), sources);
+                // One the list knows is the list's, whatever the lane calls it.
+                CommandZones.Shape shape = CommandZones.shape(parsed, t);
+                if (!shared(plan, ctx.getSource().getServer(), CommandWalk.path(parsed), lastBuilt)
+                        || shape != null && shape.global() != null && shape.global().startsWith("worldborder")) settings(plan, shape, sources);
                 scores(plan, last, lastBuilt, sources);
             }
             // What it leads to stays, what it set goes back (the border's damage hurts whoever is outside).

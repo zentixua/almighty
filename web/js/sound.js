@@ -7,6 +7,24 @@ export const sound = ({ call, give, taken, state, define, everywhere }) => {
   const ask = (op, ...a) => call('sound', op, ...a);
 
   // ---- a file that plays
+  // The files named in one turn are one question, for each question may cost a frame; what is there is told at once, the rest as it comes.
+  let named = null, length = 0;
+  const file = (src) => new Promise((ok, no) => {
+    // Files written out in their address are long, and a question has a length.
+    if (named && (length += src.length) < 262144) { named.push([src, ok, no]); return; }
+    const all = named = [[src, ok, no]];
+    length = src.length;
+    Promise.resolve().then(async () => {
+      if (named === all) named = null;
+      let left = all.length;
+      try {
+        for (let got = await ask('load', all.map((x) => x[0])); ; got = await ask('loaded', got.id)) {
+          for (const [i, seconds, why] of got.files) { left--; if (why === undefined) all[i][1](seconds); else all[i][2](new Error(why)); }
+          if (left <= 0) return;
+        }
+      } catch (e) { for (const x of all) x[2](e); }
+    });
+  });
   const NEW = () => ({ id: ++ids, from: 0, since: null, volume: 1, muted: false, loop: false, playbackRate: 1, duration: NaN, readyState: 0 });
   const of = (el) => (state(el).audio ??= NEW());
   const is = (el) => el.localName === 'audio';
@@ -31,7 +49,7 @@ export const sound = ({ call, give, taken, state, define, everywhere }) => {
     if (a.src === src && a.loaded) return a.loaded;
     if (a.since !== null) { ask('stop', a.id); halt(a); }
     Object.assign(a, { src, from: 0, over: false, duration: NaN, readyState: 0, error: null });
-    a.loaded = ask('load', src).then((seconds) => {
+    a.loaded = file(src).then((seconds) => {
       if (a.src !== src) return;
       a.duration = seconds;
       a.readyState = 4;

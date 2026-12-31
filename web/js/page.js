@@ -424,7 +424,14 @@ class Blob {
   async bytes() { return this.#bytes.slice(); }
   async arrayBuffer() { return this.#bytes.slice().buffer; }
   async text() { return letters(this.#bytes); }
-  static url(blob) { give(blob.#bytes); return call('url'); }
+  /** One question where the bytes fit in it: each may cost a frame. */
+  static url(blob) {
+    const all = blob.#bytes;
+    if (all.length > 131072) { give(all); return call('url'); }
+    let text = '';
+    for (let at = 0; at < all.length; at += 4096) text += String.fromCharCode.apply(null, all.subarray(at, at + 4096));
+    return call('url', text);
+  }
 }
 G.Blob = Blob;
 G.URL ??= class {};

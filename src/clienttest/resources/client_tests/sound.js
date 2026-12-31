@@ -23,10 +23,11 @@ const a = new Audio(URL.createObjectURL(wav(22050, 0.6, sine(330)))), heard = []
 for (const type of ['play', 'playing', 'pause', 'ended']) a.addEventListener(type, () => heard.push(type));
 a.volume = 0.5;
 await a.play();
+const played = performance.now();
 same('it plays', [a.paused, a.ended, a.volume], [false, false, 0.5]);
 await wait(250);
 a.pause();
-near('and stands where it was', a.currentTime, 0.27, 0.12);
+near('and stands where it was', a.currentTime, Math.min(0.6, (performance.now() - played) / 1000), 0.05);
 await a.play();
 await wait(700);
 same('to its end', [heard, a.ended, a.paused], [['play', 'playing', 'pause', 'play', 'playing', 'pause', 'ended'], true, true]);
@@ -59,8 +60,10 @@ same('a file as samples', [got.length, got.sampleRate, got.numberOfChannels, Mat
 const slip = c.createOscillator(); slip.connect(c.destination); slip.start(c.currentTime + 1);
 check('a time that is no number', attempt(() => slip.stop(NaN) ?? 'taken') === null); slip.stop();
 // More files than are kept, and the first of them again.
-const one = wav(8000, 0.05, sine(300)), clips = Array.from({ length: 300 }, () => new Audio(URL.createObjectURL(one)));
+const base64 = (bytes) => { const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; let s = ''; for (let i = 0; i + 2 < bytes.length; i += 3) { const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]; s += L[n >> 18] + L[n >> 12 & 63] + L[n >> 6 & 63] + L[n & 63]; } return s; };
+const short = base64(await wav(8000, 0.05, sine(300)).bytes()), clips = Array.from({ length: 300 }, (_, i) => new Audio('data:audio/wav;n=' + i + ';base64,' + short)), asked = performance.now();
 await Promise.all(clips.map((x) => loaded(x)));
+check('three hundred are read in a few frames', performance.now() - asked < 3000, performance.now() - asked);
 same('the first of many plays again', await clips[0].play().then(() => 'it plays', (e) => e.message), 'it plays');
 // A burst of noise for each shot: what the game holds of them has an end, and the last one is there.
 let shot;

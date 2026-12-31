@@ -98,7 +98,7 @@ public final class Eye {
             out.add("aim", reach.get("target"));
         }
         out.add("aim_far", far(level, cam, viewer, distance));
-        out.add("entities", entities(level, cam, viewer, radius));
+        out.add("entities", entities(level, cam, viewer, radius, out));
         out.addProperty("offsets", "yaw_offset: degrees right (+) or left (−) of the view direction; pitch_offset: degrees down (+) or up (−)");
         if (bot != null) out.add("sounds", sounds(level, cam, bot, soundTicks));
         return out;
@@ -136,7 +136,7 @@ public final class Eye {
         return o;
     }
 
-    private static JsonArray entities(ServerLevel level, Camera cam, Entity viewer, int radius) {
+    private static JsonArray entities(ServerLevel level, Camera cam, Entity viewer, int radius, JsonObject seen) {
         AABB box = new AABB(cam.eye(), cam.eye()).inflate(radius);
         double r2 = (double) radius * radius;
         List<Entity> found = new ArrayList<>(level.getEntities(viewer, box, e -> e.isAlive() && !e.isSpectator()
@@ -157,6 +157,9 @@ public final class Eye {
             o.addProperty("visible", riding || visible(level, cam.eye(), b));
             out.add(o);
         }
+        // Players are left out of the count: who asks may not be allowed to know of them.
+        long more = found.stream().skip(MAX_ENTITIES).filter(e -> !(e instanceof ServerPlayer)).count();
+        if (more > 0) seen.addProperty("entities_more", more);
         return out;
     }
 

@@ -179,7 +179,7 @@ public final class Page implements BoxPart {
                 for (Sheet x : sheets) if (x.known() != null) x.known().given(all);
             }
             case "url" -> {
-                byte[] file = given();
+                byte[] file = args.isEmpty() ? given() : ((String) args.get(0)).getBytes(StandardCharsets.ISO_8859_1);
                 if (urls.values().stream().mapToLong(Integer::longValue).sum() + file.length > MAX_GIVEN || urls.size() >= 1000) {
                     throw new IllegalStateException("the files behind URL.createObjectURL hold at most " + MAX_GIVEN + " bytes together: URL.revokeObjectURL lets one go");
                 }

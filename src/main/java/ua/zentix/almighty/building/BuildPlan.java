@@ -24,10 +24,10 @@ import java.util.Map;
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
  * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
- * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
- * corner at {@code origin};</li>
+ * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name", "rotation": "clockwise_90", "mirror": "front_back"}}: a
+ * structure template laid down with its lowest corner, once mirrored and turned, at {@code origin}; {@code "entities": true}: with those saved in it;</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
- * template; it places nothing.</li>
+ * template, {@code "entities": true}: with those in it but players; it places nothing.</li>
  * </ul>
  * Positions run bottom to top, then north to south and west to east within each layer.
  */
@@ -39,13 +39,13 @@ public final class BuildPlan<B> {
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
 
-        /** The structure template {@code name}. */
-        default Cells<B> template(String name) throws RpcException {
+        /** The structure template {@code name}, mirrored and then turned as {@code /place template} names it, with its {@code entities} or without. */
+        default Cells<B> template(String name, int[] origin, String rotation, String mirror, boolean entities) throws RpcException {
             throw RpcException.notFound("No structure template " + name);
         }
 
-        /** What reads the box {@code lo..hi} into a new structure template {@code name}. */
-        default B save(String name, int[] lo, int[] hi) throws RpcException {
+        /** What reads the box {@code lo..hi} into a new structure template {@code name}, with the {@code entities} in it or without. */
+        default B save(String name, int[] lo, int[] hi, boolean entities) throws RpcException {
             throw RpcException.badRequest("save: not here");
         }
     }
@@ -214,14 +214,18 @@ public final class BuildPlan<B> {
                 yield new Fill<>(from, to, resolver.resolve(args.string("block")), mode, air);
             }
             case "layers" -> layers(args, resolver);
-            case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template")));
+            case "template" -> {
+                int[] origin = args.ints("origin", 3);
+                yield new Template<>(origin, resolver.template(args.string("template"), origin, args.string("rotation", "none"), args.string("mirror", "none"),
+                        args.bool("entities", false)));
+            }
             case "save" -> {
                 int[] a = args.ints("from", 3), b = args.ints("to", 3), lo = new int[3], hi = new int[3];
                 for (int i = 0; i < 3; i++) {
                     lo[i] = Math.min(a[i], b[i]);
                     hi[i] = Math.max(a[i], b[i]);
                 }
-                yield new Fill<>(lo, hi, resolver.save(args.string("template"), lo, hi), "save", null);
+                yield new Fill<>(lo, hi, resolver.save(args.string("template"), lo, hi, args.bool("entities", false)), "save", null);
             }
             default -> throw RpcException.badRequest("op: fill, set, layers, template or save, not " + kind);
         };

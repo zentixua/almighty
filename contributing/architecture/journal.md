@@ -83,10 +83,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `unrecorded` instead. Bounds and costs: at most `2 × 131 072` positions per command (beyond, `unrecorded`); copying
   `131 072` positions before and after costs a few ms (`GmUndoGameTests.boxCopyCost` logs it), about 0.5 MB of state
   ids plus block entity tags, transient; a summon costs one entity query per fork; an item command about 2–8 µs per
-  targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. The
-  owner's function in one go (vanilla runs its lines) records around the whole run from its lines' plans
-  (`CommandRecord.around`); a line whose places depend on an `execute` is not placeable before earlier lines ran, so
-  it is `unrecorded`. A script's own Java edits are never recorded: a `script` call or a script rule's fire marks its
+  targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. A
+  function's lines are recorded one by one, each before it runs, whoever's it is. A script's own Java edits are never recorded: a `script` call or a script rule's fire marks its
   change partial (`script`: "a script ran: undo puts back what its commands recorded"; its commands are recorded each
   at the command). A GM datapack's functions are not recorded at all (they run on the tick, not as the GM's own
   operation; `PackKinds` reads every line that changes anything as `undoable.none`, which the owner decides; the pack
@@ -303,10 +301,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or
   datapack's command its table classifies so; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
-  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
-  `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
-  call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
-  owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
+  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` at once, with
+  `overrides` when it changed what another owner set within `consistency.global_window_seconds` (60); the mind whose change was
+  overridden gets a note with the state and `then` at the end of the tick (`GlobalChanges.tick`, `GlobalLane.toNote`: one for all a
+  tick changed, and of one setting once in the window; the mind that overrode its own change for another player read it in its answer; an agent without a mind reads the event); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
   what holds now" (`almighty.global.overridden`), at once if the request was already answered: whether or not it
   makes a receipt (`GlobalLane.answered`, by ticket: its receipt, the agent's closing reply, a call returning with no

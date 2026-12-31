@@ -204,7 +204,8 @@ server reads each command with the game's own parser, names its effect (`self.mo
   journal (`journal.max_days`, 30 days by default). A trade, or a command run for another player, does not end it;
 - content limits and quotas hold on every path ([Zones, quotas and limits](limits.md)).
 
-A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
+A function runs line by line. Below the owner each line is decided at its turn, and a refused line stops the rest;
+the owner's is checked whole before its first line.
 `[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`,
 `script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
 decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of

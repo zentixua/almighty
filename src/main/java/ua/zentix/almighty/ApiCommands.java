@@ -45,7 +45,7 @@ final class ApiCommands {
             // What its lines search for is found off the tick; the call answers once it is.
             var searches = gm.searches().call(gm);
             Begun begun = Begun.here(server);
-            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> {
+            return ProfileNames.known(gm, begun, lines, () -> {
                 // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
@@ -67,26 +67,17 @@ final class ApiCommands {
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
                 charge(gm, a, decided);
                 return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches));
-            }).thenCompose(searches::answer));
+            }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
-            if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
+            if (a.has("args") && !a.raw().get("args").isJsonObject()) {
                 throw RpcException.badRequest("args: an object of macro values");
             }
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             List<String> lines = Confirmations.commands("function", a.raw());
             Begun begun = Begun.here(server);
-            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> r == null || r.owner() ? CompletableFuture.completedFuture(functionWhole(gm, a, r, lines))
-                    : FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out));
+            return ProfileNames.known(gm, begun, lines, () -> FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out);
         });
-    }
-
-    /**
-     * {@code out} once its global settings settled. That waits on the server thread's ticks: only a call from another thread
-     * (the bridge) may wait for it; one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
-     */
-    private static CompletableFuture<JsonElement> settled(GmServer gm, Args a, CompletableFuture<JsonElement> out) {
-        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.globalChanges().settle(a.caller(), done));
     }
 
     /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
@@ -118,7 +109,7 @@ final class ApiCommands {
 
     /**
      * Each command's result says what an undo of its change can bring back, its effect's table value
-     * ({@code journal|partial|none}); a result that is not one per command (the owner's function) gets the weakest.
+     * ({@code journal|partial|none}).
      */
     static JsonElement undoable(List<Effect> effects, JsonElement out) {
         markUnrestorable(effects, out);
@@ -131,14 +122,6 @@ final class ApiCommands {
                     if (u != null) o.addProperty("undoable", u);
                 }
             }
-        } else if (out instanceof JsonObject o) {
-            EffectTable.Undoable weakest = null;
-            for (var e : effects) {
-                if (e.undoable() == null) continue;
-                weakest = EffectTable.Undoable.min(weakest,
-                        EffectTable.Undoable.valueOf(e.undoable().toUpperCase(java.util.Locale.ROOT)));
-            }
-            if (weakest != null) o.addProperty("undoable", weakest.id());
         }
         return out;
     }
@@ -154,7 +137,7 @@ final class ApiCommands {
         java.util.Set<String> ran = new java.util.HashSet<>();
         if (out instanceof JsonArray list) {
             for (JsonElement r : list) {
-                if (r instanceof JsonObject o && o.has("command") && o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
+                if (r instanceof JsonObject o && o.has("command") && (o.has("partly") || o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) {
                     ran.add(bare(o.get("command").getAsString()));
                 }
             }
@@ -168,26 +151,9 @@ final class ApiCommands {
         }
     }
 
-    private static String bare(String command) {
+    static String bare(String command) {
         String t = command.strip();
         return CommandWalk.unslash(t);
-    }
-
-    /**
-     * The owner's function, and one called in-process ({@code r} null: nothing decided), in one go at level 4: vanilla runs
-     * its lines. The journal records it around the whole run, its lines' boxes, spawn places and item targets read before it
-     * ({@code CommandRecord.around}), and the global settings they change go into its change.
-     */
-    private static JsonElement functionWhole(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
-        EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), commands(lines), true);
-        CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-        // Box holds, of the lines whose edit box is known before they run (no macro, no moving execute). The
-        // owner's own work holds its boxes too; it is not refused by others'.
-        var source = CommandRunner.sourceFor(gm.server(), a, as);
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, decided == null ? gm.effects().parse(source, lines) : decided.lines(), true);
-        if (decided != null) gm.effectDecisions().record(decided);
-        JsonElement out = gm.globalChanges().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
-        return decided == null ? out : undoable(decided.effects(), out);
     }
 
     /** The lines of a function that run a command, without the rest (comments, blank lines). */

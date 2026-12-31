@@ -367,6 +367,85 @@ public final class GmDecideGameTests {
     }
 
     /**
+     * {@code return} ends a function as in vanilla, the owner's and one below: what it returns is the answer's, a {@code
+     * return} not reached ends nothing, and one that runs a command that finds nothing returns a failure. The owner's runs whole in its call and is read whole before.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_function_return")
+    public static void aReachedReturnEndsAFunction(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer art = player(h, "dc-ret-owner", owner), alex = player(h, "dc-ret", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            for (ServerPlayer who : new ServerPlayer[] {art, alex}) {
+                String t = ticket(h, gm, who, "a function that returns"), at = who.getName().getString() + ": ";
+                String tp = "tp @s " + xyz(h.absolutePos(new BlockPos(2, 2, 2))), not = "tp @s " + xyz(h.absolutePos(new BlockPos(5, 2, 5)));
+                JsonObject out = returns(gm, t, tp, "execute if entity @e[type=minecraft:wither,name=nobody] run return 3", "return 7", not);
+                check(out.get("ok").getAsBoolean() && out.getAsJsonArray("results").size() == 3 && out.getAsJsonObject("returned").get("result").getAsInt() == 7
+                        && out.getAsJsonObject("returned").get("ran_lines").getAsInt() == 3 && !out.has("stopped"), at + "return 7: " + out);
+                check(who.blockPosition().equals(h.absolutePos(new BlockPos(2, 2, 2))), at + "the line after it did not run: " + who.blockPosition());
+                out = returns(gm, t, "return run " + tp, not);
+                check(out.getAsJsonObject("returned").get("result").getAsInt() == 1 && out.getAsJsonArray("results").size() == 1, at + "return run: " + out);
+                out = returns(gm, t, "execute as @s run return run execute if entity @e[type=minecraft:wither,name=nobody]", not);
+                check(!out.get("ok").getAsBoolean() && !out.getAsJsonObject("returned").get("ok").getAsBoolean(), at + "a return that finds nothing fails: " + out);
+                out = returns(gm, t, "return fail", not);
+                check(!out.get("ok").getAsBoolean() && out.getAsJsonArray("results").size() == 1, at + "return fail: " + out);
+                check(!returns(gm, t, tp, tp).has("returned"), at + "no return, no such field");
+            }
+            String t = ticket(h, gm, art, "a long function");
+            String[] many = new String[2000];
+            java.util.Arrays.fill(many, "execute if entity @s");
+            check(returns(gm, t, many).getAsJsonArray("results").size() == many.length, "the owner's runs whole in its call");
+            JsonObject broken = GmGameTests.params("{\"lines\":[\"tp @s %s\",\"setblok ~ ~ ~ stone\"],\"for\":\"%s\"}", xyz(h.absolutePos(new BlockPos(6, 2, 6))), t);
+            check(refused(gm, "function", broken).status() == 400 && !art.blockPosition().equals(h.absolutePos(new BlockPos(6, 2, 6))), "a line that does not parse: none runs");
+            // A macro's value runs as it was checked.
+            JsonObject macro = GmGameTests.params("{\"lines\":[\"$give @s minecraft:stone $(n)\"],\"args\":{\"n\":5.0},\"for\":\"%s\"}", t);
+            check(run(gm, "function", macro).getAsJsonObject().get("ok").getAsBoolean() && art.getInventory().countItem(Items.STONE) == 5, "5.0 is 5");
+            // A line that forks and fails in its last branch did what the others did: it says so, and its change is not wholly undoable.
+            BlockPos one = h.absolutePos(new BlockPos(1, 2, 7)), two = h.absolutePos(new BlockPos(3, 2, 7));
+            String cow = "{NoAI:1b,Tags:[\"dc-ret-cow\"]}";
+            returns(gm, t, "summon cow " + xyz(one) + " " + cow, "summon cow " + xyz(two) + " " + cow.replace("NoAI", "Invulnerable:1b,NoAI"));
+            JsonObject forked = returns(gm, t, "execute positioned " + xyz(one) + " as @e[tag=dc-ret-cow,sort=nearest] run damage @s 1").getAsJsonArray("results").get(0).getAsJsonObject();
+            check(!forked.get("ok").getAsBoolean() && forked.has("partly") && !forked.get("undoable").getAsString().equals("journal"), "one cow was hurt: " + forked);
+            JsonObject change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(change.toString().contains("effects"), "its undo is partial: " + change);
+            // So did one that changed a setting for its first target, which the second found changed: the undo puts it back.
+            var server = h.getLevel().getServer();
+            String was = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty"), other = was.equals("hard") ? "easy" : "hard";
+            forked = returns(gm, t, "execute as @e[tag=dc-ret-cow] run difficulty " + other).getAsJsonArray("results").get(0).getAsJsonObject();
+            check(forked.has("partly") && forked.has("global"), "the setting changed: " + forked);
+            change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            gm.undo().revert(change.get("id").getAsLong(), null, new JsonObject(), 0);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(was), "and is back: " + change);
+            returns(gm, t, "execute positioned " + xyz(one) + " summon minecraft:pig run return fail");
+            change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(change.toString().contains("unrecorded"), "the pig stays, and its change says so: " + change);
+            returns(gm, t, "kill @e[tag=dc-ret-cow]", "execute positioned " + xyz(one) + " run kill @e[type=minecraft:pig,distance=..3]");
+            // A line moved by execute is recorded like any other.
+            BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));
+            returns(gm, t, "tp @s " + xyz(moved), "execute at @s run setblock ~ ~3 ~ minecraft:gold_block");
+            check(h.getLevel().getBlockState(moved.above(3)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK), "it wrote");
+            JsonObject wrote = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            gm.undo().revert(wrote.get("id").getAsLong(), null, new JsonObject(), 0);
+            check(h.getLevel().getBlockState(moved.above(3)).isAir(), "undone: " + wrote);
+        } finally {
+            restore(h, gm, before);
+            remove(h, art, alex);
+        }
+        h.succeed();
+    }
+
+    private static JsonObject returns(GmServer gm, String ticket, String... lines) throws Exception {
+        JsonObject p = new JsonObject();
+        JsonArray list = new JsonArray();
+        for (String line : lines) list.add(line);
+        p.add("lines", list);
+        p.addProperty("for", ticket);
+        return run(gm, "function", p).getAsJsonObject();
+    }
+
+    /**
      * The owner's own {@code [safety] confirm_first} still asks the requester by effect: the only requester
      * question left, keyed by effect kinds or command names; and the gate's reading of the profile is the one the
      * call runs with.

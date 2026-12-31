@@ -34,3 +34,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
   time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
   rules](../features/scripts-and-rules.md#who-may-use-it)).
+- A change of the time, the weather, a game rule, the difficulty or the world border answers the game master at once,
+  not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
+  another request changes it back within `consistency.global_window_seconds`. The setting
+  `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.
+- A function the game master sends runs the same way for the owner as for everybody: line by line, with each line's
+  own result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the
+  owner too, and the answer says what it returned (`returned`). A command that fails for its last target only now says
+  `partly`. The owner's is still checked whole before its first line and runs within one tick.

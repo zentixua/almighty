@@ -30,4 +30,15 @@ class StepsTest {
         assertEquals(6, parse("[{\"look_at\": \"Alex\"}, {\"click\": \"use\", \"at\": [1, 2, 3]}, {\"hold\": \"forward\", \"ticks\": 20}, {\"release\": \"all\"},"
                 + "{\"pick\": \"minecraft:stone\", \"count\": 2}, {\"walk_to\": \"Alex\", \"follow\": true, \"sprint\": true, \"within\": 2, \"max_ticks\": 40}]").steps().size());
     }
+
+    /** Too long a program says how to have it done, not only that it is too long; steps inside a loop count too. */
+    @Test
+    void tooLongAProgramSaysHowToSplitIt() throws RpcException {
+        String most = "{\"slot\": 1}" + ", {\"slot\": 1}".repeat(Program.MAX_STEPS - 1);
+        assertEquals(Program.MAX_STEPS, parse("[" + most + "]").steps().size());
+        for (String bad : new String[] {"[" + most + ", {\"slot\": 1}]", "[{\"repeat\": [" + most + "], \"times\": 2}]"}) {
+            RpcException e = assertThrows(RpcException.class, () -> parse(bad));
+            assertTrue(e.status() == 400 && e.getMessage().contains("more than 256 steps") && e.getMessage().contains("send the rest as the next act"), e.getMessage());
+        }
+    }
 }

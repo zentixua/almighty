@@ -427,6 +427,8 @@ public final class Bot {
     private void runPrograms() {
         for (int i = 0; i < 8 && channel.isOpen(); i++) {
             if (current == null) {
+                // Dead, it would run through all that waits in a few ticks and come back with nothing to do.
+                if (autoRespawn && player().isDeadOrDying()) return;
                 current = programs.poll();
                 if (current == null) return;
                 driver = current.scope;
@@ -736,7 +738,9 @@ public final class Bot {
         o.addProperty("marked", marked);
         if (scope != null) o.addProperty("scope", scope);
         o.add("keys", keys());
-        o.addProperty("programs_queued", programs.size() + (current != null ? 1 : 0));
+        // As in the state: what runs is told apart from what waits.
+        if (current != null) o.addProperty("running", true);
+        o.addProperty("programs_queued", programs.size());
         return o;
     }
 

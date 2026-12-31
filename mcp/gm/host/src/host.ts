@@ -25,7 +25,8 @@ const REPORT_RETRY_MS = 2_000;
 const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
-/** How the mod hears of work that waits to go on: a task without a description, so no player is shown one. */
+/** How the mod hears of work that waits to go on: a task without a description, so `/gm who` shows no text for it. To a person
+ * whose work is not all the mind does, it says that the mind works in the background, as with any task. */
 const DUE: OpenTask = { id: 'waits-to-go-on' };
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
@@ -548,6 +549,7 @@ export class Host implements MindEvents {
     }
     if (due) m.due = undefined;
     m.push(due ? [due] : m.backlog.splice(0));
+    if (m.busy) this.atWork(m);
   }
 
   private async startMind(m: Mind) {
@@ -789,7 +791,15 @@ export class Host implements MindEvents {
 
   tasks(m: Mind, tasks: Task[]) {
     this.store.ev('tasks', { mind: m.name, tasks });
+    if (tasks.length) this.atWork(m);
     this.report(m);
+  }
+
+  /** New work of a mind that has not rested since a stop was read: `busy` says nothing new then. */
+  private atWork(m: Mind) {
+    if (this.minds.get(m.name) !== m) return;
+    this.store.mind(m.name).working = true;
+    this.store.save();
   }
 
   busy(m: Mind, busy: boolean) {
@@ -820,7 +830,7 @@ export class Host implements MindEvents {
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       if (p.kind === 'work' || p.kind === 'stop') st.lost = [];
       // What it would have gone on with is stopped.
-      if (p.kind === 'stop') { m.due = undefined; st.working = false; }
+      if (p.kind === 'stop') { m.due = undefined; st.working = !m.idle || m.tasks.length > 0; }
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);

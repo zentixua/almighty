@@ -35,18 +35,19 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   of three bounded pools (`bridge/Lanes`, `Methods.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `command` (its searches and settled settings), `build`, `picture`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`)
   and parked polls (128: `events`, `host.poll`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
-  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
+  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per share (32, `Jobs.MAX_PER_SCOPE`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
   busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
-  (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
-  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate. Without it, the call rate is
-  keyed by `Caller.scope` (a mind's host stamps each subagent's calls with a scope of its own; game 08.12: one looping
-  worker's script starved its siblings and its own `job cancel`), a mind's own calls by `mind:<name>`; cleanup (`Methods.Trait.CLEANS`) and the
+  (stop runs on the server thread). The call rate and the
+  job bound count per `Caller.share`: the scope a call acts in (a mind's host stamps each subagent's calls with a scope
+  of its own; game 08.12: one looping worker's script starved its siblings and its own `job cancel`), a mind's own calls
+  by `mind:<name>`, an agent's that name none together; cleanup (`Methods.Trait.CLEANS`) and the
   GM host's `host.*` count only under the agent's ceiling (#743).
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
   constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`
-  header must be in `bridge.allowed_origins` (403; browsers, DNS rebinding); 5 failed authentications in a minute lock
-  the address out (429) for 5 s, doubling to 5 min. `Caller` (agent, address) comes from the request, never from
+  header must be in `bridge.allowed_origins` (403; browsers, DNS rebinding); 5 wrong tokens in a minute lock
+  the address out (429) for 5 s, doubling to 5 min (a request without a token is never counted or locked out: its 401 leads an app to the sign-in; the
+  lockout stays because an owner may write a token of their own). `Caller` (agent, address) comes from the request, never from
   parameters; every transport calls `Dispatch.invoke` (the one choke point for the gate, deny list and audit); other
   endpoints mount with `Bridge.context` and authenticate with `Bridge.authenticate`. The bridge waits 60 s for a
   method's response (stalled server thread → 504).
@@ -75,8 +76,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery, reply?}`, `host.report {mind, tasks?, spend_usd?}`,
 `host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed|workspace), mind?, detail?, until?}`,
 `pack {action: add|remove|read|list, name, files | zip_base64, keep?, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
-whose line it serves; another agent passes the ticket of the person's line) and, on `/rpc`, a top-level idempotency
-`key`. A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).
+whose line it serves; another agent passes the ticket of the person's line). A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
 has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);

@@ -30,6 +30,7 @@ final class AuthGuard {
         int lockouts;
         long lockedUntil;
         long lastFailure;
+        long unsignedAt = -WINDOW_MS;
     }
 
     /** Milliseconds the address is still locked out for; 0 if it may try. */
@@ -72,19 +73,37 @@ final class AuthGuard {
         }
     }
 
+    /** A request without a token, which is no failure: whether it is the first from there in a minute, worth a log line. */
+    boolean firstUnsigned(String address) {
+        long now = clockMillis.getAsLong();
+        if (byAddress.size() >= MAX_ADDRESSES) prune(now);
+        State s = byAddress.computeIfAbsent(address, a -> new State());
+        synchronized (s) {
+            if (now - s.unsignedAt < WINDOW_MS) return false;
+            s.unsignedAt = now;
+            return true;
+        }
+    }
+
     int tracked() {
         return byAddress.size();
     }
 
     void success(String address) {
-        byAddress.remove(address);
+        State s = byAddress.get(address);
+        if (s == null) return;
+        synchronized (s) {
+            s.failures = 0;
+            s.lockouts = 0;
+            s.lockedUntil = 0;
+        }
     }
 
     private void prune(long now) {
         for (Iterator<State> it = byAddress.values().iterator(); it.hasNext(); ) {
             State s = it.next();
             synchronized (s) {
-                if (s.lockedUntil < now && now - s.lastFailure > WINDOW_MS) it.remove();
+                if (s.lockedUntil < now && now - Math.max(s.lastFailure, s.unsignedAt) > WINDOW_MS) it.remove();
             }
         }
         // Still full (an address-rotating flood): forget everything rather than grow without bound.

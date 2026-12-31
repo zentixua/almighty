@@ -288,7 +288,11 @@ public final class Json {
         return out;
     }
 
-    private record Getter(String property, Method method) {}
+    record Getter(String property, Method method) {}
+
+    static List<Getter> getters(Object event) {
+        return GETTERS.get(event.getClass());
+    }
 
     /** The getters of a class, by the methods' names: listing and sorting them costs more than calling them. */
     private static final ClassValue<List<Getter>> GETTERS = new ClassValue<>() {

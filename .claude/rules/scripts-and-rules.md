@@ -48,7 +48,7 @@ Details: [scripts-and-rules.md](../../contributing/architecture/scripts-and-rule
   plain cancel holds, and the join's event waits for the login. `Logins.here` is "their arrival was handled", never "the
   login mod is waiting": `EntityJoinLevelEvent` and early `PlayerLoggedInEvent` listeners run before it knows that it waits.
 - A person's line is claimed synchronously (`Inbox.deliver` → `PersonLines.heard` → `LineClaims.take`), in the tick it was
-  said, unless its rule's command waits for a player's name (then `take` answers late, once): the status line and "nobody
+  said (a command of its rule that waits for a name waits alone): the status line and "nobody
   is listening" hang on its answer. Only copies to non-claiming rules go through the
   stream queue (next tick). Do not move claims onto the queue.
 - Exactly one taker: every path that hands a person's line to a mind goes through `LineClaims.take`; the default route is

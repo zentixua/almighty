@@ -9,7 +9,7 @@ import { query, type Options, type SpawnedProcess } from '@anthropic-ai/claude-a
 import { Bridge } from '../src/bridge.js';
 import { askClaudeCode, mindSettings, readable } from '../src/claude-code.js';
 import { defaults, type Config } from '../src/config.js';
-import { boxEnv } from '../src/box.js';
+import { boxEnv, boxes as boxesOf, boxProcesses, probe } from '../src/box.js';
 import { Host, type Boxes } from '../src/host.js';
 import type { QueryFn } from '../src/mind.js';
 import type { Delivery } from '../src/protocol.js';
@@ -126,37 +126,128 @@ test('a turn the provider refused acks nothing; the retry\'s turn acks what it h
   assert.equal(said(model.requests.at(-1)!).split('delivery d1').length, 2, 'the line is in the session once');
 });
 
-test('a turn a person\'s line cut off acks nothing; the line is answered, then the rest', async () => {
-  let writes = true;
-  const { bridge, host, dir, acked } = await setup(r => {
-    if (!said(r).includes('delivery d2') && writes) { writes = false; return { text: 'half', delay: 4000 }; }
-    return { text: said(r).includes('cut your work short') ? 'the rest' : 'at once' };
+/** What keeps a conversation busy past `timing.unreadMs`: how the model answers the first line, and how long a call takes. */
+const say = { name: 'mcp__almighty__say', input: { text: 'work' } };
+const occupations: Record<string, { callMs: number; first: Answer }> = {
+  'the model writes': { callMs: 0, first: { text: 'a long story', delay: 9000 } },
+  'a call runs': { callMs: 9000, first: { tools: [say] } },
+  'calls run one after another, begun after the line came': { callMs: 4500, first: { tools: [say, say], delay: 1500 } },
+};
+for (const [what, { callMs, first }] of Object.entries(occupations)) {
+  test(`a line that comes while ${what} is answered by a copy that can act; the work is finished, each line answered once`, async () => {
+    const { model, bridge, host, dir, acked } = await setup(r => {
+      const copy = said(r).includes('You are a copy of this conversation');
+      if (copy) return said(r).includes('"copy says"') ? { text: 'evening' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'copy says' } }] };
+      return results(r).length || !said(r).includes('delivery d1') ? { text: 'the work is done' } : first;
+    });
+    bridge.callMs = callMs;
+    bridge.push(line('d1', 'work'));
+    await waitFor(() => model.requests.length === 1, 'the turn', SLOW);
+    if (callMs && !first.delay) await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+    bridge.push(line('d2', 'what time is it?'));
+    // What the copy calls is quick; the calls that already run keep their time.
+    const asked = () => model.requests.some(r => said(r).includes('You are a copy of this conversation'));
+    await waitFor(asked, 'the copy', 8000);
+    bridge.callMs = 0;
+    await acked('d2');
+    assert.ok(!bridge.of('host.ack').some(a => a.delivery === 'd1'), 'before the work was done');
+    await acked('d1');
+    await waitFor(() => !host.minds.get('alex')!.busy, 'rest', SLOW);
+    assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'evening'], ['d1', first.text ?? 'the work is done']]);
+    const copies = model.requests.filter(r => said(r).includes('You are a copy of this conversation'));
+    const own = model.requests.filter(r => !copies.includes(r));
+    // The conversation reads of the copy at its next step; only a turn that had none is followed by one of its own.
+    assert.equal(own.length, 2, 'nothing is written twice');
+    assert.ok(own.every(r => results(r).every(t => !/interrupted/.test(t))), 'no call of the work was cut');
+    // One prefix: the copy reads the conversation from the model's cache.
+    assert.deepEqual([copies[0].tools, copies[0].model], [own[0].tools, own[0].model]);
+    assert.deepEqual(copies[0].system!.map(b => b.text), own[0].system!.map(b => b.text));
+    assert.deepEqual(text(copies[0].messages[0]), text(own[0].messages[0]));
+    bridge.push(line('d3', 'and what did you tell me?'));
+    await acked('d3');
+    const last = said(model.requests.at(-1)!);
+    assert.match(last, /a copy of you answers this line[^]*what time is it[^]*said and did[^]*copy says[^]*evening/, 'the conversation knows it');
+    assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
+    assert.equal(fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects'), { recursive: true }).filter(f => /[^/]+\/[^/]+\.jsonl$/.test(String(f))).length, 1, 'a copy leaves no transcript');
   });
-  bridge.push(line('d1', 'write a long story'));
-  await waitFor(() => !writes, 'the model writes', SLOW);
-  const mind = host.minds.get('alex')!;
-  // Nothing to move: as `Mind.handOver` does it for a step of bridge calls.
-  const push = mind.push.bind(mind);
-  mind.push = items => push(items.map(p => ({ ...p, msg: { ...p.msg, priority: p.id === 'd2' ? 'now' as const : p.msg.priority } })));
-  bridge.push(line('d2', 'stop, are you there?'));
-  await acked('d1');
-  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'at once'], ['d1', 'the rest']]);
-  assert.ok(log(dir).some(e => e.kind === 'turn_cut'));
-});
+}
+/** A message's text without the cache marks. */
+const text = (m: ModelRequest['messages'][0]) => (typeof m.content === 'string' ? m.content : m.content.map(c => c.text).join('\n'));
 
-test('a person\'s line cancels the host\'s /compact and is answered; nothing is said to be cut short', async () => {
-  const { bridge, host, dir, acked } = await setup(r => (/summary/i.test(JSON.stringify(r.messages.at(-1))) ? { text: 'a summary', delay: 5000 } : { text: 'ok' }));
+test('a line that comes while the conversation is compacted is answered by a copy at once, and the compaction ends', async () => {
+  const { bridge, host, dir, acked } = await setup(r => (/summary/i.test(JSON.stringify(r.messages.at(-1))) ? { text: 'a summary', delay: 6000 } : { text: 'ok' }));
   bridge.push(line('d1', 'hello'));
   await acked('d1');
   host.compact('alex');
   await new Promise(r => setTimeout(r, 1000));
   bridge.push(line('d2', 'are you there?'));
-  const t0 = Date.now();
   await acked('d2');
-  assert.ok(Date.now() - t0 < 4000, 'the line did not wait for the summary');
   const mind = host.minds.get('alex')!;
-  await waitFor(() => mind.idle, 'nothing left over', SLOW);
-  assert.ok(!log(dir).some(e => e.kind === 'turn_cut'));
+  assert.equal(mind.compactFloor, 0, 'the line did not wait for the summary');
+  await waitFor(() => mind.compactFloor > 0 && mind.idle && !mind.busy, 'the compaction', SLOW);
+  assert.equal(log(dir).filter(e => e.kind === 'pass_on').length, 1);
+  assert.equal(bridge.of('host.ack').length, 2);
+});
+
+test('in real boxes, where this machine can build them, a copy runs in one of its own beside its conversation\'s', async t => {
+  const p = await probe({ ...defaults(), state_dir: tempDir('gm-engine-') }, []);
+  if (!p.ok) return t.skip(`no box on this machine: ${p.reason}`);
+  const { model, bridge, host, dir, acked } = await setup(r => (said(r).includes('You are a copy of this conversation') ? { text: 'evening' }
+    : results(r).length ? { text: 'done' } : { tools: [say] }), {}, {}, ['workspace'],
+  { boxes: m => ({ ok: true, auth: modelAuth({ ANTHROPIC_API_KEY: 'k-1', ANTHROPIC_BASE_URL: m.url }), denyRead: [] }) });
+  bridge.callMs = 9000;
+  bridge.push(line('d1', 'work'));
+  await waitFor(() => bridge.of('tools/call').length === 1, 'the call', SLOW);
+  bridge.push(line('d2', 'what time is it?'));
+  const root = path.join(dir, 'state', 'minds', fs.readdirSync(path.join(dir, 'state', 'minds'))[0]);
+  // Each with processes of its own, under its own memory cap.
+  await waitFor(() => boxesOf(boxProcesses(root)).filter(b => b[0].runner && b.length > 1).length === 2, 'two boxes, both known by the mind\'s folder', 8000);
+  await acked('d2');
+  assert.deepEqual(bridge.of('host.ack').map(a => [a.delivery, a.reply]), [['d2', 'evening']]);
+  await acked('d1');
+  await waitFor(() => !host.minds.get('alex')!.busy, 'rest', SLOW);
+  await waitFor(() => boxProcesses(root).filter(x => x.runner).length === 1, 'the copy\'s box ended', SLOW);
+  assert.ok(model.headers.every(h => h['x-api-key'] === 'k-1'));
+  assert.deepEqual(fs.readdirSync(root).filter(f => f.endsWith('.json')), [], 'no spec is left behind');
+});
+
+test('a copy made after a restart of the host costs what it used, not the session\'s past', async () => {
+  let long = false;
+  const { model, bridge, dir, acked, restart } = await setup(r => (said(r).includes('You are a copy of this conversation') ? { text: 'evening' }
+    : long ? { text: 'a long story', delay: 8000 } : { text: 'ok', usage: { input_tokens: 500_000 } }));
+  bridge.push(line('d1', 'hello'));
+  await acked('d1');
+  await restart();
+  long = true;
+  bridge.push(line('d2', 'tell a story'));
+  await waitFor(() => model.holding('delivery d2').length, 'the turn', SLOW);
+  bridge.push(line('d3', 'what time is it?'));
+  await acked('d3');
+  const cost = (d: string) => log(dir).find(e => e.kind === 'result' && e.read.includes(`delivery:${d}`)).spend_usd;
+  await waitFor(() => log(dir).some(e => e.kind === 'result' && e.read.includes('delivery:d3')), 'its cost', SLOW);
+  assert.ok(cost('d3') > 0 && cost('d3') < cost('d1') / 100, `${cost('d3')} of ${cost('d1')}`);
+});
+
+test('a copy may hand its work to a fork: it lives until that has ended, and its spend is counted', async () => {
+  const { model, bridge, host, dir, acked } = await setup(r => {
+    const t = said(r);
+    if (t.includes('Your directive: Dig it.')) return { text: 'dug', delay: 2500 };
+    if (t.includes('You are a copy of this conversation')) return results(r).length ? { text: 'on it' } : { tools: [{ name: 'Agent', input: { description: 'a moat', prompt: 'Dig it.', subagent_type: 'fork' } }] };
+    return { text: 'a long story', delay: 9000 };
+  });
+  bridge.push(line('d1', 'tell a story'));
+  await waitFor(() => model.requests.length === 1, 'the turn', SLOW);
+  bridge.push(line('d2', 'dig a moat'));
+  await acked('d2');
+  const mind = host.minds.get('alex')!;
+  assert.deepEqual(mind.tasks.map(t => t.description), ['a moat']);
+  await waitFor(() => log(dir).some(e => e.kind === 'aside_end'), 'the copy ends', SLOW);
+  assert.ok(model.holding('Your directive: Dig it.').length, 'the fork ran');
+  assert.deepEqual(mind.tasks, []);
+  await acked('d1');
+  await waitFor(() => !mind.busy, 'rest', SLOW);
+  const spent = log(dir).filter(e => e.kind === 'result' && e.read.includes('delivery:d2'));
+  assert.ok(spent[0].spend_usd > 0);
 });
 
 test('an overloaded model: people hear at once, and Sonnet answers', async () => {

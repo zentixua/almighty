@@ -7,6 +7,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
@@ -28,6 +30,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -67,8 +72,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
-- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
-  there in pages.
 - A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
   score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
   and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
@@ -108,3 +111,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
   why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
   long replies took is no longer counted.
+- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
+  there in pages.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
+- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.

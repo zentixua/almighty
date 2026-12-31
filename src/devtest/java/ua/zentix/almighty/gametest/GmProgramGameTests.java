@@ -195,6 +195,7 @@ public final class GmProgramGameTests {
                 {"ann-op", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
                 {"ann-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
                 {"ann-rule", "\"tool\":\"rule\",\"args\":{\"action\":\"add\",\"on\":\"game/x\",\"then\":[{\"command\":\"list\"}]}"},
+                {"ann-mind", "\"tool\":\"mind\",\"args\":{\"action\":\"open\",\"name\":\"pg-paid\",\"brief\":\"x\"}"},
                 {"owner-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
                 {"owner-yes", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"rights/grants/ann/x.json\",\"text\":\"{}\"}"},
                 {"owner-scope", "\"tool\":\"scope\",\"args\":{\"action\":\"open\",\"name\":\"x\"}"},
@@ -222,6 +223,7 @@ public final class GmProgramGameTests {
             check(gm.decisions().confirmations().waitingForAdmins().size() == questions, "nobody was asked");
             check(errors(gm, "pg-owner-table", after).getFirst().contains("policy.toml"), "the owner's tables: " + errors(gm, "pg-owner-table", after));
             check(errors(gm, "pg-owner-yes", after).getFirst().contains("consent"), "consent: " + errors(gm, "pg-owner-yes", after));
+            check(errors(gm, "pg-ann-mind", after).getFirst().contains("opens and changes no minds") && !gm.minds().isLive("pg-paid"), "minds: " + errors(gm, "pg-ann-mind", after));
             check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
             end.run();
         });
@@ -253,6 +255,85 @@ public final class GmProgramGameTests {
         h.succeed();
     }
     //?}
+
+    /** A greeting that waits is each player's own: the second to come does not lose it, the same one gets no two at once, and a crowd has a cap. */
+    @GameTest(template = "floor", batch = "gm_program_each", timeoutTicks = 100)
+    public static void eachPlayersProgramIsTheirOwn(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        add(gm, "pg-greet", "game/pg_greet", "\"then\":[{\"wait\":5}," + say("pg-greet", "hello {player}") + "]");
+        add(gm, "pg-crowd", "game/pg_crowd", "\"then\":[{\"wait\":5}," + say("pg-crowd", "x") + "]");
+        String ann = "{\"player\":\"Ann\",\"uuid\":\"" + new UUID(1, 1) + "\"}", bob = "{\"player\":\"Bob\",\"uuid\":\"" + new UUID(1, 2) + "\"}";
+        for (String who : List.of(ann, bob, ann)) event(gm, "pg_greet", who);
+        add(gm, "pg-together", "game/pg_together", "\"then\":[{\"wait\":2},{\"deliver\":\"mind/pg-nobody\"}]");
+        for (int i = 0; i < 12; i++) event(gm, "pg_together", "{\"uuid\":\"" + new UUID(3, i) + "\"}");
+        for (int i = 0; i < 20; i++) event(gm, "pg_crowd", "{\"uuid\":\"" + new UUID(2, i) + "\"}");
+        h.startSequence().thenExecuteAfter(3, () -> check(described(gm, "pg-greet").get("running").getAsInt() == 2 && described(gm, "pg-greet").get("busy").getAsInt() == 1,
+                "two at once: " + described(gm, "pg-greet"))).thenExecuteAfter(8, () -> {
+            check(said(gm, "pg-greet", after).equals(List.of("hello Ann", "hello Bob")), "said: " + said(gm, "pg-greet", after));
+            check(said(gm, "pg-crowd", after).size() == 16 && described(gm, "pg-crowd").get("busy").getAsInt() == 4, "the cap: " + described(gm, "pg-crowd"));
+            check(described(gm, "pg-together").get("errors").getAsInt() == 12 && described(gm, "pg-together").get("state").getAsString().equals("on"),
+                    "one fault met by many at once turns nothing off: " + described(gm, "pg-together"));
+            remove(gm, "pg-greet", "pg-crowd", "pg-together");
+        }).thenSucceed();
+    }
+
+    /** Side by side: names that cannot be looked up for twelve of them are one failure in the row, and a pause by one holds the rest where they are. */
+    @GameTest(template = "floor", batch = "gm_program_side_by_side")
+    public static void whatOneMeetsDoesNotEndTheRest(GameTestHelper h) throws Exception {
+        boolean[] paused = {false};
+        int[] said = {0};
+        Streams streams = new Streams();
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                streams, new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("waits")) return java.util.concurrent.CompletableFuture.failedFuture(RpcException.notFound("nobody has that name"));
+            if (m.getName().equals("say")) {
+                said[0]++;
+                paused[0] = true;
+            }
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        rules.agentPaused(agent -> paused[0]);
+        try {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_names\",\"name\":\"names\",\"budget_ms\":1000,\"then\":[{\"wait\":1},{\"command\":\"whitelist add x\"}]}"))));
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_pause\",\"name\":\"pause\",\"budget_ms\":1000,\"then\":[{\"wait\":1}," + say("x", "y") + "]}")),
+                    new Declarative.Creator("gm", null, null), true, System.currentTimeMillis()));
+            for (int i = 0; i < 12; i++) streams.append("game/pg_names", Streams.Source.SERVER, params("{\"type\":\"pg_names\",\"uuid\":\"" + new UUID(4, i) + "\"}"));
+            for (int i = 0; i < 3; i++) streams.append("game/pg_pause", Streams.Source.SERVER, params("{\"type\":\"pg_pause\",\"uuid\":\"" + new UUID(5, i) + "\"}"));
+            for (int i = 0; i < 4; i++) rules.tick();
+            check(rules.describe().toString().contains("\"errors\":12") && !rules.describe().toString().contains("\"state\":\"off\""), "twelve names: " + rules.describe());
+            check(said[0] == 1 && rules.describe().toString().contains("\"running\":2"), said[0] + " said, two stand still: " + rules.describe());
+            for (int i = 2; i <= 3; i++) {
+                paused[0] = false;
+                rules.tick();
+                check(said[0] == i, "goes on after the pause: " + said[0]);
+            }
+        } finally {
+            rules.stop();
+        }
+        h.succeed();
+    }
+
+    /** What happens to a mob is about the player who did it: each one's program runs. */
+    @GameTest(template = "floor", batch = "gm_program_hits")
+    public static void aHitIsAboutWhoDealtIt(GameTestHelper h) {
+        GmServer gm = gm(h);
+        add(gm, "pg-hit", Gt.DAMAGE_EVENT, "\"when\":{\"entity.name\":\"pg-husk\"},\"then\":[{\"wait\":40}," + say("pg-hit", "x") + "]");
+        var one = GmGameTests.player(h, "pgHitOne", new UUID(6, 1));
+        var two = GmGameTests.player(h, "pgHitTwo", new UUID(6, 2));
+        int x = 1;
+        for (var by : List.of(one, one, two)) {
+            var mob = h.spawn(Gt.ZOMBIE, x, 2, x++);
+            mob.setCustomName(net.minecraft.network.chat.Component.literal("pg-husk"));
+            Gt.hurt(mob, mob.damageSources().playerAttack(by), 1);
+        }
+        for (var p : List.of(one, two)) h.getLevel().getServer().getPlayerList().remove(p);
+        JsonObject now = described(gm, "pg-hit");
+        remove(gm, "pg-hit");
+        check(now.get("running").getAsInt() == 2 && now.get("busy").getAsInt() == 1, "one for each player: " + now);
+        h.succeed();
+    }
 
     /** A rule that is over stays in the list until its program ends: it can be removed and replaced, and is not saved. */
     @GameTest(template = "floor", batch = "gm_program_ending", timeoutTicks = 100)

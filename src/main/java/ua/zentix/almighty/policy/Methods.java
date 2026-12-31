@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -244,8 +243,6 @@ public final class Methods {
     }
 
     private static boolean payload(JsonObject p) {
-        if (!(p.get("actions") instanceof JsonArray actions)) return false;
-        for (JsonElement a : actions) if (a instanceof JsonObject o && o.has("payload")) return true;
-        return false;
+        return ua.zentix.almighty.flow.Flow.objects(p.get("actions")).stream().anyMatch(o -> o.has("payload"));
     }
 }

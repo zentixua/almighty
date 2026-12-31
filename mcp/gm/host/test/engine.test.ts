@@ -192,17 +192,19 @@ test('a long conversation is shortened by Claude Code itself, and each line, one
 });
 
 // The live measurement (tools/live, check 2) shortens a conversation this way.
-test('a host started with CLAUDE_AUTOCOMPACT_PCT_OVERRIDE shortens a short conversation at its next line', async () => {
-  let used = 40_000;
+test('a host started with CLAUDE_AUTOCOMPACT_PCT_OVERRIDE shortens a short conversation once, at its next line, also when that line takes several calls', async () => {
+  let used = 45_000;
   const { bridge, dir, acked, restart } = await setup(r => {
-    if (summing(r)) { used = 20_000; return { text: '<summary>We said hello.</summary>' }; }
-    return { text: 'ok', usage: { input_tokens: used } };
+    if (summing(r)) { used = 36_000; return { text: '<summary>We said hello.</summary>' }; }
+    const work = said(r).includes('delivery d4') && results(r).length < 3;
+    return { ...(work ? { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] } : { text: 'ok' }), usage: { input_tokens: used } };
   });
   for (const d of ['d1', 'd2', 'd3']) {
     bridge.push(line(d, 'hello'));
     await acked(d);
   }
-  process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = '10';
+  // As `compact_pct` (tools/live/records.py) chooses it for a conversation of 45,000 tokens.
+  process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = '24';
   await restart();
   bridge.push(line('d4', 'who are you?'));
   await acked('d4');
@@ -212,6 +214,23 @@ test('a host started with CLAUDE_AUTOCOMPACT_PCT_OVERRIDE shortens a short conve
   bridge.push(line('d5', 'and now?'));
   await acked('d5');
   assert.deepEqual(compactions(dir), ['auto']);
+});
+
+test('a setting Claude Code passes over without a word is named, and the host\'s default holds; one that is in effect is not', async () => {
+  const dir = tempDir('gm-engine-');
+  const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
+  const read = (owner: Record<string, unknown>) => readable(query, owner, defaults().claude_code, { env });
+  for (const value of [50_000, 200_000.5, '200000', 'auto', 0]) {
+    const r = await read({ autoCompactWindow: value, model: 'haiku' });
+    assert.deepEqual(r.owner, { autoCompactWindow: 200_000, model: 'haiku' }, String(value));
+    assert.deepEqual(r.unreadable, [{ key: 'autoCompactWindow', value, instead: 200_000 }]);
+  }
+  // Read from an organization's managed settings only.
+  assert.deepEqual((await read({ lockedEffortLevel: 'high' })).unreadable.map(u => u.key), ['lockedEffortLevel']);
+  const fine = { ...defaults().claude_code, autoCompactWindow: 1_000_000, fallbackModel: [], model: 'opus', idleCompaction: false, cleanupPeriodDays: 7,
+    skillOverrides: { x: 'off' }, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 300_000 } }, modelOverrides: {}, promptCacheTtl: '1h',
+    maxEffortLevel: 'high', language: 'english', attribution: false, keyOfNextYear: 1 };
+  assert.deepEqual(await read(fine), { owner: fine, unreadable: [] });
 });
 
 test('an overloaded model: people hear at once, and Sonnet answers', async () => {

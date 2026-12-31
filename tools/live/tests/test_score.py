@@ -160,7 +160,7 @@ class Check2(unittest.TestCase):
         with Run(steps, events, host) as run:
             r = score.c2([run])[0]
         self.assertEqual((r["before_correct"], r["after_correct"]), ("1/2", "2/2"))
-        self.assertTrue(r["compacted"])
+        self.assertEqual(r["compactions"], 1)
         self.assertEqual(r["compact_s"], 1.0, "the one after the driver's step, not an earlier one")
         self.assertTrue(r["role_ok"])
         self.assertTrue(r["english_line_answered_russian"])
@@ -179,7 +179,16 @@ class Cost(unittest.TestCase):
         steps = [{"player": "rs_1", "text": "x", "t": 1}]
         with Run(steps, botlog=[{"player": "rs_1", "kind": "kicked"}, {"player": "other", "kind": "kicked"}]) as run:
             self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1},
-                                                    "observers_not_armed": [], "provider_limits": [], "valid": False})
+                                                    "observers_not_armed": [], "provider_limits": [], "not_compacted_once": {},
+                                                    "valid": False})
+
+    def test_a_conversation_not_compacted_exactly_once_voids_the_run(self):
+        steps = [{"type": "compact", "player": "ctx_1", "t": 10}]
+        for times, n in (([5, 20], None), ([20, 30, 40], 3), ([5], 0)):
+            host = [{"t": t, "kind": "compact_boundary", "mind": "companion-ctx_1"} for t in times]
+            with Run(steps, host=host, botlog=[]) as run:
+                r = score.valid([run])[0]
+            self.assertEqual((r["not_compacted_once"], r["valid"]), ({} if n is None else {"ctx_1": n}, n is None))
 
     def test_the_providers_limit_voids_the_run(self):
         host = [{"t": 1, "kind": "limit", "reason": "limit", "mind": "a"}, {"t": 2, "kind": "limit", "reason": "model_limit", "mind": "a"}]

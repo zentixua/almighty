@@ -29,8 +29,6 @@ const stop = (mind: string, id: string): Stop =>
 /** The acks by delivery id: one turn's acks are calls of their own, sent at once, so they may arrive in any order. */
 const acks = (b: FakeBridge) => b.of('host.ack').sort((x, y) => x.delivery.localeCompare(y.delivery));
 
-/** The control socket is a Unix socket file with a mode of its own; Windows has neither (off by default there too). */
-
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
 

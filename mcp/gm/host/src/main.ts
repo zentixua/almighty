@@ -89,7 +89,7 @@ async function main() {
     }
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
-    say(!unasked && !unreadable.length, unasked ?? (unreadable.length ? 'Claude Code cannot read all of [claude_code]' : 'Claude Code reads [claude_code]'));
+    say(!unasked && !unreadable.length, unasked ?? (unreadable.length ? 'Claude Code does not take all of [claude_code]' : 'Claude Code takes [claude_code]'));
     for (const n of notes) if (n !== unasked) console.log(`     note: ${n}`);
     const b = await boxes();
     // Without Linux there is nothing to repair here, and the host works without boxes: said, not failed.

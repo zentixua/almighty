@@ -66,7 +66,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
 | Compact at a chosen size | yes, Claude Code itself (`autoCompactWindow`): a mind at 200,000 tokens, the `worker` at 120,000. Before the next request, so in the middle of a turn too, and whoever waits for that turn waits for it; background and idle compaction are for sessions with a screen |
-| Say which of the owner's settings cannot be read | yes (`readable`): given one it cannot read, Claude Code drops them all, `crossSessionInbound` and `autoCompactWindow` included. It says so itself (`settings_not_in_effect`), but only once a session has got a message (seen, 2.1.358) |
+| Say which of the owner's settings are not taken | yes (`readable`): given one it refuses, Claude Code drops them all, `crossSessionInbound` and `autoCompactWindow` included. It says so itself (`settings_not_in_effect`), but only once a session has got a message; a number under its least, or a key only managed settings may hold, it passes over without a word (seen, 2.1.358) |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
@@ -83,7 +83,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
 | A mind's effort where the server names none | low | `effort` |
 | Model of the `worker` and other subagents (a fork keeps its mind's) | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
-| The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
+| The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
 | Size at which a mind compacts | 200,000 tokens (Claude Code compacts about 33,000 before it) | `[claude_code] autoCompactWindow`. Claude Code's own would be about 967,000 in a box: its smaller one for models of a million comes by a feature flag, which a box does not fetch (seen, 2.1.358). In three recorded games that would have doubled the cost; 200,000 cost what compacting at 120,000 between turns did, with a quarter fewer compactions (calculated from their token counts) |
 | Turns, output, retries, subagents at once, web searches | Claude Code's | `CLAUDE_CODE_MAX_…` |
 | Time limits of shell commands | Claude Code's | `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS` |
@@ -102,7 +102,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
 | A full folder's box stopped again | after a tenth of `disk_mb` | It follows the owner's number |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
-| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
+| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them from managed settings only; seen, 2.1.358) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |
 
 ## The weekly look

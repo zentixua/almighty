@@ -60,7 +60,7 @@ export async function askClaudeCode<T>(query: QueryFn, ask: (q: Query) => Promis
   }
 }
 
-/** A key of the owner's whose value Claude Code cannot read, and what applies in its place (undefined: Claude Code's own
+/** A key of the owner's that Claude Code does not take, and what applies in its place (undefined: Claude Code's own
  * default). */
 export interface Unreadable {
   key: string;
@@ -68,28 +68,43 @@ export interface Unreadable {
   instead?: unknown;
 }
 
-/** The owner's table without what Claude Code cannot read, each such key back at the host's default. Started with one it
- * cannot read, Claude Code drops every setting given with it, the host's own too, and says so only once a session has got a
- * message. A value may become unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code
- * cannot be asked. */
+/** The settings in effect in a session. The SDK has it without a type; were it to go, only refused keys are known
+ * (`engine.test.ts` fails then). */
+async function effective(q: Query): Promise<Record<string, unknown> | undefined> {
+  const ask = (q as Query & { getSettings?(): Promise<{ effective: Record<string, unknown> }> }).getSettings;
+  return ask && (await ask.call(q)).effective;
+}
+
+/** The owner's table without what Claude Code does not take, each such key back at the host's default. Started with one it
+ * refuses, Claude Code drops every setting given with it, the host's own too, and says so only once a session has got a
+ * message. Others it passes over without a word: a size under its least, a key it reads from an organization's managed
+ * settings only. Those are missing from what is in effect.
+ * A value may become unreadable by an update of Claude Code, so it never stops the host. Fails when Claude Code cannot be
+ * asked. */
 export async function readable(query: QueryFn, owner: Record<string, unknown>, defaults: Record<string, unknown>,
   options?: Options): Promise<{ owner: Record<string, unknown>; unreadable: Unreadable[] }> {
   const { ignored } = mindSettings(owner);
   return askClaudeCode(query, async q => {
     await q.initializationResult();
-    const kept = { ...owner };
-    const unreadable: Unreadable[] = [];
-    for (const [key, value] of Object.entries(owner)) {
-      if (ignored.some(i => i.key === key)) continue;
+    const asked = Object.entries(owner).filter(([key]) => !ignored.some(i => i.key === key));
+    const refused = new Set<string>();
+    for (const [key, value] of asked) {
       try {
         await q.applyFlagSettings({ [key]: value });
       } catch {
         // Refused, or is Claude Code gone? Then this fails too, and nothing is known of any key.
         await q.applyFlagSettings({});
-        delete kept[key];
-        if (key in defaults) kept[key] = defaults[key];
-        unreadable.push({ key, value, instead: defaults[key] });
+        refused.add(key);
       }
+    }
+    const taken = await effective(q);
+    const kept = { ...owner };
+    const unreadable: Unreadable[] = [];
+    for (const [key, value] of asked) {
+      if (!refused.has(key) && (!taken || key in taken)) continue;
+      delete kept[key];
+      if (key in defaults) kept[key] = defaults[key];
+      unreadable.push({ key, value, instead: defaults[key] });
     }
     return { owner: kept, unreadable };
   }, options);
@@ -99,6 +114,6 @@ export async function readable(query: QueryFn, owner: Record<string, unknown>, d
  * or list in the wrong place may hold what no log should. */
 export function unreadableNote({ key, value, instead }: Unreadable): string {
   const plain = typeof value === 'number' || typeof value === 'boolean' || (typeof value === 'string' && /^[\w .:-]{0,40}$/.test(value));
-  return `[claude_code] ${key}${plain ? ` = ${JSON.stringify(value)}` : ''} is not used: this Claude Code cannot read it; `
+  return `[claude_code] ${key}${plain ? ` = ${JSON.stringify(value)}` : ''} is not used: Claude Code does not take it here; `
     + (instead === undefined ? 'Claude Code\'s own default applies' : `${JSON.stringify(instead)} applies`);
 }

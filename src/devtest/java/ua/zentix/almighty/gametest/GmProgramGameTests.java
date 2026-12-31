@@ -395,12 +395,14 @@ public final class GmProgramGameTests {
     @GameTest(template = "floor", batch = "gm_program_start", timeoutTicks = 200)
     public static void aStartWaitsForItsCreator(GameTestHelper h) throws Exception {
         boolean[] away = {true};
+        int[] tried = {0}, sent = {0};
         java.util.List<String> did = new java.util.ArrayList<>();
         Streams streams = new Streams();
         ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
                 streams, new java.util.HashMap<>(), null);
         rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
             if (m.getName().equals("command")) {
+                if ("say g".equals(args[3])) tried[0]++;
                 if (away[0]) throw ua.zentix.almighty.act.Absent.away("Ann", "the permission plugin has not answered for them yet");
                 did.add((String) args[3]);
                 return true;
@@ -417,9 +419,14 @@ public final class GmProgramGameTests {
         streams.append("server", Streams.Source.SERVER, params("{\"type\":\"start\",\"n\":7}"));
         streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
         streams.append("server", Streams.Source.SERVER, params("{\"type\":\"lag\"}"));
-        h.onEachTick(rules::tick);
+        h.onEachTick(() -> {
+            // A frequent event does not ask for its absent creator more often than every allows.
+            if (sent[0]++ < 40) streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
+            rules.tick();
+        });
         h.startSequence().thenExecuteAfter(45, () -> {
             check(did.isEmpty(), "nobody knows yet: " + did);
+            check(tried[0] == 2, "every 25 ticks, 40 events in a row: tried " + tried[0] + " times");
             away[0] = false;
         }).thenExecuteAfter(45, () -> {
             check(did.equals(List.of("say s", "edit {\"by.start\":7}")), "once, and only the start: " + did);

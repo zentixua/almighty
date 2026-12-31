@@ -223,8 +223,8 @@ final class Rule {
         Firing f = new Firing(this, event, seen, line, false);
         Go went = go(f, Part.EVENT, tick, start);
         f.within = false;
-        // Nothing was done: every counts from the last one that did something.
-        if (f.away) lastRun = ranBefore;
+        // The start is offered again within its hour whatever every says; any other event tries at most once per every.
+        if (f.away && isStart(fields)) lastRun = ranBefore;
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
         firedAway = f.away;
@@ -260,6 +260,7 @@ final class Rule {
         // That it could hand a line on says nothing of the program that fails later.
         if (went != Go.FAILED) errorsInRow = row;
         if (f.delivery == null) return went == Go.FAILED ? new Fired(true, false, null, null, f.nobody, f.failure) : Fired.SKIPPED;
+        lastRun = tick;
         fired++;
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         Fired out = new Fired(true, true, f.delivery, f.mind, null, null);
@@ -794,7 +795,7 @@ final class Rule {
                     f.away = f.within && !f.acted;
                     // One with no other firing to come (its one time, the last of its limit): its mind hears what was not done.
                     boolean last = f.within ? spec.limit() > 0 && fired + 1 >= spec.limit() : ending != null;
-                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away || !f.away && f.event == null && isStart(f.fields())) error(e.getMessage(), null, 0, false, tick);
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away || (!f.away || f.waiting > 0) && f.event == null && isStart(f.fields())) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();

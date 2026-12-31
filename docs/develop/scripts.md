@@ -252,15 +252,15 @@ rule made below the owner makes no rules, opens and changes no minds, and speaks
 list that left players out, because the creator may not see where they are, is an error: it does not say that nobody is
 there. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects too.
 
-What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player
-the rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody
-share one), 16 together: while it does, further events about them run only the rule's cancels (a claimed line is
-still handed on, without the steps after the `deliver`) and are counted as `busy` in the list, and so is an event
-about another player while 16 go on. The list's `running` is how many do. A program stands still while the rule is
-paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart or when
-the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
-until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after
-the program ends; its scope's stop reaches it.
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player the
+rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody share
+one), 16 together: while it does, further events about them run only the rule's cancels (a claimed line is still handed
+on, by the way to its `deliver` alone; one that does not reach it goes to the next claimer) and are counted as `busy`
+in the list, and so is an event about another player while 16 go on. The list's `running` is how many do. A program
+stands still while the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour),
+at a server restart or when the owner's rule files are read again. A rule that is over, by its `limit` or its time,
+finishes what it began: until then the list shows it as `ending`, and it can be removed. A job that a call started (a
+build) goes on after the program ends; its scope's stop reaches it.
 
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [

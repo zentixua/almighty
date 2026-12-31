@@ -337,6 +337,13 @@ class HooksTest {
             return null;
         }, () -> ends.add("nothing was written"));
         assertEquals(List.of("told", "told", "loose"), ends);
+        // Within another question: the outer one hears of a write into what it works with.
+        ends.clear();
+        Hooks.function(new Object[]{this}, () -> Hooks.function(new Object[]{"inner"}, () -> {
+            Hooks.wrote(this);
+            return null;
+        }, () -> ends.add("inner")), () -> ends.add("outer"));
+        assertEquals(List.of("inner", "outer"), ends);
     }
 
     /** Off the client thread a program hears of a call and changes nothing. */

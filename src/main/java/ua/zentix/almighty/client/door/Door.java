@@ -398,13 +398,21 @@ final class Door {
         if (best != null) {
             // What the program made itself, by new or as its own list, is nobody else's.
             List<Object> games = new ArrayList<>();
-            for (Object o : args) if (o instanceof Values.Ref r && !values.own(r.of())) games.add(r.of());
+            games(args, games, 0);
             Hooks.called(values.own(on) ? null : on, best, games);
             return new Call(on, best, with);
         }
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
         List<String> had = from.stream().limit(8).map(Object::toString).toList();
         throw new NoSuchMethodException(had.isEmpty() ? name + " is no method there, or it is closed" : name + " takes other values than these " + args.size() + "; there are " + had);
+    }
+
+    private void games(Collection<?> from, List<Object> to, int deep) {
+        for (Object o : from) {
+            if (o instanceof Values.Ref r && !values.own(r.of())) to.add(r.of());
+            else if (deep < 4 && o instanceof List<?> l) games(l, to, deep + 1);
+            else if (deep < 4 && o instanceof Map<?, ?> m) games(m.values(), to, deep + 1);
+        }
     }
 
     /** Fills the parameters with the program's values; -1 when they do not fit. {@code spread}: the last ones are one array (Java's "..."). */

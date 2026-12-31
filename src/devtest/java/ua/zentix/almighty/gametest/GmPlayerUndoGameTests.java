@@ -351,33 +351,62 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
-    /** A member who was creative for a while and may not take that mode is not put back into it by undoing their own request; the owner's undo does. */
-    @GameTest(template = "floor", batch = "gm_player_undo_lost_right", timeoutTicks = 200)
+    /**
+     * A member who was creative for a while and may not take that mode is not put back into it by undoing their own request,
+     * by the agent, by typing it or by a click; an operator's undo does it.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_lost_right", timeoutTicks = 2000)
     public static void aLostModeStaysLost(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
         UUID owner = UUID.randomUUID();
         ServerPlayer alex = player(h, "pulost", UUID.randomUUID()), artem = player(h, "pulostown", owner);
-        try {
-            GmDecideGameTests.byEffect(h, gm, "public", owner);
-            check(!gm.effectDecisions().profileHolds(alex.getUUID(), "self.creative"), "the profile does not give it");
-            alex.setGameMode(GameType.CREATIVE);
-            alex.setExperienceLevels(7);
-            // As the change of their own request would be.
-            Journal.Change c = gm.journal().begin("gm", "command", alex.getUUID());
-            PlayerSnapshot.around(h.getLevel().getServer(), c, List.of(alex), () -> {
-                alex.setGameMode(GameType.SURVIVAL);
-                alex.setExperienceLevels(3);
-                return 0;
-            });
-            c.release();
-            String t = GmDecideGameTests.ticket(h, gm, alex, "undo that");
-            JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0,\"for\":\"%s\"}", c.id, t)).join().getAsJsonObject();
-            check(!alex.isCreative() && alex.experienceLevel == 7 && names(r, "kept").contains("game mode"), "the levels, not the mode: " + r);
-        } finally {
+        var server = h.getLevel().getServer();
+        long[] typed = new long[2];
+        Runnable end = () -> {
             GmDecideGameTests.restore(h, gm, before);
             leave(h, alex, artem);
+        };
+        try {
+            GmDecideGameTests.byEffect(h, gm, "public", owner);
+            check(!gm.gate().allows("gm", alex.getUUID(), "self.creative"), "the profile does not give it");
+            long asked = event(h, gm, alex);
+            String t = GmDecideGameTests.ticket(h, gm, alex, "undo that");
+            JsonObject r = gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"wait\":0,\"for\":\"%s\"}", asked, t)).join().getAsJsonObject();
+            check(!alex.isCreative() && alex.experienceLevel == 7 && names(r, "kept").contains("game mode"), "the levels, not the mode: " + r);
+            typed[0] = event(h, gm, alex);
+            server.getCommands().performPrefixedCommand(alex.createCommandSourceStack(), "almighty undo " + typed[0]);
+        } catch (Exception | Error e) {
+            end.run();
+            throw e;
         }
-        h.succeed();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.journal().describe(typed[0]).has("undone_by"), "their own undo has not run"))
+                .thenExecute(() -> {
+                    check(!alex.isCreative() && alex.experienceLevel == 7, "typed by them: " + alex.gameMode.getGameModeForPlayer() + " " + alex.experienceLevel);
+                    typed[1] = event(h, gm, alex);
+                    server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "almighty undo " + typed[1]);
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.journal().describe(typed[1]).has("undone_by"), "the console's undo has not run"))
+                .thenExecute(() -> {
+                    boolean back = alex.isCreative();
+                    end.run();
+                    check(back, "the console gives the mode back");
+                })
+                .thenSucceed();
+    }
+
+    /** A change as their own request would make it: from creative to survival, from 7 levels to 3. */
+    private static long event(GameTestHelper h, GmServer gm, ServerPlayer p) {
+        p.setGameMode(GameType.CREATIVE);
+        p.setExperienceLevels(7);
+        Journal.Change c = gm.journal().begin("gm", "command", p.getUUID());
+        PlayerSnapshot.around(h.getLevel().getServer(), c, List.of(p), () -> {
+            p.setGameMode(GameType.SURVIVAL);
+            p.setExperienceLevels(3);
+            return 0;
+        });
+        c.release();
+        return c.id;
     }
 }

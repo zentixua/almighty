@@ -75,7 +75,7 @@ final class FlyTo implements Steps.Walking {
         Entity target = null;
         if (order.whom() != null && gaveUp == null) {
             try {
-                target = order.whom().find(p);
+                target = order.whom().find(bot, p);
                 if (target == p) throw new Steps.Failed("that is the bot itself");
                 beside(p, target);
             } catch (Steps.Failed gone) {
@@ -149,7 +149,7 @@ final class FlyTo implements Steps.Walking {
             best = left;
             from = p.position();
             sinceBetter = 0;
-        } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck";
+        } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck" + WalkTo.against(p);
         bot.controls.steer(p, want);
         return false;
     }

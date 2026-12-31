@@ -72,8 +72,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
   sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
-  `to/` of others also to holders of `observe.lines`, as is `seen/<p>` (how a player's game ran), told without who was near them unless the reader holds `observe.players` (a rights-table row, admin by default); player-authored events only
-  from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
+  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default), as is `seen/<p>` (how a player's game ran), told without who was near them unless the reader holds `observe.players`; player-authored events only
+  from players who may reach the reader; places hidden without `observe.players` (G71). `where` (a `query/Condition`) is asked of the event as the reader shows it, so it tells nothing of what is hidden; the cursor passes what it left out, and such a read does not move the away cursor. Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
 - `say {deliveries: [{to, text | component, style, as, buttons}]}` (`act/Deliveries`):
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),

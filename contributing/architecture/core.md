@@ -50,12 +50,13 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
 
-- `ApiPicture` with `view/MapPicture`: a picture on a wall for clients with nothing installed. The colours are matched on a
-  pool thread; the maps are the world's own `MapItemSavedData`, locked, so a restart keeps them and no hand redraws them (maps
-  sent as packets were gone with the restart, game 30.12); the frames go up as `summon` lines through `Dispatch` in the same change,
-  so the rights, quotas and undo are a command's. A place inside a solid block, behind another frame or not loaded is refused before anything is
-  made, and the maps reach the disk only once `command` let the frames up, so a refusal leaves none. Below the owner a map is given only
-  when it is such a picture (`MapPicture.is`): another may show where somebody lives: an "ok" is a picture somebody can see. The answer carries it as it hangs (`png_base64`).
+- `ApiPicture` with `view/MapPicture` and `view/PictureMaps`: a picture as maps of the world's own (`MapItemSavedData`,
+  locked, so a restart keeps them and no hand redraws them), for clients with nothing installed. Read, matched, cut and
+  hashed on a pool thread; made on the server's. It answers ids and nothing about places: `command` puts them there, by
+  its own rights, quotas and undo, as the note `every_client` tells (its table is what `GmViewGameTests` places by). The game never
+  deletes a map, so `maps.json` names each by the hash of its colours and one that shows the same is given again, after a look that the
+  world still has it so; a new one counts as a block built below the owner. Undo leaves maps, as it leaves saved templates.
+  Below the owner a map is given only when it is such a picture (`MapPicture.is`): another may show where somebody lives.
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
   content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among

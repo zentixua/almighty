@@ -7,14 +7,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
-- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
-  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
-  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
-  and no longer reads as "none here".
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
@@ -32,10 +30,18 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
+  chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
+  stayed, and nothing said so.
+- An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
+  (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - "It lagged" and "I did not see it" can be answered afterwards: the stream `seen/<player>` keeps, a line a minute,
   how each player's game ran in spans of five seconds (frame times, whether the graphics card or the whole computer
   held it, what the server changed around them, where they looked) and what kept the server's own from them: a hidden
@@ -64,7 +70,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
-- Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
-  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
-  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
-  changing their mode still does.
+- Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
+  takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
+  way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
+  some seconds, the game master is told so and why (#986).
+- A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
+  table. They are files of the game master like any other, with a history and undo
+  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
+  there in pages.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
+- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.

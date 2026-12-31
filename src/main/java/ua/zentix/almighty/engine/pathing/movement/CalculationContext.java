@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-31: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -59,6 +59,8 @@ public class CalculationContext {
     public final IBaritone baritone;
     public final Level world;
     public final BlockStateInterface bsi;
+    /** What the body this is for gets through; null for a player's, which the core's own moves know. */
+    public final ua.zentix.almighty.engine.utils.Room room;
     public final boolean hasWaterBucket;
     public final boolean hasThrowaway;
     public final boolean canSprint;
@@ -123,6 +125,7 @@ public class CalculationContext {
         this.baritone = baritone;
         this.world = world;
         this.bsi = bsi;
+        this.room = baritone.getPlayerContext().room(bsi);
         this.hasThrowaway = hasThrowaway;
         this.hasWaterBucket = hasWaterBucket;
         this.canSprint = canSprint;

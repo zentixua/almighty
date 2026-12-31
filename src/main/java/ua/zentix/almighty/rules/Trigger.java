@@ -102,14 +102,11 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
         return new Bus(events.resolve(s));
     }
 
-    /** The stream kinds a rule may name, so a stream is never mistaken for an event class and vice versa. */
-    List<String> KINDS = List.of("player", "chat", "game", "out", "file", "system", "server", "to", "mind", "client", "seen");
-
     private static boolean stream(String on) {
         if (on.equals("*")) return true;
         int slash = on.indexOf('/');
         String kind = slash < 0 ? on : on.substring(0, slash);
-        return KINDS.contains(kind) && (slash > 0 || List.of("chat", "system", "server").contains(kind))
+        return ua.zentix.almighty.stream.Streams.KINDS.contains(kind) && (slash > 0 || ua.zentix.almighty.stream.Streams.FLAT.contains(kind))
                 || kind.indexOf('*') >= 0 && kind.chars().allMatch(c -> c == '*' || c >= 'a' && c <= 'z');
     }
 

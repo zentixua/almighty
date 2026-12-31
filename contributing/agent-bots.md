@@ -11,6 +11,16 @@ rule-driven autopilot controls must use this. The bot executes a rule's step on 
 after releasing expired keys: a rule running every tick needs `ticks` at least 2, or the key releases and presses
 again (a new click for `attack`/`use`).
 
+- Programs (`Program`): a `flow/` program (`if`, `repeat`, `wait`) whose leaves are `Steps`, read anew from their JSON each
+  time they are done, since a step keeps its own progress. Its conditions see `Bot.fields` (what `state` answers, without
+  mail and programs), `ticks`, `last` and results kept with `as`; `{name.field}` in a step is filled from kept results
+  only, with letters, digits and `_ : . -`, so nobody's words become a command. `Steps.Target` is a point, a name or
+  UUID, or `nearest` with a condition on `Eye.fields`; `Steps.Nobody` (nobody matches) is told in the step's result and does
+  not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
+  once between two steps (without bag, menu and crosshair unless a condition asks), and once 512 creatures were looked at the
+  next step waits for the next tick (`aCrowdDoesNotHoldTheTick`: 40 searches among 300 creatures take 24 ticks, the worst 7 ms). Rights that depend on what a step holds read
+  every object of the program (`Flow.objects`), so nothing nested passes unseen. What a loop
+  holds is let go when it is over (`Run.Host.left`). A paused scope lifts the keys and presses them again (`Controls.rest`).
 - Clicks (`Aim`, #689): a crosshair always lands on something, so a step with `at` turns the bot, reads the crosshair
   (`Controls.pick`) and presses only when it is on the named block, face or entity; otherwise `ignored` says why. The
   measured causes of misses: look angles are floats through the sine table, up to about 0.001 of a block off, so a ray
@@ -68,7 +78,37 @@ again (a new click for `attack`/`use`).
     paths 8 blocks apart does not add up to being stuck. Beside a swimmer jump stays held: a body without a key sinks
     and drowns. Within 1.5 blocks of them it steps back, up a block if need be: a body where they must land from a jump
     pushed the leader back down until it gave up.
-  - Riding goes straight (`Ride`): the engine knows a body on foot.
+  - Any other body (#986). The core's moves have a player's body built in, each in the cells it asks for and in how it
+    steers, so no setting makes one of them right for another. The body is one value, `Body`: the box and what the
+    attributes and effects let it do, read anew each tick from the game (`Body.Gauge`). A player's
+    (`Body.ordinary`: 0.6 by 1.8, step 0.6, jump 1.25, fall 3, a speed the usual effects give) walks by the core's moves,
+    untouched. Any other gets the one move `MovementStride`, eight ways to the places of the next column, whatever takes it
+    there: step, jump, fall, swim, ladder. `Moves.of` chooses the set, once, by the context's `Room`.
+    - `Room` alone says where a body stands and what it gets through: it lays the body's box against the blocks' own
+      collision shapes along the way (lift, across, down), a door or gate a hand opens taken as open, what hurts given a
+      berth. A cell has one place: its middle, or where the body does not fit there, the nearest spot flush with what is in
+      the way; so one wider than a block walks a passage two wide. Cells are counted as the core counts them (`Room.cell`
+      is `playerFeet`), since goals are.
+    - `Tread` holds the keys for a body of any speed on any ground: vanilla keeps a part of the speed each tick, so the key
+      goes up when the glide covers the rest, looking against the drift; when one press would carry it past, it sneaks.
+    - A move that did not work (slipped off, 40 ticks over its cost) is left out of the searches of the same walk
+      (`IPlayerContext.avoid`), so the next way is another one; the final reason counts them.
+    - A move is done only where the next one of the path takes over (`MovementStride.goesOn`): the executor looks for an
+      earlier move that knows the body's cell otherwise, does it again, and so on without end within one tick.
+    - Measured (31.12.2026). A player's body: the same way to the last digit on seven legs, 34.7 µs of a tick against 30.9
+      (the median of 25 laps; measuring the body is 1.2 of it), the search the same. Other sizes on one field: 48 µs at scale 1.5, 60 at 3,
+      140 at 8, 1 ms at 16, where a player's took 61 to 68; a search 2.4 ms against 1.1 to 1.6, 32 ms at 8, 250 ms at 16, on
+      the worker. In random rubble three blocks high, 12 fields and seven sizes, 160 of 168 ways were walked to the end, and six
+      of the others ended in `no way found`.
+    - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
+    - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
+      `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).
+  - A mount that walks on the ground and stands still without a key (`Vehicles.walks`; not a pig or a strider) is such a body too: `IPlayerContext.mover` is it, up to the rider's
+    head, without a jump (that is a charge of the key), steered by the forward key alone, since sneak gets off. Everything
+    else that is ridden goes straight (`Ride`).
+  - No headway: 160 ticks on a way within one block of one place end the step, whatever holds the body (`Walk`), and `stuck`
+    names the block or the one it stands against (`WalkTo.against`). A body that never comes down to the ground
+    (levitation) ends it after 100. Searching, waiting for chunks and standing beside whom it follows do not count.
 - Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
   keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides
   `v / 0.09` and `v / 0.4` further; a key goes up when that covers the rest. One tick of a key carries it 0.54 blocks

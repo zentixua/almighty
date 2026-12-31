@@ -86,6 +86,11 @@ public final class Box {
             return true;
         }
 
+        /** How a message to the server names this program: a kept one by {@code name} and {@code rev}, a one-time run by {@code run}. */
+        default JsonObject whose() {
+            return new JsonObject();
+        }
+
         /** The program listens to this event from now on; an exception refuses it. */
         default void hears(String event) {}
     }
@@ -176,6 +181,10 @@ public final class Box {
 
     public String name() {
         return name;
+    }
+
+    JsonObject whose() {
+        return out.whose();
     }
 
     /** Why it ended, or null while it runs. */
@@ -793,12 +802,19 @@ public final class Box {
         if (o.has("next")) return new Ask(What.NEXT, null, null, null, null, o.get("next").getAsDouble());
         if (o.has("ret")) return Ask.value(What.RET, o.get("ret"));
         if (o.has("err")) return Ask.text(What.ERR, cut(reason(o.get("err").getAsString()), 2000));
-        if (o.has("emit")) return Ask.value(What.EMIT, json(o.get("emit").getAsString(), MAX_EMIT));
+        if (o.has("emit")) return Ask.value(What.EMIT, event(o.get("emit").getAsString()));
         if (o.has("log")) return Ask.text(What.LOG, cut(o.get("log").getAsString(), 2000));
         if (o.has("on")) return Ask.text(What.ON, cut(o.get("on").getAsString(), 100));
         if (o.has("done")) return Ask.value(What.DONE, json(o.get("done").getAsString(), MAX_ASK));
         if (o.has("end")) return Ask.text(What.END, cut(reason(o.get("end").getAsString()), 2000));
         throw new IllegalArgumentException("not a question");
+    }
+
+    private static JsonElement event(String text) throws UiProtocol.Malformed {
+        if (text.length() > MAX_EMIT) {
+            throw new IllegalArgumentException("too long: " + text.length() + " characters, an event has at most " + MAX_EMIT + ": hand it up as a file, await media.put('media/<name>', value), and emit its name");
+        }
+        return UiProtocol.json(text);
     }
 
     private static JsonElement json(String text, int max) throws UiProtocol.Malformed {

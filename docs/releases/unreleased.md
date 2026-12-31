@@ -250,3 +250,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   runs on the server did not end, and goes on by itself ([Minds](../features/game-master.md)).
 - Rolling back the world's history (with a logging mod such as Ledger) no longer fails now and then while another rollback
   is being undone.
+- When the GM host restarts while work for your line still runs on the server, the game master is told so with the
+  line and looks at that work instead of beginning it a second time ([Minds](../features/game-master.md)).

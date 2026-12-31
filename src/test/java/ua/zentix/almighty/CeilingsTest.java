@@ -138,7 +138,7 @@ class CeilingsTest {
             Map.entry("mind/Minds.MAX_LIVE", HEAP + " (live minds; the owner's minds.open rows bound each person first)"),
             Map.entry("mind/Minds.MAX_CLOSED", HEAP + " (closed minds kept for list)"),
             Map.entry("mind/Minds.MAX_INBOX", HEAP + " (unacked deliveries one mind keeps; past it the person is told)"),
-            Map.entry("mind/Minds.MAX_EFFECTS", HEAP + " (effects one delivery carries for a redelivery)"),
+            Map.entry("mind/Mind.MAX_EFFECTS", HEAP + " (calls one delivery carries for a redelivery)"),
             Map.entry("mind/Minds.MAX_BRIEF", INPUT + " (a mind's brief)"),
             Map.entry("mind/Minds.MAX_DROP", INPUT + " (rights one mind drops)"),
             Map.entry("audit/Undo.BUILT_READ_MAX", TICK + " (positions read for one victim's restore)"),

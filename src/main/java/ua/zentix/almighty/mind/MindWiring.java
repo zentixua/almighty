@@ -3,6 +3,8 @@ package ua.zentix.almighty.mind;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.Api;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.knowledge.GmRoles;
 import ua.zentix.almighty.platform.JsonFields;
@@ -21,8 +23,8 @@ public final class MindWiring {
 
     /**
      * The minds' hooks: a mind's rights (its opener's minus its drops), {@code for} as a person's name
-     * resolved to a line delivered to the mind, the delivery a call serves (audit and journal), what calls for a
-     * delivery did (its redelivery shows it), and what the registry tells the status line and the away timer.
+     * resolved to a line delivered to the mind, the delivery a call serves (audit and journal), the calls made for
+     * a delivery ({@link #began}: its redelivery shows them), and what the registry tells the status line and the away timer.
      */
     public static void wire(GmServer gm) {
         gm.gate().minds(name -> {
@@ -74,13 +76,7 @@ public final class MindWiring {
                 !ua.zentix.almighty.policy.Methods.readOnly(method, params) && !ua.zentix.almighty.policy.Methods.passesFence(method)));
         gm.dispatch().delivery((caller, params) -> caller.mind() == null ? null : gm.minds().deliveryOf(caller.mind(), caller.requester()));
         gm.dispatch().listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (error != null || caller.mind() == null || caller.standing() || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
-            String d = gm.minds().deliveryOf(caller.mind(), caller.requester());
-            if (d == null) return;
-            String summary = JsonFields.string(params, Summary.PARAM);
-            // Lines passed over are no work for the person, whose newest line this would count as served.
-            if (method.equals("say") && !params.has("deliveries")) return;
-            gm.minds().effect(caller.mind(), d, method + (summary != null ? ": " + summary : "") + (change > 0 ? " (change " + change + ")" : ""));
+            if (error != null && change > 0 && caller.mind() != null) gm.minds().failed(caller.mind(), change, method);
         });
         gm.status().waiting(p -> gm.minds().host().waiting(p));
         gm.minds().told(new Minds.Told() {
@@ -127,6 +123,26 @@ public final class MindWiring {
         });
         // The owner's role for the game master (roles/<host agent>.md, else the Companion) reaches each companion's brief.
         gm.minds().role(() -> GmRoles.text(gm.files().dir(), gm.minds().hostAgent()));
+    }
+
+    /** A mind's call with effects begins for the delivery it serves, in {@code change} ({@code audit/CallChanges}). */
+    public static void began(GmServer gm, Caller caller, String method, JsonObject params, String delivery, Journal.Change change) {
+        if (delivery == null || caller.mind() == null || caller.standing()) return;
+        // Lines passed over are no work for the person, whose newest line this would count as served.
+        if (method.equals("say") && !params.has("deliveries")) return;
+        String summary = JsonFields.string(params, Summary.PARAM);
+        gm.minds().began(caller.mind(), delivery, change.id, method, method + (summary != null ? ": " + summary : "") + " (change " + change.id + ")",
+                new Mind.Run() {
+                    @Override
+                    public boolean over() {
+                        return change.over();
+                    }
+
+                    @Override
+                    public java.util.Collection<Long> jobs() {
+                        return change.jobs;
+                    }
+                });
     }
 
     /** What a stop turned off, in words (the stop line a mind reads): the scope and each kind's removed ids. */

@@ -363,14 +363,73 @@ class MindsTest {
         assertEquals("build me a hut", item.get("text").getAsString());
         assertFalse(item.has("redelivered"));
         assertTrue(poll(m, first.get("next").getAsLong()).isEmpty(), "past the cursor nothing new");
-        m.effect("judge", d, "build: a hut (change 7)");
+        m.began("judge", d, 7, "build", "build: a hut (change 7)", new Work(List.of(), true));
         assertEquals(1, m.host().minds().size());
         JsonObject again = kind(poll(m, null), "line").getFirst();
         assertTrue(again.get("redelivered").getAsBoolean());
-        assertEquals("build: a hut (change 7)", again.getAsJsonArray("effects").get(0).getAsJsonObject().get("summary").getAsString());
+        assertEquals(List.of("build: a hut (change 7)"), made(again));
         m.host().ack("judge", List.of(d));
         m.host().minds();
         assertTrue(kind(poll(m, null), "line").isEmpty(), "acked: never again");
+    }
+
+    /** A call's work: its jobs, and whether all of it is over. */
+    private static final class Work implements Mind.Run {
+        final List<Long> jobs;
+        boolean over;
+
+        Work(List<Long> jobs, boolean over) {
+            this.jobs = jobs;
+            this.over = over;
+        }
+
+        @Override
+        public boolean over() {
+            return over;
+        }
+
+        @Override
+        public List<Long> jobs() {
+            return jobs;
+        }
+    }
+
+    /** The calls a redelivered line names; none: an empty list. */
+    private static List<String> made(JsonObject item) {
+        JsonArray a = item.getAsJsonArray("effects");
+        return a == null ? List.of() : a.asList().stream().map(e -> e.getAsJsonObject().get("summary").getAsString()).toList();
+    }
+
+    /**
+     * A line that goes again names what still runs for it, with its jobs, so the mind looks there and does not begin anew;
+     * a call that was refused is not named, one that a script made and failed says nothing of the script, and what ran when
+     * the server stopped is named as such.
+     */
+    @Test
+    void aLineGoesAgainWithWhatStillRunsForIt(@TempDir Path dir) throws Exception {
+        Minds m = minds(dir.resolve("minds.json"));
+        m.open(opening("judge", List.of(), 0));
+        String d = line(m, "judge", "fill the lake");
+        poll(m, null);
+        Work script = new Work(new java.util.ArrayList<>(List.of(12L)), false), refused = new Work(List.of(), false), waits = new Work(List.of(), false);
+        m.began("judge", d, 8, "script", "script: lake (change 8)", script);
+        m.failed("judge", 8, "build");
+        m.began("judge", d, 9, "command", "command: op (change 9)", refused);
+        m.failed("judge", 9, "command");
+        refused.over = true;
+        m.began("judge", d, 10, "say", "say (change 10)", waits);
+        m.host().minds();
+        assertEquals(List.of("script: lake (change 8), still running as job 12", "say (change 10), still running"),
+                made(kind(poll(m, null), "line").getFirst()));
+        waits.over = true;
+        m.host().minds();
+        assertEquals(List.of("say (change 10)", "script: lake (change 8), still running as job 12"), made(kind(poll(m, null), "line").getFirst()));
+        m.close();
+        Minds after = minds(dir.resolve("minds.json"));
+        List<String> made = made(kind(poll(after, null), "line").getFirst());
+        assertEquals(List.of("say (change 10)", "script: lake (change 8), not known to have ended before the server restarted"), made);
+        // The line whose work runs is in hand: its turn's end leaves nobody without an answer.
+        assertNull(after.host().ack("judge", List.of(d)));
     }
 
     /** A line is kept until its mind reads it: a flood on another stream meanwhile does not take its words. */

@@ -92,9 +92,11 @@ final class Mind {
 
     /**
      * One line or note on its inbox ({@code mind/<m>}). {@code item}: the poll item that last handed it to the
-     * host (0: not handed since the host last started); {@code effects}: what calls made for it already did.
+     * host (0: not handed since the host last started); {@code effects}: the calls made for it that ended.
      */
     static final class Delivery {
+        /** What it remembers of the calls made for it, ended and under way each. */
+        static final int MAX_EFFECTS = 20;
         String id;
         long seq;
         String kind;
@@ -116,6 +118,27 @@ final class Mind {
          * after a restart only its effects tell). */
         transient boolean spokenTo;
         List<String> effects = new ArrayList<>();
+        /** Calls with effects made for it that have not ended yet, as far as known: a call's jobs belong to it. */
+        List<Begun> begun = new ArrayList<>();
+
+        /** What ended since goes to the effects; a call that was refused or failed did nothing for it. */
+        void settle() {
+            begun.removeIf(b -> {
+                if (!b.run.over()) return false;
+                if (!b.failed) did(b.what);
+                return true;
+            });
+        }
+
+        void did(String what) {
+            if (effects.size() < MAX_EFFECTS) effects.add(what);
+        }
+
+        /** Whether a call was made for it that did something or still may. */
+        boolean served() {
+            settle();
+            return !effects.isEmpty() || !begun.isEmpty();
+        }
 
         Delivery(String id, long seq, String kind, UUID person, String personName, long time) {
             this.id = id;
@@ -132,6 +155,31 @@ final class Mind {
         }
 
         private Delivery() {}
+    }
+
+    /** How a call goes on: the change it and its jobs write into. */
+    public interface Run {
+        boolean over();
+
+        java.util.Collection<Long> jobs();
+    }
+
+    /** A call with effects under way. */
+    static final class Begun {
+        long change;
+        String method;
+        String what;
+        /** The call itself was refused or failed; a job of it may go on. */
+        boolean failed;
+        transient Run run;
+
+        String said() {
+            List<Long> jobs = List.copyOf(run.jobs());
+            String named = jobs.isEmpty() ? "" : (jobs.size() == 1 ? " as job " : " as jobs ")
+                    + jobs.stream().limit(3).map(String::valueOf).collect(java.util.stream.Collectors.joining(", "))
+                    + (jobs.size() > 3 ? " and " + (jobs.size() - 3) + " more" : "");
+            return what + ", still running" + named;
+        }
     }
 
     /** Its owner as an actor. */
@@ -160,6 +208,7 @@ final class Mind {
     }
 
     JsonObject json() {
+        inbox.values().forEach(Delivery::settle);
         JsonObject o = JsonFile.GSON.toJsonTree(this).getAsJsonObject();
         o.add("inbox", JsonFile.GSON.toJsonTree(new ArrayList<>(inbox.values())));
         o.add("stops", JsonFile.GSON.toJsonTree(new ArrayList<>(stops.values())));
@@ -172,7 +221,13 @@ final class Mind {
         whole(m.name, m.delivery, m.drop, m.dropAll, m.tasks, m.work, m.readFrom);
         for (Gate.Request r : m.work) whole(r.kind(), r.by());
         for (Delivery d : list(o, "inbox", Delivery.class)) {
-            whole(d.id, d.kind, d.by, d.effects);
+            whole(d.id, d.kind, d.by, d.effects, d.begun);
+            // The jobs ended with the server that ran them; whether a call ended just before is not known.
+            for (Begun b : d.begun) {
+                whole(b.what);
+                d.did(b.what + ", not known to have ended before the server restarted");
+            }
+            d.begun.clear();
             m.inbox.put(d.id, d);
         }
         for (Stop s : list(o, "stops", Stop.class)) {

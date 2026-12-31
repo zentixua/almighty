@@ -247,6 +247,21 @@ public final class Streams {
         }
     }
 
+    /** The kinds of streams there are, and those of them that are one stream, with no name below them. */
+    public static final List<String> KINDS = List.of("player", "chat", "game", "out", "file", "system", "server", "to", "mind", "client");
+    public static final List<String> FLAT = List.of("chat", "system", "server");
+
+    /** Why no event can ever be on {@code pattern} (a name or a {@code *} pattern): its kind does not exist or is named wrongly; null: one may. */
+    public static String unknown(String pattern) {
+        int slash = pattern.indexOf('/');
+        String kind = (slash < 0 ? pattern : pattern.substring(0, slash)).toLowerCase(java.util.Locale.ROOT);
+        if (kind.indexOf('*') >= 0) return null;
+        if (!KINDS.contains(kind)) return "no stream " + kind + "; the kinds are " + String.join(", ", KINDS);
+        if (FLAT.contains(kind) == slash < 0) return null;
+        return slash < 0 ? kind + " streams have a name: " + kind + "/<name>, or " + kind + "/* for all of them"
+                : kind + " is one stream, with nothing below it: its events differ by their fields, where {\"type\": ...}";
+    }
+
     /** Whether a stream name matches any of {@code patterns} ({@code *} as in {@link #read}). */
     public static boolean matches(List<String> patterns, String stream) {
         return Patterns.of(patterns).test(Event.key(stream));

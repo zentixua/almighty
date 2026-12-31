@@ -184,6 +184,12 @@ public final class OwnerAsks {
             }
             return;
         }
+        // What a mind's opener dropped nobody allows: the refusal says so itself.
+        if (e.getMessage() != null && e.getMessage().endsWith(Gate.DROPPED)) {
+            e.detail("who_can_allow", new JsonArray());
+            e.detail("plain", e.getMessage());
+            return;
+        }
         if (d == null || !d.has("who_can_allow")) {
             JsonArray who = new JsonArray();
             for (String n : owners) if (n != null) who.add(n);
@@ -206,6 +212,7 @@ public final class OwnerAsks {
     /** A refusal's plain line: why (null: "Refused"), then who can allow it ({@link #whoCanAllow}). */
     public static String plain(String why, List<String> owners) {
         String w = why == null ? "Refused" : why.strip();
+        if (w.endsWith(Gate.DROPPED)) return w;
         return (w.endsWith(".") ? w : w + ".") + " " + whoCanAllow(owners) + " can allow it.";
     }
 

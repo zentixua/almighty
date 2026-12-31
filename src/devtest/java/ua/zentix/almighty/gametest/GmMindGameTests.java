@@ -374,6 +374,27 @@ public final class GmMindGameTests {
                 RpcException e = refused(as(gm, mind, no[0], no[1].replace("%", "%%")), no[0]);
                 check(e.status() == 403, no[0] + ": " + e.status() + " " + e.getMessage());
             }
+            // Working for the owner in person, who lacks nothing: by nothing unread, and by no line that meets what the one before it made.
+            java.util.UUID ownerId = java.util.UUID.randomUUID();
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            Caller person = mind.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner")), ownerId);
+            for (String[] no : new String[][] {
+                    {"build", build.formatted("tnt")},
+                    {"command", "{\"commands\":[\"place structure minecraft:desert_pyramid " + here + "\"]}"},
+                    {"command", "{\"commands\":[\"function almighty_test:none\"]}"},
+                    {"command", "{\"commands\":[\"execute at @e[tag=nt-none] run summon tnt\"]}"},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-tnt\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-code\",\"then\":[{\"script\":\"1\"}]}"}}) {
+                RpcException e = refused(as(gm, person, no[0], no[1].replace("%", "%%")), no[0]);
+                check(e.status() == 403, no[0] + " for the owner: " + e.status() + " " + e.getMessage());
+                if (no[0].equals("command")) check(e.getMessage().endsWith(ua.zentix.almighty.policy.Gate.DROPPED), "nobody can allow it: " + e.getMessage());
+            }
+            check(gm.gate().rights(person, params("{}")).owner(), "it does work with the owner's rights");
+            // Another mind may not take up in a rule what this one is kept from.
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"mt-free\",\"brief\":\"You help.\"}"));
+            Caller free = GM.withMind("mt-free").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner", null, java.util.Set.of("world.explosive"))), ownerId);
+            check(refused(as(gm, free, "rule.add", "{\"on\":\"game/join\",\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a rule on its words").status() == 403, "no rule on a kept mind's words");
             GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
             check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
                     "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
@@ -386,6 +407,7 @@ public final class GmMindGameTests {
         } finally {
             as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
             close(gm, name);
+            close(gm, "mt-free");
             gm.policies().set(before);
         }
         h.succeed();

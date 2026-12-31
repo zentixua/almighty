@@ -161,8 +161,11 @@ a drop of `catalog/` hides nothing and is refused. Drop takes rights-table node 
 A dropped effect kind (`Kinds.DROPPABLE`: all but words and looks, which go by their nodes) is refused before anything else is asked,
 so no role, grant, consent or yes gives it back, the owner's own request through that mind neither (`EffectDecisions.undropped`:
 commands, functions, builds and their entities, rules at adding and at each fire, chat buttons, a bot's acts, commands and items, what a
-summoned mob does to others). Code does any kind unread, so `engine`, `scripts.run` and `packs.write` go with it
-(`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`).
+summoned mob does to others). What is not read before it runs may do any kind, so with it go `engine`, `scripts.run`, `packs.write` and `mods` (a pack's
+function, a mod's unknown command), laid structures and templates and unreadable data (`EffectDecisions.UNREAD`), a rule that
+gives events values, and a redo. The lines of a call are read again each at its turn. What it summoned stays bound after it
+closed (`dropped` of the change, `SummonedDamage`); on the words of a mind kept from more than itself, a mind makes no rule, button or
+bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`).
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and

@@ -128,8 +128,10 @@ public final class GmConsentGameTests {
             Nodes.refresh(h.getLevel().getServer());
             GmGameTests.mind(gm, judge);
             GmGameTests.mind(gm, other);
-            GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"write\",\"path\":\"" + path + "\",\"text\":"
-                    + "\"{\\\"grantor\\\":\\\"ce_ann\\\",\\\"grantee\\\":\\\"ce-judge\\\",\\\"kinds\\\":[\\\"self.move\\\"],\\\"minutes\\\":1}\"}")));
+            GmGameTests.now(as(gm, GM.withMind(judge), "say", params("{\"deliveries\": [{\"to\": \"to/ce_ann\", \"text\": \"Join?\", \"buttons\": [{\"label\": \"Join\","
+                    + " \"call\": {\"tool\": \"file\", \"args\": {\"action\": \"write\", \"path\": \"rights/grants/bb.json\", \"text\":"
+                    + " \"{\\\"grantee\\\": \\\"ce-judge\\\", \\\"kinds\\\": [\\\"self.move\\\"], \\\"minutes\\\": 1}\"}}}]}]}")));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(ann.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
             check(gm.grants().of(ann.getUUID()).size() == 1, "her consent: " + gm.grants().all());
             long after = gm.streams().last(), now = System.currentTimeMillis();
             var ends = new ua.zentix.almighty.policy.rights.EndedRights(gm, now);
@@ -148,7 +150,7 @@ public final class GmConsentGameTests {
             move.addProperty("for", "ce_ann");
             check(refused(as(gm, GM.withMind(judge), "command", move), "acting as her").status() == 403, "it may not act as her by the note");
         } finally {
-            GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"purge\",\"path\":\"" + path + "\"}")));
+            if (!gm.grants().of(ann.getUUID()).isEmpty()) GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"purge\",\"path\":\"" + path + "\"}")));
             gm.minds().close(judge, "test end");
             gm.minds().close(other, "test end");
             gm.policies().set(before);

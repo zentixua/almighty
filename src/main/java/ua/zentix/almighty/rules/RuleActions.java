@@ -325,6 +325,11 @@ public final class RuleActions implements Guard {
         return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
+    @Override
+    public String kept(Declarative.Creator c) {
+        return gm.gate().dropped(c.mind()).stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains) ? "its mind is kept from a kind of effect now" : null;
+    }
+
     /** The event's place: a block event's position, else its entity's; null for an event without one (or no loader event). */
     private static GameEvents.Place place(Object e) {
         return e == null ? null : ua.zentix.almighty.platform.Platform.get().events().place(e);

@@ -200,7 +200,7 @@ public final class Journal {
         private long blocks;
         private int entities;
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
-        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
+        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
@@ -479,7 +479,6 @@ public final class Journal {
             if (!recording()) return;
             out.player(encoded);
             players.add(delta.player());
-            if (!delta.slots().isEmpty()) items.add(delta.player());
         }
 
         /**
@@ -803,6 +802,14 @@ public final class Journal {
         return c;
     }
 
+    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
+    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+        JsonArray kinds = new JsonArray();
+        dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
+        JsonObject e = index.get(c.id);
+        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
+    }
+
     /**
      * Told on the server thread when a change ends (its call and every job of it), before it leaves the index if empty
      * (box holds, {@code world/Holds}).
@@ -855,10 +862,6 @@ public final class Journal {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
-            // Whose items it touched: theirs to restore (Affected). Of anyone else in players it changed only their state.
-            JsonArray items = new JsonArray();
-            for (UUID u : c.items) items.add(u.toString());
-            e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
         e.addProperty("bytes", c.out.size() + e.toString().length());
@@ -1131,11 +1134,12 @@ public final class Journal {
         JsonPrimitive theirs = new JsonPrimitive(player.toString());
         for (JsonObject c : index.descendingMap().values()) {
             if (!theirs.equals(c.get("requester")) || isUndo(c) || c.has("undone_by")) continue;
-            // What the GM wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
+            // What the GM or a program of its wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
-            if (c.get("method").getAsString().equals("file")) continue;
+            String method = c.get("method").getAsString();
+            if (method.equals("file") || method.equals(ua.zentix.almighty.rules.RuleChanges.PUTS)) continue;
             // A rule's change collects writes for up to a minute: it is not the player's latest yet.
-            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            if (c.has("open") && ua.zentix.almighty.rules.RuleChanges.collects(method)) continue;
             return c.deepCopy();
         }
         return null;

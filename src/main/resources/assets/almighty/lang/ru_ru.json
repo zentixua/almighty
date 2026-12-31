@@ -192,7 +192,7 @@
   "almighty.fact.bot_act": "управлять ботом %s",
   "almighty.fact.bot_remove": "убрать бота %s",
   "almighty.fact.say": "отправить сообщение",
-  "almighty.fact.picture": "повесить картину %s",
+  "almighty.fact.picture": "сделать карты из картинки %s",
   "almighty.fact.area": "подготовить область %s",
   "almighty.fact.sel.s": "тот, кто выполняет",
   "almighty.fact.exec_as": "от имени каждого: %s",

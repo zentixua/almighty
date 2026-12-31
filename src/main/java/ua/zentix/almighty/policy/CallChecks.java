@@ -47,9 +47,10 @@ public final class CallChecks {
      * not counted; cleaning up (as a pause allows it) counts only under the ceiling, never in its own window, so a
      * looping caller can be cancelled. So does the host's protocol: one GM host speaks for every mind, a few calls a
      * line, and its poll refused for the rest of a minute left 50 talking players unheard for 25 s (the load gate).
+     * What players' clients hand up is counted for each client, where it comes in: it must not take its maker's own calls.
      */
     private void rate(Caller caller, String method, JsonObject params) throws RpcException {
-        if (caller.agent() == null || Api.standingPoll(streams, method, params)) return;
+        if (caller.agent() == null || Caller.CLIENT.equals(caller.address()) || Api.standingPoll(streams, method, params)) return;
         var limits = policies.current().numbers();
         boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
         long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.get(PolicyNumbers.Key.CALLS_PER_MINUTE);

@@ -9,10 +9,9 @@ import ua.zentix.almighty.policy.Gate.Actor;
 import ua.zentix.almighty.policy.Gate.MindCap;
 import ua.zentix.almighty.policy.Gate.Request;
 import ua.zentix.almighty.policy.Gate.Rights;
-
-import java.util.ArrayList;
 import ua.zentix.almighty.policy.effect.Kinds;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;

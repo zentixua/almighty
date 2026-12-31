@@ -32,6 +32,8 @@ import java.util.UUID;
  */
 public final class HeldRights {
     public static final String ROLES = "rights/roles/", LIFTS = "rights/lifts/";
+    /** {@link Nodes#roleSource} of a role given with {@code role}. */
+    private static final String GIVEN_ROLE = "role given to a player";
     private final GmServer gm;
 
     public HeldRights(GmServer gm) {
@@ -69,12 +71,14 @@ public final class HeldRights {
             out.addProperty("player", name);
             Role role = Nodes.role(player);
             Roles.Grant given = gm.roles().grant(player);
-            JsonObject held = new JsonObject();
-            held.addProperty("who", name);
-            held.addProperty("what", "role " + role.id());
-            held.addProperty("source", Nodes.roleSource(player));
-            rights.add(held);
-            // A given role that is not the one they act with holds all the same, once what stands above it goes.
+            // The role they act with, unless it is the given one below, which holds also while another stands above it.
+            if (given == null || !Nodes.roleSource(player).equals(GIVEN_ROLE)) {
+                JsonObject held = new JsonObject();
+                held.addProperty("who", name);
+                held.addProperty("what", "role " + role.id());
+                held.addProperty("source", Nodes.roleSource(player));
+                rights.add(held);
+            }
             if (given != null) rights.add(role(given, player));
             if (role == Role.OWNER) out.addProperty("note", "an owner holds every right: no row takes one from them");
             else rows(rights, a, player, role);
@@ -135,7 +139,7 @@ public final class HeldRights {
 
     JsonObject role(Roles.Grant g, UUID player) {
         String name = Nodes.nameOf(player) != null ? Nodes.nameOf(player) : g.name().isEmpty() ? player.toString() : g.name();
-        return given(name, "role " + g.role().id(), null, g.until(), g.by(), "role given to a player", ROLES + name);
+        return given(name, "role " + g.role().id(), null, g.until(), g.by(), GIVEN_ROLE, ROLES + name);
     }
 
     JsonObject lift(Roles.KindGrant g) {

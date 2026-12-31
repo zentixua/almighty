@@ -11,6 +11,7 @@ import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.Kinds;
 import ua.zentix.almighty.policy.rights.LiveTable;
 import ua.zentix.almighty.policy.rights.RightsCompiler;
 import ua.zentix.almighty.policy.rights.RightsTable;
@@ -144,11 +145,6 @@ public final class Gate implements Dispatch.Check {
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
-    /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
-    public boolean allows(String agent, UUID player, String kind) {
-        return table().allows(subject(agent, player), kind, null, now());
-    }
-
     /**
      * Whether the agent's ceiling allows {@code node}, read from the compiled table (#590): the node's default, the
      * owner's grants to roles and the agent's own {@code grant}/{@code deny} rows, as a call is decided; never only the
@@ -251,6 +247,11 @@ public final class Gate implements Dispatch.Check {
             Set<String> all = new HashSet<>(drop);
             for (Rights w : with) all.addAll(w.dropped());
             return all;
+        }
+
+        /** Whether a kind of effect is among them: then nothing runs whose effects are not read first, whoever's request it is. */
+        public boolean kept() {
+            return dropped().stream().anyMatch(Kinds.DROPPABLE::contains);
         }
     }
 
@@ -476,6 +477,7 @@ public final class Gate implements Dispatch.Check {
         // Waking oneself needs less than any other rule, never more: whoever may make rules needs no second right for it.
         if (node == Node.RULES && caller.mind() != null && RuleSpec.timer(params, caller.mind()) && !holds(r, node, null)) node = Node.RULES_TIMER;
         boolean decided = Confirmations.running() != null;
+        standsForAnother(caller, method, params, r);
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
         if (holds(r, node, null)) {
             ownersConfirm(caller, method, params, r, node, decided);
@@ -499,6 +501,20 @@ public final class Gate implements Dispatch.Check {
             }
         }
         throw refused(caller, method, params, r, node, decided);
+    }
+
+    /**
+     * Work that goes on after the call (a rule, a bot's program, a button) goes by the drops of the mind that made it. Words of
+     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them.
+     */
+    private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
+        if (caller.mind() == null || !(Set.of("rule.add", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
+        Set<String> own = authority.dropped(caller.mind());
+        for (String k : r.dropped()) {
+            if (Kinds.DROPPABLE.contains(k) && !own.contains(k)) {
+                throw new RpcException(403, "policy", "Not allowed: this work is on the words of a mind kept from " + k + ", and a rule, a button or a bot's program would go on without that bound. " + DROPPED);
+            }
+        }
     }
 
     /**
@@ -592,7 +608,7 @@ public final class Gate implements Dispatch.Check {
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
-    static final Set<String> ZONED = Set.of("build", "picture", "area.prepare", "bot.spawn");
+    static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 
     /**
      * Zones, checked by the method once it knows the call's box ({@code lo}..{@code hi} in {@code dim}):

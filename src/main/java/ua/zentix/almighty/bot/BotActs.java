@@ -99,7 +99,10 @@ public final class BotActs {
         // Whose work it is: the mind whose program runs (the first listed), as the requester and agent above are its.
         String mind = mind(bot);
         // Zones denying bots hold for every act there; zones denying build for what touches blocks (an item's use can pour or place).
-        String why = kind != null && gm.gate().dropped(mind).contains(kind) ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(kind) : gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, dim, at);
+        java.util.Set<String> dropped = gm.gate().dropped(mind);
+        // TNT set down is a block too, as a command placing it is.
+        String gone = kind == null ? null : dropped.contains(kind) ? kind : act == Act.PLACE && dropped.contains("blocks") ? "blocks" : null;
+        String why = gone != null ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(gone) : gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, dim, at);
         if (why == null && kind != null && asksOwner(act, kind, player, held)) why = gm.gate().unrestorableRefusal(agent, requester, kind);
         if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) why = gm.gate().actorRefusal(agent, requester, null, Node.BUILD, dim, at);
         boolean owner = gm.gate().role(agent, requester) == Role.OWNER;

@@ -71,6 +71,7 @@ class ToolsTest {
         call("file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}", "file",
                 "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"t\",\"base\":\"new\"}");
         call("file", "{}", "file", "{\"action\":\"list\"}");
+        call("file", "{\"action\":\"maps\",\"path\":\"media/cat.png\",\"wide\":4}", "picture", "{\"picture\":\"media/cat.png\",\"wide\":4}");
         call("file", "{\"action\":\"search\",\"query\":\"raid\",\"path\":\"skills/\"}", "file", "{\"action\":\"search\",\"path\":\"skills/\",\"query\":\"raid\"}");
         call("file", "{\"action\":\"search\",\"query\":\"stone\",\"path\":\"catalog/blocks\",\"offset\":40}", "file",
                 "{\"action\":\"search\",\"path\":\"catalog/blocks\",\"query\":\"stone\",\"offset\":40}");

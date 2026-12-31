@@ -47,6 +47,28 @@ class IncomingTest {
         assertEquals(30_000, send(event(30_000)).string("event").length(), "after a pause the next long one is whole");
     }
 
+    /** A part of a file is read when the server asked for one, once for each question, also while events are dropped; no other message grows with it. */
+    @Test
+    void aPartIsReadOnlyWhenAskedFor() throws Exception {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", 1);
+        o.addProperty("data", "y".repeat(UiProtocol.UP_PART * 4 / 3));
+        String part = UiProtocol.emit(UiProtocol.MEDIA_DATA, o);
+        assertNull(send(part));
+        for (int i = 0; i < 1000; i++) send(event(8_000));
+        in.want();
+        assertNotNull(send(part));
+        assertNull(send(part), "one for each question");
+        in.want();
+        assertNotNull(send(UiProtocol.voiceToken(1)));
+        assertNotNull(send(part), "what comes between does not count");
+        in.want();
+        o.addProperty("data", "y".repeat(UiProtocol.MAX_PART_MESSAGE));
+        org.junit.jupiter.api.Assertions.assertThrows(UiProtocol.Malformed.class, () -> send(UiProtocol.emit(UiProtocol.MEDIA_DATA, o)));
+        now[0] += 9_000_000_000L;
+        org.junit.jupiter.api.Assertions.assertThrows(UiProtocol.Malformed.class, () -> send(UiProtocol.emit(UiProtocol.PROGRAM_RESULT, o)));
+    }
+
     /** While events are dropped, a state, a long answer and voice are read. */
     @Test
     void eventsStarveNothingElse() throws Exception {

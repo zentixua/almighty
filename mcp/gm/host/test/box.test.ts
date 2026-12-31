@@ -568,7 +568,7 @@ test('where web is limited, a tool defined in a message is under the same rule, 
 });
 
 /** A relay to a stand-in provider that answers a stream in two parts (the second on `more`) and keeps what it got. */
-async function relayed(web: () => WebPolicy, limits?: { held: number; ms: number }) {
+async function relayed(web: () => WebPolicy, limits?: { held: number; ms: number; rest: number }) {
   const seen: { url: string; body: string; beta?: string; length?: string }[] = [];
   const left: string[] = [];
   const got = { more: () => {}, first: '' };
@@ -660,7 +660,7 @@ test('where web is limited, the relay takes in a model call whole, passes on wha
     assert.equal((await post('{}', { 'content-encoding': 'gzip' })).status, 415);
     assert.equal(await new Promise(r => {
       const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } }, a => r(a.statusCode));
-      q.on('error', () => {});
+      q.on('error', r);
       for (let i = 0; i < 65; i++) q.write(Buffer.alloc(1 << 20, 32));
       q.end();
     }), 413);
@@ -672,21 +672,31 @@ test('where web is limited, the relay takes in a model call whole, passes on wha
 });
 
 test('where web is limited, the relay holds only so much of unfinished model calls, and not for long', async () => {
-  const { relay, post, seen, close } = await relayed(() => ({ open: false, domains: [] }), { held: 3 << 20, ms: 1500 });
+  const { relay, post, seen, close } = await relayed(() => ({ open: false, domains: [] }), { held: 3 << 20, ms: 1500, rest: 1000 });
   const open = (bytes: number) => {
     const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } });
-    const answer = new Promise<http.IncomingMessage>(r => q.on('response', a => { a.resume(); r(a); }));
-    q.on('error', () => {});
+    const answer = new Promise<http.IncomingMessage>((r, lost) => { q.on('response', a => { a.resume(); r(a); }); q.on('error', lost); });
+    answer.catch(() => {});   // the one that goes away on purpose
     q.write(Buffer.alloc(bytes, 32));
     return { q, answer };
   };
   try {
     const first = open(2 << 20);
     await new Promise(r => setTimeout(r, 200));
-    const over = await open(2 << 20).answer;
+    const second = open(2 << 20);
+    const over = await second.answer;
     assert.deepEqual([over.statusCode, over.headers['retry-after']], [503, '5'], 'Claude Code tries again by itself');
+    // Closed at once, the connection would take the refusal along on its way to a client that still sends.
+    second.q.write(Buffer.alloc(1 << 20, 32));
+    await new Promise<void>((r, lost) => {
+      second.q.once('error', lost).once('close', () => lost(new Error('closed before the rest was read')));
+      second.q.end(r);
+    });
     assert.equal((await post('{}')).status, 200, 'what is over gives its room back');
     assert.equal((await first.answer).statusCode, 408, 'a call that does not end');
+    const trickle = setInterval(() => first.q.write(' '), 50);
+    await new Promise(r => first.q.once('close', r));   // not for long, whatever still comes
+    clearInterval(trickle);
     const gone = open(2 << 20);
     await new Promise(r => setTimeout(r, 200));
     gone.q.destroy();

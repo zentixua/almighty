@@ -61,6 +61,21 @@ async function setup(o: { cfg?: Partial<Config>; minds?: MindInfo[]; dir?: strin
   return { bridge, claude, host, store, dir, halt, stopAll };
 }
 
+test('a host that stops sends the ack that is on its way, and ends after it', async () => {
+  const { bridge, store, halt, stopAll } = await setup();
+  bridge.refuse.add('host.ack');
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the ack the bridge was too busy for');
+  await new Promise(r => setTimeout(r, 100));   // the host has read the refusal
+  bridge.refuse.delete('host.ack');
+  let over = false;
+  store.ev = () => assert.ok(!over, 'nothing is left to say afterwards');
+  await halt();
+  over = true;
+  assert.equal(bridge.of('host.ack').length, 2, 'sent again before the end');
+  await stopAll();
+});
+
 test('lines reach the mind in order, enveloped; each is acked only after the turn that read it', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;
@@ -1418,6 +1433,7 @@ test('a line costs one report when the mind starts and one when it rests, with t
     await new Promise(r => setTimeout(r, 1000));   // the rest has come and gone
     const refused = reports().length;
     bridge.refuse.delete('host.report');
+    if (sent) await waitFor(() => reports().length > refused, 'sent again', 10_000);
     await new Promise(r => setTimeout(r, 1500));
     assert.equal(reports().length - refused, sent, String(status));
     if (sent) assert.equal(reports().at(-1)!.busy, false, 'as it is when it goes');

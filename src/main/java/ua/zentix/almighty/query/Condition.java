@@ -68,17 +68,17 @@ public final class Condition {
     }
 
     /** One comparison of the field at {@code path}. */
-    private record Compare(String path, String[] parts, Op op, JsonElement with, double number) implements Term {
+    private record Compare(String path, String[] parts, Op op, JsonElement with, double bound) implements Term {
         @Override
         public boolean holds(JsonElement data) {
             JsonElement v = Fields.at(data, parts);
             return switch (op) {
                 case EQ -> same(v, with);
                 case NE -> !same(v, with);
-                case LT -> number(v) && v.getAsDouble() < number;
-                case LTE -> number(v) && v.getAsDouble() <= number;
-                case GT -> number(v) && v.getAsDouble() > number;
-                case GTE -> number(v) && v.getAsDouble() >= number;
+                case LT -> number(v) && v.getAsDouble() < bound;
+                case LTE -> number(v) && v.getAsDouble() <= bound;
+                case GT -> number(v) && v.getAsDouble() > bound;
+                case GTE -> number(v) && v.getAsDouble() >= bound;
                 case IN -> {
                     for (JsonElement x : with.getAsJsonArray()) if (same(v, x)) yield true;
                     yield false;

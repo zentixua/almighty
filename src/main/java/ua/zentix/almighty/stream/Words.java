@@ -46,7 +46,8 @@ public final class Words {
 
     /** Whether {@code event} is the end of work whose words are not this reader's: then {@link #strip} it. */
     public static boolean anothers(JsonObject event, String agent, UUID requester, String mind) {
-        if (!(event.get(FOR) instanceof JsonPrimitive of)) return false;
+        // A job's end kept from before this was said names nobody: the owner's alone.
+        if (!(event.get(FOR) instanceof JsonPrimitive of)) return event.has(UNTRUSTED) && "job".equals(text(event, "type"));
         String person = of.getAsString();
         return !ua.zentix.almighty.policy.Gate.answers(agent, requester, mind, text(event, "agent"), person.isEmpty() ? null : UUID.fromString(person), text(event, "scope"));
     }

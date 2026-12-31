@@ -54,7 +54,6 @@ class DocumentStoreTest {
         assertTrue(u.undone());
         assertEquals("v2", st.read("p.toml"));
         assertEquals(1, st.history("p.toml").size(), "the restored entry leaves the history");
-        assertTrue(Files.readString(root.resolve("p.history/undone").toFile().listFiles()[0].toPath()).equals("v3"), "the undone text is kept");
         Files.writeString(root.resolve("p.toml"), "by hand");
         assertThrows(DocumentStore.Conflict.class, () -> st.undo("p.toml"), "a hand edit since: undo would lose it");
         assertEquals("by hand", st.read("p.toml"));

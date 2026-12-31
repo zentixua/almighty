@@ -26,7 +26,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
 | Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
 | The plugin's own MCP server (`skipMcpDiscovery`) | every mind | The host connects the bridge itself, with the mind's token | `sdk.d.ts`, `SdkPluginConfig` |
-| Automatic compaction as the first to run (it stays as the last resort) | every mind | It runs inside a turn, and a person's line waits for all of it, `priority: now` included; the host's `/compact` runs between turns and gives way | seen: a line sent 1 s into a 5 s compaction was read when it ended |
+| Automatic compaction as the first to run (it stays as the last resort) | every mind | It runs inside a turn, whose people wait for all of it; the host's `/compact` runs between turns | seen: a line sent 1 s into a 5 s compaction was read when it ended |
 | Permission checks (`bypassPermissions`), Claude Code's command sandbox (`sandbox`) | a mind with the full toolset | The box holds the whole process, not only its shell commands. Unboxed, `isolation = "none"` is the owner's choice for minds with `engine` | [Secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment) |
 | File checkpoints (`enableFileCheckpointing`) | every mind | They cover files in a scratch folder; the world has the mod's undo | `sdk.d.ts` |
 | `maxBudgetUsd`, `taskBudget`, `maxTurns` | every mind | They cap one session; the owner's cap is per hour over all minds, and a mind's own is the mod's | `sdk.d.ts` |
@@ -51,8 +51,8 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 | Part of the application | Here |
 |---|---|
-| Hand over a message while a turn runs (`priority`), move work aside for it (`backgroundTasks`) | yes, also the shell command or subagent a subagent waits on when the mind writes to it, not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
-| Keep the conversation free while big work runs | yes: a mind is told to hand it to a `fork` before planning it (`HAND_OVER`); whether it does is the model's, so only a live check shows it. Not the `now` priority, which drops what the model was writing: seen, 2.1.358 |
+| Hand over a message while a turn runs (`priority: next`), take it back unread (`cancelAsyncMessage`, in the SDK but not in its types) | yes. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). Nothing has to move for a line, as a copy answers it (next row); `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it (not when a copy of the conversation writes to one of its own), not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
+| Keep the conversation free while work runs | yes: a line it does not read within 3 s is answered by a copy of it (`resume` with `forkSession`: `Mind.passOn`, [harness](harness.md)), and a mind is told to hand big work to a `fork` before planning it (`HAND_OVER`) |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
@@ -67,7 +67,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
-| Side questions, rewinding, copies of a session, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
+| Side questions, rewinding, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
 
 ## What the owner chooses, and what stays fixed
 
@@ -94,7 +94,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A call to the bridge; a protocol call; a poll | 120 s; 70 s; its wait and 15 s | Protocol: the bridge's own waits end within 50 s |
 | How long Claude Code may take to stop | 5 s, then the process is ended | `/gm stop` has to work at once, whatever the engine does |
 | How long a rest lasts before it is told | 0.5 s | Measured: a finished task wakes the next turn a few ms later |
-| A bridge call left to end before a person's line goes in; a retry that counts as a limit | 1 s; 30 s | Internal: what people read stays the same |
+| A line left unread before a copy takes it; a retry that counts as a limit | 3 s; 30 s | Most steps end sooner, and a copy costs a process and one more reading of the conversation; replayed over two games: 8 % to 39 % of lines at 3 to 5 s, 2 % to 4 % more requests, at most twice that with the turns the note of a copy starts |
 | Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
 | A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |

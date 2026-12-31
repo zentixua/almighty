@@ -35,9 +35,13 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 ### While it works
 
+You can write while the game master is in the middle of something: when it does not get to your line within about three
+seconds, a copy of it that knows the whole conversation answers, and the work goes on. Only when the machine has no room
+for a copy, or a limit holds everything, does a line wait.
+
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or
-that it has used its budget, waits for its model provider, waits for the server to catch up, or has no room for another
+that it has used its budget, waits for its model provider, or has no room for another
 conversation. When a hold will be long (the model provider's usage limit, the owner's budget) the player also reads it
 once in chat: about how long, and that their message is kept. Long is more than a minute; a hold with no known end is
 told once it has lasted one. A build or undo made for the player shows them alone a boss bar, "Building · 43%". A

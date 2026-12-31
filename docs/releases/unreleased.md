@@ -58,6 +58,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Pages of the game master show WebP pictures, still and moving, and a phone's photo stands as it was taken. One program
   can show several pages at once, such as a window over a panel or several boards in the world. Forms, buttons, round
   gradients, dialogs and dragging work as in a browser.
+- `event.types` answers on a dedicated server also when an event of the client is among what it lists.
 - An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
   (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file

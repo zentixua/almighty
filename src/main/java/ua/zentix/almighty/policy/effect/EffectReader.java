@@ -133,7 +133,7 @@ public final class EffectReader implements CommandWalk.Visitor {
      * GM bots) are journaled (their snapshots). A pet, a named mob, a vehicle, a bot or any other entity it changes is not
      * put back, whoever's it is.
      */
-    private boolean entityChanged;
+    private boolean entityChanged, botChanged;
     /**
      * Whether another player or what is theirs is changed, not only named as where it lands or what it faces (a visit: tp
      * @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
@@ -381,7 +381,9 @@ public final class EffectReader implements CommandWalk.Visitor {
                 if (lands && Hazards.deadly((ServerLevel) e.level(), e.blockPosition(), false)) deadlyPlace = true;
                 if (changes && w.others()) othersChanged = true;
                 boolean player = e instanceof ServerPlayer;
-                if (changesEntities && !(player && !isBot.test(Mc.name(((ServerPlayer) e).getGameProfile())))) entityChanged = true;
+                boolean bot = player && isBot.test(Mc.name(((ServerPlayer) e).getGameProfile()));
+                if (changesEntities && (!player || bot)) entityChanged = true;
+                if (changesEntities && bot) botChanged = true;
                 if (player) playerTarget = true;
                 else stands(e);
             }
@@ -517,7 +519,12 @@ public final class EffectReader implements CommandWalk.Visitor {
         // ticks outside its change. Not undoable, whatever the kind, and it lands on the world whoever runs it: below
         // the owner that asks the owner (undoable.none, Effect.unrestorable).
         boolean spreading = explosives > 0 || spreads || kind.equals(EXPLODES) || also.contains(EXPLODES);
-        if (spreading || entityChanged && !EffectTable.readLike(kind)) undo = EffectTable.Undoable.NONE;
+        if (spreading) undo = EffectTable.Undoable.NONE;
+        // As much of a creature as its entry says comes back (audit/CreatureState); of a bot nothing does.
+        else if (entityChanged && !EffectTable.readLike(kind)) {
+            undo = botChanged || match == null ? EffectTable.Undoable.NONE
+                    : EffectTable.Undoable.min(undo, table.undoable(match, Target.ENTITIES, match.entry().kind(Target.ENTITIES)));
+        }
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, Set.copyOf(also), target,
                 Map.copyOf(others), unknownTargets, Dims.id(level), List.copyOf(places), amounts, explosives, w.sources().size(), refusal, size,
                 Math.max(0, live), undo.id(), List.copyOf(targetPlaces), mayHitPlayers, spreading, held.found(),

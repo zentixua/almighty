@@ -1,0 +1,170 @@
+package ua.zentix.almighty.audit;
+
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Leashable;
+import net.minecraft.world.entity.OwnableEntity;
+import net.minecraft.world.entity.player.Player;
+import org.slf4j.Logger;
+import ua.zentix.almighty.bot.BotPlayer;
+import ua.zentix.almighty.platform.Mc;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/**
+ * What an undo gives back to whoever is no player: a mob, a pet, an armour stand a command changed is read before and after it by the
+ * same fields as a player ({@link PlayerState}), and what differs is kept as one delta each. Undo puts a value back only while it is
+ * what the change left.
+ *
+ * <p>Never one that died or was removed: it is not found again, and nothing makes it anew. Never one that somebody else has
+ * since ({@link #people}): tamed, taken on a lead, mounted or named by a person after the change, it stays as they have it, whole. One
+ * whose chunk is not loaded is missed, and said to be.
+ *
+ * <p>Not kept: what it holds or wears, whom it rides, and all else in its data that no field reads.
+ */
+public final class CreatureState {
+    private static final Logger LOG = LogUtils.getLogger();
+    /** Creatures one command may have read: past it the change says its undo is partial. */
+    static final int MAX = 1000;
+
+    private CreatureState() {}
+
+    /** What one call changed of one creature; {@code people}: whose it was right after. */
+    public record Delta(UUID id, String kind, Set<String> people, List<PlayerState.Part<?>> state) {
+        static final Codec<Delta> CODEC = RecordCodecBuilder.create(i -> i.group(
+                UUIDUtil.STRING_CODEC.fieldOf("creature").forGetter(Delta::id),
+                Codec.STRING.fieldOf("kind").forGetter(Delta::kind),
+                Codec.STRING.listOf().<Set<String>>xmap(TreeSet::new, List::copyOf).fieldOf("people").forGetter(Delta::people),
+                PlayerState.Part.CODEC.listOf().fieldOf("state").forGetter(Delta::state)).apply(i, Delta::new));
+    }
+
+    /** A creature as it is now. */
+    record Live(Entity body, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
+
+    /** Whether {@code e} is one of these: no player, no bot (which is one). */
+    static boolean of(Entity e) {
+        return !(e instanceof Player);
+    }
+
+    /** By whom {@code e} is had: its owner, whoever holds its lead or rides it, and the name somebody gave it. */
+    static Set<String> people(Entity e) {
+        Set<String> out = new TreeSet<>();
+        if (e instanceof OwnableEntity o && Mc.ownerId(o) instanceof UUID owner) out.add("owner " + owner);
+        if (e instanceof Leashable l && l.getLeashHolder() instanceof Player p) out.add("lead " + p.getUUID());
+        for (Entity rider : e.getPassengers()) if (rider instanceof ServerPlayer p && !(p instanceof BotPlayer)) out.add("rider " + p.getUUID());
+        if (e.getCustomName() != null) out.add("name " + e.getCustomName().getString());
+        return out;
+    }
+
+    static List<Live> capture(Collection<? extends Entity> bodies) {
+        List<Live> out = new ArrayList<>();
+        for (Entity e : bodies) if (of(e) && !e.isRemoved()) out.add(new Live(e, PlayerState.read(e)));
+        return out;
+    }
+
+    /** What changed on each since {@link #capture}, into {@code change}; whoever died of it is left out: nothing brings them back. */
+    static void record(MinecraftServer server, Journal.Change change, List<Live> before) {
+        if (change == null) return;
+        for (Live was : before) {
+            // A body that went to another dimension is a new one with the same id.
+            Entity now = was.body.isRemoved() ? find(server, was.body.getUUID()) : was.body;
+            if (now == null || !now.isAlive()) continue;
+            List<PlayerState.Part<?>> state = PlayerState.diff(was.state, PlayerState.read(now));
+            if (!state.isEmpty()) change.creature(server, new Delta(now.getUUID(), EntityType.getKey(now.getType()).toString(), people(now), state));
+        }
+    }
+
+    /** Run {@code work}, which changes {@code bodies}, and record what it changed into {@code change} (a redo gives it back). */
+    static <T> T around(MinecraftServer server, Journal.Change change, Collection<? extends Entity> bodies, Supplier<T> work) {
+        List<Live> before = change == null ? List.of() : capture(bodies);
+        T out = work.get();
+        record(server, change, before);
+        return out;
+    }
+
+    static Entity find(MinecraftServer server, UUID id) {
+        for (ServerLevel level : server.getAllLevels()) if (level.getEntity(id) instanceof Entity e && !e.isRemoved()) return e;
+        return null;
+    }
+
+    static CompoundTag encoded(MinecraftServer server, Delta d) {
+        return (CompoundTag) Delta.CODEC.encodeStart(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), d).getOrThrow();
+    }
+
+    /** One delta for each creature, in the order the change came to them; one that cannot be read any more (a mod is gone) is left out. */
+    static List<Delta> read(MinecraftServer server, List<CompoundTag> tags) {
+        Map<UUID, List<Delta>> by = new LinkedHashMap<>();
+        for (CompoundTag t : tags) {
+            Delta.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), t)
+                    .resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e))
+                    .ifPresent(d -> by.computeIfAbsent(d.id, k -> new ArrayList<>()).add(d));
+        }
+        return by.values().stream().map(CreatureState::merge).toList();
+    }
+
+    /** Several writes of one change to one creature as one. */
+    static Delta merge(List<Delta> ds) {
+        Delta last = ds.getLast();
+        return ds.size() == 1 ? last : new Delta(last.id, last.kind, last.people, PlayerState.merge(ds.stream().<PlayerState.Part<?>>flatMap(d -> d.state.stream()).toList()));
+    }
+
+    /** What one undo did for creatures. {@code later}: whose place is not ready yet, with all that goes back then ({@link PlacesBack}). */
+    static final class Outcome {
+        int restored, kept, missing, theirs;
+        final List<UUID> settled = new ArrayList<>();
+        final Map<UUID, List<PlayerState.Part<?>>> later = new LinkedHashMap<>();
+
+        JsonObject json() {
+            JsonObject o = new JsonObject();
+            o.addProperty("restored", restored);
+            // Values changed since; creatures somebody has since; those that died or are not loaded.
+            if (kept > 0) o.addProperty("conflicts", kept);
+            if (theirs > 0) o.addProperty("kept", theirs);
+            if (missing > 0) o.addProperty("missing", missing);
+            return o;
+        }
+    }
+
+    static Outcome restore(MinecraftServer server, List<Delta> deltas, boolean blocksDone) {
+        Outcome out = new Outcome();
+        for (Delta d : deltas) {
+            Entity e = find(server, d.id);
+            if (e == null || !e.isAlive()) {
+                out.missing++;
+                continue;
+            }
+            if (!d.people.containsAll(people(e))) {
+                out.theirs++;
+                out.settled.add(d.id);
+                continue;
+            }
+            var done = PlayerState.restore(e, d.state, blocksDone, p -> false);
+            if (done.isEmpty()) {
+                out.later.put(d.id, d.state);
+                continue;
+            }
+            out.settled.add(d.id);
+            for (var how : done.values()) if (how == PlayerState.Back.DONE) out.restored++;
+            else out.kept++;
+        }
+        return out;
+    }
+}

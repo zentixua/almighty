@@ -35,7 +35,8 @@ import java.util.function.Function;
  *
  * <p>Record types: 0 a block state of the palette, 1 a dimension, 2 a block write, 3 a block write with block entity data
  * before, 4 a rule the change added or removed, 5 a player delta, 7 a summoned entity with the player it was summoned at, 8 what
- * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one.
+ * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one,
+ * 12 what it changed of a creature that is no player ({@link CreatureState.Delta}).
  * A plain block write takes about 12 bytes.
  */
 public final class JournalFiles {
@@ -58,7 +59,7 @@ public final class JournalFiles {
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded), what it did to other {@code creatures} and summoned entities, in record order. A block whose mod is
      * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
      * counts those positions by block name (hole 8): the revert skips them as conflicts and reverts the rest.
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
@@ -67,16 +68,16 @@ public final class JournalFiles {
      * order; {@code rules}: what it did to rules, in order ({@code rules/RuleUndo}).
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
+                          List<CompoundTag> players, List<CompoundTag> creatures, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
                           List<JsonObject> rules) {
         /** Of a change that recorded nothing. */
         static final Records NONE = new Records(List.of(), new int[0], new long[0], new BlockState[0], new BlockState[0], new CompoundTag[0], 0,
-                List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of());
 
         /** Whether anything in it can be undone. */
         public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && rules.isEmpty();
+            return size == 0 && players.isEmpty() && creatures.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && rules.isEmpty();
         }
     }
 
@@ -155,6 +156,11 @@ public final class JournalFiles {
             out.writeByte(5).writeNbt(encoded);
         }
 
+        /** What was done to one creature, encoded. */
+        void creature(CompoundTag encoded) {
+            out.writeByte(12).writeNbt(encoded);
+        }
+
         /** A summoned entity: its UUID, what it held, and the player it was summoned at (null: none). */
         void summoned(String dim, UUID id, int held, UUID at) {
             int d = dim(dim);
@@ -195,7 +201,7 @@ public final class JournalFiles {
         List<BlockState> palette = new ArrayList<>(), before = new ArrayList<>(), after = new ArrayList<>();
         IntArrayList dim = new IntArrayList();
         LongArrayList pos = new LongArrayList();
-        List<CompoundTag> tags = new ArrayList<>(), players = new ArrayList<>();
+        List<CompoundTag> tags = new ArrayList<>(), players = new ArrayList<>(), creatures = new ArrayList<>();
         List<Summoned> entities = new ArrayList<>();
         Map<String, Integer> missing = new TreeMap<>();
         Map<String, Long2IntOpenHashMap> contents = new HashMap<>();
@@ -233,6 +239,7 @@ public final class JournalFiles {
                     }
                     case 4 -> rules.add(JsonParser.parseString(in.readUtf(TEXT)).getAsJsonObject());
                     case 5 -> players.add(nbt(in));
+                    case 12 -> creatures.add(nbt(in));
                     case 7 -> entities.add(new Summoned(dims.get(in.readVarInt()), in.readUUID(), in.readInt(),
                             in.readNullable(o -> new UUID(o.readLong(), o.readLong()))));
                     case 8 -> {
@@ -264,7 +271,7 @@ public final class JournalFiles {
             // The record a crash cut.
         }
         return new Records(dims, dim.toIntArray(), pos.toLongArray(), before.toArray(BlockState[]::new), after.toArray(BlockState[]::new),
-                tags.toArray(CompoundTag[]::new), pos.size(), players, entities, missing, contents, List.copyOf(edits.values()), globals, rules);
+                tags.toArray(CompoundTag[]::new), pos.size(), players, creatures, entities, missing, contents, List.copyOf(edits.values()), globals, rules);
     }
 
     private static CompoundTag nbt(FriendlyByteBuf in) {

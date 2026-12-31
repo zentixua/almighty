@@ -283,11 +283,38 @@ public final class Mc {
     }
 
     /** Teleport a player to a level and position with a rotation (dismounting, as {@code /tp}). */
-    public static void teleport(ServerPlayer player, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
+    public static void teleport(Entity entity, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
         //? if >=26.1 {
-        /*player.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
+        /*entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
         *///?} else {
-        player.teleportTo(level, x, y, z, yaw, pitch);
+        if (entity instanceof ServerPlayer player) player.teleportTo(level, x, y, z, yaw, pitch);
+        else entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch);
+        //?}
+    }
+
+    /** What {@link #attributes} tells of one attribute. */
+    @FunctionalInterface
+    public interface Attributes {
+        void of(net.minecraft.core.Holder<net.minecraft.world.entity.ai.attributes.Attribute> attribute, double base,
+                java.util.List<net.minecraft.world.entity.ai.attributes.AttributeModifier> modifiers);
+    }
+
+    /** The attributes a creature has of its own, as they are saved with it: base value and lasting modifiers. */
+    public static void attributes(net.minecraft.world.entity.LivingEntity e, Attributes out) {
+        //? if >=26.1 {
+        /*for (var a : e.getAttributes().pack()) out.of(a.attribute(), a.baseValue(), a.modifiers());
+        *///?} else {
+        for (net.minecraft.nbt.Tag tag : e.getAttributes().save()) {
+            net.minecraft.nbt.CompoundTag a = (net.minecraft.nbt.CompoundTag) tag;
+            var attribute = net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.getHolder(net.minecraft.resources.ResourceLocation.parse(a.getString("id")));
+            if (attribute.isEmpty()) continue;
+            java.util.List<net.minecraft.world.entity.ai.attributes.AttributeModifier> modifiers = new java.util.ArrayList<>();
+            for (net.minecraft.nbt.Tag m : a.getList("modifiers", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+                var one = net.minecraft.world.entity.ai.attributes.AttributeModifier.load((net.minecraft.nbt.CompoundTag) m);
+                if (one != null) modifiers.add(one);
+            }
+            out.of(attribute.get(), a.getDouble("base"), modifiers);
+        }
         //?}
     }
 
@@ -652,6 +679,15 @@ public final class Mc {
         /*return access.lookupOrThrow(key);
         *///?} else {
         return access.registryOrThrow(key);
+        //?}
+    }
+
+    /** What {@code registry} has by this id; null: nothing. */
+    public static <T> net.minecraft.core.Holder<T> holder(net.minecraft.core.Registry<T> registry, net.minecraft.resources.ResourceLocation id) {
+        //? if >=26.1 {
+        /*return registry.get(id).orElse(null);
+        *///?} else {
+        return registry.getHolder(id).orElse(null);
         //?}
     }
 

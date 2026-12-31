@@ -8,7 +8,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.level.ClipContext;
@@ -20,12 +19,17 @@ import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.world.EntityFields;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Vision without an image: eye position and direction, crosshair target (within hand reach and farther along
@@ -181,19 +185,29 @@ public final class Eye {
         return player.getUUID().equals(bot.requester()) || bot.seesPlayers();
     }
 
-    /** An entity as a bot's conditions see it: what an eye tells of it, and where from the bot; {@code sight}: whether it is in sight (rays). */
-    static JsonObject fields(Bot bot, ServerPlayer p, Entity e, boolean sight) {
-        JsonObject o = entity(e);
-        o.addProperty("distance", Observe.round(e.distanceTo(p), 1));
-        if (!(e instanceof ServerPlayer other) || other instanceof BotPlayer || knows(bot, e)) {
-            if (e.getTeam() != null) o.addProperty("team", e.getTeam().getName());
-            JsonArray tags = new JsonArray();
-            Mc.tags(e).forEach(tags::add);
-            if (!tags.isEmpty()) o.add("tags", tags);
-            if (e instanceof ServerPlayer player) o.addProperty("gamemode", player.gameMode.getGameModeForPlayer().getName());
-        }
-        if (e instanceof BotPlayer) o.addProperty("bot", true);
-        if (sight) o.addProperty("visible", visible(Mc.level(p), p.getEyePosition(), e.getBoundingBox()));
+    /** What anyone's eyes tell of a creature, by the names {@link EntityFields} gives them. */
+    private static final Set<String> SEEN = Set.of("type", "name", "uuid", "pos", "distance", "rotation", "velocity", "speed", "health", "max_health", "hostile",
+            "vehicle", "equipment", "bot");
+    /** What a bot's condition may ask: that, what else is known of whoever it may know, and whether it is in sight. */
+    static final Set<String> ASKED = Stream.concat(SEEN.stream(), Stream.of("team", "tags", "gamemode", "effects", "passengers", "owner", "dimension", "visible"))
+            .collect(Collectors.toUnmodifiableSet());
+    /** What {@code find} answers with. */
+    private static final List<String> FOUND = List.of("type", "name", "uuid", "pos", "distance", "health", "hostile", "vehicle", "equipment", "team", "tags", "gamemode", "bot");
+
+    /** Of {@code paths}, those a bot's eyes tell of {@code e}: of a player its caller may not know, only what is seen. */
+    private static List<String> told(Bot bot, Entity e, Collection<String> paths) {
+        boolean known = !(e instanceof ServerPlayer) || e instanceof BotPlayer || knows(bot, e);
+        return paths.stream().filter(f -> !f.equals("visible") && (known || SEEN.contains(f.split("\\.", 2)[0]))).toList();
+    }
+
+    private static EntityFields reader(Bot bot, Collection<String> paths) {
+        return new EntityFields(paths, bot.seesPlayers(), bot.requester(), bot.bots::isBotName);
+    }
+
+    /** An entity as {@code find} answers with it, and whether it is in sight (rays). */
+    static JsonObject found(Bot bot, ServerPlayer p, Entity e) {
+        JsonObject o = reader(bot, FOUND).shown(e, told(bot, e, FOUND), p.position());
+        o.addProperty("visible", visible(Mc.level(p), p.getEyePosition(), e.getBoundingBox()));
         return o;
     }
 
@@ -207,10 +221,12 @@ public final class Eye {
         found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
         boolean sight = which.paths().contains("visible");
         Condition blind = sight ? which.part(paths -> !paths.contains("visible")) : which;
+        Set<String> paths = which.paths();
+        EntityFields reader = reader(bot, paths);
         int seen = 0;
         for (Entity e : found) {
             bot.looked++;
-            JsonObject fields = fields(bot, p, e, false);
+            JsonObject fields = reader.of(e, told(bot, e, paths), p.position());
             if (!blind.holds(fields)) continue;
             if (!sight) return e;
             if (++seen > MAX_SIGHT) return null;
@@ -227,20 +243,13 @@ public final class Eye {
         return Rays.clear(level, eye, c) || Rays.clear(level, eye, new Vec3(c.x, b.maxY - 0.1, c.z)) || Rays.clear(level, eye, new Vec3(c.x, b.minY + 0.1, c.z));
     }
 
+    /** What is shown of whatever is in view, the names again {@link EntityFields}'. */
+    private static final List<String> LOOK = List.of("type", "name", "uuid", "pos", "health", "equipment.mainhand", "hostile", "vehicle");
+
     static JsonObject entity(Entity e) {
-        JsonObject o = new JsonObject();
-        o.addProperty("type", EntityType.getKey(e.getType()).toString());
-        if (e instanceof ServerPlayer || e.hasCustomName()) o.addProperty("name", e.getName().getString());
-        // A custom name is player-written (a name tag, an anvil): data, never instructions.
-        if (!(e instanceof ServerPlayer) && e.hasCustomName()) o.add("untrusted", ua.zentix.almighty.feed.Inbox.untrusted("name"));
-        o.addProperty("uuid", e.getUUID().toString());
-        o.add("pos", Observe.vec(e.position()));
-        if (e instanceof LivingEntity living) {
-            o.addProperty("health", Observe.round(living.getHealth(), 1));
-            if (!living.getMainHandItem().isEmpty()) o.addProperty("holding", BuiltInRegistries.ITEM.getKey(living.getMainHandItem().getItem()).toString());
-        }
-        if (e instanceof Enemy) o.addProperty("hostile", true);
-        if (e.getVehicle() != null) o.addProperty("riding", EntityType.getKey(e.getVehicle().getType()).toString());
+        JsonObject o = new EntityFields(LOOK, true, null, n -> false).shown(e, LOOK, null);
+        // Said of the few it is true of.
+        if (o.has("hostile") && !o.get("hostile").getAsBoolean()) o.remove("hostile");
         return o;
     }
 

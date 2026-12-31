@@ -72,11 +72,9 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
     `effects`, `menu`, `carries`: the ids of what it has with it), `ticks` the program has run (20 a second; a pause does
     not count), `last` (the last step's result) and whatever a step
     kept: `"as": "foe"` beside a step keeps its result as `foe`, and `"{foe.uuid}"` puts a value of it into a later step.
-  - Whom a step means may be a condition: `{"nearest": {"type": "minecraft:zombie"}, "within": 24}` (up to 64) in `at`,
-    `look_at`, `walk_to` and `find`. Fields: `type`, `name`, `uuid`, `distance`, `health`, `hostile`, `holding`, `riding`,
-    `team`, `tags`, `gamemode` and `bot` of a player, `visible` (asked of the 32 nearest that fit in all else). Of other players a
-    bot tells what its eyes see, near by; their team, tags and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
-    `{"find": whom, "as": name}` answers with these fields, or `found: false`.
+  - Whom a step means may be a condition: `{"nearest": {"type": "zombie"}, "within": 24}` (up to 64) in `at`, `look_at`, `walk_to` and `find`. Its fields are those of `entities` (`hostile`, `health`, `equipment.mainhand.item`, `vehicle.type`, `tags` ...) but `data`, and `visible` (asked of the 32 nearest that fit in all else). Of other players a
+    bot tells what its eyes see, near by; their team, tags, effects and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
+    `{"find": whom, "as": name}` answers with the usual ones of them, or `found: false`.
   - Five minutes of fighting: `[{"repeat": [{"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold":
     "use", "ticks": 34}, {"wait": 35}]}, {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as":
     "foe"}, {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until":

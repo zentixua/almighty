@@ -133,8 +133,9 @@ public final class GmBotProgramGameTests {
         p.getInventory().setItem(15, new ItemStack(Items.STICK, 1));
         Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(24.5, GROUND, 20.5)), far = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(28.5, GROUND, 20.5));
         far.addTag("chosen");
+        far.setItemSlot(net.minecraft.world.entity.EquipmentSlot.MAINHAND, new ItemStack(Items.STICK));
         act(h, "GmTestDecides", "[{\"slot\":2},{\"repeat\":[{\"drop\":\"one\"}],\"until\":{\"last.ignored\":{\"exists\":true}},\"times\":20},"
-                + "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\"}},\"as\":\"near\"},{\"find\":{\"nearest\":{\"tags\":{\"contains\":\"chosen\"}}},\"as\":\"far\"},"
+                + "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\"}},\"as\":\"near\"},{\"find\":{\"nearest\":{\"type\":\"pig\",\"hostile\":false,\"equipment.mainhand.item\":\"minecraft:stick\",\"tags\":{\"contains\":\"chosen\"}}},\"as\":\"far\"},"
                 + "{\"find\":{\"nearest\":{\"type\":\"minecraft:cow\"}},\"as\":\"none\"},"
                 + "{\"if\":{\"none.found\":false,\"far.distance\":{\"gt\":7}},\"then\":[{\"look_at\":\"{far.uuid}\"},{\"pick\":\"minecraft:stick\"}],\"else\":[{\"drop\":\"one\"}]},"
                 + "{\"click\":\"attack\",\"at\":{\"nearest\":{\"type\":\"minecraft:cow\"}}},{\"walk_to\":{\"nearest\":{\"type\":\"minecraft:cow\"}}},"
@@ -231,7 +232,7 @@ public final class GmBotProgramGameTests {
         Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(14.5, GROUND, 10.5));
         pig.setCustomName(net.minecraft.network.chat.Component.literal("x run kill @a"));
         for (String bad : new String[] {"[{\"repeat\":[{\"slot\":1}]}]", "[{\"if\":{\"health\":1},\"then\":[{\"slot\":99}]}]", "[{\"look_at\":{\"near\":3}}]",
-                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[{\"find\":\"Bob\",\"as\":\"health\"}]", "[7]", "[]"}) {
+                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[{\"find\":{\"nearest\":{\"holding\":\"minecraft:bow\"}}}]", "[{\"find\":{\"nearest\":{\"type\":\"zombei\"}}}]", "[{\"find\":\"Bob\",\"as\":\"health\"}]", "[7]", "[]"}) {
             boolean refused = false;
             try {
                 act(h, "GmTestRefuses", bad);
@@ -361,7 +362,7 @@ public final class GmBotProgramGameTests {
         List<Mob> farm = new ArrayList<>();
         for (int i = 0; i < 300; i++) farm.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(35.5 + i % 20, GROUND, 25.5 + i / 20)));
         String nobody = "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\",\"visible\":true,\"health\":{\"lt\":0}},\"within\":64}}";
-        String unseen = "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\",\"visible\":false,\"on_ground\":{\"exists\":false}},\"within\":64}}";
+        String unseen = "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\",\"visible\":false,\"owner\":{\"exists\":false}},\"within\":64}}";
         StringBuilder steps = new StringBuilder("[{\"wait\":5}");
         for (int i = 0; i < 40; i++) steps.append(",").append(i % 2 == 0 ? nobody : unseen);
         for (int i = 0; i < 100; i++) steps.append(",{\"if\":{\"inventory\":{\"exists\":false}},\"then\":[{\"slot\":1}]}");

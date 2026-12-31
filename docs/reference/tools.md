@@ -46,7 +46,7 @@ List entities (players, mobs, items on the ground, vehicles, a ship mod's ships)
 | `end` | array | [x, y, z]: the opposite corner |
 | `type` | string | zombie, minecraft:zombie, a #tag of types, or ship |
 | `where` | object | Conditions on any of the fields, as a rule's when: {path: value}, {path: {"ne\|lt\|lte\|gt\|gte\|in\|contains\|exists": x}}, all, any, not |
-| `fields` | array | What to show of each instead of type, name, uuid, pos, health, tags: also distance, dimension, rotation, velocity and speed (blocks a second), max_health, team, vehicle, passengers, equipment, effects, owner, gamemode, bot; data.\<path>: anything it saves, as /data get entity shows it (data.Color; a mod's too) |
+| `fields` | array | What to show of each instead of type, name, uuid, pos, health, tags: also distance, dimension, rotation, velocity and speed (blocks a second), max_health, team, vehicle, passengers, equipment, effects, owner, gamemode, bot, hostile; data.\<path>: anything it saves, as /data get entity shows it (data.Color; a mod's too) |
 | `limit` | integer | default `50`; How many to list (the counts cover all) |
 | `dimension` | string | Dimension id; minecraft:overworld with a place, all without one |
 

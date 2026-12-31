@@ -93,7 +93,7 @@ public final class Bot {
     final String name;
     final UUID uuid;
     final boolean marked;
-    private final Bots bots;
+    final Bots bots;
     private final BotConnection connection = new BotConnection();
     private final EmbeddedChannel channel;
     private final BotSink sink = new BotSink();

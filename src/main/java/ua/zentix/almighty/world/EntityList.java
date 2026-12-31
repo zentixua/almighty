@@ -66,51 +66,11 @@ public final class EntityList extends Job {
             } else if (args.has("radius")) {
                 throw RpcException.badRequest("radius goes with center");
             }
-            Condition where = Condition.parse(types(args.raw().get("where"), "where"), "where");
+            Condition where = Condition.parse(EntityFields.types(args.raw().get("where"), "where", false), "where");
             EntityFields.check(where.paths(), "where");
             List<String> fields = args.has("fields") ? List.copyOf(new LinkedHashSet<>(args.strings("fields"))) : null;
             if (fields != null) EntityFields.check(fields, "fields");
             return new Asked(centre, box, args.string("type", null), where, fields, args.integer("limit", 50, 0, MAX_ENTITIES));
-        }
-
-        /** {@code where}'s conditions on {@code type} with whole ids, as the argument {@code type} takes them; an unknown one is refused there too. */
-        private static JsonElement types(JsonElement where, String at) throws RpcException {
-            if (where instanceof JsonArray a) {
-                JsonArray out = new JsonArray();
-                for (JsonElement e : a) out.add(types(e, at));
-                return out;
-            }
-            if (!(where instanceof JsonObject o)) return where;
-            JsonObject out = new JsonObject();
-            for (var e : o.entrySet()) {
-                JsonElement v = e.getValue();
-                if (Set.of("all", "any", "not").contains(e.getKey())) v = types(v, at + "." + e.getKey());
-                else if (e.getKey().equals("type")) {
-                    if (v instanceof JsonObject ops) {
-                        JsonObject of = new JsonObject();
-                        for (var op : ops.entrySet()) of.add(op.getKey(), Set.of("eq", "ne", "in").contains(op.getKey()) ? whole(op.getValue()) : op.getValue());
-                        v = of;
-                    } else v = whole(v);
-                }
-                out.add(e.getKey(), v);
-            }
-            return out;
-        }
-
-        private static JsonElement whole(JsonElement type) throws RpcException {
-            if (type instanceof JsonArray a) {
-                JsonArray out = new JsonArray();
-                for (JsonElement e : a) out.add(whole(e));
-                return out;
-            }
-            if (!(type instanceof JsonPrimitive p) || !p.isString()) return type;
-            String text = p.getAsString();
-            if (text.startsWith("#")) throw RpcException.badRequest("where.type: a tag goes in the argument type");
-            if (ship(text) && Ships.available()) return new JsonPrimitive(Ship.TYPE);
-            Predicate<EntityType<?>> named = EntityList.type(text);
-            List<String> ids = BuiltInRegistries.ENTITY_TYPE.stream().filter(named).map(t -> EntityType.getKey(t).toString()).toList();
-            if (ids.size() > 1) throw RpcException.badRequest("where.type: " + text + " is any of " + String.join(", ", ids) + ": name one whole");
-            return new JsonPrimitive(ids.get(0));
         }
 
         /** Whether it asks for what entities save, which names other players. */
@@ -173,12 +133,12 @@ public final class EntityList extends Job {
         }
     }
 
-    private static boolean ship(String type) {
+    static boolean ship(String type) {
         return type.equals(Ship.TYPE) || type.equals("ship");
     }
 
     /** {@code zombie}, {@code minecraft:zombie} or a {@code #tag}; one the game does not know is refused, or it would read as "none here". */
-    private static Predicate<EntityType<?>> type(String type) throws RpcException {
+    static Predicate<EntityType<?>> type(String type) throws RpcException {
         if (type == null) return t -> true;
         if (ship(type) && Ships.available()) return t -> false;
         Set<EntityType<?>> any = new HashSet<>();

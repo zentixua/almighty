@@ -50,6 +50,7 @@ import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.platform.Uuids;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.world.EntityFields;
 import ua.zentix.almighty.world.Observe;
 
 import java.util.ArrayList;
@@ -228,12 +229,19 @@ final class Steps {
                 Args of = new Args(o);
                 for (String k : o.keySet()) if (!k.equals("nearest") && !k.equals("within")) throw RpcException.badRequest(name + ": nearest (a condition on an entity's fields) and within, not " + k);
                 if (!of.has("nearest")) throw RpcException.badRequest(name + ": {\"nearest\": {\"type\": \"minecraft:zombie\"}, \"within\": 24}");
-                return new Target(null, null, null, Condition.parse(o.get("nearest"), name + ".nearest"), of.integer("within", WITHIN, 1, WITHIN_MOST));
+                return new Target(null, null, null, near(o.get("nearest"), name + ".nearest"), of.integer("within", WITHIN, 1, WITHIN_MOST));
             }
             double[] v = numbers(a, name, 3);
             boolean block = v[0] == Math.rint(v[0]) && v[1] == Math.rint(v[1]) && v[2] == Math.rint(v[2]);
             BlockPos named = block ? BlockPos.containing(v[0], v[1], v[2]) : null;
             return new Target(block ? Vec3.atCenterOf(named) : new Vec3(v[0], v[1], v[2]), named, null, null, 0);
+        }
+
+        /** On the fields {@code entities} has, so far as eyes tell them. */
+        private static Condition near(JsonElement given, String at) throws RpcException {
+            Condition c = Condition.parse(EntityFields.types(given, at, true), at);
+            EntityFields.check(c.paths(), at, Eye.ASKED);
+            return c;
         }
 
         static Target entity(String who) {
@@ -284,7 +292,7 @@ final class Steps {
                 return true;
             }
             out.addProperty("found", true);
-            JsonObject fields = Eye.fields(bot, p, e, true);
+            JsonObject fields = Eye.found(bot, p, e);
             for (String k : fields.keySet()) out.add(k, fields.get(k));
             return true;
         }

@@ -118,7 +118,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Bot ways in flight GameTest: `GmBotFlightWayGameTests`: round a wall, over a house, in and out by a doorway, a hole in the roof, a window
   two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
-  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim, down from over the world's height.
+  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a portal and a cobweb, a big body by a gate hardly wider, out of a hall longer than it sees, down from over the world's height.
   It logs each trip (`Almighty flight way`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer

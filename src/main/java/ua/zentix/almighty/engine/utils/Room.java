@@ -1,6 +1,8 @@
 package ua.zentix.almighty.engine.utils;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
@@ -78,6 +80,8 @@ public final class Room {
     private final Long2ObjectOpenHashMap<Place> places = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<Vec3> airs = new Long2ObjectOpenHashMap<>();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+    /** Cells whose harm is no reason to keep off ({@link #spare}). */
+    private final LongOpenHashSet spared = new LongOpenHashSet();
 
     /**
      * @param avoided the moves of this walk that did not work
@@ -112,9 +116,9 @@ public final class Room {
         Block block = state.getBlock();
         boolean water = MovementHelper.isWater(state), climbed = MovementHelper.isClimbable(block);
         BlockState open = opens(state) ? state.setValue(BlockStateProperties.OPEN, true) : state;
-        // One whose shape hangs on its place (bamboo's offset, a shulker box) is taken for the whole cell.
-        boolean moves = block.hasDynamicShape() || state.hasOffsetFunction();
         var shape = BlockStateInterface.shape(open);
+        // One whose shape hangs on its place (bamboo's offset, a shulker box) is taken for the whole cell; grass and flowers have none to move.
+        boolean moves = block.hasDynamicShape() || state.hasOffsetFunction() && !shape.isEmpty();
         boolean endless = moves || shape.max(Direction.Axis.Y) > 16;
         List<AABB> boxes = endless ? List.of(new AABB(0, 0, 0, 1, 1, 1)) : List.copyOf(shape.toAabbs());
         // Snow gives way under a body without the right boots.
@@ -319,6 +323,26 @@ public final class Room {
         return true;
     }
 
+    /** The cells of what hurts that a body at this point touches: a portal it has come out of, a cobweb. */
+    public LongSet hurting(Vec3 feet) {
+        LongSet out = new LongOpenHashSet();
+        double by = half + BERTH;
+        for (BlockPos p : BlockPos.betweenClosed(Mth.floor(feet.x - by), Mth.floor(feet.y), Mth.floor(feet.z - by), Mth.floor(feet.x + by), Mth.floor(feet.y + body.height()), Mth.floor(feet.z + by))) {
+            if (kind(p.getX(), p.getY(), p.getZ()).hurts) out.add(p.asLong());
+        }
+        return out;
+    }
+
+    /** These may be flown through: the body is in them already, or was sent into them. Before anything else is asked. */
+    public Room spare(LongSet cells) {
+        spared.addAll(cells);
+        return this;
+    }
+
+    private boolean hurts(Kind kind, int x, int y, int z) {
+        return kind.hurts && (spared.isEmpty() || !spared.contains(BlockPos.asLong(x, y, z)));
+    }
+
     /** Where a body in flight fits in a cell, its feet in it and as low as they go: its middle, else the nearest spot flush with what is in the way; null for nowhere. */
     public Vec3 air(int x, int y, int z) {
         long key = BetterBlockPos.longHash(x, y, z);
@@ -329,7 +353,7 @@ public final class Room {
 
     private Vec3 hang(int x, int y, int z) {
         Kind own = kind(x, y, z);
-        if (own.full || own.hurts) return NO_AIR;
+        if (own.full || hurts(own, x, y, z)) return NO_AIR;
         double cx = x + 0.5, cz = z + 0.5;
         if (free(cx, y, cz)) return berth(new Vec3(cx, y, cz));
         // On top of what is low in the cell: a slab, a carpet.
@@ -401,6 +425,12 @@ public final class Room {
         return true;
     }
 
+    /** How many times the blocks an ordinary body is laid against this one is: that much dearer is every question about it. */
+    public double bulk() {
+        double wide = Mth.ceil(body.width()) + 1;
+        return Math.max(1, wide * wide * (Mth.ceil(body.height()) + 1) / 12);
+    }
+
     /** Whether something right under the body holds it at this point. */
     public boolean floor(Vec3 at) {
         return !clear(at.x - half, at.y - 0.05, at.z - half, at.x + half, at.y, at.z + half);
@@ -426,7 +456,7 @@ public final class Room {
         int bottom = Mth.floor(y0), top = Mth.floor(y1);
         for (int x = Mth.floor(x0); x <= Mth.floor(x1); x++) for (int z = Mth.floor(z0); z <= Mth.floor(z1); z++) for (int y = bottom - 1; y <= top; y++) {
             Kind kind = kind(x, y, z);
-            if (unhurt && kind.hurts && y >= bottom) return false;
+            if (unhurt && y >= bottom && hurts(kind, x, y, z)) return false;
             for (AABB box : kind.boxes) {
                 if (y < bottom && box.maxY <= 1) continue;
                 if (!seen.box(box.move(x, y, z), kind)) return false;
@@ -454,7 +484,19 @@ public final class Room {
         return kind.boxes.isEmpty() && !kind.hurts;
     }
 
-    /** The door or gate, still shut, that the body meets on its way through this box; null for none. */
+    /** The first door or gate, still shut, that the body meets on the straight line from one point to another; null for none. */
+    public BlockPos shut(Vec3 a, Vec3 b) {
+        int parts = Math.max(1, Mth.ceil(a.distanceTo(b) * 2));
+        Vec3 from = a;
+        for (int i = 1; i <= parts; i++) {
+            Vec3 to = a.lerp(b, (double) i / parts);
+            BlockPos shut = shut(Math.min(from.x, to.x) - half, Math.min(from.y, to.y), Math.min(from.z, to.z) - half, Math.max(from.x, to.x) + half, Math.max(from.y, to.y) + body.height(), Math.max(from.z, to.z) + half);
+            if (shut != null) return shut;
+            from = to;
+        }
+        return null;
+    }
+
     public BlockPos shut(double x0, double y0, double z0, double x1, double y1, double z1) {
         for (BlockPos p : BlockPos.betweenClosed(Mth.floor(x0), Mth.floor(y0), Mth.floor(z0), Mth.floor(x1), Mth.floor(y1), Mth.floor(z1))) {
             BlockState state = bsi.get0(p);

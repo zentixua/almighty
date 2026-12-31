@@ -127,13 +127,15 @@ again (a new click for `attack`/`use`).
       feet. This one takes the core's nodes and open set and asks `Room` where a body of any size fits in the air.
     - Two searches take turns, from the bot and from the goal, and the way is where they meet. One that runs dry without
       meeting ground it cannot read proves `no way found`: a closed house in a few hundred cells, where the air outside
-      would take seconds. Together they give up after 60,000 cells. A way that leads only to the edge of what is loaded is
+      would take seconds. Together they give up after 60,000 cells, a big body after fewer (`Room.bulk`), since all bots share the worker. A way that leads only to the edge of what is loaded is
       flown, and looked for again there.
     - Steps a straight line can replace are joined with room to spare, since a slanting flight leaves its line by up to half
       a block. At a corner in the open the bot runs on past it as far as it is free; into a narrow place it goes from rest.
     - A gap lower than the body and a press (a window two blocks high) is entered pressed against the wall above or below
       it, by single presses: a tick moves the body less than the gap leaves it, so it slips in as it passes the height.
       Where a press moves it more than that, the gap counts as shut.
+    - What the body touches as it starts, or at the goal, may hurt (`Room.spare`): each change of dimension ends in a portal.
+    - A way is left for the straight line only where that is seen free to its end, or past what shut it (`Airway.past`).
     - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
       the second time on without joined steps round that place; after eight times it says `stuck`.
   - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the

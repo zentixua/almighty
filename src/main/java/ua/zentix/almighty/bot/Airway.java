@@ -1,5 +1,8 @@
 package ua.zentix.almighty.bot;
 
+import com.google.gson.JsonObject;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -25,7 +28,7 @@ final class Airway {
     enum Go { STRAIGHT, CORNER, WAIT, FAILED }
 
     /** Blocks of a straight way looked at in one go, and ticks between two such looks. */
-    private static final double FAR = 64;
+    private static final double FAR = 64, FAR_LEAST = 16;
     private static final int LOOK = 10;
     /** Up to this far off, a copy of 25 columns is tried first. */
     private static final double CLOSE = 24;
@@ -38,6 +41,8 @@ final class Airway {
     private static final double NEARER = 4;
     /** Ticks between two searches for somebody who goes on, and two looks at ground that does not load. */
     private static final int AGAIN = 20;
+    /** Looks at ground that does not load before it gives up: half a minute, for a busy server makes chunks slowly. */
+    private static final int WAITS = 30;
     /** Held up this many blocks further on, somebody who follows starts counting anew. */
     private static final double ELSEWHERE = 8;
     /** At rest this near to a corner it is there, blocks. */
@@ -46,15 +51,22 @@ final class Airway {
     private static final double NEAR = 0.4, SPARE = 0.03;
     /** Ticks between two clicks on a door. */
     private static final int CLICK = 10;
+    /** Clicks on one door that did not open it, or could not be made: somebody stands before it. */
+    private static final int CLICKS = 5;
     /** A shut door this near is opened, blocks. */
     private static final double DOOR = 2.5;
 
     private final Lookout<AirSearch.Way> lookout = new Lookout<>();
     private List<AirSearch.Corner> corners;
-    private int next, ticks, since, lost, edges, click, pause;
-    private boolean whole, wide, last, straight = true, lifts;
+    private int next, ticks, since, lost, edges, waits, click, clicks, pause;
+    private boolean whole, wide, last, straight = true, lifts, tight;
     private double nearest = Double.MAX_VALUE;
     private Vec3 aimed, lostAt;
+    /** The straight way was shut: until the bot is this near to the goal it is past nothing yet, however free it is so far as one sees. */
+    private double past = Double.MAX_VALUE;
+    /** What hurts and it is in already, or is sent into. */
+    private final LongSet spared = new LongOpenHashSet();
+    private BlockPos door;
     private String why;
 
     /** The corner to fly to now. */
@@ -78,22 +90,31 @@ final class Airway {
         // It hangs in the air meanwhile, as a client does.
         if (!Controls.ready(p)) return corners != null ? Go.CORNER : last || lookout.idle() ? Go.STRAIGHT : Go.WAIT;
         ticks++;
-        lifts = false;
+        lifts = tight = false;
         ServerLevel level = Mc.level(p);
         Vec3 here = p.position();
         Room room = room(p, new BlockStateInterface(level, null));
+        if (ticks == 1) into(room, here, goal);
+        room.spare(room.hurting(here)).spare(spared);
+        double far = Math.max(FAR_LEAST, FAR / Math.max(1, room.bulk() / 5)), left = here.distanceTo(goal);
         if (aimed != null && aimed.distanceTo(goal) > 1 && (last || !lookout.searching())) {
             // They went on: what was found or did not work was for where they were.
             last = false;
+            past = Double.MAX_VALUE;
             if (lostAt == null || lostAt.distanceTo(here) > ELSEWHERE) lost = 0;
             if (lost == 0) straight = true;
             if (ticks - since >= AGAIN && corners != null && !lookout.copying()) begin(goal);
         }
-        double ahead = Math.min(FAR, 1.5 + v.lengthSqr() / (2 * flight.push()));
+        double ahead = Math.min(far, 1.5 + v.lengthSqr() / (2 * flight.push()));
         if (corners == null && lookout.idle()) {
             if (last) return door(bot, p, room, here, aim, v);
             if (pause > 0 && --pause > 0) return Go.WAIT;
-            if (straight && free(room, here, aim, goal, within, (ticks - 1) % LOOK == 0 ? FAR : ahead, 0, 0)) return door(bot, p, room, here, aim, v);
+            if (straight && opens(left, far)) {
+                if (free(room, here, aim, goal, within, (ticks - 1) % LOOK == 0 ? far : ahead, 0, 0)) return door(bot, p, room, here, aim, v);
+                double shut = 1;
+                while (shut < far && free(room, here, aim, goal, within, shut, 0, 0)) shut *= 2;
+                past = left - shut;
+            }
             begin(goal);
         }
         if (!lookout.idle() || since == ticks) {
@@ -102,7 +123,7 @@ final class Airway {
         }
         if (corners == null) return Go.WAIT;
         // Off a way that works only with room to spare: free by a hair it would soon be back to searching.
-        if (straight && ticks % LOOK == 0 && free(room, here, aim, goal, within, FAR, AirSearch.ASIDE, AirSearch.SLANT)) {
+        if (straight && ticks % LOOK == 0 && opens(left, far) && free(room, here, aim, goal, within, far, AirSearch.ASIDE, AirSearch.SLANT)) {
             corners = null;
             lookout.forget();
             return Go.STRAIGHT;
@@ -121,6 +142,17 @@ final class Airway {
         }
         Go door = door(bot, p, room, here, to, v);
         return door == Go.STRAIGHT ? Go.CORNER : door;
+    }
+
+    /** Whether to look for a straight way at all: it can be seen to its end, or what shut it lies behind. */
+    private boolean opens(double left, double far) {
+        return left <= far || left < past;
+    }
+
+    private void into(Room room, Vec3 here, Vec3 goal) {
+        spared.clear();
+        spared.addAll(room.hurting(here));
+        spared.addAll(room.hurting(goal));
     }
 
     /** The bot gets no further on the way it is on: another one is looked for, and none it has tried. */
@@ -154,7 +186,9 @@ final class Airway {
             if (copy != null) {
                 aimed = goal;
                 var wings = new AirSearch.Wings(1 / flight.tap(), 1 / flight.tapUp(), flight.pushUp(), flight.tapUp());
-                AirSearch search = new AirSearch(room(p, new BlockStateInterface(level, copy)), here, goal, within, wings, lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
+                Room there = room(p, new BlockStateInterface(level, copy));
+                into(there, here, goal);
+                AirSearch search = new AirSearch(there.spare(spared), here, goal, within, wings, lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
                 lookout.search(search::find, search::cancel);
             }
             return null;
@@ -172,7 +206,7 @@ final class Airway {
             if (way.none()) return failed("no way found" + body(p));
             if (way.corners() == null) return failed("no way found in " + way.cells() + " places looked at" + body(p));
             // At the edge of what is loaded: it waits for the rest.
-            if (++edges >= EDGES) return failed("no way found: the ground further on does not load");
+            if (++waits >= WAITS) return failed("no way found: the ground further on does not load");
             pause = AGAIN;
             return Go.WAIT;
         }
@@ -183,6 +217,7 @@ final class Airway {
                 edges = 0;
             } else if (++edges >= EDGES) return failed("no way found" + body(p));
         }
+        waits = 0;
         corners = way.corners();
         whole = way.whole();
         next = 0;
@@ -231,13 +266,21 @@ final class Airway {
         if (room.line(here, then, off <= THERE && glide <= THERE ? 0 : SPARE, 0)) return true;
         if (off > THERE || glide > THERE) return false;
         // Right below an edge or above one: a press lets it out, unless it slips in on the way.
-        lifts = !squeezes(room, here, then);
-        return !lifts;
+        if (squeezes(room, here, then)) return true;
+        // Or beside one: a wide body has to meet a narrow opening to the hair.
+        tight = room.line(new Vec3(corner.at().x, here.y, corner.at().z), then, 0, 0);
+        lifts = !tight;
+        return false;
     }
 
     /** It is at a corner and has to be a press higher or lower for the next leg. */
     boolean lifts() {
         return lifts;
+    }
+
+    /** It is at a corner and has to be on the very point. */
+    boolean tight() {
+        return tight;
     }
 
     /** Level on into a gap it is not at the height of yet: it presses against what is above or below until it slips in. */
@@ -248,14 +291,17 @@ final class Airway {
     /** Opens a door or a gate right ahead, as a hand does; it stops for that. */
     private Go door(Bot bot, ServerPlayer p, Room room, Vec3 here, Vec3 to, Vec3 v) {
         if (click > 0) click--;
-        Vec3 near = toward(here, to, DOOR);
-        double by = room.body.half();
-        BlockPos shut = room.shut(Math.min(here.x, near.x) - by, Math.min(here.y, near.y), Math.min(here.z, near.z) - by,
-                Math.max(here.x, near.x) + by, Math.max(here.y, near.y) + room.body.height(), Math.max(here.z, near.z) + by);
+        BlockPos shut = room.shut(here, toward(here, to, DOOR));
         if (shut == null) return Go.STRAIGHT;
+        if (!shut.equals(door)) clicks = 0;
+        door = shut;
         if (click > 0 || v.horizontalDistance() > 0.1) return Go.WAIT;
         click = CLICK;
-        String refused = Walk.open(bot, p, shut);
-        return refused == null ? Go.WAIT : failed(refused);
+        JsonObject aim = new JsonObject();
+        String refused = Walk.open(bot, p, shut, aim);
+        if (refused == null && ++clicks < CLICKS) return Go.WAIT;
+        if (refused != null) return failed(refused);
+        String at = "the door at " + shut.getX() + " " + shut.getY() + " " + shut.getZ();
+        return failed(aim.has("ignored") ? at + " cannot be clicked: " + aim.get("ignored").getAsString() : at + " does not stay open");
     }
 }

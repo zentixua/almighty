@@ -35,6 +35,8 @@ final class FlyTo implements Steps.Walking {
     private static final int HELD = 10, SQUEEZE = 40;
     /** How near its glide has to end to a corner it must not run past, blocks: narrow places begin there. */
     private static final double TRUE = 0.05;
+    /** The same before an opening as wide as the body. */
+    private static final double EXACT = 0.004;
     /** How far ahead on the line (blocks across) the height is taken, so that on a steep way it leads and the bot follows. */
     private static final double LEAD = 0.5;
     /** How near to the point the glide has to end for the keys to rest, blocks across: under {@link #LEAD}, or the height would wait for the rest of the way. */
@@ -194,7 +196,7 @@ final class FlyTo implements Steps.Walking {
             return false;
         }
         double dx = x - p.getX(), dz = z - p.getZ(), way = Math.hypot(dx, dz);
-        double run = corner == null ? 0 : corner.run(), near = corner == null ? order.within() : run > 0 ? 0 : USUAL, fine = corner == null ? Math.min(order.within() / 2, FINE) : TRUE;
+        double run = corner == null ? 0 : corner.run(), near = corner == null ? order.within() : run > 0 ? 0 : USUAL, fine = corner == null ? Math.min(order.within() / 2, FINE) : airway.tight() ? EXACT : TRUE;
         // Someone whose pace is less than one press, or who only fidgets, is steered to like one who stands, along with that pace.
         boolean moving = corner == null && pace.horizontalDistance() > flight.push();
         double gx = corner != null ? ex : ex + flight.glide(pace.x), gz = corner != null ? ez : ez + flight.glide(pace.z);

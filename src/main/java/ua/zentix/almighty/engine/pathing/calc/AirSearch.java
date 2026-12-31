@@ -23,8 +23,12 @@ import java.util.List;
  * room proves it soon: a closed one round the goal in a few hundred cells, where all the air outside it would take seconds.
  */
 public final class AirSearch {
-    /** Cells looked at by both searches together before they give up. */
+    /**
+     * Cells looked at by both searches together before they give up: half a second for an ordinary body. A big one is laid against
+     * many more blocks in each, and all bots share the one worker, so it gets as many fewer, up to {@link #FEWEST}: at most 2 s.
+     */
     public static final int MOST = 60_000;
+    private static final int FEWEST = 2_000;
     /** The way left counts for more than the way made, as in vanilla's own path finder: some per cent longer ways for a fraction of the cells. */
     private static final double HASTE = 1.5;
     /** Room to each side a straightened leg has, and above and below: a slanting flight leaves its line by up to half a block, a level one rests half a press off. */
@@ -203,11 +207,11 @@ public final class AirSearch {
 
     /**
      * From where the body is now, or to the very point asked for, which may be anywhere in their cells: what it passes on the way, the cell's own
-     * place and one right above or below it. Empty when it needs none or gets nowhere.
+     * place and one right above or below it; and an {@link #elbow}. Empty when it needs none or gets nowhere.
      */
     private List<Vec3> between(Vec3 a, Vec3 b) {
         boolean first = mine(a);
-        if (!first && !mine(b)) return List.of();
+        if (!first && !mine(b)) return middle(a) && middle(b) ? List.of() : elbow(a, b);
         Vec3 own = first ? a : b, next = first ? b : a;
         Vec3 place = room.air(Mth.floor(own.x), Mth.floor(own.y + 0.001), Mth.floor(own.z));
         if (place == null || !steers(place, next)) return List.of();
@@ -215,6 +219,18 @@ public final class AirSearch {
         Vec3 level = new Vec3(own.x, place.y, own.z);
         if (!room.between(own, level, 0, 0, 0) || !room.between(level, place, 0, 0, 0)) return List.of();
         return first ? List.of(level, place) : List.of(place, level);
+    }
+
+    /** A wide body beside a wall stands off its cell's middle: into an opening it goes along one axis first, then the other. Empty for no such way. */
+    private List<Vec3> elbow(Vec3 a, Vec3 b) {
+        for (Vec3 by : new Vec3[] {new Vec3(b.x, a.y, a.z), new Vec3(a.x, a.y, b.z), new Vec3(b.x, a.y, b.z), new Vec3(a.x, b.y, a.z), new Vec3(b.x, b.y, a.z), new Vec3(a.x, b.y, b.z)}) {
+            if (!by.equals(a) && !by.equals(b) && steers(a, by) && steers(by, b)) return List.of(by);
+        }
+        return List.of();
+    }
+
+    private static boolean middle(Vec3 place) {
+        return place.x - Math.floor(place.x) == 0.5 && place.z - Math.floor(place.z) == 0.5;
     }
 
     private boolean mine(Vec3 place) {
@@ -239,8 +255,8 @@ public final class AirSearch {
                 }
             }
         }
-        int cells = 0;
-        while (cells < MOST && !cancelled) {
+        int cells = 0, most = (int) Math.max(FEWEST, MOST / Math.max(1, room.bulk() / 5));
+        while (cells < most && !cancelled) {
             if (out.open.isEmpty()) return end(out, cells, !out.unknown);
             PathNode at = out.step();
             cells++;

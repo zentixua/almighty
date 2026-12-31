@@ -302,9 +302,9 @@ final class Walk implements Steps.Walking {
         return click(bot, p, hit.getBlockPos());
     }
 
-    /** Turns to a door or gate and clicks it; why it stays closed, or null, also when the click could not be made yet. */
-    static String open(Bot bot, ServerPlayer p, BlockPos pos) {
-        return Aim.at(bot, p, new Steps.Target(Vec3.atCenterOf(pos), pos, null, null, 0), Aim.Click.USE, new JsonObject()) ? click(bot, p, pos) : null;
+    /** Turns to a door or gate and clicks it; why it stays closed, or null. Where the click cannot be made, {@code out} says why. */
+    static String open(Bot bot, ServerPlayer p, BlockPos pos, JsonObject out) {
+        return Aim.at(bot, p, new Steps.Target(Vec3.atCenterOf(pos), pos, null, null, 0), Aim.Click.USE, out) ? click(bot, p, pos) : null;
     }
 
     private static String click(Bot bot, ServerPlayer p, BlockPos pos) {

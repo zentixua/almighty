@@ -58,8 +58,12 @@ public final class GmBotFlightWayGameTests {
 
     private static void place(GameTestHelper h, int x, int y, int z, String block) {
         BlockPos at = h.absolutePos(new BlockPos(x, y, z));
+        run(h, "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " " + block);
+    }
+
+    private static void run(GameTestHelper h, String command) {
         var server = h.getLevel().getServer();
-        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " " + block);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), command);
     }
 
     @GameTest(template = "field", batch = "gm_bot_flight_way", timeoutTicks = 30000, skyAccess = true)
@@ -102,8 +106,13 @@ public final class GmBotFlightWayGameTests {
         trips.add(new Trip("a fast one round a wall", new Vec3(10.5, 4.5, 10.5), new Vec3(30.5, 4.5, 6.5), 1, 0.15F, true, null));
         trips.add(new Trip("a fast one in by the doorway", new Vec3(44, 12, 24), new Vec3(37.5, 2, 37.5), 1, 0.15F, false, null));
         trips.add(new Trip("a fast one in by the window", new Vec3(16, 3, 25), new Vec3(15.5, 2, 36.5), 1, 0.15F, false, "no way found"));
-        Bot bot = spawn(h, "GmFlyWays", 5.5, 5.5);
-        CompletableFuture<JsonElement> up = act(h, "GmFlyWays", "{\"fly\":true}");
+        fly(h, "GmFlyWays", trips);
+    }
+
+    /** Every trip in turn, by one bot; which came out otherwise is named at the end. */
+    private static void fly(GameTestHelper h, String name, List<Trip> trips) {
+        Bot bot = spawn(h, name, 5.5, 5.5);
+        CompletableFuture<JsonElement> up = act(h, name, "{\"fly\":true}");
         List<String> wrong = new ArrayList<>();
         GameTestSequence seq = h.startSequence().thenWaitUntil(() -> done(up));
         for (Trip t : trips) {
@@ -113,10 +122,11 @@ public final class GmBotFlightWayGameTests {
                 Vec3 at = h.absoluteVec(t.from);
                 bot.player().getAttribute(Attributes.SCALE).setBaseValue(t.size);
                 bot.player().refreshDimensions();
+                bot.player().setPortalCooldown(300);
                 bot.player().setDeltaMovement(Vec3.ZERO);
                 bot.player().teleportTo(at.x, at.y, at.z);
                 bot.player().getAbilities().setFlyingSpeed(t.speed);
-            }).thenIdle(2).thenExecute(() -> f[0] = act(h, "GmFlyWays", walkTo(h, t.to, ",\"max_ticks\":600,\"sprint\":" + t.sprint))).thenWaitUntil(() -> {
+            }).thenIdle(2).thenExecute(() -> f[0] = act(h, name, walkTo(h, t.to, ",\"max_ticks\":600,\"sprint\":" + t.sprint))).thenWaitUntil(() -> {
                 Lookout.awaitSearches();
                 done(f[0]);
             }).thenExecute(() -> {
@@ -128,8 +138,108 @@ public final class GmBotFlightWayGameTests {
             });
         }
         seq.thenExecute(() -> {
-            leave(h, "GmFlyWays");
+            leave(h, name);
             check(wrong.isEmpty(), wrong.size() + " of " + trips.size() + ": " + wrong);
+        }).thenSucceed();
+    }
+
+    /** Grass and flowers are air to a body; what hurts is kept off, but for what the bot is in already or is sent into: every change of dimension ends in a portal. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_harm", timeoutTicks = 12000, skyAccess = true)
+    public static void outOfAndIntoWhatIsNoWall(GameTestHelper h) {
+        for (int x = 28; x < 42; x++) for (int z = 2; z < 16; z++) {
+            place(h, x, 1, z, "minecraft:grass_block");
+            place(h, x, 2, z, "minecraft:short_grass");
+        }
+        place(h, 8, 1, 14, "minecraft:grass_block");
+        place(h, 8, 2, 14, "minecraft:poppy");
+        for (int y = 1; y < 7; y++) for (int x = 10; x < 14; x++) if (x == 10 || x == 13 || y == 1 || y == 6) place(h, x, y, 5, "minecraft:obsidian");
+        for (int y = 2; y < 6; y++) for (int x = 11; x < 13; x++) place(h, x, y, 5, "minecraft:nether_portal[axis=x]");
+        place(h, 18, 2, 5, "minecraft:cobweb");
+        place(h, 21, 1, 5, "minecraft:grass_block");
+        place(h, 21, 2, 5, "minecraft:sweet_berry_bush[age=3]");
+        place(h, 24, 2, 5, "minecraft:campfire");
+        List<Trip> trips = new ArrayList<>();
+        Vec3 off = new Vec3(5.5, 8, 5.5);
+        trips.add(new Trip("into a meadow", off, new Vec3(35.5, 2, 9.5), null));
+        trips.add(new Trip("up from a meadow", new Vec3(35.5, 2, 9.5), off, null));
+        trips.add(new Trip("onto a poppy", off, new Vec3(8.5, 2, 14.5), null));
+        for (double x : new double[] {12, 11.4, 12.6}) trips.add(new Trip("out of a portal", new Vec3(x, 2, 5.5), new Vec3(12, 6, 14.5), null));
+        trips.add(new Trip("out of a portal and over it", new Vec3(12, 2, 5.5), new Vec3(12, 9, 5.5), null));
+        for (double x : new double[] {18.5, 21.5}) {
+            trips.add(new Trip("up out of what hurts", new Vec3(x, 2, 5.5), new Vec3(x, 9, 9.5), null));
+            trips.add(new Trip("down into what hurts", new Vec3(x, 9, 9.5), new Vec3(x, 2, 5.5), null));
+        }
+        trips.add(new Trip("up off a campfire", new Vec3(24.5, 2.4375, 5.5), new Vec3(24.5, 9, 9.5), null));
+        fly(h, "GmFlyHarm", trips);
+    }
+
+    /** A wide body meets an opening hardly wider than itself in line with it, wherever it comes from. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_big", timeoutTicks = 12000, skyAccess = true)
+    public static void aBigBodyByANarrowGate(GameTestHelper h) {
+        for (int x = 1; x < 63; x++) for (int y = 2; y <= 24; y++) if (!((x == 30 || x == 31) && y <= 8)) h.setBlock(new BlockPos(x, y, 30), Blocks.STONE);
+        List<Trip> trips = new ArrayList<>();
+        for (double size : new double[] {1.6, 2, 3, 3.3}) for (double x : new double[] {31, 26.5, 38}) {
+            trips.add(new Trip("size " + size + " by a gate 2 wide", new Vec3(x, 3, 22.5), new Vec3(34.5, 3, 40.5), size, 0.05F, false, null));
+        }
+        // The same gate the only way out of a room: a way that is missed would be "proven" to be none.
+        for (int x = 20; x <= 42; x++) for (int z = 14; z <= 30; z++) for (int y = 2; y <= 12; y++) {
+            if (x == 20 || x == 42 || z == 14 || y == 12) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
+        }
+        trips.add(new Trip("size 3 out of a room", new Vec3(26.5, 3, 20.5), new Vec3(34.5, 3, 40.5), 3, 0.05F, false, null));
+        fly(h, "GmFlyBig", trips);
+    }
+
+    /** What shuts the straight way lies further off than it looks ahead: once seen it stays in the bot's mind, and it does not go back and forth. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_hall", timeoutTicks = 6000, skyAccess = true)
+    public static void outOfALongHall(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        ServerLevel level = h.getLevel();
+        BlockPos o = h.absolutePos(new BlockPos(0, 60, 0));
+        for (int cx = -8; cx <= 16; cx++) for (int cz = -6; cz <= 6; cz++) level.getChunk((o.getX() >> 4) + cx, (o.getZ() >> 4) + cz);
+        for (int x = 0; x <= 90; x++) for (int y = 0; y <= 6; y++) for (int z = 0; z <= 6; z++) {
+            if (y == 0 || y == 6 || z == 0 || z == 6 || x == 90) level.setBlock(o.offset(x, y, z), Blocks.STONE.defaultBlockState(), 2);
+        }
+        Bot bot = spawn(h, "GmFlyHall", 5.5, 5.5);
+        CompletableFuture<JsonElement> up = act(h, "GmFlyHall", "{\"fly\":true}");
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        CompletableFuture<JsonElement>[] f = new CompletableFuture[1];
+        h.startSequence().thenWaitUntil(() -> done(up)).thenExecute(() -> bot.player().teleportTo(o.getX() + 2.5, o.getY() + 2.1, o.getZ() + 3.5)).thenIdle(5)
+                .thenExecute(() -> f[0] = act(h, "GmFlyHall", walkTo(h, new Vec3(102.5, 62.1, 3.5), ",\"max_ticks\":2000"))).thenWaitUntil(() -> done(f[0])).thenExecute(() -> {
+                    JsonObject r = done(f[0]).get(0).getAsJsonObject();
+                    LogUtils.getLogger().info("Almighty flight way hall: {}", r);
+                    leave(h, "GmFlyHall");
+                    // In to where the end is seen and out again, 30 blocks each way, then 120 along the outside.
+                    check(r.get("reached").getAsBoolean() && r.get("ticks").getAsInt() < 900, "a hall 90 long: " + r);
+                }).thenSucceed();
+    }
+
+    /** A door that cannot be clicked for somebody before it ends the flight with that reason; a gate beside the way is left alone. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_door", timeoutTicks = 4000, skyAccess = true)
+    public static void aDoorBehindSomebody(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        house(h, 10, 40);
+        place(h, 15, 2, 40, "minecraft:oak_door[half=lower,facing=south]");
+        place(h, 15, 3, 40, "minecraft:oak_door[half=upper,facing=south]");
+        place(h, 40, 2, 50, "minecraft:oak_fence_gate[facing=south]");
+        Vec3 before = h.absoluteVec(new Vec3(15.5, 2, 39.4));
+        run(h, String.format(Locale.ROOT, "summon minecraft:villager %.2f %.2f %.2f {NoAI:1b,Tags:[\"fly_door\"]}", before.x, before.y, before.z));
+        Bot bot = spawn(h, "GmFlyDoor", 15.5, 36);
+        CompletableFuture<JsonElement> f = act(h, "GmFlyDoor", "{\"fly\":true}," + walkTo(h, new Vec3(15.5, 2, 44.5), ",\"max_ticks\":600"));
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        CompletableFuture<JsonElement>[] past = new CompletableFuture[1];
+        h.startSequence().thenWaitUntil(() -> done(f)).thenExecute(() -> {
+            JsonObject r = done(f).get(1).getAsJsonObject();
+            LogUtils.getLogger().info("Almighty flight way somebody: {}", r);
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().contains("cannot be clicked: ") && r.get("reason").getAsString().contains("villager") && r.get("ticks").getAsInt() < 300, "somebody before the door: " + r);
+            run(h, "kill @e[tag=fly_door]");
+            Vec3 at = h.absoluteVec(new Vec3(38.3, 2.1, 50.5));
+            bot.player().setDeltaMovement(Vec3.ZERO);
+            bot.player().teleportTo(at.x, at.y, at.z);
+            past[0] = act(h, "GmFlyDoor", walkTo(h, new Vec3(43.5, 7.5, 50.5), ""));
+        }).thenWaitUntil(() -> done(past[0])).thenExecute(() -> {
+            leave(h, "GmFlyDoor");
+            check(done(past[0]).get(0).getAsJsonObject().get("reached").getAsBoolean(), "past the gate: " + past[0]);
+            check(!h.getBlockState(new BlockPos(40, 2, 50)).getValue(net.minecraft.world.level.block.state.properties.BlockStateProperties.OPEN), "the gate beside the way was opened");
         }).thenSucceed();
     }
 

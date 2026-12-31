@@ -47,6 +47,7 @@ import ua.zentix.almighty.gametest.GmMarkupGameTests;
 import ua.zentix.almighty.gametest.GmProfileGameTests;
 import ua.zentix.almighty.gametest.GmProfileNamesGameTests;
 import ua.zentix.almighty.gametest.GmReferenceGameTests;
+import ua.zentix.almighty.gametest.GmNoteExamplesGameTests;
 import ua.zentix.almighty.gametest.GmProgramGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmRuleLifeGameTests;
@@ -100,7 +101,7 @@ public final class GmTestRegistry {
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmSummonGameTests.class, GmPlayerUndoGameTests.class, GmAwayGameTests.class, GmGrantGameTests.class, GmIdleGameTests.class, GmProfileGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class, GmClientGameTests.class,
             GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
-            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmProgramGameTests.class, GmRuleLifeGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
+            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmNoteExamplesGameTests.class, GmProgramGameTests.class, GmRuleLifeGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
             GmProfileNamesGameTests.class, GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,
             GmHistoryUndoGameTests.class);
 

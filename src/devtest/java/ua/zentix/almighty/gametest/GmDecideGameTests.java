@@ -1343,7 +1343,7 @@ public final class GmDecideGameTests {
             check(synced != null && synced.status() == 403 && synced.getMessage().contains("gm.sync is the owner's"),
                     "the GM's unasked script with gm.sync: " + (synced == null ? "ran" : synced.getMessage()));
             RpcException scripted = refusedCall(gm, GM, "rule.add", params("{\"on\":\"tick\",\"name\":\"owners-line-s\","
-                    + "\"every\":100,\"script\":\"1\",\"ttl_hours\":0.1}"));
+                    + "\"every\":100,\"then\":[{\"script\":\"1\"}],\"ttl_hours\":0.1}"));
             check(scripted != null && scripted.status() == 403 && scripted.getMessage().contains("is code"),
                     "a rule with a script the GM adds unasked: " + (scripted == null ? "added" : scripted.getMessage()));
             check(refusedAs(gm, Caller.INTERNAL, set) == null, "the owner's own call runs it");

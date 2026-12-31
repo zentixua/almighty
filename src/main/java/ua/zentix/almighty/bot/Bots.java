@@ -121,6 +121,13 @@ public final class Bots {
         return agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent) || gm.gate().holds(agent, requester, Node.OBSERVE_PLAYERS, ua.zentix.almighty.scope.ScopePaths.mind(scope));
     }
 
+    /** Whether a program of theirs acts with the owner's rights, as a call would. */
+    boolean owner(String agent, UUID requester, String mind) {
+        if (agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent)) return true;
+        var subject = gm.gate().subject(agent, requester, mind);
+        return subject != null && subject.role() == ua.zentix.almighty.policy.Role.OWNER;
+    }
+
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */
     boolean paused(String agent) {
         return gm.pause().paused(agent);

@@ -85,6 +85,11 @@ public final class Forgery {
         return loose(lettersOf(folded)).contains(LOOSE);
     }
 
+    /** The same of text as the client draws it, a {@code §} and the character after it hidden: "Al§emighty" shows the word whole. */
+    static boolean drawsMarker(String raw) {
+        return raw.indexOf('§') >= 0 && spellsMarker(fold(PlainText.noFormatting(raw)));
+    }
+
     /**
      * Whether shown text carries the marker in the shape of the server's own lines, or spelled any way but plainly
      * inside running words. {@code raw}: the text as the client draws it (escapes undone, not folded); {@code folded}:
@@ -186,7 +191,8 @@ public final class Forgery {
         String decoded = decode(shown);
         String text = fold(decoded);
         String flat = text.replace("\\", "");
-        if (strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) : marker(decoded.replace("\\", ""), flat)) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
+        boolean marked = strict || decoded.indexOf('§') >= 0 ? spellsMarker(flat) || drawsMarker(decoded.replace("\\", "")) : marker(decoded.replace("\\", ""), flat);
+        if (marked) return "Below owner, text may not carry [Almighty] (reserved for the server's own messages)";
         if (speakerAny(flat)) {
             return "Below owner, text may not write the game master's name as a speaker (" + GmConfig.name()
                     + ": or " + GmConfig.name() + " →): that is the shape of its own lines";

@@ -214,7 +214,9 @@ public final class GmBotBodyGameTests {
         for (int i = 0; i < scales.length; i++) {
             Bot bot = sized(h, "GmBodyCourse" + i, 10.5, 28.5 + 3 * i, scales[i]);
             String door = scales[i] < 1.3 ? "," + to(h, 45, 2, 9, "") + "," + to(h, 40, 2, 12, "") : "";
-            String steps = "{\"wait\":3}," + to(h, 20, 6, 34, "") + "," + to(h, 36, 6, 34, "") + "," + to(h, 48, 2, 34, "") + "," + to(h, 36, 6, 34, "") + door + "," + to(h, 28, 8, 10, "") + "," + to(h, 12, 2, 12, "");
+            // Each its own lane there: two who meet on one ladder block each other.
+            int z = 28 + 3 * i;
+            String steps = "{\"wait\":3}," + to(h, 20, 6, z, "") + "," + to(h, 36, 6, z, "") + "," + to(h, 48, 2, z, "") + "," + to(h, 36, 6, z, "") + door + "," + to(h, 28, 8, 10, "") + "," + to(h, 12, 2, 12, "");
             seq = walked(h, seq, "course of " + scales[i], bot, act(h, bot.name(), steps), GmBotWalkGameTests::arrived);
         }
         seq.thenSucceed();

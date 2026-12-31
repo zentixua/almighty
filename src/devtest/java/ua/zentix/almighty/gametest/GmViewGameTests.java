@@ -482,7 +482,7 @@ public final class GmViewGameTests {
             try {
                 gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
                 f.add(gm.dispatch().invoke(other, "job", params("{\"id\":%d}", id)));
-                f.add(gm.dispatch().invoke(other, "jobs", new JsonObject()));
+                f.add(gm.dispatch().invoke(other, "jobs", params("{\"detail\":true}")));
             } catch (Exception e) {
                 throw new GameTestAssertException(String.valueOf(e));
             } finally {
@@ -491,7 +491,11 @@ public final class GmViewGameTests {
         }).thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "compared turned")).thenExecute(() -> {
             JsonObject turned = f.get(5).join().getAsJsonObject();
             check(turned.get("different").getAsInt() == 0 && turned.get("compared").getAsInt() == 24, "laid turned and mirrored: " + turned);
-            for (int i : new int[] {6, 7}) check(!f.get(i).join().toString().contains("gold_block"), "another agent reads what the template holds: " + f.get(i).join());
+            // This test's own job alone: the server lists what the tests before it counted, too.
+            long id = f.get(2).join().getAsJsonObject().get("id").getAsLong();
+            List<JsonElement> listed = f.get(7).join().getAsJsonArray().asList().stream().filter(o -> o.getAsJsonObject().get("id").getAsLong() == id).toList();
+            check(listed.size() == 1, "it is listed: " + f.get(7).join());
+            for (JsonElement seen : List.of(f.get(6).join(), listed.getFirst())) check(!seen.toString().contains("gold_block"), "another agent reads what the template holds: " + seen);
         }).thenSucceed();
     }
 

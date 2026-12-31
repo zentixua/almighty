@@ -172,7 +172,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **The stream `client/<name>`**: `running` (with `page`: its place, size, what of it is visible), `page` (that again, when it changed after), `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
   player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
-- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "set": {"data": {...}}}}` in `then`. The template
+- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "text": {"data": {...}}}}` in `then`. The template
   is filled value by value (`Declarative.fillJson`): `"{event.n}"` alone keeps its type, and a player's words never become part
   of the JSON around them.
 - **Rights**: `almighty.client` (admin) for other players' clients, `almighty.client.self` (member) for the asking player's own.

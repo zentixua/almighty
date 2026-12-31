@@ -14,6 +14,8 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
   starts again at each join. Read the answer: `running`, `failed` (each with its reason: fix the code and write it again),
   `notes` (a key that is the player's own for the game or a mod: your program does not hear it there; take one of the free keys it names),
   `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
+- **What a program has:** `game` (the running game), `data` (yours, live), `on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn)`, `emit(value)` (an event on the
+  stream `client/<name>`, for a rule or `events`), `media`, `setTimeout`, `setInterval`, `console.log`.
 - **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
   restarts. Sending `code` starts it anew and keeps the data unless you send that too.
 - **A key** is often taken in a modpack: then its own action happens too, and a window of that mod may cover yours. See first what

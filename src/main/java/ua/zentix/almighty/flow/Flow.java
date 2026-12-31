@@ -218,6 +218,34 @@ public final class Flow<L> {
         return out;
     }
 
+    /** Only the way to the first leaf {@code which} accepts: the steps before it, and of an {@code if} around it no other branch; null when there is none. */
+    public Flow<L> upTo(java.util.function.Predicate<L> which) {
+        List<Step<L>> way = upTo(steps, which);
+        return way.isEmpty() ? null : new Flow<>(way);
+    }
+
+    private static <L> List<Step<L>> upTo(List<Step<L>> steps, java.util.function.Predicate<L> which) {
+        for (int i = 0; i < steps.size(); i++) {
+            Step<L> last = switch (steps.get(i)) {
+                case Do<L> d -> which.test(d.leaf()) ? d : null;
+                case If<L> f -> {
+                    List<Step<L>> then = upTo(f.then(), which), otherwise = upTo(f.otherwise(), which);
+                    yield then.isEmpty() && otherwise.isEmpty() ? null : new If<>(f.when(), f.question(), then, otherwise);
+                }
+                case Repeat<L> r -> {
+                    List<Step<L>> inside = upTo(r.steps(), which);
+                    yield inside.isEmpty() ? null : new Repeat<>(inside, r.until(), r.times());
+                }
+                case Wait<L> w -> null;
+            };
+            if (last == null) continue;
+            List<Step<L>> out = new ArrayList<>(steps.subList(0, i));
+            out.add(last);
+            return List.copyOf(out);
+        }
+        return List.of();
+    }
+
     /** Its leaves, in the order they are written. */
     public List<L> leaves() {
         List<L> out = new ArrayList<>();

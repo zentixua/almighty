@@ -720,7 +720,7 @@ public final class BuildJob extends Job {
             out.addProperty("chunks", lease.chunks());
         }
         if (state().finished()) {
-            if (revertOf == 0) out.addProperty("undo", (placed > 0 || !laid.isEmpty()) && changeId() != 0 ? "undo {change: " + changeId() + "}" : "nothing to undo");
+            if (revertOf == 0) out.addProperty("undo", (placed > 0 || !laid.isEmpty()) && changeId() != 0 ? "build {undo_change: " + changeId() + "}" : "nothing to undo");
         }
     }
 }

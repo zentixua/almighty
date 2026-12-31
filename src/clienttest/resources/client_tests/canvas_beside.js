@@ -18,9 +18,17 @@ wide.getContext('2d').fillRect(0, 0, 9, 9); v.filter = 'none'; v.drawImage(wide,
 near('from beside the page into it', at(v, 960, 540), [0, 255, 255, 255]);
 near('which stays', at(w, 960, 540), [255, 0, 0, 255]);
 seen.remove();
+// Two of the page kept finer than their own pixels, and one after another beside it: these give way, those only their fineness.
+const fine = [1, 2].map(() => fresh(1000, 500, 'width:1600px;height:800px').getContext('2d'));
+await new Promise((ok) => setTimeout(ok, 200));
+for (const f of fine) { f.fillStyle = '#0000ff'; f.fillRect(0, 0, 1000, 500); }
+for (let i = 0; i < 12; i++) new OffscreenCanvas(1000, 1000).getContext('2d').fillRect(0, 0, 9, 9);
+await new Promise((ok) => setTimeout(ok, 50));
+for (const f of fine) near('what is in the page stays', at(f, 500, 250), [0, 0, 255, 255]);
+const slowly = new OffscreenCanvas(1000, 500); slowly.getContext('2d').drawImage(fine[0].canvas, 0, 0);
 // A file on its way outlives small reads.
-const slow = wide.convertToBlob();
-for (let i = 0; i < 30; i++) at(w, i, 0);
+const slow = slowly.convertToBlob();
+for (let i = 0; i < 30; i++) at(slowly.getContext('2d'), i, 0);
 check('a file made beside reads', (await slow).size > 1000);
 // More pictures at once than are kept beside the page.
 const many = await Promise.all(Array.from({ length: 80 }, () => { const i = new Image(); i.src = url; return i.decode().then(() => i.naturalWidth); }));

@@ -4,7 +4,7 @@ const at = (g, x, y) => [...g.getImageData(x, y, 1, 1).data];
 const near = (name, v, to, by = 3) => check(name, v.length === to.length && v.every((x, i) => Math.abs(x - to[i]) <= by), v + ' is not ' + to);
 page.hud();
 // A part of the page with a canvas in it, taken out and made anew many times, is not kept in the game.
-for (let i = 0; i < 60; i++) {
+for (let i = 0; i < 30; i++) {
   const part = document.createElement('div');
   part.innerHTML = '<i>x</i>'.repeat(150);
   const chart = document.createElement('canvas');

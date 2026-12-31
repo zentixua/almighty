@@ -324,7 +324,7 @@ const context = (canvas) => {
     set: (_, k, v) => { now[k] = v; draw(['=' + k, arg(v)]); return true; },
   });
   // A size set anew wipes the canvas: what follows is drawn after that, and what waits to be drawn is wiped as well.
-  return { api, again() { for (const k in now) if (k !== 'dash' && now[k] !== FRESH[k]) draw(['=' + k, arg(now[k])]); }, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
+  return { api, again() { for (const k in now) if (k !== 'dash' && now[k] !== FRESH[k]) draw(['=' + k, arg(now[k])]); if (now.dash.length) draw(['setLineDash', now.dash]); }, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
 };
 G.HTMLCanvasElement = class { static [Symbol.hasInstance](v) { return v instanceof Element && v.localName === 'canvas'; } };
 G.CanvasRenderingContext2D = class {};

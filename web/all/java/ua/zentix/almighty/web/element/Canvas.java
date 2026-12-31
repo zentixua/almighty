@@ -437,7 +437,8 @@ public class Canvas extends Element {
 
     /** From now on one pixel is kept for each of its own. */
     public void plain() {
-        if (getClass() != Canvas.class) return;
+        // Its new size is reckoned with the others', which may ask this one again.
+        if (plain || getClass() != Canvas.class) return;
         plain = true;
         applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
     }

@@ -434,7 +434,9 @@ final class PageTree {
         return false;
     }
 
-    private static Canvas used(Canvas c) {
+    private Canvas used(Canvas c) {
+        // Back in the page it begins anew, as any that comes back.
+        if (c.lost && !beside(c)) c.lost = false;
         if (c.lost) throw new IllegalStateException("this canvas beside the page was let go: the canvases of a page hold at most " + Pictures.CANVASES + " pixels together. Its width set anew begins it again");
         c.used = System.nanoTime();
         return c;

@@ -14,5 +14,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
-- A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns and
-  pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.
+- A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns
+  and pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.

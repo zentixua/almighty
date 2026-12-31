@@ -160,8 +160,11 @@ public final class McpProtocol {
                 if (name == null || !Tools.exists(settings.profile(), name)) {
                     return done(id, modern, modern ? 400 : 200, error(id, INVALID_PARAMS, "Unknown tool: " + name, null));
                 }
-                JsonObject args = params.has("arguments") && params.get("arguments").isJsonObject()
-                        ? params.getAsJsonObject("arguments") : new JsonObject();
+                JsonElement given = params.get("arguments");
+                if (given != null && !given.isJsonNull() && !given.isJsonObject()) {
+                    return done(id, modern, 200, result(id, toolResult(name + ": arguments is a JSON object, not a text or a list: nothing was done", modern, settings)));
+                }
+                JsonObject args = given instanceof JsonObject o ? o : new JsonObject();
                 try {
                     return new Prepared(id, modern, method, Tools.route(name, args), null);
                 } catch (Tools.ToolError e) {

@@ -200,8 +200,11 @@ public final class GmViewGameTests {
         check(layers.size() == 3 && !layers.get(0).getAsJsonObject().has("times") && layers.get(1).getAsJsonObject().get("times").getAsInt() == 4
                 && layers.get(2).getAsJsonObject().get("y").getAsInt() == h.absolutePos(hi).getY(), "the floor, the post, the air above: " + layers);
         try {
-            BuildPlan<String> plan = BuildPlan.parse(JsonParser.parseString("[{\"op\":\"layers\",\"origin\":" + read.get("origin") + ",\"palette\":" + read.get("palette")
-                    + ",\"layers\":" + layers + "}]").getAsJsonArray(), s -> s, -64, 319, 1000);
+            // The answer as it is, whatever else it tells of the box.
+            read.addProperty("op", "layers");
+            JsonArray ops = new JsonArray();
+            ops.add(read);
+            BuildPlan<String> plan = BuildPlan.parse(ops, s -> s, -64, 319, 1000);
             check(plan.size() == 124, "the build of it: " + plan.size());
             BuildPlan.Placement<String> at = new BuildPlan.Placement<>();
             while (plan.next(at)) {

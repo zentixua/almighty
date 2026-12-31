@@ -346,6 +346,7 @@ public final class Journal {
             }
             if (!recording()) return;
             p.edited.put(pos.asLong(), before);
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
             editedCount++;
             out.edited(dim, pos.asLong(), before);
         }
@@ -525,6 +526,9 @@ public final class Journal {
             if (!recording()) return;
             this.server = server;
             players.add(delta.player());
+            if (server.getPlayerList().getPlayer(delta.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
+                acted(Mc.id(Mc.level(p).dimension()).toString(), p.blockPosition());
+            }
             if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
                 write(server, delta);
             } else {
@@ -537,6 +541,15 @@ public final class Journal {
                 since.put(delta.player(), both);
             }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** Where something was done that its own record does not place ({@link ChangeChoice}): one record a position. */
+        void acted(String dim, BlockPos pos) {
+            if (closed || failed) return;
+            Place p = place(dim);
+            if (!p.acted.add(pos.asLong())) return;
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
+            out.acted(dim, pos.asLong());
         }
 
         /** An item that cannot be written (a mod's) leaves the change partial, never open. */
@@ -561,6 +574,7 @@ public final class Journal {
             UUID at = nearest(entity);
             int held = Fingerprints.held(entity);
             out.summoned(dim, entity.getUUID(), held, at);
+            acted(dim, entity.blockPosition());
             if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
             if (at != null && near.size() < 64) near.add(at);
             entities++;
@@ -592,6 +606,10 @@ public final class Journal {
         final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** Where it summoned and changed players: fewer than its records of these. */
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet acted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** The chunks of that and of the block entities it edited. */
+        final java.util.SortedSet<Long> edits = new java.util.TreeSet<>();
         /** The section written last. */
         private long section;
         private java.util.BitSet inSection;
@@ -682,11 +700,16 @@ public final class Journal {
             return chunks != null ? chunks.length : ((long) box[2] - box[0] + 1) * ((long) box[3] - box[1] + 1);
         }
 
-        /** The areas an index entry lists. */
+            /** The areas an index entry lists. */
         public static List<Area> of(JsonObject meta) {
+            return of(meta, "area");
+        }
+
+        /** {@code acted}: where it did what is no block write. */
+        static List<Area> of(JsonObject meta, String field) {
             List<Area> out = new ArrayList<>();
-            if (meta == null || !meta.has("area")) return out;
-            for (var el : meta.getAsJsonArray("area")) {
+            if (meta == null || !meta.has(field)) return out;
+            for (var el : meta.getAsJsonArray(field)) {
                 JsonObject a = el.getAsJsonObject();
                 if (a.has("chunks")) {
                     JsonArray cs = a.getAsJsonArray("chunks");
@@ -926,6 +949,8 @@ public final class Journal {
         }
         JsonArray area = area(c);
         if (area != null) e.add("area", area);
+        JsonArray acted = acted(c);
+        if (acted != null) e.add("acted", acted);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -1037,6 +1062,34 @@ public final class Journal {
         return area.isEmpty() ? null : area;
     }
 
+    /** As {@link #area}, the chunks of what is no block write: summons, players changed, block entities edited. */
+    private static JsonArray acted(Change c) {
+        JsonArray out = new JsonArray();
+        for (Place p : c.places.values()) {
+            if (p.edits.isEmpty()) continue;
+            JsonObject a = new JsonObject();
+            a.addProperty("dim", p.dim);
+            JsonArray list = new JsonArray();
+            if (p.edits.size() <= AREA_CHUNKS) {
+                for (long k : p.edits) list.add(k);
+                a.add("chunks", list);
+            } else {
+                int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+                for (long k : p.edits) {
+                    var at = Mc.chunkPos(k);
+                    box[0] = Math.min(box[0], Mc.chunkX(at));
+                    box[1] = Math.min(box[1], Mc.chunkZ(at));
+                    box[2] = Math.max(box[2], Mc.chunkX(at));
+                    box[3] = Math.max(box[3], Mc.chunkZ(at));
+                }
+                for (int v : box) list.add(v);
+                a.add("box", list);
+            }
+            out.add(a);
+        }
+        return out.isEmpty() ? null : out;
+    }
+
     /**
      * Changes listed at most, a safety bound beside age and bytes: restore lists walk the index on the server thread, and it
      * is in memory, so its length stays bounded (one busy rule's minute changes: about 14 days).
@@ -1112,6 +1165,7 @@ public final class Journal {
             JsonObject e = c.deepCopy();
             // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
             e.remove("area");
+            e.remove("acted");
             e.remove("named");
             out.add(e);
         }
@@ -1123,6 +1177,29 @@ public final class Journal {
         List<JsonObject> out = new ArrayList<>();
         for (JsonObject e : index.descendingMap().values()) if (which.test(e)) out.add(e.deepCopy());
         return out;
+    }
+
+    /** Entries {@link #search} reads at once: two or three ms, however long the test of each. */
+    private static final int AT_A_TIME = 1000;
+
+    /**
+     * As {@link #entries}, a piece at a time, so that the server never waits for a whole journal's test (40 to 70 ms of a full one):
+     * for another thread than the server's. A change that begins meanwhile is not among them.
+     */
+    public List<JsonObject> search(java.util.function.Predicate<JsonObject> which) {
+        List<JsonObject> out = new ArrayList<>();
+        long below = Long.MAX_VALUE;
+        while (true) {
+            synchronized (this) {
+                int read = 0;
+                for (var e : index.headMap(below, false).descendingMap().entrySet()) {
+                    if (which.test(e.getValue())) out.add(e.getValue().deepCopy());
+                    below = e.getKey();
+                    if (++read == AT_A_TIME) break;
+                }
+                if (read < AT_A_TIME) return out;
+            }
+        }
     }
 
     /**

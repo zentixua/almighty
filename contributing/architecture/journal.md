@@ -170,7 +170,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
-  dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
+  dimension, a box beyond 64; left out of `changes`, as `spots` are, by which `scope undo` finds a place); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
   changes not made for that player that touched them: their slots (index `items`), blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part

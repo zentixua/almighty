@@ -165,7 +165,10 @@ public final class PlayerSnapshot {
             try {
                 if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
                 Delta d = diff(b, afterwards(b));
-                if (d != null) change.player(server, d);
+                if (d == null) continue;
+                // Where they were sent from; where they are now it says itself.
+                change.acted(Mc.id(b.level.dimension()).toString(), net.minecraft.core.BlockPos.containing(b.around.getBottomCenter().add(0, DROP_REACH, 0)));
+                change.player(server, d);
             } catch (RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}: {}",
                         Mc.name(b.player.getGameProfile()), e.toString());

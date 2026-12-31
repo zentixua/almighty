@@ -99,7 +99,7 @@ public final class Undo {
         Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
         JsonObject summary = new JsonObject();
-        List<Long> ids = concerned(concerned, summary);
+        List<Long> ids = concerned(journal.entries(concerned), summary);
         JsonObject params = new JsonObject();
         if (force) params.addProperty("force", true);
         return chain(ids, null, params, summary);
@@ -109,27 +109,45 @@ public final class Undo {
      * {@code scope undo}: every change acting in {@code scope} or below it that {@code select} accepts,
      * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
      * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
-     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
-     * the scope close first; changes still being written are named in {@code open}. Server thread.
+     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Changes still being written are named
+     * in {@code open}, those nobody can say of whether they are meant in {@code undecided}. Server thread.
      */
-    public CompletableFuture<JsonObject> undoScope(String scope, Caller caller,
-                                                   Predicate<JsonObject> select) {
-        Predicate<String> in = p -> ScopePaths.within(p, scope);
-        gm.ruleChanges().close(in);
-        Predicate<JsonObject> concerned = e -> e.get("scope") instanceof JsonPrimitive sp
-                && in.test(sp.getAsString()) && !e.has("undone_by") && !Journal.isUndo(e) && select.test(e);
-        JsonObject summary = new JsonObject();
-        summary.addProperty("scope", scope);
-        List<Long> ids = concerned(concerned, summary);
-        return chain(ids, caller, new JsonObject(), summary);
+    public CompletableFuture<JsonObject> undoScope(String scope, Caller caller, ChangeChoice select) {
+        return ofScope(scope, select).thenCompose(chosen -> {
+            JsonObject summary = new JsonObject();
+            if (scope != null) summary.addProperty("scope", scope);
+            List<Long> ids = concerned(chosen.changes(), summary);
+            unjudged(chosen, summary);
+            return chain(ids, caller, new JsonObject(), summary);
+        });
     }
 
-    /** The changes {@code which} keeps, newest first; {@code summary} hears them ({@code changes}) and those still written ({@code open}). */
-    private List<Long> concerned(Predicate<JsonObject> which, JsonObject summary) {
+    /** Names in {@code out} what of {@code chosen} no undo takes: changes still being written, and those nobody can judge. */
+    public static void unjudged(ChangeChoice.Chosen chosen, JsonObject out) {
+        for (var e : java.util.Map.of("open", chosen.open(), "undecided", chosen.undecided()).entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            JsonArray ids = new JsonArray();
+            e.getValue().forEach(ids::add);
+            out.add(e.getKey(), ids);
+        }
+    }
+
+    /**
+     * What {@link #undoScope} takes ({@code scope} null: of every tree): looked for on another thread, answered on the server's. The open minute
+     * changes of its rules close first, asked for a list too, so that both judge the same (the next fire opens a new one). Server thread.
+     */
+    public CompletableFuture<ChangeChoice.Chosen> ofScope(String scope, ChangeChoice select) {
+        Predicate<String> in = p -> scope == null || ScopePaths.within(p, scope);
+        gm.ruleChanges().close(in);
+        return CompletableFuture.supplyAsync(() -> select.in(journal, e -> e.get("scope") instanceof JsonPrimitive sp && in.test(sp.getAsString())
+                && !e.has("undone_by") && !Journal.isUndo(e), states(server))).thenApplyAsync(chosen -> chosen, server);
+    }
+
+    /** The changes of {@code entries} that can be undone; {@code summary} hears them ({@code changes}) and those still written ({@code open}). */
+    private static List<Long> concerned(List<JsonObject> entries, JsonObject summary) {
         List<Long> ids = new ArrayList<>();
         JsonArray open = new JsonArray(), changes = new JsonArray();
-        for (JsonElement el : journal.list(UNDO_SINCE_MAX, which)) {
-            JsonObject e = el.getAsJsonObject();
+        for (JsonObject e : entries) {
             if (e.has("open")) {
                 open.add(e.get("id"));
             } else {

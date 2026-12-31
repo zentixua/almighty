@@ -242,17 +242,22 @@ public final class McpEndpoint implements HttpHandler {
         return new McpProtocol.Backend() {
             /** Whom the call made here acted for: its answer is kept for them. */
             private volatile Caller acted = caller;
+            /** The state of everybody's rights as that call began: told before they are asked. */
+            private volatile long rights = -1;
 
             @Override
             public JsonElement call(String method, JsonObject params) throws RpcException {
-                return bridge.call(caller, method, params, acting -> acted = acting);
+                return bridge.call(caller, method, params, acting -> {
+                    rights = ua.zentix.almighty.policy.Policies.CHANGES.get();
+                    acted = acting;
+                });
             }
 
             @Override
             public String keep(String json) {
                 Defaults d = defaults;
                 Answers answers = d == null ? null : d.answers();
-                return answers == null ? null : answers.keep(acted, json);
+                return answers == null ? null : answers.keep(acted, rights, json);
             }
 
             @Override

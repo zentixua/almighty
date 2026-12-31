@@ -119,6 +119,7 @@ So every tool is read on in one way, on every profile and in scripts. It is in m
 or mind, 16 million in all, the oldest go; one longer than the first bound is not kept, and the note then names what there was
 before: the job in a script, a narrower call, a script that reads the file), read only by the principal that got it, and only while its call acts for people
 among those the answer was made for (`Dispatch.invoke` hands back the caller it worked out), since their rights decided it.
+For the same reason all of them go when the policy or a role changes (`Policies.CHANGES`, taken before the call asks for its rights).
 A program is told by the
 result's `_meta` (`almighty/cut {whole?}`): `gm` in a mind's box (`mcp/gm/host/src/gm.ts`) reads on by it; a call that waits for a person's yes has
 `almighty/pending`.

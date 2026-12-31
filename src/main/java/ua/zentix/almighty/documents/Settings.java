@@ -62,6 +62,15 @@ public final class Settings {
         return out;
     }
 
+    /** Takes out of {@code file} each plain value that stands where a section belongs ({@code journal = 5}): nothing could be set in that section beside it. */
+    public static void makeRoom(com.electronwill.nightconfig.core.Config file, List<Setting<?>> declared) {
+        for (Setting<?> d : declared) {
+            List<String> section = List.of(d.section());
+            Object there = d.section().isEmpty() ? null : file.get(section);
+            if (there != null && !(there instanceof com.electronwill.nightconfig.core.Config)) file.remove(section);
+        }
+    }
+
     /** Whether {@code text} (TOML) names any setting the mod has. */
     public static boolean anyKnown(String text, List<Setting<?>> declared) {
         return flat(text).keySet().stream().anyMatch(k -> known(k, declared) != null);
@@ -87,6 +96,7 @@ public final class Settings {
         com.electronwill.nightconfig.core.CommentedConfig now = current == null || current.isBlank()
                 ? com.electronwill.nightconfig.core.CommentedConfig.inMemory()
                 : new com.electronwill.nightconfig.toml.TomlParser().parse(current);
+        makeRoom(now, declared);
         flat(text).forEach((key, value) -> {
             if (known(key, declared) != null && !Portable.MACHINE_KEYS.contains(key)) now.set(key, value);
         });

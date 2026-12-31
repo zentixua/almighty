@@ -34,6 +34,7 @@ final class FabricConfig {
         ua.zentix.almighty.documents.Settings.tellUnknown(path, settings);
         file = CommentedFileConfig.builder(path).sync().preserveInsertionOrder().build();
         file.load();
+        ua.zentix.almighty.documents.Settings.makeRoom(file, settings);
         boolean changed = false;
         for (Setting<?> s : settings) {
             List<String> key = path(s);
@@ -106,6 +107,7 @@ final class FabricConfig {
                 b.cell().set(value instanceof List<?> l ? List.copyOf(l) : value);
             }
         }
+        ua.zentix.almighty.documents.Settings.tellUnknown(file.getNioPath(), bound.stream().<Setting<?>>map(Bound::setting).toList());
         LOG.info("{} reloaded", name);
     }
 

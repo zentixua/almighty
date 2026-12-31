@@ -68,5 +68,8 @@ class SettingsTest {
                 Settings.unknown(old, DECLARED));
         String after = Settings.applied("[journal]\nmax_days = 60\nmax_dais = 7\n", old, DECLARED);
         assertEquals(java.util.List.of("journal.max_days: 30 -> 60"), Settings.changes(old, after), "the owner's old lines stay, a new unknown one is not written");
+        // One that stands where a section belongs makes room for it.
+        String blocked = Settings.applied("[journal]\nmax_days = 60\n", "journal = 5\nvoice = false\n[bots]\nmax = 3\n", DECLARED);
+        assertTrue(blocked.contains("max_days = 60") && blocked.contains("max = 3") && !blocked.contains("journal = 5"), blocked);
     }
 }

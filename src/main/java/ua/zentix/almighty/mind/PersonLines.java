@@ -124,14 +124,14 @@ public final class PersonLines {
     }
 
     /**
-     * What others said in the open chat between the person's line before and this one, oldest first ({@code player}, {@code text},
-     * {@code time}), for a line that came without calling the game master ({@link #uncalled}): it may answer one of those instead, and
+     * What others said in the open chat between the person's line before and this one, oldest first ({@code player}, {@code uuid},
+     * {@code text}, {@code time}), for a line that came without calling the game master ({@link #uncalled}): it may answer one of those instead, and
      * only what was said before it can tell. Empty for a line that called. Only from people the game master may hear, and while a
-     * conversation stays open.
+     * conversation stays open; none for a mind that may not read events.
      */
-    public JsonArray chat(LineClaims.Line line) {
+    public JsonArray chat(LineClaims.Line line, String to) {
         List<JsonObject> found = new ArrayList<>();
-        if (uncalled(line.via())) {
+        if (uncalled(line.via()) && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.KNOWLEDGE, to)) {
             var agent = gm.minds().hostAgent();
             long since = System.currentTimeMillis() - ua.zentix.almighty.policy.Policy.Defaults.live().conversationMs();
             boolean itself = true;
@@ -148,6 +148,7 @@ public final class PersonLines {
                 if (gm.bots().isBotName(name) || !ua.zentix.almighty.policy.Nodes.covers(who, gm.policies().current().floor(agent))) continue;
                 JsonObject o = new JsonObject();
                 o.addProperty("player", name);
+                o.addProperty("uuid", who.toString());
                 o.addProperty("text", JsonFields.string(e, "text"));
                 o.add("time", e.get("time"));
                 found.addFirst(o);

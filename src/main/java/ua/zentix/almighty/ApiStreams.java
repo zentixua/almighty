@@ -47,13 +47,18 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
-        if (a.caller().mind() != null && a.array("deliveries").isEmpty()) {
-            JsonObject out = new JsonObject();
-            out.add("deliveries", new JsonArray());
-            out.addProperty("passed_over", gm.minds().passOver(a.caller().mind(), a.caller().requester()));
-            return CompletableFuture.completedFuture(out);
+        List<Deliveries.Delivery> deliveries = a.has("pass") && !a.has("deliveries") ? List.of() : Deliveries.parse(a);
+        if (a.has("pass")) {
+            if (a.caller().mind() == null) throw RpcException.badRequest("pass: only a mind is handed lines");
+            List<String> pass = a.strings("pass");
+            if (pass.isEmpty()) throw RpcException.badRequest("pass: at least one delivery id");
+            gm.minds().pass(a.caller().mind(), pass);
+            if (deliveries.isEmpty()) {
+                JsonObject out = new JsonObject();
+                out.add("passed", a.raw().get("pass").deepCopy());
+                return CompletableFuture.completedFuture(out);
+            }
         }
-        List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
         Streams.Source source = Streams.Source.of(a.caller());
         return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));
     }

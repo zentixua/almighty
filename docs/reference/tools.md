@@ -68,7 +68,8 @@ Deliver messages: the only way anything you write reaches a person or another mi
 
 | Parameter | Type | Notes |
 |---|---|---|
-| `deliveries` | array | required; Empty only to say that the line you have just read was not for you (it came via conversation or alone, and went to somebody else): nobody hears anything |
+| `deliveries` | array |  |
+| `pass` | array | Delivery ids (d7) of lines you were handed that were for somebody else: nobody hears anything of them. Only lines that came via conversation or alone; one that called you is owed an answer. Alone, without deliveries, or beside them |
 
 ## script
 
@@ -176,7 +177,7 @@ Hold chunks loaded for you, without ticking them: the way to reach a place no pl
 | `action` | string | one of `prepare`, `release`, `list`; default `"list"` |
 | `from` | array | prepare: corner [x, z] |
 | `to` | array | prepare: opposite corner [x, z] |
-| `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile |
+| `ttl_seconds` | integer | default `300`; prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile. One unused for 5 minutes may give way to work that finds too few chunks left: a note tells you |
 | `wait` | integer | default `0`; prepare: seconds to wait until the chunks are ready; past them it goes on as a job. 0 (the default) starts no job, so nothing tells you when they are ready |
 | `id` | integer | release: the area's id |
 | `dimension` | string | Dimension id, minecraft:overworld by default |

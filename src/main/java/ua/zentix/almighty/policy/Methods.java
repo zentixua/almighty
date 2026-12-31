@@ -100,7 +100,7 @@ public final class Methods {
         row("area.prepare", "from to dimension ttl_seconds wait", Node.AREA, Trait.WAITS, Trait.NO_RECEIPT);
         row("area.release", "id", Node.AREA, Trait.ENDS, Trait.CLEANS, Trait.NO_RECEIPT);
         // Speaking: a reply to the requester alone needs less (MethodNodes.replyToRequester).
-        row("say", "deliveries", Node.SPEAK_ALL, Trait.NO_RECEIPT);
+        row("say", "deliveries pass", Node.SPEAK_ALL, Trait.NO_RECEIPT);
         // Commands, scripts and rules.
         row("command", "commands pos dimension override", Node.COMMAND, Trait.WAITS);
         row("function", "lines args pos dimension override wait", Node.COMMAND, Trait.WAITS);

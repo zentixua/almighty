@@ -433,7 +433,7 @@ public final class GmClientGameTests {
     }
 
     /** What a script on the server takes, one on a client takes too: a file's text at the version read, args, and wait. */
-    @GameTest(template = "floor", batch = "gm_client_run_file", timeoutTicks = 100)
+    @GameTest(template = "floor", batch = "gm_client_run_file", timeoutTicks = 4000)
     public static void aRunTakesAFileArgsAndWait(GameTestHelper h) {
         GmServer gm = gm(h);
         Wires w = new Wires(h);

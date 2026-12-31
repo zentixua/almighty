@@ -161,5 +161,5 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   calls later, saw the line was for the other player and said so, since a turn without a `say` has its closing text sent to the
   person). So such a line carries `chat`, what others said since the speaker's line before (`PersonLines.chat`: at most five, while a
   conversation stays open, from people the agent may hear), which the host shows under it (`chat before it · Bo · …`), and a mind
-  passes it over with a `say` of no deliveries (`Minds.passOver`): the turn then ends without a word to anyone. For a line that called
+  passes it over by its delivery id (`say {pass: ["d7"]}`, `Minds.pass`; by name, since a line it has not read may have come meanwhile): the turn then ends without a word to anyone. For a line that called
   that is refused. No word list decides; the model reads it (`GmClaimGameTests.aLineToAnotherPlayerCanBePassedOver`).

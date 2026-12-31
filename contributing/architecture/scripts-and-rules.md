@@ -272,7 +272,7 @@ untimed, however often its condition was asked before. The deadline of one run (
 once the script has gone from the one to the other before, in any run: the first pass loads classes and links calls, and a rule whose
 first run did nothing but that was cut at 100 ms before its first line (30.12, #990). So each check has a number of its own
 (`StopChecks`, over Groovy's `AbstractInterruptibleASTTransformation`; `@ConditionalInterrupt` asks the same question everywhere and
-leaves static methods out). A loop counts from its second pass, and code that repeats nothing ends by itself; no figure is chosen
+leaves static methods out). Evaluated text is one place, or a loop around `evaluate` would never repeat a way. A loop counts from its second pass, and code that repeats nothing ends by itself; no figure is chosen
 for how long a first run may take. The deadline asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the
 wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not an overrun. Where the JVM has no CPU time, the wall clock

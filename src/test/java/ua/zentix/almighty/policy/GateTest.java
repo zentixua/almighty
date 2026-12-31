@@ -88,9 +88,9 @@ public class GateTest {
         tickets.mint(t, guest, "Guest", "gm", 1, true);
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/guest\",\"text\":\"hi\"},{\"to\":\"mind/gm\",\"text\":\"noted\"}],\"for\":\"" + t + "\"}"));
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"actionbar\"}],\"for\":\"" + t + "\"}"));
-        // Nothing said to anybody (a mind passes over a line that was not for it) needs no more than a reply.
-        pub.check(gm, "say", json("{\"deliveries\":[],\"for\":\"" + t + "\"}"));
-        for (String bad : new String[]{"[{\"to\":\"to/@all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
+        // Nothing said to anybody (a mind passes a line that was not for it) needs no more than a reply.
+        pub.check(gm, "say", json("{\"pass\":[\"d1\"],\"for\":\"" + t + "\"}"));
+        for (String bad : new String[]{"[]", "[{\"to\":\"to/@all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
                 "[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"TITLE\"}]", "[{\"to\":\"to/@a\",\"text\":\"hi\"}]", "[{\"to\":\"out/log\",\"text\":\"hi\"}]"}) {
             assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
                     bad + ": not a private reply to the requester");

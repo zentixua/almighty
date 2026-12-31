@@ -182,8 +182,7 @@
     "properties": {
      "deliveries": {
       "type": "array",
-      "description": "Empty only to say that the line you have just read was not for you (it came via conversation or alone, and went to somebody else): nobody hears anything",
-      "minItems": 0,
+      "minItems": 1,
       "maxItems": 32,
       "items": {
        "type": "object",
@@ -244,11 +243,16 @@
         "to"
        ]
       }
+     },
+     "pass": {
+      "type": "array",
+      "description": "Delivery ids (d7) of lines you were handed that were for somebody else: nobody hears anything of them. Only lines that came via conversation or alone; one that called you is owed an answer. Alone, without deliveries, or beside them",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1
      }
-    },
-    "required": [
-     "deliveries"
-    ]
+    }
    }
   },
   {
@@ -650,8 +654,8 @@
       "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], {\"rows\": [...], \"times\": 5}, ...]} (a symbol not in the palette leaves the block as it is; times: that many alike, one above another), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\"}, {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\"} (saved ones, datapacks' and mods')"
      },
      "picture": {
-       "type": "object",
-       "description": "Instead of ops, a picture on a wall for every player, with nothing installed: {\"file\": \"media/logo.png\", \"at\": [x,y,z] (its top left as its viewer sees it: the free place before the wall), \"facing\": \"north|south|east|west\" (the way it looks), \"wide\": 3 (blocks, 1 by default; its height follows)}. PNG, JPEG, GIF (first frame) or BMP. It stays across restarts, one undo takes it down, and the answer shows it as it hangs, with maps (their ids, for /give filled_map[map_id=N]) and tag (the frames, for commands)"
+      "type": "object",
+      "description": "Instead of ops, a picture on a wall for every player, with nothing installed: {\"file\": \"media/logo.png\", \"at\": [x,y,z] (its top left as its viewer sees it: the free place before the wall), \"facing\": \"north|south|east|west\" (the way it looks), \"wide\": 3 (blocks, 1 by default; its height follows)}. PNG, JPEG, GIF (first frame) or BMP. It stays across restarts, one undo takes it down, and the answer shows it as it hangs, with maps (their ids, for /give filled_map[map_id=N]) and tag (the frames, for commands)"
      },
      "undo_change": {
       "type": [
@@ -727,7 +731,7 @@
       "default": 300,
       "minimum": 0,
       "maximum": 3600,
-      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile"
+      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile. One unused for 5 minutes may give way to work that finds too few chunks left: a note tells you"
      },
      "wait": {
       "type": "integer",

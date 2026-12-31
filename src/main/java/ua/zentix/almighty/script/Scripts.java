@@ -52,7 +52,7 @@ public final class Scripts {
      * A run's limit on its own work. Two things are not it. What the script does for the first time: the JVM loads classes and Groovy
      * links the calls on the way, which costs up to a hundred times what the same code costs later, in a script's first run and with
      * each new way through it. So the time between two checks ({@link StopChecks}) counts only once the script has gone from the one to
-     * the other before; a loop, which is what a limit is for, repeats its ways from its second pass on, and code that repeats
+     * the other before; a loop, which is what a limit is for, repeats its ways from its second pass on (text it evaluates is one place), and code that repeats
      * nothing ends by itself. And time in which its thread did not compute ({@link CpuTime}, asked for only once the wall clock passes
      * the limit): a pause of the whole JVM or a busy machine may have held the run up. A run that waits holds the tick without
      * computing too, so from then on it has at most the limit once more by the wall clock.
@@ -192,7 +192,7 @@ public final class Scripts {
      */
     public static Compiled compile(String name, String code, long timeoutMs, boolean offThread) throws CompileError {
         try {
-            Compiled compiled = parse(Scripts.class.getClassLoader(), name, code, timeoutMs, new ScriptGuard(offThread));
+            Compiled compiled = parse(Scripts.class.getClassLoader(), name, code, timeoutMs, new ScriptGuard(offThread), false);
             if (Script.class.isAssignableFrom(compiled.type())) return compiled;
             closeQuietly(compiled.loader());
             throw new CompileError("Expected a script, not a class declaration: " + compiled.type().getName());
@@ -208,7 +208,7 @@ public final class Scripts {
      */
     static Object evaluate(Compiled by, String text, Binding binding) {
         boolean ownThread = Thread.currentThread() instanceof ScriptWorkers.Worker;
-        return create(parse(by.loader(), "evaluated", text, by.timeoutMs(), ownThread ? by.guard() : new ScriptGuard()), binding).run();
+        return create(parse(by.loader(), "evaluated", text, by.timeoutMs(), ownThread ? by.guard() : new ScriptGuard(), true), binding).run();
     }
 
     private static Script create(Compiled script, Binding binding) {
@@ -238,7 +238,7 @@ public final class Scripts {
         ready = true;
         // The rest is Groovy's own way through a loop, a closure and a call, which its first run loads.
         try (Compiled first = parse(Scripts.class.getClassLoader(), "first", "int n = 0; for (i in 0..2) n += [i].collect { it + 1 }.size()\n\"${new BlockPos(n, 0, 0).above().y}\"",
-                1000, new ScriptGuard())) {
+                1000, new ScriptGuard(), false)) {
             Result r = run(first, Map.of());
             if (!r.ok()) LogUtils.getLogger().warn("Almighty: Groovy was not made ready ({}): the first script is slow", r.message());
         }
@@ -255,7 +255,7 @@ public final class Scripts {
 
     /** The one way script text becomes a class. */
     @SuppressWarnings("unchecked")
-    private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard) {
+    private static Compiled parse(ClassLoader parent, String name, String code, long timeoutMs, ScriptGuard guard, boolean evaluated) {
         if (!ready) ready();
         CompilerConfiguration config = new CompilerConfiguration();
         config.setScriptBaseClass(ScriptBase.class.getName());
@@ -267,7 +267,7 @@ public final class Scripts {
         imports.addImports(IMPORTS);
         imports.addImports(TOOLS);
         // Accident guard: calls known to crash or freeze the server are refused from the parse.
-        config.addCompilationCustomizers(guard, imports, new StopChecks());
+        config.addCompilationCustomizers(guard, imports, new StopChecks(evaluated));
         GroovyClassLoader loader = new GroovyClassLoader(parent, config);
         String file = name + "_" + NEXT.getAndIncrement() + ".groovy";
         try {

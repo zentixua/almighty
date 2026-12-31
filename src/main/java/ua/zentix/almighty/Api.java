@@ -118,7 +118,7 @@ public final class Api {
             boolean others = seesPlayers(gm, a, "players under a player's crosshair");
             return gm.onMain(() -> Observe.player(server, a, others));
         });
-        m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
+        m.put("entities", a -> gm.onMain(() -> Observe.entities(gm, a)));
         ApiCommands.register(gm, m);
         // Resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
@@ -569,7 +569,7 @@ public final class Api {
     public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, String method, JsonObject p) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
         if (p.has("code") && again != null && again.method.equals(method)) return p;
-        if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");
+        if (p.has("code") || p.has("name")) throw RpcException.badRequest(method + ": exactly one of code" + (method.equals("script") ? ", path or name" : " or path"));
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
         read.add("path", p.get("path"));

@@ -40,7 +40,7 @@ class ToolsTest {
         call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
-        call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":64}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
+        call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
         call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"north\"}", "look", "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"north\"}");
         call("view", "{\"kind\":\"eye\",\"who\":\"Alex\"}", "see", "{\"who\":\"Alex\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"image\":false}", "map", "{\"center\":[0,0],\"image\":false}");
@@ -164,6 +164,18 @@ class ToolsTest {
                 assertTrue(acts.contains(arg) || taken.contains(arg), name + " calls something " + arg + " that " + methods.get(name) + " do not");
             }
         }
+    }
+
+    /** Some harnesses fill in every default of a schema: what asks for nothing refuses nothing, and goes no further. */
+    @Test
+    void aSchemasOwnDefaultsAreNoArguments() throws Tools.ToolError {
+        String filled = "\"size\":128,\"properties\":true,\"image\":true,\"wait\":30";
+        call("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\"," + filled + "}", "look",
+                "{\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"image\":true,\"wait\":30}");
+        call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9]," + filled + "}", "map", "{\"from\":[0,0],\"to\":[9,9],\"image\":true,\"wait\":30}");
+        assertThrows(Tools.ToolError.class, () -> route("view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1],\"direction\":\"up\",\"size\":64}"));
+        call("say", "{\"pass\":[\"d7\"]}", "say", "{\"pass\":[\"d7\"]}");
+        assertThrows(Tools.ToolError.class, () -> route("say", "{}"));
     }
 
     /** Every refusal of an argument says what was given and what goes. */

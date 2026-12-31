@@ -104,7 +104,7 @@ public final class RuleActions implements Guard {
                 }
             }
             JsonObject around = gm.lines().place(line, mind);
-            com.google.gson.JsonArray chat = gm.lines().chat(line);
+            com.google.gson.JsonArray chat = gm.lines().chat(line, mind);
             if (!chat.isEmpty()) {
                 if (around == null) around = new JsonObject();
                 around.add("chat", chat);

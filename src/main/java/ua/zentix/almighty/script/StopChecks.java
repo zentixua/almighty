@@ -25,22 +25,34 @@ import static org.codehaus.groovy.ast.tools.GeneralUtils.constX;
  * what it does again from what it does for the first time ({@link Scripts}). It also asks in static methods, which the annotation leaves out.
  */
 final class StopChecks extends CompilationCustomizer {
-    /** One number for each place, over all scripts: text a script evaluates runs under the script's own limit. */
-    private static final AtomicInteger PLACES = new AtomicInteger();
+    /** All of the text scripts evaluate. */
+    private static final int EVALUATED = 1;
+    /** One number for each place, over all scripts. */
+    private static final AtomicInteger PLACES = new AtomicInteger(EVALUATED);
 
-    StopChecks() {
+    private final boolean evaluated;
+
+    /**
+     * {@code evaluated}: text a script compiles while it runs. It is one place, whatever it says: compiled anew each time, it would
+     * have new places each time, and a loop around it would never repeat itself.
+     */
+    StopChecks(boolean evaluated) {
         super(CompilePhase.CANONICALIZATION);
+        this.evaluated = evaluated;
     }
 
     @Override
     public void call(SourceUnit source, GeneratorContext context, ClassNode type) {
-        new Weaver(source).visitClass(type);
+        new Weaver(source, evaluated).visitClass(type);
     }
 
     private static final class Weaver extends AbstractInterruptibleASTTransformation {
         private static final ClassNode SCRIPTS = ClassHelper.make(Scripts.class);
 
-        Weaver(SourceUnit source) {
+        private final boolean evaluated;
+
+        Weaver(SourceUnit source, boolean evaluated) {
+            this.evaluated = evaluated;
             this.source = source;
             this.thrownExceptionType = ClassHelper.make(TimeoutException.class);
         }
@@ -52,7 +64,7 @@ final class StopChecks extends CompilationCustomizer {
 
         @Override
         protected Expression createCondition() {
-            return callX(SCRIPTS, "expired", args(constX(PLACES.incrementAndGet(), true)));
+            return callX(SCRIPTS, "expired", args(constX(evaluated ? EVALUATED : PLACES.incrementAndGet(), true)));
         }
 
         @Override

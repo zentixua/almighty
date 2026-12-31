@@ -204,8 +204,8 @@ public final class Observe {
      * Entities in a box: {@code from}/{@code to} ([x, y, z]) or {@code center} + {@code radius}; {@code type} filters
      * by type; nearest to the center first, at most {@code limit}; type counts include all matches.
      */
-    public static JsonElement entities(MinecraftServer server, Args args) throws RpcException {
-        ServerLevel level = Dims.level(server, args);
+    public static JsonElement entities(GmServer gm, Args args) throws RpcException {
+        ServerLevel level = Dims.level(gm.server(), args);
         AABB box;
         Vec3 centre;
         if (args.has("center")) {
@@ -220,6 +220,7 @@ public final class Observe {
             if (box.getXsize() > MAX_BOX || box.getZsize() > MAX_BOX) throw RpcException.badRequest("Box: at most " + MAX_BOX + " blocks wide");
             centre = box.getCenter();
         }
+        gm.areas().used(level, (int) Math.floor(box.minX), (int) Math.floor(box.minZ), (int) Math.floor(box.maxX), (int) Math.floor(box.maxZ));
         String type = args.string("type", null);
         int limit = args.integer("limit", 50, 0, MAX_ENTITIES);
         // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level

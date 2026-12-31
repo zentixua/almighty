@@ -715,8 +715,17 @@ public final class Minds {
             }
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
-            if (e.has("chat")) untrusted.add("chat");
             e.add("untrusted", untrusted);
+            if (e.get("chat") instanceof JsonArray chat) {
+                untrusted.add("chat");
+                List<Gate.Actor> authors = new ArrayList<>(List.of(new Gate.Actor(person, name)));
+                for (JsonElement c : chat) {
+                    JsonObject o = c.getAsJsonObject();
+                    Gate.Actor a = new Gate.Actor(UUID.fromString(o.get("uuid").getAsString()), o.get("player").getAsString());
+                    if (!authors.contains(a)) authors.add(a);
+                }
+                ua.zentix.almighty.stream.Words.by(e, authors);
+            }
             long seq = streams.append("mind/" + mind, Streams.Source.player(name), e);
             String id = "d" + seq;
             long now = clock.getAsLong();
@@ -835,24 +844,24 @@ public final class Minds {
     }
 
     /**
-     * The mind says a line of {@code person} it has read was not for it (a {@code say} of no deliveries): its turn may end without a word to
-     * them, and what it writes for itself reaches nobody. Only a line that came without calling the game master
-     * ({@link PersonLines#uncalled}); one that called is owed an answer. How many lines it passed over.
+     * The mind says lines it was handed were for somebody else ({@code say pass}, by their delivery ids): its turn may end without a word
+     * to their speaker, and what it writes for itself reaches nobody. By name, since another line may have come meanwhile that it has not
+     * read. Only a line that came without calling the game master ({@link PersonLines#uncalled}); one that called is owed an answer.
      */
-    public int passOver(String mind, UUID person) throws RpcException {
+    public void pass(String mind, List<String> deliveries) throws RpcException {
         synchronized (lock) {
             Mind m = live.get(mind);
             List<Mind.Delivery> theirs = new ArrayList<>();
-            if (m != null) for (Mind.Delivery d : m.inbox.values()) if (d.line() && d.item > 0 && !d.spokenTo && (person == null || person.equals(d.person))) theirs.add(d);
-            if (theirs.isEmpty()) throw RpcException.badRequest("deliveries: at least one (none only says that a line you have just read was not for you)");
-            for (Mind.Delivery d : theirs) {
+            for (String id : deliveries) {
+                Mind.Delivery d = m == null ? null : m.inbox.get(id);
+                if (d == null || !d.line() || d.item == 0) throw RpcException.badRequest("pass: " + id + " is no line you have been handed and not answered (delivery d<n> in its envelope)");
                 JsonObject e = streams.get(d.seq);
                 if (e == null || !PersonLines.uncalled(ua.zentix.almighty.platform.JsonFields.string(e, "via"))) {
-                    throw RpcException.badRequest("deliveries: at least one: " + d.personName + " called you, so they are owed an answer");
+                    throw RpcException.badRequest("pass: " + d.personName + " called you with " + id + ", so they are owed an answer");
                 }
+                theirs.add(d);
             }
             for (Mind.Delivery d : theirs) d.spokenTo = true;
-            return theirs.size();
         }
     }
 

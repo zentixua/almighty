@@ -40,12 +40,13 @@ public final class MethodNodes {
 
     /**
      * A private reply to the requester alone: every delivery of the {@code say} is a chat or actionbar line to
-     * {@code to/<requester>}, or a note to a mind ({@code mind/<name>}: no person reads it), or there is none (it says nothing to anybody). The only {@code say}
+     * {@code to/<requester>}, or a note to a mind ({@code mind/<name>}: no person reads it), or there is none, only lines passed over ({@code pass}: nobody hears anything). The only {@code say}
      * below {@code speak.all}; any other audience (another player, a selector, everyone, a connector) needs it. A
      * rule's say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
      */
     static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
-        if (t == null || !(p.get("deliveries") instanceof JsonArray list)) return false;
+        if (p.has("pass") && !p.has("deliveries")) return true;
+        if (t == null || !(p.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
         for (JsonElement e : list) {
             if (!(e instanceof JsonObject d) || !(d.get("to") instanceof JsonPrimitive to) || !to.isString()) return false;
             String address = to.getAsString();

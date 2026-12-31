@@ -219,7 +219,7 @@ public final class GmClaimGameTests {
 
     /**
      * A line in an open conversation that called nobody may answer another player: it brings what others had just said, and a mind that
-     * sees it was not for it says so with a say of no deliveries, after which its turn's own text reaches nobody (30.12: "in the
+     * sees it was not for it passes it by its id, after which its turn's own text reaches nobody (30.12: "in the
      * middle", said to the other player, was answered). A line that called is owed an answer.
      */
     @GameTest(template = "floor", batch = "gm_claim_uncalled", timeoutTicks = 100)
@@ -238,8 +238,7 @@ public final class GmClaimGameTests {
             check(gm.inbox().gm(alex, "hello", "gm", () -> { }) == null, "accepted");
             JsonObject called = lines(gm, mind).getFirst();
             check(!called.has("chat"), "a line that called brings no chat: " + called);
-            String none = "{\"deliveries\":[],\"for\":\"un-alex\"}";
-            RpcException owed = refused(gm, GM.withMind(mind), "say", none);
+            RpcException owed = refused(gm, GM.withMind(mind), "say", "{\"pass\":[\"" + called.get("delivery").getAsString() + "\"]}");
             check(owed.getMessage().contains("un-alex called you"), owed.getMessage());
             call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + called.get("delivery").getAsString() + "\",\"reply\":\"Hi!\"}");
             chat(gm, alex, "back in a moment");
@@ -250,13 +249,17 @@ public final class GmClaimGameTests {
             check(line.get("text").getAsString().equals("in the middle") && line.get("via").getAsString().equals("conversation"), "the line: " + lines);
             check(line.getAsJsonArray("chat").size() == 1 && line.getAsJsonArray("chat").get(0).getAsJsonObject().get("text").getAsString().equals("where did you put it?"),
                     "what the other had said since their line before: " + line);
-            JsonObject passed = gm.dispatch().invoke(GM.withMind(mind), "say", com.google.gson.JsonParser.parseString(none).getAsJsonObject()).join().getAsJsonObject();
-            check(passed.get("passed_over").getAsInt() == 2, "the lines it has read: " + passed);
+            // A line that came meanwhile stays owed: only the one named is passed.
+            chat(gm, alex, "now build me a house");
+            JsonObject next = lines(gm, mind).getLast();
+            String id = line.get("delivery").getAsString();
+            JsonObject passed = gm.dispatch().invoke(GM.withMind(mind), "say", com.google.gson.JsonParser.parseString("{\"pass\":[\"" + id + "\"]}").getAsJsonObject()).join().getAsJsonObject();
+            check(passed.getAsJsonArray("passed").size() == 1, "the line named: " + passed);
             heard.clear();
-            for (JsonObject l : lines) {
-                call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + l.get("delivery").getAsString() + "\",\"reply\":\"That was for Bo.\"}");
-            }
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + id + "\",\"reply\":\"That was for Bo.\"}");
             check(heard.stream().noneMatch(s -> s.contains("That was for Bo") || s.contains("without answering you")), "nobody hears a word: " + heard);
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + next.get("delivery").getAsString() + "\",\"reply\":\"A house it is.\"}");
+            check(heard.stream().anyMatch(s -> s.contains("A house it is")), "the other line is answered: " + heard);
         } finally {
             remove(gm, "un-host");
             close(gm, mind);

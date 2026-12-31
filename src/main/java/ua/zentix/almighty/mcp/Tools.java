@@ -247,9 +247,9 @@ public final class Tools {
                         "override", a.get("override"), "wait", a.get("wait"));
             }
             case "say" -> {
-                a.allow("deliveries");
-                a.need("deliveries");
-                yield call("say", "deliveries", a.get("deliveries"));
+                a.allow("deliveries", "pass");
+                if (!a.has("pass")) a.need("deliveries");
+                yield call("say", "deliveries", a.get("deliveries"), "pass", a.get("pass"));
             }
             case "script" -> {
                 a.allow("on", "code", "path", "version", "name", "args", "wait", "timeout_s", "sync_ms");
@@ -425,8 +425,10 @@ public final class Tools {
                 boolean byCenter = a.has("center") && !a.has("from") && !a.has("to");
                 boolean byCorners = !a.has("center") && a.has("from") && a.has("to");
                 if (!(byCenter || byCorners)) throw new ToolError("view map: center [x, z] or both corners from and to [x, z]");
-                // Harnesses fill in a schema's default: between two corners it says nothing.
-                if (byCorners) a.json().remove("size");
+                if (byCorners && a.has("size")) {
+                    a.refuse("view map with corners", a.unusual("size") ? List.of("size") : List.of());
+                    a.json().remove("size");
+                }
                 a.points(2, "center", "from", "to");
             }
             case "look" -> a.need("from", "to", "direction");
@@ -674,7 +676,7 @@ public final class Tools {
             takes.add(key);
             takes.addAll(all.get(action));
             takes.addAll(List.of(anywhere));
-            refuse(tool + " " + action, any.stream().filter(k -> !takes.contains(k) && has(k)).toList());
+            refuse(tool + " " + action, any.stream().filter(k -> !takes.contains(k) && unusual(k)).toList());
             return action;
         }
 
@@ -696,7 +698,14 @@ public final class Tools {
 
         void only(String where, String... notTaken) throws ToolError {
             List.of(notTaken).forEach(takes::remove);
-            refuse(where, java.util.Arrays.stream(notTaken).filter(this::has).toList());
+            refuse(where, java.util.Arrays.stream(notTaken).filter(this::unusual).toList());
+        }
+
+        /** Given, and not just the default of the tool's own schema, which some harnesses fill in: that asks for nothing. */
+        boolean unusual(String k) {
+            JsonObject t = FULL.get(tool);
+            JsonObject p = t == null ? null : t.getAsJsonObject("inputSchema").getAsJsonObject("properties").getAsJsonObject(k);
+            return has(k) && (p == null || !json.get(k).equals(p.get("default")));
         }
 
         private void refuse(String where, List<String> extra) throws ToolError {

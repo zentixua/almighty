@@ -153,7 +153,7 @@ const HAND_OVER = 'Nobody is heard while you think or write: a line sent then wa
 
 /** What stands under a line that called nobody (`deliveryText`). */
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
-  'called nobody, so theirs may be an answer to one of those: then it is not yours.';
+  'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
 
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {

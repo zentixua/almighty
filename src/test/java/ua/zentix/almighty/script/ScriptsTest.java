@@ -103,6 +103,18 @@ class ScriptsTest {
         }
     }
 
+    /** Text evaluated in a loop, the same or another each time, is compiled anew each time and still repeats: the loop ends at its limit. */
+    @Test
+    void aLoopAroundEvaluatedTextIsInterrupted() throws Exception {
+        for (String text : new String[] {"'1'", "\"[$n].each { it }\""}) {
+            try (Scripts.Compiled script = compile("int n = 0; while (true) { n++; evaluate(" + text + ".toString()) }")) {
+                Scripts.Result r = org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofSeconds(20), () -> Scripts.run(script, Map.of()));
+                assertTrue(r.timedOut(), r.message());
+                assertTrue(script.ways().size() < 10, "its ways do not grow with each text: " + script.ways().size());
+            }
+        }
+    }
+
     /** The JSON module a Groovy author expects is there, by its short names too, in every kind of script. */
     @Test
     void scriptsReadAndWriteJson() throws Exception {

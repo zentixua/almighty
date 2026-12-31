@@ -365,6 +365,45 @@ public final class GmUndoGameTests {
         });
     }
 
+    /**
+     * A price and a gift that falls beside an item the same function summons, undone at once: the bread is back and the gift gone.
+     * Undone, redone and undone again with no room at any time, nothing is lost or doubled.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_fallen_again", timeoutTicks = 100)
+    public static void aFallenGiftGoesAndComesWithItsPrice(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6again", UUID.randomUUID());
+        try {
+            BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+            Mc.teleport(alex, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            alex.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            for (int i = 0; i < 36; i++) alex.getInventory().setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+            alex.getInventory().setItem(40, new ItemStack(Items.BREAD, 5));
+            alex.containerMenu.setCarried(new ItemStack(Items.BREAD, 2));
+            long mark = mark(gm);
+            gm.dispatch().invoke(GM, "function", params("{\"pos\":[%d,%d,%d],\"lines\":[\"clear f6again bread\",\"give f6again elytra\",\"summon item ~ ~ ~ {Item:{id:\\\"minecraft:emerald\\\",count:1}}\"]}",
+                    at.getX(), at.getY(), at.getZ())).join();
+            long change = change(gm, GM, mark, "function");
+            check(lying(h, at, Items.ELYTRA) == 1 && lying(h, at, Items.EMERALD) == 1 && bread(h, alex, at) == 0, "paid, and the elytra lies there");
+            for (int round = 0; round < 2; round++) {
+                JsonObject undone = undoAs(gm, Caller.INTERNAL, change);
+                check(lying(h, at, Items.ELYTRA) == 0 && bread(h, alex, at) == 7, "undone, round " + round + ": " + bread(h, alex, at) + " bread " + undone);
+                long undo = change(gm, Caller.INTERNAL, change, "undo");
+                JsonObject redone = undoAs(gm, Caller.INTERNAL, undo);
+                check(lying(h, at, Items.ELYTRA) == 1 && bread(h, alex, at) == 0, "redone, round " + round + ": " + bread(h, alex, at) + " bread " + redone);
+                change = change(gm, Caller.INTERNAL, undo, "undo");
+            }
+        } finally {
+            leave(h, alex);
+        }
+        h.succeed();
+    }
+
+    /** A player's bread, wherever it is: on them or fallen beside them. */
+    private static int bread(GameTestHelper h, ServerPlayer p, BlockPos at) {
+        return count(p, Items.BREAD) + p.containerMenu.getCarried().getCount() + lying(h, at, Items.BREAD);
+    }
+
     /** How many lie there, but what vanilla only shows being picked up for a tick (its age is at its end). */
     private static int lying(GameTestHelper h, BlockPos at, net.minecraft.world.item.Item item) {
         return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(3),

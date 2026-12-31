@@ -872,11 +872,11 @@ public final class Mc {
     }
 
     /** Drop an item the player could not carry, as a client's "drop" would (thrown from the hand: no). */
-    public static void drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
+    public static net.minecraft.world.entity.item.ItemEntity drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
         //? if >=26.3 {
-        /*p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
+        /*return p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
         *///?} else {
-        p.drop(stack, false);
+        return p.drop(stack, false);
         //?}
     }
 

@@ -336,7 +336,7 @@ public final class Packs {
             problems.forEach(list::add);
             out.add("problems", list);
         }
-        out.addProperty("undo", "undo {change} of this call pops it again");
+        out.addProperty("undo", "build {undo_change} of this call pops it again");
         return out;
     }
 

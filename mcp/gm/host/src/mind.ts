@@ -100,8 +100,10 @@ export interface MindEvents {
   mayPassOn(mind: Mind): boolean;
   /** A copy takes this line: the conversation and the other copies are to hear of it. What the copy is told first. */
   passedOn(mind: Mind, line: Pending): Msg;
-  /** A line a copy had not answered when it ended, as it goes back to the conversation: with what the copy already did. */
-  givenBack(line: Pending, did: string): Pending[];
+  /** What goes to the conversation of a copy that was ended: its line, when it had not answered it, after what it had done. */
+  givenBack(line: Pending | undefined, did: string): Pending[];
+  /** Background tasks are gone, and nobody else tells the conversation: the note that does. */
+  lost(mind: Mind, tasks: Task[]): Pending[];
   /** A turn of a copy ended: with the line it answered, else with the work it started. `did`: what it said and did. */
   asideTurn(mind: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage): void;
   /** A copy is gone, with the background work it still had (`lost`). `error`: it did not end by itself; its line, when it
@@ -550,9 +552,9 @@ export class Mind {
   }
 
   /** Ends the copies, with what they run. What goes back to the conversation: the lines they had not answered, and what
-   * they had done for them. */
+   * they had done and nobody was told yet. */
   private endAsides(): Pending[] {
-    const back = [...this.asides].filter(a => !a.answered).flatMap(a => this.events.givenBack(a.line, a.untold()));
+    const back = [...this.asides].flatMap(a => this.events.givenBack(a.answered ? undefined : a.line, a.untold()));
     for (const a of this.asides) a.close();
     this.asides.clear();
     return back;
@@ -840,8 +842,10 @@ export class Mind {
   async stopTasks(): Promise<{ tasks: Task[]; ok: boolean }> {
     const tasks = [...this.tasks];
     const own = [...this.own];
-    for (const a of this.asides) for (const t of a.tasks) void this.subscopes.stopped(t.id);
-    this.backlog.push(...this.endAsides());
+    const theirs = [...this.asides].flatMap(a => a.tasks);
+    for (const t of theirs) void this.subscopes.stopped(t.id);
+    // The stop line names what a stop ended; Claude Code tells the conversation of its own tasks only.
+    this.backlog.push(...this.endAsides(), ...(this.stopping ? [] : this.events.lost(this, theirs)));
     this.tellTasks();
     if (this.state !== 'live' || !this.query) return { tasks, ok: true };
     const q = this.query;
@@ -855,7 +859,9 @@ export class Mind {
   kill() {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
+    const tasks = [...this.tasks];
     this.takeBack();
+    if (!this.stopping) this.backlog.push(...this.events.lost(this, tasks));
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();

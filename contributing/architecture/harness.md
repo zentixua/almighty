@@ -76,7 +76,8 @@ had no further step); and then what the copy said and did as `context` (`shouldQ
 it starts no turn). The copy ends once its line is answered and its background tasks are over; the line of one that
 fails, or that a stop, a crash or a stopped box ended, goes back to the conversation, after what the copy had already done
 for it. Copies hear of each other: a new one is told of what the conversation has not read yet of others, and those at work
-get the note of each line taken after theirs. Background work that dies with a copy is told like the conversation's own. Why a copy and not something
+get the note of each line taken after theirs. Background work that ends with a process of the mind (a copy that dies, a box stopped at
+its cap, the hourly budget) is told to the conversation, which tells the people. Why a copy and not something
 lighter, all tried on Claude Code 2.1.358 (`engine.test.ts` holds the copy's side):
 
 | Way | What it does |

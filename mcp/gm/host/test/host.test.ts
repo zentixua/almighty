@@ -1027,6 +1027,32 @@ test('a copy that dies after its answer: the conversation hears what it did, and
   await stopAll();
 }));
 
+test('background work of a copy that the budget or a full box ends is told to the conversation, once', () => quickly(60, async () => {
+  for (const how of ['budget', 'box']) {
+    let now = Date.now();
+    const { bridge, claude, host, q, copy, stopAll } = await occupied({ cfg: { budget_usd_per_hour: how === 'budget' ? 0.015 : 0 }, now: () => now });
+    const c = await copy('dig a moat');
+    c.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
+    c.finish();
+    await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+    c.tool('mcp__almighty__command');
+    await pause();
+    if (how === 'budget') {
+      q.finish();   // its cost passes the cap
+      await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'budget'), 'the cap');
+      now += 3_700_000;
+    } else host.minds.get('alex')!.kill();
+    await waitFor(() => c.closed, 'the copy ended');
+    bridge.push(line('alex', 'd9', 'how is my moat?'));
+    const told = () => claude.queries.flatMap(x => x.seen).filter(s => /gone, not finished: digging the moat/.test(s.text)).length;
+    await waitFor(told, `told after ${how}`, 5000);
+    await pause(100);
+    assert.equal(told(), 1);
+    assert.ok(claude.queries.flatMap(x => x.seen).some(s => /was ended after it had said and done this:\ncommand/.test(s.text)));
+    await stopAll();
+  }
+}));
+
 test('copies hear of each other: a new one of the lines taken before it, a working one of those taken after', () => quickly(60, async () => {
   const { bridge, claude, copy, stopAll } = await occupied();
   const a = await copy('build a house at the lake');

@@ -453,6 +453,13 @@ export class Host implements MindEvents {
     this.enqueue(m, this.note(reason, body));
   }
 
+  lost(m: Mind, tasks: Task[]): Pending[] {
+    if (!tasks.length) return [];
+    this.store.mind(m.name).lost.push(...tasks);
+    this.store.save();
+    return [this.lostNote(m, 'A process of yours was ended.')];
+  }
+
   /** Background tasks ended with the process that ran them (`MindState.lost`). */
   private lostNote(m: Mind, what: string): Pending {
     return this.note('crash', `${what} Background tasks that were running are gone, not finished: ` +
@@ -804,7 +811,8 @@ export class Host implements MindEvents {
       (unread.length ? `\nWhat other copies took and did, which the conversation has not read yet:\n${unread.join('\n')}` : '')).msg;
   }
 
-  givenBack(line: Pending, did: string): Pending[] {
+  givenBack(line: Pending | undefined, did: string): Pending[] {
+    if (!line) return did ? [this.context(COPY, `A copy of you was ended after it had said and done this:\n${did}`)] : [];
     return did ? [this.context(COPY, 'The copy of you that took the line below ended before it was done with it. It had already ' +
       `said and done this, so do only what is left:\n${did}`), line] : [line];
   }
@@ -824,11 +832,7 @@ export class Host implements MindEvents {
       m.backlog.push(this.note(COPY, `A copy of you that had answered a line ended on an error (${error.slice(0, 200)}), and ` +
         `what it was still about to do is not done.${did ? ` It had said and done since: ${did}` : ''}`));
     }
-    if (lost.length) {
-      this.store.mind(m.name).lost.push(...lost);
-      this.store.save();
-      m.backlog.push(this.lostNote(m, 'A copy of you ended unexpectedly.'));
-    }
+    m.backlog.push(...this.lost(m, lost));
     this.afterIdle(m);
   }
 

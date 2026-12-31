@@ -33,7 +33,7 @@ export class Aside {
   private wake = () => {};
   private did: string[] = [];
   private total = 0;
-  /** What the turn that failed cost. */
+  /** What the turn that failed cost. A turn that gives no result (the process died or was ended) names no cost. */
   private unpaid = 0;
   private works = true;
   private resting?: ReturnType<typeof setTimeout>;
@@ -108,8 +108,13 @@ export class Aside {
       this.total = total;
       const good = m.subtype === 'success' && !m.is_error && !m.terminal_reason?.startsWith('aborted');
       if (!good) {
-        this.unpaid = spend;
-        return (m.subtype === 'success' && m.result.slice(0, 300)) || m.subtype;
+        const why = (m.subtype === 'success' && m.result.slice(0, 300)) || m.subtype;
+        if (!this.answered || !this.tasks.length) {
+          this.unpaid = spend;
+          return why;
+        }
+        // Its background work goes on.
+        this.did.push(`(this turn ended on an error, unfinished: ${why})`);
       }
       // No model turn: the preface alone went into the conversation.
       if (m.num_turns === 0) return undefined;

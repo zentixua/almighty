@@ -165,7 +165,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                         kindCheck.check(rights, kinds);
                     }
                 }
-                landed(store.write(doc, a.string("text")));
+                landed(store.write(doc, a.string("text"), madeFrom(a), null));
                 JsonObject out = done(path, "write", "written to datapacks/" + ua.zentix.almighty.packs.DataPacks.PREFIX + name
                         + "; enable it with the command datapack enable \"" + ua.zentix.almighty.packs.DataPacks.packId(name) + "\"");
                 out.addProperty("pack", ua.zentix.almighty.packs.DataPacks.packId(name));
@@ -225,7 +225,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     yield out;
                 }
                 case "write" -> {
-                    JsonObject done = norms.write(a.string("text"), may, world);
+                    JsonObject done = norms.write(a.string("text"), may, world, madeFrom(a));
                     String setup = profiles.setupAfterNorms();
                     if (setup != null) done.addProperty("setup", setup);
                     yield done;
@@ -430,6 +430,10 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         var at = stored(SETTINGS);
         String current = at.store().read(at.path()), text;
+        // What is merged below is the caller's whole text: made from an older one it would take the newer back.
+        if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(current))) {
+            throw RpcException.conflict(SETTINGS + " changed after it was read: not written; read it again");
+        }
         try {
             text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
         } catch (RuntimeException e) {
@@ -440,8 +444,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
         List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
         List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
-        if (!changed.isEmpty()) at.store().write(at.path(), text);
-        JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed" : "applied (the loader reads it again within seconds)")
+        if (!changed.isEmpty()) at.store().write(at.path(), text, ua.zentix.almighty.documents.DocumentStore.sha(current), null);
+        JsonObject out = done(SETTINGS, "write", (changed.isEmpty() ? "nothing changed (a setting the text leaves out keeps its value)" : "applied (the loader reads it again within seconds)")
                 + (kept.isEmpty() ? "" : "; the machine's own keys change only by hand, kept as they were: " + String.join(", ", kept)));
         JsonArray list = new JsonArray();
         changed.forEach(list::add);
@@ -495,6 +499,16 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                 + "effects/<name>.json, profiles/<name>.toml (lowercase letters, digits, - and _), " + NORMS + " or " + WORLD
                 + " (this world's own: " + Setup.path(NORMS, true) + ", " + Setup.path(WORLD, true) + ")");
         return at;
+    }
+
+    /**
+     * The hash of the text a write was made from ({@code base}, which {@code documents/FileTables} gives whole), for the store
+     * to compare as it writes; null: none named.
+     */
+    private static String madeFrom(Args a) throws RpcException {
+        String base = a.string("base", null);
+        if (base == null) return null;
+        return base.equals(ua.zentix.almighty.documents.FileTree.NEW) ? ua.zentix.almighty.documents.DocumentStore.sha("") : base;
     }
 
     /** What a write or an undo of a store came to: 500 when the live state did not follow. */
@@ -717,7 +731,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         if (path.startsWith("profiles/")) activeProfile(a, path, text);
         boolean removes = text.isEmpty() && (table || role);
-        if (!removes || Files.exists(at.store().file(at.path()))) at.store().write(at.path(), text);
+        if (!removes || Files.exists(at.store().file(at.path()))) at.store().write(at.path(), text, madeFrom(a), null);
         return done(path, "write", table ? removes ? "removed; the mod's or datapacks' table applies again" : "written; read again within seconds"
                 : role ? removes ? "removed; this game master is the Companion again" : "written; it is that game master's role from its next request"
                 : "written; it runs only after the owner approves it (/almighty script approve)");
@@ -781,6 +795,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
                     proposal.addProperty(BASE, base);
                     throw asker.ask(new Args(proposal, a.caller()), grants);
                 }
+            }
+            if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(Files.isRegularFile(p) ? Files.readString(p, StandardCharsets.UTF_8) : ""))) {
+                throw RpcException.conflict("policy.toml changed after it was read: not written; read it again");
             }
             if (Confirmations.running() != null && a.raw().has(BASE) && !a.raw().get(BASE).getAsString().equals(base)) {
                 throw RpcException.conflict("policy.toml changed after this was proposed: not applied; the agent proposes it again against the current file");

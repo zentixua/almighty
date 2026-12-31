@@ -448,10 +448,11 @@ public final class Tools {
                         "wait", a.get("wait"), "image", a.get("image"));
             }
             case "blocks" -> {
-                a.need("start", "end");
+                a.need("start");
+                if (!(a.get("with") instanceof JsonObject with && with.has("template"))) a.need("end");
                 a.points(3, "start", "end");
                 return call("blocks", "from", a.get("start"), "to", a.get("end"), "properties", a.get("properties"), "find", a.get("find"),
-                        "dimension", a.get("dimension"), "wait", a.get("wait"));
+                        "contents", a.get("contents"), "with", a.get("with"), "dimension", a.get("dimension"), "wait", a.get("wait"));
             }
             case "history" -> {
                 a.need("start", "end");

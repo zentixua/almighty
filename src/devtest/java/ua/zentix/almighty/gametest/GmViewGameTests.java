@@ -325,6 +325,139 @@ public final class GmViewGameTests {
         }).thenSucceed();
     }
 
+    /**
+     * {@code contents} shows what containers and signs of a small box hold, by slot, a chest nobody opened with its loot unrolled. Read as
+     * {@code data get block} reads it: below the owner not without commands, and a container in another's claim is left out and counted.
+     */
+    @GameTest(template = "floor", batch = "gm_view_contents", skyAccess = true)
+    public static void contentsStandWithTheirBlocks(GameTestHelper h) throws Exception {
+        var gm = GmGameTests.gm(h);
+        var before = gm.policies().current();
+        BlockPos chest = new BlockPos(3, 2, 3), loot = new BlockPos(6, 2, 3), sign = new BlockPos(9, 2, 3), lo = new BlockPos(2, 2, 2), hi = new BlockPos(10, 3, 4);
+        h.setBlock(chest, Blocks.CHEST);
+        h.setBlock(loot, Blocks.CHEST);
+        h.setBlock(sign, Blocks.OAK_SIGN);
+        Gt.blockEntity(h, chest, net.minecraft.world.level.block.entity.ChestBlockEntity.class).setItem(4, new ItemStack(Items.DIAMOND, 7));
+        Gt.blockEntity(h, loot, net.minecraft.world.level.block.entity.ChestBlockEntity.class).setLootTable(net.minecraft.world.level.storage.loot.BuiltInLootTables.SIMPLE_DUNGEON, 5);
+        var server = h.getLevel().getServer();
+        BlockPos s = h.absolutePos(sign);
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
+                "data modify block " + s.getX() + " " + s.getY() + " " + s.getZ() + " front_text.messages[0] set value '\"Keep out\"'");
+        JsonObject all = blocks(h, lo, hi, ",\"contents\":true").join().getAsJsonObject();
+        String told = all.get("contents").toString();
+        check(all.getAsJsonArray("contents").size() == 3 && told.contains("{\"4\":\"minecraft:diamond x7\"}") && told.contains("Keep out") && told.contains("chests/simple_dungeon"), "all three: " + told);
+        check(!blocks(h, lo, hi, "").join().getAsJsonObject().has("contents"), "only where asked for");
+        check(blocks(h, loot, loot, ",\"contents\":true").join().toString().contains("simple_dungeon"), "looked at, the loot is still not rolled");
+        refused(() -> blocks(h, lo, hi, ",\"contents\":true,\"find\":[\"chest\"]"), "small enough to write out");
+        var alex = GmGameTests.player(h, "vc-alex", java.util.UUID.randomUUID());
+        BlockPos a = h.absolutePos(lo), b = h.absolutePos(hi);
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", java.util.UUID.randomUUID());
+            var gmCaller = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+            JsonObject asked = params("{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"contents\":true,\"for\":\"%s\"}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), GmDecideGameTests.ticket(h, gm, alex, "what is in it"));
+            check(gm.dispatch().invoke(gmCaller, "blocks", asked).join().toString().contains("minecraft:diamond x7"), "a member reads what a command would tell them");
+            ua.zentix.almighty.world.Claims.testSource(new ua.zentix.almighty.world.Claims.Source() {
+                public String name() {
+                    return "test claims";
+                }
+
+                public boolean mayBuild(java.util.UUID player, ServerLevel level, int cx, int cz) {
+                    return false;
+                }
+            });
+            JsonObject r = gm.dispatch().invoke(gmCaller, "blocks", asked).join().getAsJsonObject();
+            check(!r.toString().contains("x7") && r.get("contents_withheld").getAsString().startsWith("2 ") && r.toString().contains("Keep out"), "the chests of a claim are its owner's to show, a sign is not: " + r);
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
+            JsonObject guest = asked.deepCopy();
+            guest.remove("for");
+            RpcException e = GmDecideGameTests.refused(gm, "blocks", guest);
+            check(e.status() == 403, "a guest reads blocks, not what they keep: " + e.getMessage());
+        } finally {
+            ua.zentix.almighty.world.Claims.testSource(null);
+            GmDecideGameTests.restore(h, gm, before);
+            server.getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
+    /** {@code with} compares a place with another one or with a saved one, turned too: only what differs, by what stands here and there. */
+    @GameTest(template = "floor", batch = "gm_view_compare", timeoutTicks = 30_000, skyAccess = true)
+    public static void aPlaceIsComparedWithAnother(GameTestHelper h) {
+        BlockPos one = new BlockPos(2, 2, 2), two = new BlockPos(9, 2, 2), size = new BlockPos(2, 1, 3);
+        for (BlockPos at : List.of(one, two)) {
+            h.setBlock(at, Blocks.GOLD_BLOCK);
+            h.setBlock(at.offset(2, 1, 3), Blocks.OAK_LOG);
+            h.setBlock(at.offset(1, 0, 1), Blocks.STONE);
+        }
+        String name = "almighty:test/compared_" + Long.toHexString(System.nanoTime());
+        BlockPos a = h.absolutePos(one), b = h.absolutePos(one.offset(size)), t = h.absolutePos(two);
+        String to = "\"start\":[" + t.getX() + "," + t.getY() + "," + t.getZ() + "]";
+        java.util.function.Function<String, CompletableFuture<JsonElement>> saved = more -> GmGameTests.call(h, "blocks", params("{\"from\":[%d,%d,%d],\"with\":{\"template\":\"%s\"%s}}",
+                a.getX(), a.getY(), a.getZ(), name, more));
+        List<CompletableFuture<JsonElement>> f = new java.util.ArrayList<>();
+        f.add(GmGameTests.call(h, "build", params("{\"wait\":50,\"ops\":[{\"op\":\"save\",\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"template\":\"%s\"}]}",
+                a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), name)));
+        f.add(blocks(h, one, one.offset(size), ",\"with\":{" + to + "}"));
+        h.startSequence().thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "saved and compared")).thenExecute(() -> {
+            JsonObject same = f.get(1).join().getAsJsonObject();
+            check(same.get("different").getAsInt() == 0 && same.get("compared").getAsInt() == 24 && same.getAsJsonArray("changes").isEmpty(), "alike: " + same);
+            h.setBlock(one, Blocks.DIRT);
+            h.setBlock(one.offset(2, 1, 3), Blocks.OAK_LOG.defaultBlockState().setValue(BlockStateProperties.AXIS, Direction.Axis.X));
+            f.clear();
+            f.add(blocks(h, one, one.offset(size), ",\"with\":{" + to + "}"));
+            f.add(blocks(h, one, one.offset(size), ",\"properties\":false,\"with\":{" + to + "}"));
+            f.add(saved.apply(""));
+            f.add(saved.apply(",\"rotation\":\"180\""));
+            BlockPos far = new BlockPos(200_000, 2, 0);
+            f.add(blocks(h, one, one.offset(size), ",\"with\":{\"start\":[" + far.getX() + ",2,0],\"dimension\":\"minecraft:the_end\"}"));
+        }).thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "compared")).thenExecute(() -> {
+            JsonObject r = f.get(0).join().getAsJsonObject();
+            check(r.get("different").getAsInt() == 2 && r.get("changes").toString().contains("{\"here\":\"minecraft:dirt\",\"there\":\"minecraft:gold_block\",\"count\":1,\"at\":[" + Observe.pos(a) + "]}")
+                    && r.toString().contains("oak_log[axis=x]"), "a block and a state: " + r);
+            check(f.get(1).join().getAsJsonObject().get("different").getAsInt() == 1, "without states the log is the same: " + f.get(1).join());
+            check(f.get(2).join().getAsJsonObject().get("changes").equals(r.get("changes")), "a saved place says the same: " + f.get(2).join());
+            JsonObject turned = f.get(3).join().getAsJsonObject();
+            check(turned.toString().contains("\"here\":\"minecraft:air\"") && turned.get("different").getAsInt() > 2, "turned it is another: " + turned);
+            JsonObject away = f.get(4).join().getAsJsonObject();
+            check(away.get("not_loaded_there").getAsInt() == 24 && away.get("compared").getAsInt() == 0, "what is not loaded is told, not loaded: " + away);
+            refused(() -> blocks(h, one, one, ",\"with\":{\"template\":\"" + name + "\"}"), "its own size is the box");
+        }).thenSucceed();
+    }
+
+    /** A map without its picture says each column's height and top block; under a ceiling too, and what is not loaded. */
+    @GameTest(template = "floor", batch = "gm_view_numbers", timeoutTicks = 30_000, skyAccess = true)
+    public static void aMapIsToldInNumbers(GameTestHelper h) {
+        h.setBlock(new BlockPos(3, 5, 2), Blocks.GOLD_BLOCK);
+        h.setBlock(new BlockPos(4, 5, 2), Blocks.GLASS);
+        BlockPos o = h.absolutePos(new BlockPos(2, 1, 2));
+        java.util.function.BiFunction<BlockPos, String, CompletableFuture<JsonElement>> map = (at, more) -> GmGameTests.call(h, "map",
+                params("{\"from\":[%d,%d],\"to\":[%d,%d],\"image\":false%s}", at.getX(), at.getZ(), at.getX() + 2, at.getZ() + 1, more));
+        List<CompletableFuture<JsonElement>> f = List.of(map.apply(o, ""), map.apply(o, ",\"below\":" + (o.getY() + 2)), map.apply(o.offset(100_000, 0, 0), ""),
+                GmGameTests.call(h, "map", params("{\"center\":[%d,%d],\"size\":1024,\"image\":false}", o.getX(), o.getZ())));
+        h.startSequence().thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "drawn")).thenExecute(() -> {
+            JsonObject l = f.get(0).join().getAsJsonObject().getAsJsonObject("legend");
+            int floor = o.getY();
+            String row = floor + " " + (floor + 4) + " " + floor;
+            check(l.getAsJsonArray("heights").size() == 2 && l.getAsJsonArray("heights").get(0).getAsString().equals(row), "the gold stands four above the floor, glass a map looks through: " + l);
+            String top = l.getAsJsonArray("top_blocks").get(0).getAsString();
+            check(top.length() == 3 && l.getAsJsonObject("palette").get(top.substring(1, 2)).getAsString().equals("minecraft:gold_block") && top.charAt(0) == top.charAt(2), "top blocks: " + l);
+            check(f.get(1).join().getAsJsonObject().getAsJsonObject("legend").getAsJsonArray("heights").get(0).getAsString().equals(floor + " " + floor + " " + floor), "under the gold: " + f.get(1).join());
+            check(f.get(2).join().getAsJsonObject().getAsJsonObject("legend").getAsJsonArray("heights").get(0).getAsString().equals("? ? ?"), "not loaded: " + f.get(2).join());
+            JsonObject wide = f.get(3).join().getAsJsonObject().getAsJsonObject("legend");
+            check(wide.getAsJsonArray("heights").size() == 64 && wide.get("blocks_per_cell").getAsInt() == 16 && wide.toString().length() < 40_000, "a large map keeps to a length: " + wide.toString().length());
+        }).thenSucceed();
+    }
+
+    private static void refused(java.util.function.Supplier<CompletableFuture<JsonElement>> call, String why) {
+        try {
+            call.get();
+        } catch (GameTestAssertException e) {
+            check(e.getMessage().contains(why), "refused for another reason: " + e.getMessage());
+            return;
+        }
+        throw new GameTestAssertException("taken, though: " + why);
+    }
+
     private static JsonObject found(CompletableFuture<JsonElement> count) {
         return count.join().getAsJsonObject().getAsJsonObject("blocks");
     }

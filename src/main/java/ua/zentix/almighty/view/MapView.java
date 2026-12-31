@@ -24,11 +24,13 @@ import java.util.Locale;
  * Top-down map, like a vanilla map ({@code MapItem.update}): top block with map color, water depth, shading from
  * the height difference with the northern neighbor. North is up, east is right. Only loaded chunks
  * ({@code getChunkNow}); others are a checkerboard. {@code below} looks under a ceiling: columns start at that
- * height (caves, Nether, floors). Players, bots among them, are colored squares, listed in the legend.
+ * height (caves, Nether, floors). Without its picture it is told in numbers: each cell's height and top block. Players, bots among them, are colored squares, listed in the legend.
  */
 public final class MapView extends View {
     public static final int MAX_SIDE = 1024;
     static final int MAX_PIXELS = 512;
+    /** Cells a side of a map in numbers. */
+    static final int MAX_NUMBERS = 64;
     /** Columns per portion. */
     static final int UNIT = 64;
     private static final int[] MARKERS = {0xFF2020, 0xFF40FF, 0x20FFFF, 0xFFFF20, 0xFFFFFF, 0xFF9020, 0x40FF40, 0x4080FF};
@@ -39,6 +41,11 @@ public final class MapView extends View {
     private final Png png;
     private final double[] north;
     private int row = -1, col;
+    /** In numbers: each row's heights and top blocks; null: as a picture. */
+    private final JsonArray heights, tops;
+    private StringBuilder rowHeights = new StringBuilder(), rowTops = new StringBuilder();
+    private final java.util.Map<String, Character> symbols = new java.util.LinkedHashMap<>();
+    private final BlockText.Signs signs = new BlockText.Signs();
 
     /** Which players get a marker (the caller's observe.players; else bots only). */
     private java.util.function.Predicate<ServerPlayer> players = p -> true;
@@ -49,12 +56,15 @@ public final class MapView extends View {
     }
 
     /** Blocks {@code [x0, x0 + sizeX) x [z0, z0 + sizeZ)}. */
-    public MapView(ServerLevel level, int x0, int z0, int sizeX, int sizeZ, Integer below) {
+    public MapView(ServerLevel level, int x0, int z0, int sizeX, int sizeZ, Integer below, boolean numbers) {
         super("map");
         this.level = level;
         this.x0 = x0;
         this.z0 = z0;
-        this.step = (Math.max(sizeX, sizeZ) + MAX_PIXELS - 1) / MAX_PIXELS;
+        int most = numbers ? MAX_NUMBERS : MAX_PIXELS;
+        this.step = (Math.max(sizeX, sizeZ) + most - 1) / most;
+        this.heights = numbers ? new JsonArray() : null;
+        this.tops = numbers ? new JsonArray() : null;
         this.width = (sizeX + step - 1) / step;
         this.height = (sizeZ + step - 1) / step;
         this.below = below;
@@ -76,6 +86,12 @@ public final class MapView extends View {
             }
             if (col < width) continue;
             col = 0;
+            if (heights != null && row >= 0) {
+                heights.add(rowHeights.toString().stripTrailing());
+                tops.add(rowTops.toString());
+                rowHeights = new StringBuilder();
+                rowTops = new StringBuilder();
+            }
             if (++row == height) {
                 complete();
                 return;
@@ -88,6 +104,7 @@ public final class MapView extends View {
         int py = Math.max(row, 0);
         if (chunk == null) {
             north[px] = Double.NaN;
+            number("?", '?');
             return ((px / 4 + py / 4) & 1) == 0 ? 0x303030 : 0x484848;
         }
         int min = Mc.minBuildHeight(level);
@@ -112,6 +129,10 @@ public final class MapView extends View {
                 state = fluidSurface(chunk, state, pos);
             }
         }
+        if (heights != null && row >= 0) {
+            boolean nothing = y <= min && state.isAir();
+            number(nothing ? "-" : String.valueOf(y), nothing ? '.' : symbols.computeIfAbsent(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), signs::next));
+        }
         MapColor color = state.getMapColor(chunk, pos);
         double previous = north[px];
         north[px] = y;
@@ -127,6 +148,12 @@ public final class MapView extends View {
         return Png.shade(color.col, brightness.modifier / 255.0);
     }
 
+    private void number(String height, char top) {
+        if (heights == null || row < 0) return;
+        rowHeights.append(height).append(' ');
+        rowTops.append(top);
+    }
+
     /** Like {@code MapItem.getCorrectStateForFluidBlock}: water over a block without a solid top is water. */
     private static BlockState fluidSurface(LevelChunk chunk, BlockState state, BlockPos pos) {
         FluidState fluid = state.getFluidState();
@@ -139,7 +166,16 @@ public final class MapView extends View {
         legend.addProperty("blocks_per_cell", step);
         legend.addProperty("cells", width + "×" + height);
         legend.addProperty("axes", "north up, east right; cell (i, j) is block x = x0 + i·blocks_per_cell, z = z0 + j·blocks_per_cell");
-        legend.addProperty("unloaded", "grey checkerboard: chunk not loaded (area.prepare loads it)");
+        legend.addProperty("unloaded", (heights == null ? "grey checkerboard" : "?") + ": chunk not loaded (area.prepare loads it)");
+        if (heights != null) {
+            legend.add("heights", heights);
+            legend.add("top_blocks", tops);
+            JsonObject palette = new JsonObject();
+            symbols.forEach((name, c) -> palette.addProperty(String.valueOf(c), name));
+            legend.add("palette", palette);
+            legend.addProperty("numbers", "rows from north to south, west to east: the y of the topmost block a map shows (of water its surface) and that block; '-' and '.' nothing at all"
+                    + (step == 1 ? "" : "; one column of each cell, its north-west one"));
+        }
         if (below != null) legend.addProperty("below", below);
         JsonArray markers = new JsonArray();
         int n = 0;

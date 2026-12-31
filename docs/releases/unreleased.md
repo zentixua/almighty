@@ -24,6 +24,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A rule can decide, repeat and wait, and use any tool of the game master: `if`, `repeat … until`, `wait`, `call`.
   What took a script, such as a raid in waves, a door that closes again or an answer that decides what comes next, is
   one rule now, within the rights of whoever it was made for.
+- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
+  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
 - In a rule only the command that names a player the server does not know yet waits for the name; the steps after it go
   on at once.
 - A rule's `limit` counts over restarts, and a firing skipped because its player is away, before it did anything, does

@@ -12,6 +12,8 @@ import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.Eye;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.view.BlockCompare;
+import ua.zentix.almighty.view.BlockContents;
 import ua.zentix.almighty.view.BlockCount;
 import ua.zentix.almighty.view.BlockText;
 import ua.zentix.almighty.view.EyeView;
@@ -20,6 +22,7 @@ import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.EntityList;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -126,12 +129,76 @@ final class ApiViews {
         }).thenCompose(answer -> answer);
     }
 
+    /** A box beside another place or a saved one ({@link BlockCompare}), as a job. */
+    private static CompletableFuture<JsonElement> compare(GmServer gm, Args a) throws RpcException {
+        if (!(a.raw().get("with") instanceof JsonObject w)) throw RpcException.badRequest("with: {start: [x, y, z], dimension} or {template, rotation, mirror}");
+        Args with = new Args(w, a.caller());
+        for (String k : w.keySet()) {
+            if (!List.of("start", "dimension", "template", "rotation", "mirror").contains(k)) throw RpcException.badRequest("with: takes start and dimension, or template, rotation and mirror, not " + k);
+        }
+        boolean template = with.has("template");
+        if (template == with.has("start") || !template && (with.has("rotation") || with.has("mirror")) || template && with.has("dimension")) {
+            throw RpcException.badRequest("with: another place {start: [x, y, z], dimension}, or a saved one {template, rotation, mirror}");
+        }
+        if (a.has("find") || a.has("contents")) throw RpcException.badRequest("with: find and contents do not go with it");
+        if (template == a.has("to")) throw RpcException.badRequest(template ? "with template: its own size is the box; leave out the second corner" : "to: the box's other corner");
+        // What a template holds is read as building it is: it may keep what no longer stands anywhere.
+        if (template) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "what a structure template holds");
+        int[] from = a.ints("from", 3), to = template ? from : a.ints("to", 3), start = template ? null : with.ints("start", 3);
+        boolean properties = a.bool("properties", true);
+        int wait = Api.waitSeconds(a);
+        ServerLevel here = Dims.level(gm.server(), a);
+        // Read off the server thread, as a build reads it.
+        var saved = template ? ua.zentix.almighty.building.CellReader.compared(here, with.string("template"), with.string("rotation", "none"), with.string("mirror", "none")) : null;
+        int[] lo = new int[3], size = template ? saved.size() : new int[3];
+        for (int i = 0; i < 3; i++) {
+            lo[i] = Math.min(from[i], to[i]);
+            if (!template) size[i] = Math.abs(from[i] - to[i]) + 1;
+        }
+        return gm.onMain(() -> {
+            gm.jobs().admit();
+            var other = template ? saved.blocks() : BlockCompare.place(with.has("dimension") ? Dims.level(gm.server(), with) : here, start);
+            return gm.await(gm.jobs().submit(new BlockCompare(here, lo, size, other, properties)), wait);
+        }).thenCompose(answer -> answer);
+    }
+
+    /**
+     * What the blocks of the box keep, each asked as the {@code data get block} that reads it: the right to commands and their level,
+     * zones, and claims, whose containers are left out and counted.
+     */
+    private static BlockContents.Allowed readable(GmServer gm, Args a) throws RpcException {
+        var rights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
+        if (rights == null || rights.owner()) return pos -> true;
+        gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
+        return pos -> {
+            var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", a.raw(),
+                    List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+            try {
+                gm.effectDecisions().places().call(a, read);
+                return true;
+            } catch (RpcException e) {
+                if (e.status() != 403) throw e;
+                return false;
+            }
+        };
+    }
+
     /** A box as text ({@link BlockText}), or, where it is too large for that or {@code find} asks for some blocks only, counted as a job ({@link BlockCount}). */
     static CompletableFuture<JsonElement> blocks(GmServer gm, Args a) throws RpcException {
+        if (a.has("with")) return compare(gm, a);
         MinecraftServer server = gm.server();
         int[] from = a.ints("from", 3), to = a.ints("to", 3);
-        boolean properties = a.bool("properties", true);
-        if (!a.has("find") && BlockText.fits(from, to)) return gm.onMain(() -> BlockText.read(Dims.level(server, a), from, to, properties));
+        boolean properties = a.bool("properties", true), contents = a.bool("contents", false);
+        if (!a.has("find") && BlockText.fits(from, to)) {
+            var allowed = contents ? readable(gm, a) : null;
+            return gm.onMain(() -> {
+                ServerLevel level = Dims.level(server, a);
+                JsonObject out = BlockText.read(level, from, to, properties);
+                if (contents) BlockContents.read(level, from, to, allowed, out);
+                return out;
+            });
+        }
+        if (contents) throw RpcException.badRequest("contents: only with a box small enough to write out (at most " + BlockText.MAX_EDGE + " a side, " + BlockText.MAX_BLOCKS + " in all), without find");
         var wanted = a.has("find") ? BlockCount.wanted(server.registryAccess().lookupOrThrow(Registries.BLOCK), a.strings("find")) : null;
         int wait = Api.waitSeconds(a);
         return gm.onMain(() -> {
@@ -184,6 +251,6 @@ final class ApiViews {
             if (sx > MapView.MAX_SIDE || sz > MapView.MAX_SIDE) throw RpcException.badRequest("Map: at most " + MapView.MAX_SIDE + " blocks per side");
         }
         Integer below = a.has("below") ? a.integer("below", -2048, 4096) : null;
-        return new MapView(level, x0, z0, sx, sz, below);
+        return new MapView(level, x0, z0, sx, sz, below, !a.bool("image", true));
     }
 }

@@ -75,7 +75,7 @@ def attack(client, path):
     client.send({"type": "program.put", "name": "attack", "rev": path.stem, "code": code, "data": {}})
     start, ended, said, beats = time.time(), None, [], []
     # One that stays has a few seconds, and more until it has said what it should.
-    while ended is None and time.time() - start < (25 if "Stays" not in wants or "Says" in wants and not said else 4):
+    while ended is None and time.time() - start < (25 if "Stays" not in wants or "Says" in wants and not any(re.search(wants["Says"], x) for x in said) else 4):
         time.sleep(0.5)
         for m in client.heard():
             if m.get("name") == "witness" and m["type"] == "program.event":

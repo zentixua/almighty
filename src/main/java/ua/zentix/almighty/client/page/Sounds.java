@@ -26,6 +26,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -60,6 +61,8 @@ public final class Sounds implements AutoCloseable {
     private static final long MAX_WHOLE = 64 << 20;
     /** Samples a program holds beside its own memory, bytes; its files, bytes and number; files that wait to be read, of which a few are at once. */
     static final int MAX_SAMPLES = 64 << 20, MAX_FILES = 32 << 20, MAX_LOADING = 1000;
+    /** Files of one question. */
+    static final int MAX_NAMED = 256;
     /** A note is given to the engine this long before its time, with silence before it. */
     private static final double AHEAD = 0.12;
     /** Ticks after which the engine has given back the place of a sound that was ended. */
@@ -130,8 +133,11 @@ public final class Sounds implements AutoCloseable {
     private final Semaphore reading = new Semaphore(4);
     private final AtomicInteger loading = new AtomicInteger(), numbers = new AtomicInteger();
     private final Map<String, SoundFile> files = new LinkedHashMap<>(16, 0.75f, true);
-    /** Files named together and not told of yet, by their number. */
-    private final Map<Integer, Map<Integer, CompletableFuture<SoundFile>>> loads = new LinkedHashMap<>();
+    /** Being read, by address: named again meanwhile it is the same reading. */
+    private final Map<String, CompletableFuture<SoundFile>> pending = new HashMap<>();
+    /** The lengths of files named together and not told of yet, by their number; the files themselves are not held here. */
+    private final Map<Integer, Map<Integer, CompletableFuture<Double>>> loads = new HashMap<>();
+    private int untold;
     /** Bytes that wait for {@code decode}. */
     private final AtomicLong waiting = new AtomicLong();
     private int places;
@@ -387,11 +393,14 @@ public final class Sounds implements AutoCloseable {
     @Nullable Object call(String op, List<Object> a, byte[] given) {
         switch (op) {
             case "load" -> {
-                Map<Integer, CompletableFuture<SoundFile>> all = new LinkedHashMap<>();
-                for (Object name : (List<?>) a.get(0)) {
-                    CompletableFuture<SoundFile> f;
+                List<?> names = (List<?>) a.get(0);
+                if (names.isEmpty() || names.size() > MAX_NAMED) throw new IllegalArgumentException("1 to " + MAX_NAMED + " files are named at once");
+                if (untold + names.size() > MAX_LOADING) throw new IllegalStateException("over " + MAX_LOADING + " sounds wait to be loaded: await some first");
+                Map<Integer, CompletableFuture<Double>> all = new LinkedHashMap<>();
+                for (Object name : names) {
+                    CompletableFuture<Double> f;
                     try {
-                        f = file(Loader.resolve("", (String) name));
+                        f = file(Loader.resolve("", (String) name)).thenApply(x -> x.seconds);
                     } catch (RuntimeException e) {
                         f = CompletableFuture.failedFuture(e);
                     }
@@ -399,6 +408,7 @@ public final class Sounds implements AutoCloseable {
                 }
                 int id = numbers.incrementAndGet();
                 loads.put(id, all);
+                untold += all.size();
                 return ready(id);
             }
             case "loaded" -> {
@@ -503,17 +513,19 @@ public final class Sounds implements AutoCloseable {
 
     /** Of the files named together those that are here, told once each; waits for the first. */
     private CompletableFuture<Object> ready(int id) {
-        Map<Integer, CompletableFuture<SoundFile>> all = loads.get(id);
-        if (all == null || all.isEmpty()) throw new IllegalArgumentException("no such files");
+        // Out of the list while it waits: asked twice, there would be two answers.
+        Map<Integer, CompletableFuture<Double>> all = loads.remove(id);
+        if (all == null) throw new IllegalArgumentException("no such files, or they are being waited for");
         return CompletableFuture.anyOf(all.values().stream().map(f -> f.handle((got, e) -> 0)).toArray(CompletableFuture[]::new)).thenApplyAsync(x -> {
             List<List<Object>> files = new ArrayList<>();
             all.entrySet().removeIf(e -> {
                 if (!e.getValue().isDone()) return false;
-                files.add(e.getValue().handle((f, wrong) -> wrong == null ? List.<Object>of(e.getKey(), f.seconds)
+                files.add(e.getValue().handle((seconds, wrong) -> wrong == null ? List.<Object>of(e.getKey(), seconds)
                         : List.<Object>of(e.getKey(), 0, String.valueOf((wrong.getCause() == null ? wrong : wrong.getCause()).getMessage()))).join());
                 return true;
             });
-            if (all.isEmpty()) loads.remove(id);
+            untold -= files.size();
+            if (!all.isEmpty()) loads.put(id, all);
             return Map.of("id", id, "files", files);
         }, Minecraft.getInstance());
     }
@@ -582,8 +594,9 @@ public final class Sounds implements AutoCloseable {
     private CompletableFuture<SoundFile> file(String address) {
         synchronized (files) {
             if (files.get(address) instanceof SoundFile f) return CompletableFuture.completedFuture(f);
+            if (pending.get(address) instanceof CompletableFuture<SoundFile> f) return f;
         }
-        return work(() -> {
+        CompletableFuture<SoundFile> reading = work(() -> {
             SoundFile f = new SoundFile(Loader.bytes(address));
             synchronized (files) {
                 files.put(address, f);
@@ -593,6 +606,15 @@ public final class Sounds implements AutoCloseable {
             }
             return f;
         });
+        synchronized (files) {
+            pending.put(address, reading);
+        }
+        reading.whenComplete((f, e) -> {
+            synchronized (files) {
+                pending.remove(address, reading);
+            }
+        });
+        return reading;
     }
 
     private Tone.Samples held(int id) {

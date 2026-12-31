@@ -61,7 +61,7 @@ public final class GmBotButtonGameTests {
         try {
             return gm(h).dispatch().invoke(by, "bot.act", params("{\"name\":\"%s\",\"actions\":%s,\"wait\":50}", name, actions));
         } catch (RpcException e) {
-            throw new AssertionError(e.getMessage(), e);
+            return CompletableFuture.failedFuture(e);
         }
     }
 

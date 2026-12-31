@@ -385,4 +385,69 @@ public final class GmBotProgramGameTests {
                 })
                 .thenSucceed();
     }
+
+    /** Killed on its way to somebody, a bot that comes back by itself goes on with its loop; a program without a loop ends as before. */
+    @GameTest(template = "field", batch = "gm_bot_loop_death", timeoutTicks = 600, skyAccess = true)
+    public static void aLoopOutlivesADeath(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestDies", 10.5, 10.5);
+        Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(50.5, GROUND, 10.5));
+        String foe = "{\"nearest\":{\"type\":\"minecraft:pig\"},\"within\":64}";
+        act(h, "GmTestDies", "[{\"repeat\":[{\"walk_to\":" + foe + ",\"max_ticks\":60},{\"wait\":15,\"until\":{\"attack_strength\":1}},{\"click\":\"attack\",\"at\":" + foe
+                + "}],\"until\":{\"ticks\":{\"gte\":120}}}]");
+        double from = bot.player().getX();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(bot.player().getX() > from + 1, "it is not on its way"))
+                .thenExecute(() -> Gt.hurt(bot.player(), bot.player().damageSources().genericKill(), Float.MAX_VALUE))
+                .thenExecute(() -> check(bot.player().isDeadOrDying(), "dead on its way"))
+                .thenWaitUntil(() -> check(!bot.player().isDeadOrDying(), "not back yet"))
+                .thenExecute(() -> check(bot.describe(0).has("program"), "it goes on: " + bot.describe(0).get("last_program")))
+                .thenWaitUntil(() -> last(bot))
+                .thenExecute(() -> {
+                    JsonObject r = last(bot);
+                    pig.discard();
+                    leave(h, "GmTestDies");
+                    check(r.get("state").getAsString().equals("done"), "to its end: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /** What a mind was denied its bot does not tell it either. */
+    @GameTest(template = "field", batch = "gm_bot_find_mind", timeoutTicks = 200, skyAccess = true)
+    public static void aMindWithoutTheRightFindsNobody(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        Caller opener = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test"), mind = opener.withMind("bf-narrator");
+        ServerPlayer bob = GmGameTests.player(h, "bfbob2", java.util.UUID.randomUUID());
+        Vec3 far = h.absoluteVec(new Vec3(14.5, GROUND + 300, 10.5)), at = h.absoluteVec(new Vec3(10.5, GROUND, 10.5));
+        ua.zentix.almighty.platform.Mc.teleport(bob, h.getLevel(), far.x, far.y, far.z, 0, 0);
+        now(gm.dispatch().invoke(opener, "mind.open", params("{\"name\":\"bf-narrator\",\"brief\":\"You tell.\",\"drop\":[\"observe.players\"]}")));
+        now(gm.dispatch().invoke(opener, "bot.spawn", params("{\"name\":\"GmTestTells\",\"pos\":%s,\"gamemode\":\"survival\"}", String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", at.x, at.y, at.z))));
+        Bot bot = gm.bots().find("GmTestTells");
+        String find = "{\"name\":\"GmTestTells\",\"actions\":[{\"find\":\"bfbob2\"}],\"wait\":0}";
+        gm.dispatch().invoke(mind, "bot.act", params("%s", find));
+        JsonObject[] told = new JsonObject[1];
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    told[0] = last(bot);
+                    try {
+                        gm.dispatch().invoke(opener, "bot.act", params("%s", find));
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    JsonObject opened = last(bot);
+                    leave(h, "GmTestTells");
+                    h.getLevel().getServer().getPlayerList().remove(bob);
+                    try {
+                        now(gm.dispatch().invoke(opener, "mind.close", params("{\"name\":\"bf-narrator\"}")));
+                    } catch (ua.zentix.almighty.bridge.RpcException e) {
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                    check(!step(told[0], "0").get("found").getAsBoolean(), "the mind: " + told[0]);
+                    check(step(opened, "0").get("found").getAsBoolean(), "who opened it: " + opened);
+                })
+                .thenSucceed();
+    }
 }

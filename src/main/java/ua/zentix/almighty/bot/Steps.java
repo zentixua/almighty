@@ -247,7 +247,7 @@ final class Steps {
         Entity find(Bot bot, ServerPlayer p) {
             if (nearest != null) {
                 Entity near = Eye.nearest(bot, p, nearest, within);
-                if (near == null) throw new Nobody("nobody it asks for is within " + within + " blocks");
+                if (near == null) throw new Nobody("nobody it asks for is within " + within + " blocks" + (nearest.paths().contains("visible") ? " (of the " + Eye.MAX_SIGHT + " nearest that fit in all but sight)" : ""));
                 return near;
             }
             Entity target = null;

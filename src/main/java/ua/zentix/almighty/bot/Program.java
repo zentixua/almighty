@@ -32,7 +32,7 @@ final class Program implements Run.Host<Program.Leaf> {
     static final int MAX_STEPS = 256;
     /** Steps begun in one tick. */
     static final int MAX_INSTANT = 64;
-    /** Creatures looked at in one tick before the next step waits for another: about 2 microseconds each. */
+    /** Creatures looked at in one tick before the next step waits for another: with it the worst tick beside 300 of them took 7 ms (GmBotProgramGameTests). */
     static final int MAX_LOOKED = 512;
     /** A kept value put into a step's text: nobody's words can become a command or a selector by it. */
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_]*)((?:\\.[A-Za-z0-9_]+)*)}");
@@ -127,9 +127,8 @@ final class Program implements Run.Host<Program.Leaf> {
         bot.looked = 0;
         seen = null;
         // Its keys would do nothing while its level loads; a way somewhere counts on.
-        if (bot.loading() && now != null && !walking) return false;
-        // A loop outlives its bot's death: on once it is back, unless nothing brings it back.
-        if (loops && bot.autoRespawn && bot.player().isDeadOrDying() && !walking) return false;
+        boolean first = now == null && flow.steps().getFirst() instanceof Flow.Do<Leaf>;
+        if (waits() && !walking && !first) return false;
         try {
             boolean over = run.tick();
             // Removed mid-step (a rule triggered by this step replaced the programs).
@@ -150,6 +149,14 @@ final class Program implements Run.Host<Program.Leaf> {
         }
         state = "done";
         return true;
+    }
+
+    /**
+     * Whether steps wait for the bot: its level loads, when its keys would do nothing, or it is dead and comes back by itself in
+     * a program that loops, which outlives that.
+     */
+    private boolean waits() {
+        return bot.loading() || loops && bot.autoRespawn && bot.player().isDeadOrDying();
     }
 
     @Override
@@ -181,7 +188,7 @@ final class Program implements Run.Host<Program.Leaf> {
                 if (!going && (bot.looked > MAX_LOOKED || ++begun > MAX_INSTANT)) return false;
                 going = true;
                 walking = step instanceof Steps.Walking;
-                if (bot.loading() && !walking) return false;
+                if (waits() && !walking) return false;
                 seen = null;
                 if (!step.tick(bot, bot.player(), out)) return false;
                 walking = false;
@@ -283,7 +290,7 @@ final class Program implements Run.Host<Program.Leaf> {
         o.addProperty("program", id);
         o.addProperty("state", state);
         if (scope != null) o.addProperty("scope", scope);
-        o.addProperty("steps_done", results.size() - (state.equals("failed") ? 1 : 0));
+        o.addProperty("steps_done", results.values().stream().filter(r -> !r.has("error") || r.has("times")).count());
         o.addProperty("steps", steps);
         if (error != null) o.addProperty("error", error);
         JsonArray list = new JsonArray();

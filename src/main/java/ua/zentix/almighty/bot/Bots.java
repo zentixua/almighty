@@ -113,9 +113,12 @@ public final class Bots {
         gm.charges().chargeCounters(agent, null, Map.of("bot_minutes", 1L));
     }
 
-    /** Whether who gave a program may see other players wherever they are, as {@code player} and {@code entities} ask. */
-    boolean seesPlayers(String agent, UUID requester) {
-        return agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent) || gm.gate().holds(agent, requester, Node.OBSERVE_PLAYERS);
+    /**
+     * Whether who gave a program may see other players wherever they are, as {@code player} and {@code entities} ask; through
+     * the mind whose scope it joined, what that mind was denied it is denied here too.
+     */
+    boolean seesPlayers(String agent, UUID requester, String scope) {
+        return agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent) || gm.gate().holds(agent, requester, Node.OBSERVE_PLAYERS, ua.zentix.almighty.scope.ScopePaths.mind(scope));
     }
 
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */

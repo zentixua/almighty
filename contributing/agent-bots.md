@@ -18,7 +18,7 @@ again (a new click for `attack`/`use`).
   UUID, or `nearest` with a condition on `Eye.fields`; `Steps.Nobody` (nobody matches) is told in the step's result and does
   not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
   once between two steps (without bag, menu and crosshair unless a condition asks), and once 512 creatures were looked at the
-  next step waits for the next tick (`aCrowdDoesNotHoldTheTick` logs the cost). Rights that depend on what a step holds read
+  next step waits for the next tick (`aCrowdDoesNotHoldTheTick`: 40 searches among 300 creatures take 24 ticks, the worst 7 ms). Rights that depend on what a step holds read
   every object of the program (`Flow.objects`), so nothing nested passes unseen. What a loop
   holds is let go when it is over (`Run.Host.left`). A paused scope lifts the keys and presses them again (`Controls.rest`).
 - Clicks (`Aim`, #689): a crosshair always lands on something, so a step with `at` turns the bot, reads the crosshair

@@ -754,14 +754,6 @@ public final class Bot {
             o.addProperty("xp_level", p.experienceLevel);
             now(p, o);
         }
-        Set<String> has = new java.util.LinkedHashSet<>();
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
-            ItemStack stack = p.getInventory().getItem(i);
-            if (!stack.isEmpty()) has.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
-        }
-        JsonArray carries = new JsonArray();
-        has.forEach(carries::add);
-        o.add("carries", carries);
         return o;
     }
 
@@ -783,11 +775,20 @@ public final class Bot {
         o.addProperty("attack_strength", Observe.round(p.getAttackStrengthScale(0), 2));
         JsonObject vehicle = vehicles.describe(p);
         if (vehicle != null) o.add("vehicle", vehicle);
+        Set<String> has = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack stack = p.getInventory().getItem(i);
+            if (!stack.isEmpty()) has.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        }
+        JsonArray carries = new JsonArray();
+        has.forEach(carries::add);
+        o.add("carries", carries);
     }
 
     /** Whether the running program's caller may know where other players are (a rule's and the console's program: the owner's). */
     boolean seesPlayers() {
-        return bots.seesPlayers(agent(), requester());
+        Program p = current != null ? current : programs.peek();
+        return bots.seesPlayers(agent(), requester(), p == null ? scope : p.scope);
     }
 
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */

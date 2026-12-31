@@ -369,7 +369,7 @@ public final class GmConsistencyGameTests {
         var server = h.getLevel().getServer();
         ServerPlayer bob = player(h, "cons-back", UUID.randomUUID());
         String name = "cons-mind-day", other = "cons-mind-night";
-        long from = gm.streams().last();
+        long from = gm.streams().last(), time = ua.zentix.almighty.platform.Mc.dayTime(server.overworld());
         try {
             gm.policies().set(owners(bob.getUUID()));
             ua.zentix.almighty.policy.Nodes.refresh(server);
@@ -377,16 +377,16 @@ public final class GmConsistencyGameTests {
                 gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:gm", null, null, null, java.util.List.of(),
                         java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
             }
-            gm.dispatch().invoke(GM.withMind(name), "command", params("{\"commands\":[\"worldborder set 59999100\"]}")).join();
+            gm.dispatch().invoke(GM.withMind(name), "command", params("{\"commands\":[\"time set 2000\"]}")).join();
             check(notes(gm, name, from).isEmpty(), "nobody changed it yet");
             // Another mind that nobody asked, then a player's request.
-            JsonObject later = gm.dispatch().invoke(GM.withMind(other), "command", params("{\"commands\":[\"worldborder set 59999200\"]}"))
+            JsonObject later = gm.dispatch().invoke(GM.withMind(other), "command", params("{\"commands\":[\"time set 3000\"]}"))
                     .join().getAsJsonArray().get(0).getAsJsonObject().getAsJsonObject("global");
             check(later.has("overrides"), "the later answer names what it overrides: " + later);
             var notes = notes(gm, name, from);
-            check(notes.size() == 1 && notes.get(0).getAsJsonArray("global").get(0).getAsJsonObject().getAsJsonObject("state").get("size").getAsDouble() == 59_999_200
-                    && notes.get(0).get("text").getAsString().contains("/worldborder set 59999200"), "the earlier mind hears what holds now: " + notes);
-            var again = call(gm, "command", params("{\"commands\":[\"worldborder set 59999300\"],\"for\":\"%s\"}", ticket(h, gm, bob, "a bigger world")));
+            check(notes.size() == 1 && notes.get(0).getAsJsonArray("global").get(0).getAsJsonObject().getAsJsonObject("state").get("day_time").getAsLong() == 3000
+                    && notes.get(0).get("text").getAsString().contains("/time set 3000"), "the earlier mind hears what holds now: " + notes);
+            var again = call(gm, "command", params("{\"commands\":[\"time set 4000\"],\"for\":\"%s\"}", ticket(h, gm, bob, "a bigger world")));
             check(!again.isCompletedExceptionally(), "the player's request: " + why(again));
             check(notes(gm, name, from).size() == 1, "one note for one change: " + notes(gm, name, from));
             var second = notes(gm, other, from);
@@ -397,7 +397,7 @@ public final class GmConsistencyGameTests {
         } finally {
             for (String mind : new String[] {name, other}) gm.minds().close(mind, "test");
             gm.policies().set(before);
-            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "worldborder set 59999968");
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "time set " + time);
             server.getPlayerList().remove(bob);
         }
         h.succeed();

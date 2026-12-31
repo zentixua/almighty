@@ -58,6 +58,11 @@ public interface Guard {
         return null;
     }
 
+    /** Calls a tool as the creator ({@code RuleCalls}); it ends once the answer is there. */
+    default ua.zentix.almighty.flow.Run.Doing call(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {
+        throw RpcException.unavailable("no tools here");
+    }
+
     /** The mind a line of {@code person}, now called {@code name}, goes to when its rule delivers to {@code mind}. */
     default String taker(String mind, java.util.UUID person, String name) {
         return mind;

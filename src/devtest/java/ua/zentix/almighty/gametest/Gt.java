@@ -60,6 +60,7 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.decoration.ArmorStand> ARMOR_STAND = net.minecraft.world.entity.EntityTypes.ARMOR_STAND;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = net.minecraft.world.entity.EntityTypes.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = net.minecraft.world.entity.EntityTypes.MARKER;
+    static final EntityType<? extends net.minecraft.world.entity.Entity> MINECART = net.minecraft.world.entity.EntityTypes.MINECART, COMMAND_MINECART = net.minecraft.world.entity.EntityTypes.COMMAND_BLOCK_MINECART;
     static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = net.minecraft.world.entity.EntityTypes.ENDER_DRAGON;
     *///?} else if >=26.1 {
     /*static final EntityType<Boat> BOAT = EntityType.OAK_BOAT;
@@ -68,6 +69,7 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.decoration.ArmorStand> ARMOR_STAND = EntityType.ARMOR_STAND;
     static final EntityType<net.minecraft.world.entity.monster.zombie.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<? extends net.minecraft.world.entity.Entity> MINECART = EntityType.MINECART, COMMAND_MINECART = EntityType.COMMAND_BLOCK_MINECART;
     static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     *///?} else {
     static final EntityType<Boat> BOAT = EntityType.BOAT;
@@ -76,6 +78,7 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.decoration.ArmorStand> ARMOR_STAND = EntityType.ARMOR_STAND;
     static final EntityType<net.minecraft.world.entity.monster.Zombie> ZOMBIE = EntityType.ZOMBIE;
     static final EntityType<net.minecraft.world.entity.Marker> MARKER = EntityType.MARKER;
+    static final EntityType<? extends net.minecraft.world.entity.Entity> MINECART = EntityType.MINECART, COMMAND_MINECART = EntityType.COMMAND_BLOCK_MINECART;
     static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     //?}
 

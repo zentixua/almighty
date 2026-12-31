@@ -14,11 +14,14 @@ A rule waits for something and then acts, with no model involved:
 
 - **When:** a line a player sends to the game master, a chat message, a game or mod event (a death, a login, a block
   broken), a file changing, a time (once, every few minutes, or a cron schedule in a time zone), or every few ticks.
-  Times the server was down are caught up after a restart as the rule says.
-- **If:** conditions on the event's fields, such as the player's name or a position.
-- **Then:** up to 8 actions in order: cancel the event (it does not happen), run a command, run a script, say something
-  to players, wake one of the game master's minds with the event, or write a file. A rule made for a player opens that
-  player's companion when it is not open, and an owner's rule the companion of the player the event is about.
+  Times that fell while the server was down or the rule paused are caught up as the rule says.
+- **If:** conditions on the event's fields, such as the player's name or a position between two heights: all of them,
+  any of them, or not them.
+- **Then:** up to 64 steps in order. A step can decide (if this, else that), repeat until something holds, wait, or use
+  any tool of the game master and go by its answer. Shorter forms cancel the event (it does not happen) or change it,
+  run a command, run a script, say something to players, wake one of the game master's minds with the event, or write a
+  file. A rule made for a player opens that player's companion when it is not open, and an owner's rule the companion of
+  the player the event is about.
 - **With:** what up to 8 of the game master's files hold now, such as a score or a plan, read as whoever the rule was
   made for: a file they may not read is as if it were not there. Reading counts toward the rule's time budget.
 
@@ -28,6 +31,11 @@ event's dimension and coordinates (in a rule made below the owner, the coordinat
 nobody asked for, runs its commands at the event's place. A rule made below the owner lives at most 7 days, and pauses
 while its creator lacks a right it needs. What its commands change (blocks, items given,
 the time, game rules) is one undoable change.
+
+A rule that waits or repeats goes on after its event, one run at a time; while it does, further events only run what it
+cancels. So a raid in three waves, or a door that closes again after ten seconds, is one rule, made without the right to
+run scripts. It stops with its game, stands still while it is paused, and never asks anybody for a yes: what would need
+one is refused.
 
 How long a rule is kept is part of it, and the game master's answer says which it is:
 
@@ -174,7 +182,7 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.
-- A rule's actions: 1 to 8.
+- A rule's steps: 1 to 64. A rule runs one program at a time, for an hour at most, and a server restart ends it.
 
 See also: [Zones, quotas and limits](../admin/limits.md#rules-made-for-players) · [Audit, undo and the stop
 button](../admin/audit-and-undo.md) · [Performance](../admin/performance.md) · [Tools](../reference/tools.md#rule)

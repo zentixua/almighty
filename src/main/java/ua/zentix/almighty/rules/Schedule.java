@@ -149,12 +149,17 @@ public final class Schedule {
 
     /** What is due at {@code now} when the next fire time was {@code next} (-1: none left). */
     public Due due(long next, long now, Missed missed) {
+        return due(next, now, missed, GRACE_MS);
+    }
+
+    /** {@code grace}: how old a time may be and still be on time; 0 when nothing could fire until now, so all of them were missed. */
+    Due due(long next, long now, Missed missed, long grace) {
         if (next < 0 || now < next) return new Due(0, 0, next);
         int onTime = 0, late = 0;
         long t = next;
         int walked = 0;
         while (t >= 0 && t <= now && walked < MAX_WALK) {
-            if (now - t < GRACE_MS) onTime++;
+            if (now - t < grace) onTime++;
             else late++;
             t = after(t);
             walked++;

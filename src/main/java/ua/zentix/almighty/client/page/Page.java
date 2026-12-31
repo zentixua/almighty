@@ -40,8 +40,8 @@ public final class Page implements BoxPart {
     public static final String LIBRARY = "/almighty/page/page.js", CHARTS = "/almighty/page/chart.js";
 
     final Box box;
-    /** Pages of one program: what they hold and cost is counted together, a window's own state is not. */
-    static final int MAX_SHEETS = 8;
+    /** Pages of one program. One in which nothing moves takes 0.12 ms of each frame, so these take half of one at 60 a second. */
+    static final int MAX_SHEETS = 64;
     private final List<Sheet> sheets = new ArrayList<>();
     /** The kinds of events the program listens to, for a page that comes later. */
     final List<JsonArray> heard = new ArrayList<>();
@@ -228,7 +228,7 @@ public final class Page implements BoxPart {
 
     private Sheet sheet(Object number) {
         int n = whole(number);
-        if (n < 0 || n >= MAX_SHEETS) throw new IllegalArgumentException("a program has at most " + MAX_SHEETS + " pages");
+        if (n < 0 || n >= MAX_SHEETS) throw new IllegalArgumentException("a program has at most " + MAX_SHEETS + " pages: hide() one you are done with and fill it anew");
         while (sheets.size() <= n) sheets.add(new Sheet(this, sheets.size()));
         return sheets.get(n);
     }

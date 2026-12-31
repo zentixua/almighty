@@ -20,7 +20,7 @@ final class PageSeen {
     static final int MAX_PICTURES = 16, NAMED = 5, MAX_ADDRESS = 150, MAX_REASON = 400;
 
     /** Pages of one program. */
-    static final int MAX_PAGES = 8;
+    static final int MAX_PAGES = 64;
 
     private PageSeen() {}
 

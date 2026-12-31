@@ -24,5 +24,5 @@ fg.fillRect(0, 0, 1, 1); same('and its colour', [...fg.getImageData(0, 0, 1, 1).
 const mover = two.body.querySelector('.a'); mover.animate([{ width: '200px' }, { width: '50px' }], { duration: 200, fill: 'forwards' });
 await wait(500); same('a motion on the second', [mover.offsetWidth, two.head?.querySelectorAll('style').length ?? 0, document.head.querySelectorAll('style').length], [50, 0, 1]);
 page.hide(); two.hide(); three.hide(); page.hud();
-check('at most eight', attempt(() => { for (let i = 0; i < 8; i++) page.create(); return 'more'; }) === null);
+check('at most 64', attempt(() => { for (let i = 0; i < 64; i++) page.create(); return 'more'; }) === null);
 page.hide();

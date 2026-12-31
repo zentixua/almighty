@@ -563,7 +563,7 @@ const Slot = ({ item, count, drag: load, onDrop, class: more, ...rest }) => h('d
 Object.assign(G, hooks, { h, render, Fragment, createContext, html, useData, Slot });
 
 // Java's side calls it once, before the program (Page.js()).
-const MOST_PAGES = 8;
+const MOST_PAGES = 64;
 G.almightyPage = (ask_) => {
   call = ask_;
   come = sound({ call, give, taken, state, define, everywhere });
@@ -583,7 +583,7 @@ G.almightyPage = (ask_) => {
     body: pages[n].body,
     /** Another page of this program, to be shown beside this one: a window over a HUD, several boards in the world. */
     create() {
-      if (pages.length >= MOST_PAGES) throw new Error('a program has at most ' + MOST_PAGES + ' pages');
+      if (pages.length >= MOST_PAGES) throw new Error('a program has at most ' + MOST_PAGES + ' pages: hide() one you are done with and fill it anew');
       const p = { body: doc.createElement('body'), head: doc.createElement('head') }, n = pages.push(p) - 1;
       wired(p, n);
       doc.documentElement.append(p.head, p.body);

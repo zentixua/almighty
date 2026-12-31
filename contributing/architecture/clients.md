@@ -245,9 +245,9 @@ newest version when it changes.
   (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
 - **What scripts expect by habit** (`web/js/web.js`): the window is the global object, forms, pointer events out of the mouse's, `Element.animate` out of generated `@keyframes`, storage, small
   words of the platform. Selectors are css-select's (Remote DOM's own know neither lists nor `:is`). Boxes to tick, bars, `<dialog>` and the like are drawn by `global.css`. Round gradients are painted by
-  `RoundGradient` as a picture of the box, at once, 512 pixels at most a side. `client_tests/habits.js`; what is missing stands in the note `client_pages`.
-- **Several pages** (`page.create()`, eight at most): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
-  record names its page by its element. What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
+  `RoundGradient` as a picture of the box, 512 pixels at most a side: at once while they take under 8 ms of 50, so that one that turns does not blink, else on the picture threads. `client_tests/habits.js`; what is missing stands in the note `client_pages`.
+- **Several pages** (`page.create()`, 64 in all: one in which nothing moves takes 0.12 ms of a frame): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
+  record names its page by its element; one that goes to another page's body is moved there as it is, a canvas with its drawing (`PageTree.moved`). What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
   letters. What a player has of each is told by its number (`page` in `program.state`; the first has none).
 - **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
   (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in, if they are few: they count among the page's. Whether the program still holds it cannot

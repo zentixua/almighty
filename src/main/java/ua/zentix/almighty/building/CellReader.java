@@ -126,6 +126,10 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         }
     }
 
+    private static boolean inside(Vec3 p, int[] size) {
+        return p.x >= 0 && p.x <= size[0] && p.y >= 0 && p.y <= size[1] && p.z >= 0 && p.z <= size[2];
+    }
+
     private static <T> T named(String what, String name, T[] all, java.util.function.Function<T, String> names) throws RpcException {
         for (T t : all) if (names.apply(t).equals(name)) return t;
         throw RpcException.badRequest(what + ": " + String.join(", ", java.util.Arrays.stream(all).map(names).toList()) + ", not \"" + name + "\"");
@@ -165,7 +169,11 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         if (withEntities) {
             BlockPos to = new BlockPos(origin[0], origin[1], origin[2]).subtract(low);
             for (StructureTemplate.StructureEntityInfo e : in.almighty$entities()) {
-                if (!(e.nbt.get("id") instanceof net.minecraft.nbt.StringTag)) continue;
+                // One a hand-made file puts outside its box would land where nobody checked.
+                if (!(e.nbt.get("id") instanceof net.minecraft.nbt.StringTag) || !inside(e.pos, size) || !inside(Vec3.atCenterOf(e.blockPos), size)) {
+                    entitiesLeft++;
+                    continue;
+                }
                 entities.add(new TemplateEntity(TemplateEntity.clean(e.nbt.copy()), StructureTemplate.transform(e.pos, flip, turn, BlockPos.ZERO).add(Vec3.atLowerCornerOf(to)),
                         StructureTemplate.transform(e.blockPos, flip, turn, BlockPos.ZERO).offset(to), turn, flip));
             }

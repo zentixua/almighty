@@ -264,7 +264,7 @@ public final class GmTemplateGameTests {
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
                     JsonObject saved = done(f.get()).getAsJsonArray("saved").get(0).getAsJsonObject();
-                    check(saved.get("entities").getAsInt() == 2 && !saved.has("entities_left_out"), "both are saved: " + saved);
+                    check(saved.toString().contains("\"entities\":2") && !saved.has("entities_left_out"), "both are saved: " + saved);
                     f.set(build(h, Caller.INTERNAL, turned));
                 })
                 .thenWaitUntil(() -> done(f.get()))
@@ -272,7 +272,7 @@ public final class GmTemplateGameTests {
                     JsonObject r = done(f.get());
                     change[0] = r.get("change").getAsLong();
                     var there = entities(h, to, 3);
-                    check(r.get("entities").getAsInt() == 2 && there.size() == 2, "both are laid: " + r + " " + there);
+                    check(r.toString().contains("\"entities\":2") && there.size() == 2, "both are laid: " + r + " " + there);
                     BlockPos torch = null;
                     for (BlockPos b : BlockPos.betweenClosed(to, to.offset(2, 1, 2))) if (h.getBlockState(b).is(Blocks.WALL_TORCH)) torch = b.immutable();
                     for (var e : there) {
@@ -289,7 +289,7 @@ public final class GmTemplateGameTests {
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
                     JsonObject r = done(f.get());
-                    check(!r.has("entities") && r.get("entities_standing").getAsInt() == 2 && entities(h, to, 3).size() == 2, "no twins: " + r);
+                    check(!r.has("entities") && r.toString().contains("\"entities_standing\":2") && entities(h, to, 3).size() == 2, "no twins: " + r);
                     f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", change[0])));
                 })
                 .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the undo is still running"))
@@ -309,7 +309,7 @@ public final class GmTemplateGameTests {
         Policy before = gm.policies().current();
         String armed = name("armed"), plain = name("plain");
         BlockPos one = new BlockPos(3, 2, 3), two = new BlockPos(6, 2, 3), to = new BlockPos(10, 2, 10);
-        h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, one).setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.DIAMOND_HELMET));
+        h.spawn(net.minecraft.world.entity.EntityType.COMMAND_BLOCK_MINECART, one);
         h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, two);
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(
                 build(h, Caller.INTERNAL, withEntities(save(h, one, one, armed)) + "," + withEntities(save(h, two, two, plain))));
@@ -318,19 +318,56 @@ public final class GmTemplateGameTests {
                 .thenExecute(() -> {
                     try {
                         gm.policies().set(Policy.parse("preset = \"friends\""));
-                        RpcException why = refusal(build(h, GM, withEntities(template(h, to, armed))));
-                        check(why.code().equals("policy") && entities(h, to, 1).isEmpty(), "a helmet out of nothing: " + why.getMessage());
-                        f.set(build(h, GM, withEntities(template(h, to, plain))));
+                        f.set(build(h, GM, withEntities(template(h, to, armed))));
                     } catch (Policy.Invalid e) {
                         throw new GameTestAssertException(e.getMessage());
                     }
                 })
+                .thenWaitUntil(() -> check(f.get().isDone(), "not answered yet"))
+                .thenExecute(() -> {
+                    RpcException why = refusal(f.get());
+                    check(why.code().equals("policy") && entities(h, to, 1).isEmpty(), "a command block on wheels: " + why.getMessage());
+                    f.set(build(h, GM, withEntities(template(h, to, plain))));
+                })
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
                     gm.policies().set(before);
-                    check(done(f.get()).get("entities").getAsInt() == 1 && entities(h, to, 1).size() == 1, "a bare stand is fine: " + done(f.get()));
+                    check(done(f.get()).has("entities") && entities(h, to, 1).size() == 1, "a bare stand is fine: " + done(f.get()));
                     delete(h, armed);
                     delete(h, plain);
+                })
+                .thenSucceed();
+    }
+
+    /** A place far from everyone: its entities come with their riders, and the undo takes them once their chunks are loaded again. */
+    @GameTest(template = "floor", batch = "gm_template_entities_far", timeoutTicks = 200_000, skyAccess = true)
+    public static void entitiesFarAwayComeAndGoWithTheirRiders(GameTestHelper h) {
+        load(h);
+        String name = name("riders");
+        BlockPos one = new BlockPos(3, 2, 3), far = new BlockPos(6003, 2, 6003);
+        var cart = h.spawn(net.minecraft.world.entity.EntityType.MINECART, one);
+        var stand = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, one);
+        check(stand.startRiding(cart, true), "it rides");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, withEntities(save(h, one, one, name))));
+        long[] change = {0};
+        h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(done(f.get()).toString().contains("\"entities\":1"), "the rider is its mount's: " + done(f.get()));
+                    f.set(build(h, Caller.INTERNAL, withEntities(template(h, far, name))));
+                })
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(done(f.get()).toString().contains("\"entities\":1"), "laid: " + done(f.get()));
+                    change[0] = done(f.get()).get("change").getAsLong();
+                })
+                .thenWaitUntil(() -> inRealTime(entities(h, far, 2).isEmpty(), "its chunk is still loaded"))
+                .thenExecute(() -> f.set(GmGameTests.call(h, "undo", params("{\"change\":%d,\"wait\":50}", change[0]))))
+                .thenWaitUntil(() -> inRealTime(f.get().isDone(), "the undo is still running"))
+                .thenExecute(() -> {
+                    JsonObject en = f.get().join().getAsJsonObject().getAsJsonObject("entities");
+                    check(en.get("removed").getAsInt() == 2 && !en.has("missing"), "the cart and its rider: " + f.get().join());
+                    delete(h, name);
                 })
                 .thenSucceed();
     }

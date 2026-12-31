@@ -8,8 +8,14 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.decoration.HangingEntity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.level.block.Mirror;
 import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.phys.AABB;
@@ -41,9 +47,17 @@ public record TemplateEntity(CompoundTag data, Vec3 pos, BlockPos block, Rotatio
         return tag;
     }
 
-    /** Without what makes it that one entity: UUIDs, passengers' too, and the journal's tags. */
+    /**
+     * Whether a template keeps it: not a player, nor what only passes through a place (an item on the ground, experience, an arrow,
+     * lit TNT, a falling block), which would come back twice.
+     */
+    static boolean stays(Entity e) {
+        return !(e instanceof Player || e instanceof ItemEntity || e instanceof ExperienceOrb || e instanceof Projectile || e instanceof PrimedTnt || e instanceof FallingBlockEntity);
+    }
+
+    /** Without what makes it that one entity: UUIDs, passengers' too, the journal's tags, and a lead, whose post stands where it stood. */
     static CompoundTag clean(CompoundTag tag) {
-        tag.remove("UUID");
+        for (String own : new String[] {"UUID", "leash", "Leash"}) tag.remove(own);
         if (tag.get("Tags") instanceof ListTag tags) {
             tags.removeIf(t -> t instanceof StringTag && Mc.text(t) instanceof String s && (s.startsWith(Journal.SUMMON_TAG) || s.equals(Fingerprints.TOUCHED)));
         }
@@ -62,7 +76,7 @@ public record TemplateEntity(CompoundTag data, Vec3 pos, BlockPos block, Rotatio
      * second one comes beside it; {@code laid}: what this build laid, which does not count. Server thread.
      */
     Laid lay(ServerLevel level, Set<UUID> laid) {
-        Entity e = Mc.loadEntity(data.copy(), level);
+        Entity e = Mc.loadEntity(data.copy(), level, pos);
         if (e == null) return Laid.FAILED;
         e.setYRot(e.mirror(flip));
         float yaw = e.rotate(turn);
@@ -71,8 +85,13 @@ public record TemplateEntity(CompoundTag data, Vec3 pos, BlockPos block, Rotatio
             living.setYHeadRot(yaw);
             living.setYBodyRot(yaw);
         }
-        // A painting's middle may lie on the edge of its block.
-        if (e instanceof HangingEntity) e.setPos(block.getX(), block.getY(), block.getZ());
+        if (e instanceof HangingEntity) {
+            e.setPos(block.getX(), block.getY(), block.getZ());
+            // A painting of even width hangs to one side of its block, and mirrored to the other: a block along brings it to its place.
+            Vec3 off = pos.subtract(e.position());
+            BlockPos along = new BlockPos((int) Math.round(off.x), (int) Math.round(off.y), (int) Math.round(off.z));
+            if (!along.equals(BlockPos.ZERO)) e.setPos(block.getX() + along.getX(), block.getY() + along.getY(), block.getZ() + along.getZ());
+        }
         Vec3 at = e.position();
         for (Entity there : level.getEntities((Entity) null, new AABB(at, at).inflate(1), o -> o.isAlive() && o.getType() == e.getType() && !laid.contains(o.getUUID()))) {
             if (there.position().distanceToSqr(at) < 0.25) return Laid.STANDS;
@@ -86,6 +105,10 @@ public record TemplateEntity(CompoundTag data, Vec3 pos, BlockPos block, Rotatio
             String dim = Mc.id(level.dimension()).toString();
             change.summoned(dim, e, false);
             for (Entity rider : e.getIndirectPassengers()) change.summoned(dim, rider, true);
+            // The undo loads the chunks of the blocks it puts back: the block an entity stands in is one, as it is.
+            BlockPos in = e.blockPosition();
+            net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(in.getX() >> 4, in.getZ() >> 4);
+            if (chunk != null && !chunk.getBlockState(in).hasBlockEntity()) change.record(dim, in, chunk.getBlockState(in), chunk.getBlockState(in), null);
         }
         return Laid.LAID;
     }

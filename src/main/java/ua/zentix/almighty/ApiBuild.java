@@ -159,6 +159,7 @@ final class ApiBuild {
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
                         cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
                 gm.effectDecisions().places().call(a, summons);
+                gm.effectDecisions().record(summons);
                 all = all.plus(summons.takes());
                 explosives += summons.explosions();
                 size = summons.size();

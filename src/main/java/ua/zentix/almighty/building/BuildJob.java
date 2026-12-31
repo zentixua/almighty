@@ -229,11 +229,24 @@ public final class BuildJob extends Job {
         lease.owner(kind() + " #" + id());
     }
 
+    /** What a revert takes away before it writes: the entities its change brought, which are there once their chunks are. */
+    private Runnable takesFirst;
+
+    /** Before this piece writes, once the entities in its chunks are loaded: what hangs on a block goes before the block. */
+    public void takesFirst(Runnable takes) {
+        takesFirst = takes;
+    }
+
+    /** Its chunks are full; and, where it lays, saves or takes away entities, those that are there already are loaded. */
+    private boolean ready() {
+        return lease.isReady() && (takesFirst == null && entities.isEmpty() && saves.isEmpty() || lease.hasEntities());
+    }
+
     /** Not while it waits for an earlier piece, its chunks or its files. */
     @Override
     protected boolean working() {
         if (after != null && !after.state().finished() || saving != null) return false;
-        return state() == State.RUNNING || lease.isReady();
+        return state() == State.RUNNING || ready();
     }
 
     @Override
@@ -248,7 +261,7 @@ public final class BuildJob extends Job {
             wait = new ChunkWait();
         }
         if (state() == State.WAITING) {
-            if (!lease.isReady()) {
+            if (!ready()) {
                 String refusal = lease.refusal();
                 if (refusal != null) {
                     fail(refusal);
@@ -258,6 +271,7 @@ public final class BuildJob extends Job {
                 return;
             }
             running();
+            if (takesFirst != null) takesFirst.run();
         }
         if (saving == null) slices(budget);
         else if (saving.isDone()) saved();

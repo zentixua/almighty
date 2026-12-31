@@ -80,8 +80,11 @@ public final class TemplateSave {
             AABB box = new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]);
             // A rider is saved with what it rides; what only reaches into the box belongs beside it.
             List<Entity> there = level.getEntities((Entity) null, box, e -> !(e instanceof Player) && (!withEntities || !e.isPassenger() && box.contains(e.position())));
-            if (withEntities) waiting = new ArrayList<>(there);
-            else left = there.size();
+            if (withEntities) {
+                waiting = new ArrayList<>(there);
+                waiting.removeIf(e -> !TemplateEntity.stays(e));
+            }
+            left = there.size() - waiting.size();
         }
         if (state.is(Blocks.STRUCTURE_VOID)) return;
         int known = palette.getInt(state);

@@ -32,8 +32,10 @@ change, so it can be undone.
   side, facing ours".
 - Item frames, paintings, armor stands and mobs are saved and laid down when you ask for them ("with the pictures and
   stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those laid.
-  Laying them down counts as summoning them, with its limits and rights: below the owner nothing that wears or holds
-  items comes back this way, or the items would exist twice. Without asking they are left out, and the answer counts them.
+  Laying them down is summoning them, with its limits and rights: below the owner each counts toward the hourly
+  quota, one that stands there already too, and so do the items they wear or hold; a creature or an item that may not be
+  summoned refuses the whole build. What only passes through (items on the ground, arrows) is never saved, nor is a lead.
+  Without asking they are all left out, and the answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
   still standing are left as they are.
 - A save never replaces an earlier one: each has its own name. The files are in the world folder

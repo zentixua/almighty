@@ -191,7 +191,7 @@ public final class GmJournalGameTests {
     public static void aScriptsGlobalSettingIsUndone(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));
-        var f = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set 6000'); gm.command('worldborder set 1234'); 1\"}",
+        var f = gm.dispatch().invoke(Caller.INTERNAL, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set 6000'); gm.command('worldborder set 1234'); 1\"}",
                 p.getX(), p.getY(), p.getZ()));
         String border = ua.zentix.almighty.world.Globals.fingerprint(h.getLevel().getServer(), "worldborder");
         JsonObject[] undone = {null};

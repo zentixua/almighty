@@ -227,13 +227,13 @@ class ConfirmationsTest {
                 JsonParser.parseString("{\"ops\":[2]}").getAsJsonObject(), null, Node.BUILD, alex, "Alex"));
         assertEquals(429, e.status());
         // At most 20 per hour overall.
-        for (int i = 0; i < Policy.Defaults.DEFAULT.adminAsksPerHour() - 1; i++) {
+        for (int i = 0; i < PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR) - 1; i++) {
             c.ask(Confirmations.Kind.ADMIN, gm, "build", JsonParser.parseString("{\"ops\":[" + (10 + i) + "]}").getAsJsonObject(),
                     null, Node.BUILD, UUID.randomUUID(), "P" + i);
         }
         assertThrows(RpcException.class, () -> c.ask(Confirmations.Kind.ADMIN, gm, "build",
                 JsonParser.parseString("{\"ops\":[99]}").getAsJsonObject(), null, Node.BUILD, UUID.randomUUID(), "Late"));
-        assertEquals(Policy.Defaults.DEFAULT.adminAsksPerHour(), c.waitingForAdmins().size());
+        assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.ADMIN_ASKS_PER_HOUR), c.waitingForAdmins().size());
         // Only a verified holder of the right decides.
         assertTrue(c.decide(first, UUID.randomUUID(), "Nobody", true, n -> false).contains("do not hold"));
         // Holding the call's own node is not enough: deciding for others needs almighty.approve (final audit m2).

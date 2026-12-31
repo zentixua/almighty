@@ -34,6 +34,7 @@ import ua.zentix.almighty.platform.GameEvents;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
+import ua.zentix.almighty.policy.PolicyNumbers;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -69,14 +70,8 @@ public final class NeoForgePlatform implements Platform {
                     (player, id, context) -> byDefault(Nodes.byDefault(id, n)), ZONE));
         }
         for (String q : QUOTAS) {
-            quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) -> {
-                var limits = Nodes.policy().limits();
-                return (int) Math.min(Integer.MAX_VALUE, switch (q) {
-                    case "build_blocks" -> limits.buildBlocks();
-                    case "summons" -> limits.summons();
-                    default -> limits.giveItems();
-                });
-            }));
+            quotas.put(q, new PermissionNode<>(Almighty.ID, "quota." + q, PermissionTypes.INTEGER, (player, id, context) ->
+                    (int) Math.min(Integer.MAX_VALUE, Nodes.policy().numbers().get(PolicyNumbers.Key.valueOf(q.toUpperCase(java.util.Locale.ROOT))))));
         }
         for (String k : Nodes.KIND_NODES) {
             kinds.put(k, new PermissionNode<>(Almighty.ID, "kind." + k, PermissionTypes.BOOLEAN, (player, id, context) -> byDefault(Nodes.kindByDefault(id, k))));

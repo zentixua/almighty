@@ -19,6 +19,8 @@ import ua.zentix.almighty.policy.Policy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
@@ -144,7 +146,7 @@ public final class GmGateGameTests {
 
     /**
      * entities counts only living entities, as {@code @e} selects them: a body with no health (a mob killed in a chunk
-     * that no longer ticks never finishes dying) is not a mob a kill missed. Promise: Observe.entities' comment.
+     * that no longer ticks never finishes dying) is not a mob a kill missed. Promise: EntityList's comment.
      */
     @GameTest(template = "floor", batch = "gm_gate_dead")
     public static void entitiesLeaveOutTheDead(GameTestHelper h) throws Exception {
@@ -157,6 +159,120 @@ public final class GmGateGameTests {
                 at.getX(), at.getY(), at.getZ())).join().getAsJsonObject();
         check(list.get("total").getAsInt() == 1, "only the living pig: " + list);
         h.succeed();
+    }
+
+    private static JsonObject entities(GmServer gm, BlockPos at, int radius, String rest) throws Exception {
+        return gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":%d%s}", at.getX(), at.getY(), at.getZ(), radius, rest))
+                .get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+    }
+
+    /**
+     * Entities are chosen by any field and shown with the fields asked for, in one call: who of a team is riding, and their
+     * health; a mob by what it saves, as a mod's fields would be; a slip in a type or a field is refused, never "none here".
+     */
+    @GameTest(template = "floor", batch = "gm_gate_entities_by_field")
+    public static void entitiesAreFoundByAnyField(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.function.Consumer<String> run = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        ServerPlayer rider = player(h, "ef-rider", UUID.randomUUID()), walker = player(h, "ef-walker", UUID.randomUUID()), other = player(h, "ef-other", UUID.randomUUID());
+        try {
+            for (ServerPlayer p : List.of(rider, walker, other)) ua.zentix.almighty.platform.Mc.teleport(p, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            var mounts = List.of(h.spawn(Gt.PIG, new BlockPos(5, 2, 5)), h.spawn(Gt.PIG, new BlockPos(6, 2, 5)));
+            mounts.get(0).addTag("ef_red");
+            run.accept("team add ef_red");
+            run.accept("team join ef_red ef-rider");
+            run.accept("team join ef_red ef-walker");
+            run.accept("ride ef-rider mount " + mounts.get(0).getUUID());
+            run.accept("ride ef-other mount " + mounts.get(1).getUUID());
+            rider.setHealth(7);
+            JsonObject r = entities(gm, at, 8, ",\"where\":{\"team\":\"ef_red\",\"vehicle\":{\"exists\":true}},\"fields\":[\"name\",\"health\",\"vehicle.type\"]");
+            check(r.get("total").getAsInt() == 1 && r.getAsJsonArray("nearest").get(0).toString().startsWith("{\"name\":\"ef-rider\",\"health\":7.0,\"vehicle.type\":\"minecraft:pig\""),
+                    "who of the red team rides, and their health: " + r);
+            r = entities(gm, at, 8, ",\"where\":{\"tags\":{\"contains\":\"ef_red\"}},\"fields\":[\"passengers.0.name\",\"speed\",\"distance\"]");
+            check(r.get("total").getAsInt() == 1 && r.toString().contains("\"passengers.0.name\":\"ef-rider\""), "a mount by its tag, and its rider: " + r);
+            // What it saves, whatever game or mod wrote it.
+            run.accept(String.format(Locale.ROOT, "summon minecraft:sheep %d %d %d {Color:14b,NoAI:1b,Tags:[\"ef_sheep\"]}", at.getX() + 2, at.getY(), at.getZ()));
+            run.accept(String.format(Locale.ROOT, "summon minecraft:sheep %d %d %d {Color:3b,NoAI:1b,Tags:[\"ef_sheep\"]}", at.getX() + 3, at.getY(), at.getZ()));
+            r = entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"any\":[{\"data.Color\":14},{\"max_health\":{\"gt\":900}}]},\"fields\":[\"data.Color\",\"data.NoAI\"]");
+            check(r.get("total").getAsInt() == 1 && r.getAsJsonArray("nearest").get(0).getAsJsonObject().get("data.Color").getAsInt() == 14, "the red sheep alone: " + r);
+            r = entities(gm, at, 8, ",\"type\":\"#minecraft:skeletons\"");
+            check(r.get("total").getAsInt() == 0, "a tag of types: " + r);
+            // No place: everywhere, each with where it is.
+            JsonObject all = gm.dispatch().invoke(GM, "entities", params("{\"where\":{\"name\":\"ef-walker\"}}")).join().getAsJsonObject();
+            check(all.get("total").getAsInt() == 1 && all.getAsJsonArray("found").get(0).getAsJsonObject().has("dimension"), "without a place: " + all);
+            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"fields\":[\"colour\"]")) {
+                try {
+                    entities(gm, at, 8, slip);
+                    throw new GameTestAssertException("a slip was taken as a question: " + slip);
+                } catch (RpcException | java.util.concurrent.ExecutionException e) {
+                    RpcException why = e instanceof RpcException x ? x : (RpcException) e.getCause();
+                    check(why.status() == 400, slip + ": " + why.getMessage());
+                }
+            }
+        } finally {
+            run.accept("kill @e[type=sheep,tag=ef_sheep]");
+            run.accept("team remove ef_red");
+            for (ServerPlayer p : List.of(rider, walker, other)) server.getPlayerList().remove(p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Without observe.players a list of entities leaves other players out, on a mount too, and the saved data of what is
+     * somebody's, and says so whether or not anybody was there; asking for players themselves is refused.
+     */
+    @GameTest(template = "floor", batch = "gm_gate_entities_private")
+    public static void entitiesKeepWhatIsPrivate(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        ServerPlayer rider = player(h, "ep-rider", UUID.randomUUID());
+        try {
+            ua.zentix.almighty.platform.Mc.teleport(rider, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            var mount = h.spawn(Gt.PIG, new BlockPos(5, 2, 5));
+            var named = h.spawn(Gt.PIG, new BlockPos(7, 2, 5));
+            named.setCustomName(net.minecraft.network.chat.Component.literal("Rosie"));
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "ride ep-rider mount " + mount.getUUID());
+            gm.policies().set(Policy.parse("preset = \"public\""));
+            JsonObject r = entities(gm, at, 6, ",\"fields\":[\"type\",\"passengers\",\"data.Health\"]");
+            check(r.get("total").getAsInt() == 2 && !r.toString().contains("ep-rider") && !r.toString().contains(rider.getUUID().toString()), "no player in it: " + r);
+            check(r.has("players_left_out") && !r.toString().contains("data.Health") && r.has("data_left_out"), "and it says so: " + r);
+            r = entities(gm, at, 6, ",\"where\":{\"data.Health\":{\"gt\":0}}");
+            check(r.get("total").getAsInt() == 0 && r.has("data_left_out"), "nor may a condition tell of it: " + r);
+            check(entities(gm, at.offset(0, 40, 0), 6, "").has("players_left_out"), "said where nobody is too");
+            try {
+                entities(gm, at, 6, ",\"type\":\"player\"");
+                throw new GameTestAssertException("players were listed");
+            } catch (RpcException e) {
+                check(e.status() == 403, "players themselves: " + e.getMessage());
+            }
+        } finally {
+            gm.policies().set(before);
+            server.getPlayerList().remove(rider);
+        }
+        h.succeed();
+    }
+
+    /** Many with much to read are read in portions, and the call waits for them. */
+    @GameTest(template = "floor", batch = "gm_gate_entities_many", timeoutTicks = 200)
+    public static void manyEntitiesAreReadInPortions(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        for (int i = 0; i < 80; i++) {
+            var stand = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, new BlockPos(5, 2, 5));
+            if (i % 2 == 0) stand.addTag("em_even");
+        }
+        var asked = gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":6,\"where\":{\"data.Tags\":{\"contains\":\"em_even\"}},\"limit\":3}",
+                at.getX(), at.getY(), at.getZ()));
+        check(!asked.isDone(), "not in one go");
+        h.succeedWhen(() -> {
+            check(asked.isDone(), "still reading");
+            JsonObject r = asked.join().getAsJsonObject();
+            check(r.has("state") && r.get("total").getAsInt() == 40 && r.getAsJsonArray("nearest").size() == 3, "half of them, three shown: " + r);
+        });
     }
 
     /**

@@ -53,7 +53,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 
 ## Methods
 
-`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
+`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, where, fields, limit}` (`world/EntityList` over `EntityFields`, ships of Sable among them: chosen by a `query/Condition`, much to read as a job),
 `command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
 `map {center+size | from/to [x,z], below?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
@@ -65,7 +65,6 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
-`ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
@@ -88,7 +87,7 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (read/write/append/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
-JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
+JSON text); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
 `undo {history}` are also the `build` tool's `undo_change` and `undo_history`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with

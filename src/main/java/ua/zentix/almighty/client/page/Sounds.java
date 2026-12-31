@@ -130,6 +130,8 @@ public final class Sounds implements AutoCloseable {
     private final Semaphore reading = new Semaphore(4);
     private final AtomicInteger loading = new AtomicInteger(), numbers = new AtomicInteger();
     private final Map<String, SoundFile> files = new LinkedHashMap<>(16, 0.75f, true);
+    /** Files named together and not told of yet, by their number. */
+    private final Map<Integer, Map<Integer, CompletableFuture<SoundFile>>> loads = new LinkedHashMap<>();
     /** Bytes that wait for {@code decode}. */
     private final AtomicLong waiting = new AtomicLong();
     private int places;
@@ -385,7 +387,22 @@ public final class Sounds implements AutoCloseable {
     @Nullable Object call(String op, List<Object> a, byte[] given) {
         switch (op) {
             case "load" -> {
-                return file(Loader.resolve("", (String) a.get(0))).thenApply(f -> f.seconds);
+                Map<Integer, CompletableFuture<SoundFile>> all = new LinkedHashMap<>();
+                for (Object name : (List<?>) a.get(0)) {
+                    CompletableFuture<SoundFile> f;
+                    try {
+                        f = file(Loader.resolve("", (String) name));
+                    } catch (RuntimeException e) {
+                        f = CompletableFuture.failedFuture(e);
+                    }
+                    all.put(all.size(), f);
+                }
+                int id = numbers.incrementAndGet();
+                loads.put(id, all);
+                return ready(id);
+            }
+            case "loaded" -> {
+                return ready(id(a));
             }
             case "play" -> {
                 Want w = want(id(a));
@@ -482,6 +499,23 @@ public final class Sounds implements AutoCloseable {
             default -> throw new IllegalArgumentException("no " + op);
         }
         return null;
+    }
+
+    /** Of the files named together those that are here, told once each; waits for the first. */
+    private CompletableFuture<Object> ready(int id) {
+        Map<Integer, CompletableFuture<SoundFile>> all = loads.get(id);
+        if (all == null || all.isEmpty()) throw new IllegalArgumentException("no such files");
+        return CompletableFuture.anyOf(all.values().stream().map(f -> f.handle((got, e) -> 0)).toArray(CompletableFuture[]::new)).thenApplyAsync(x -> {
+            List<List<Object>> files = new ArrayList<>();
+            all.entrySet().removeIf(e -> {
+                if (!e.getValue().isDone()) return false;
+                files.add(e.getValue().handle((f, wrong) -> wrong == null ? List.<Object>of(e.getKey(), f.seconds)
+                        : List.<Object>of(e.getKey(), 0, String.valueOf((wrong.getCause() == null ? wrong : wrong.getCause()).getMessage()))).join());
+                return true;
+            });
+            if (all.isEmpty()) loads.remove(id);
+            return Map.of("id", id, "files", files);
+        }, Minecraft.getInstance());
     }
 
     private void voice(int id, JsonObject o, @Nullable Tone.Samples of, double now) {
@@ -595,6 +629,7 @@ public final class Sounds implements AutoCloseable {
         wanted.clear();
         for (Playing p : ENDED.keySet()) if (p.of == this) silence(p);
         samples.clear();
+        loads.clear();
         synchronized (files) {
             files.clear();
         }

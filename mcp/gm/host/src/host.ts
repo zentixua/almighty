@@ -21,6 +21,8 @@ const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 const RECENT = 5000;
 /** A report the mod did not take is sent again after this long (its busy word must arrive). */
 const REPORT_RETRY_MS = 2_000;
+/** How long a stop waits for calls on their way, the longest pause before one is sent again (8 s) included; twice at most. */
+const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
 /** The host's words about a copy of the conversation (`Mind.passOn`). */
@@ -169,10 +171,12 @@ export class Host implements MindEvents {
       m.close();
       if (this.egress.has(m.name) || this.store.mind(m.name).unreported_usd > 0) this.report(m);
     }
-    await Promise.allSettled(this.reports.values());
+    // What follows waits for the server, which may hang: systemd ends a slow stop after 30 s.
+    this.store.save();
+    await atMost(LAST_CALLS_MS, Promise.allSettled(this.reports.values()));
     await Promise.allSettled([...this.relays.values()].map(r => r.close()));
     this.relays.clear();
-    await Promise.allSettled([...this.reports.values(), ...this.calls]);
+    await atMost(LAST_CALLS_MS, Promise.allSettled([...this.reports.values(), ...this.calls]));
     this.store.save();
   }
 
@@ -1077,6 +1081,13 @@ export class Host implements MindEvents {
     this.calls.add(sent);
     void sent.finally(() => this.calls.delete(sent));
   }
+}
+
+/** Waits for `p`, but no longer than `ms`. */
+async function atMost(ms: number, p: Promise<unknown>) {
+  let t: NodeJS.Timeout | undefined;
+  await Promise.race([p, new Promise(r => { t = setTimeout(r, ms); })]);
+  clearTimeout(t);
 }
 
 /**

@@ -66,6 +66,7 @@ test('a host that stops sends the ack that is on its way, and ends after it', as
   bridge.refuse.add('host.ack');
   bridge.push(line('alex', 'd1', 'hi'));
   await waitFor(() => bridge.of('host.ack').length === 1, 'the ack the bridge was too busy for');
+  await new Promise(r => setTimeout(r, 100));   // the host has read the refusal
   bridge.refuse.delete('host.ack');
   let over = false;
   store.ev = () => assert.ok(!over, 'nothing is left to say afterwards');

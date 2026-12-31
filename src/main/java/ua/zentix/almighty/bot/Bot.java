@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -34,11 +33,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.MenuType;
-import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.Caller;
@@ -59,7 +54,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,8 +78,6 @@ public final class Bot {
     private static final Logger LOG = LogUtils.getLogger();
     static final int INBOX = 200;
     static final int SOUNDS = 64;
-    /** Lines of an item's lore in a menu's description. */
-    private static final int MAX_LORE = 12;
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
@@ -780,7 +772,7 @@ public final class Bot {
         ServerPlayer p = player();
         JsonObject o = Observe.details(Mc.server(p), p, true);
         now(p, o);
-        o.add("menu", menu(p.containerMenu));
+        o.add("menu", MenuView.of(p));
         return o;
     }
 
@@ -841,87 +833,5 @@ public final class Bot {
         JsonArray keys = new JsonArray();
         controls.held().forEach(k -> keys.add(k.id()));
         return keys;
-    }
-
-    /** Open menu: type, id, nonempty slots by index for the {@code menu} step, and item held by the mouse. */
-    static JsonObject menu(AbstractContainerMenu menu) {
-        JsonObject o = new JsonObject();
-        o.addProperty("container_id", menu.containerId);
-        MenuType<?> type = menu.containerId == 0 ? null : menuType(menu);
-        o.addProperty("type", type == null ? "inventory" : String.valueOf(BuiltInRegistries.MENU.getKey(type)));
-        o.addProperty("slots", menu.slots.size());
-        JsonArray items = new JsonArray();
-        for (Slot slot : menu.slots) {
-            if (!slot.hasItem()) continue;
-            JsonObject s = shown(slot.getItem());
-            s.addProperty("slot", slot.index);
-            s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
-            items.add(s);
-        }
-        o.add("items", items);
-        o.add("carried", Steps.item(menu.getCarried()));
-        // What the screen says beside its slots, and a choice is made by.
-        if (menu instanceof net.minecraft.world.inventory.MerchantMenu trader) {
-            JsonArray offers = new JsonArray();
-            for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
-                JsonObject one = new JsonObject();
-                JsonArray wants = new JsonArray();
-                wants.add(shown(offer.getCostA()));
-                if (!offer.getCostB().isEmpty()) wants.add(shown(offer.getCostB()));
-                one.add("wants", wants);
-                one.add("gives", shown(offer.getResult()));
-                if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
-                offers.add(one);
-            }
-            o.add("offers", offers);
-        }
-        if (menu instanceof net.minecraft.world.inventory.AnvilMenu anvil) o.addProperty("cost", anvil.getCost());
-        if (menu instanceof net.minecraft.world.inventory.EnchantmentMenu table) {
-            JsonArray costs = new JsonArray();
-            for (int cost : table.costs) costs.add(cost);
-            o.add("costs", costs);
-        }
-        if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
-        return o;
-    }
-
-    /** An item as whoever looks at it sees it: what is written on it, and its enchantments, which tell one book from another. */
-    private static JsonObject shown(ItemStack stack) {
-        JsonObject o = Steps.item(stack).getAsJsonObject();
-        worded(o, stack);
-        JsonObject levels = new JsonObject();
-        for (var kind : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
-            var of = stack.get(kind);
-            if (of != null) for (var e : of.entrySet()) levels.addProperty(e.getKey().getRegisteredName(), e.getIntValue());
-        }
-        if (!levels.isEmpty()) o.add("enchantments", levels);
-        return o;
-    }
-
-    /** What is written on an item (its given name, its lore): in a menu a plugin or datapack makes of items, that is what each does. */
-    private static void worded(JsonObject o, ItemStack stack) {
-        List<String> untrusted = new ArrayList<>();
-        if (stack.has(DataComponents.CUSTOM_NAME) || stack.has(DataComponents.ITEM_NAME)
-                && !stack.getHoverName().equals(stack.getItem().getDefaultInstance().getHoverName())) {
-            o.addProperty("name", stack.getHoverName().getString());
-            // The other kind is the item's own, or a datapack's.
-            if (stack.has(DataComponents.CUSTOM_NAME)) untrusted.add("name");
-        }
-        ItemLore lore = stack.get(DataComponents.LORE);
-        if (lore != null && !lore.lines().isEmpty()) {
-            JsonArray lines = new JsonArray();
-            for (Component line : lore.lines()) if (lines.size() < MAX_LORE) lines.add(line.getString());
-            o.add("lore", lines);
-            untrusted.add("lore");
-        }
-        if (!untrusted.isEmpty()) o.add("untrusted", Inbox.untrusted(untrusted.toArray(String[]::new)));
-    }
-
-    private static MenuType<?> menuType(AbstractContainerMenu menu) {
-        try {
-            return menu.getType();
-        } catch (UnsupportedOperationException e) {
-            return null;
-        }
     }
 }

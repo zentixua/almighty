@@ -97,8 +97,12 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
 - What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
   right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
-  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
-  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
+  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows
+  `numbers.cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
+- `state` reads an open menu as its screen shows it: `numbers` (a furnace's `burn_left` and `cooked` of `cook_total`, a brewing
+  stand's `brew_left`, in ticks; a mod's by their place in its list) and `choices`, what `menu_button` picks by its place
+  from 0: the three offers of an enchanting table with `cost` (0: none), the enchantment it shows and its level, the
+  items of a stonecutter, the patterns of a loom.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

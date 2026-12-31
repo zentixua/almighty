@@ -13,6 +13,7 @@
     "FriendlyByteBufMixin",
     "IdDispatchCodecMixin",
     "ItemEntityAccess",
+    "MenuNumbersAccess",
     "ResourcePackMixin",
     "ScoreHolderSelectorAccess",
     "MinecraftServerMixin",

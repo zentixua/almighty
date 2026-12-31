@@ -71,7 +71,7 @@ class CeilingsTest {
             Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),
             Map.entry("audit/Journal.SETTINGS_MAX", TICK + " (settings and scores one change records: its undo sets them back in one tick; beyond, it says partial)"),
             Map.entry("bot/Aim.MAX_TRIES", TICK + " (points one click looks at)"),
-            Map.entry("bot/Bot.MAX_LORE", OUTPUT + " (lore lines of one item in a menu a bot has open)"),
+            Map.entry("bot/MenuView.MAX_LORE", OUTPUT + " (lore lines of one item in a menu a bot has open)"),
             Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),
             Map.entry("bot/Eye.MAX_ENTITIES", OUTPUT + " (entities a bot's look lists)"),
             Map.entry("bot/Eye.MAX_SIGHT", TICK + " (creatures one search casts rays for)"),

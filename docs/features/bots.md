@@ -46,8 +46,9 @@ It ends when it is done, when the game master stops it, or when the bot leaves. 
 move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu with what is written on its items, what a trader offers and what an anvil asks, and the chat,
-whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers, the menu's
+numbers (an anvil's price, how far a furnace is, a mod's too) and what its buttons choose between (the enchantments of a
+table, the cuts of a stonecutter), and the chat, whispers and titles it received.
 
 ### Vehicles
 

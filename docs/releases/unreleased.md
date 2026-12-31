@@ -120,6 +120,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   offers. Whom it goes for is named by the same words as in the game master's lists: `zombie` is enough, and a word
   there is none of is refused. What a bot sees reads the same way: `equipment` and `vehicle` instead of `holding` and
   `riding`.
+- A bot reads a menu's numbers, a mod's included: how far a furnace or a brewing stand is, what an anvil asks. It also
+  sees what the buttons of an enchanting table, a stonecutter and a loom choose between.
 - People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's

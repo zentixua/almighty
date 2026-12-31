@@ -226,9 +226,13 @@ public final class Undo {
         return result.getAsJsonObject("report");
     }
 
-    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities are a job's work). */
+    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities and a player's way back are a job's work). */
     private static void report(JsonObject result, List<JsonObject> jobs, String partial) {
-        for (JsonObject d : jobs) if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+        for (JsonObject d : jobs) {
+            if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
+            // Whoever went back to their place by a job (PlacesBack).
+            if (d.has("players")) result.add("places", d.get("players"));
+        }
         result.add("report", RevertReport.of(result, jobs, partial));
     }
 

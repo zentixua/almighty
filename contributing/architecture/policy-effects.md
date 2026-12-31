@@ -87,13 +87,12 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check` and each command's result line;
-  `world.explosive` is none; of a player only the items the GM gives or takes are recorded, so `self.move`,
-  `self.state`, `self.creative`, `others.move` and `others.prank` default to none and `teleport`, `spreadplayers`,
-  `rotate`, `ride`, `effect`, `gamemode`, `experience` and `trigger` are none for every target: below the owner,
-  teleporting, pranking, giving effects to or changing the game mode of another player asks the owner, one's own
+  `world.explosive` is none; what of a player comes back whole is journal (items, experience, a given effect), in part partial (a move, a mode,
+  damage, an effect taken from someone: `audit/PlayerState`, [journal](journal.md)), and `self.move`, `self.state`, `self.creative`,
+  `others.move` and `others.prank` default to none: below the owner, what is none or partial on another player asks the owner, one's own
   does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides
   (`Effect.visit`: `EffectReader`'s `othersChanged` leaves out `NOT_CHANGED` arguments;
-  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); and any command that summons or places an explosive, or places fire, a fluid (a source or
+  `GmPlayerUndoGameTests.whatComesBackInPartStillAsks`); and any command that summons or places an explosive, or places fire, a fluid (a source or
   a waterlogged block), is none whatever its entry says, `Hazards.spreads` (a falling block is ordinary building:
   undoable, where it lands is kept; but one whose `BlockState` NBT, or a passenger's, carries fire, a fluid or TNT lands
   as that block, #562, `Hazards.carriedBlocks`, also when `data modify entity … BlockState[.Name] set value` writes
@@ -114,7 +113,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a `command` call of
   several commands names the refused ones, and the mod command that lowered the call with the way out, a call of its own
   (`Effects.levelsNeeded`; 06.12 B4, `DecideTest.aBatchRefusalNamesTheRefusedCommands`) → owner limits → undo cannot restore (principle 5, E3.9,
-  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world, a world kind
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (on another player `partial` too), a world kind
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call

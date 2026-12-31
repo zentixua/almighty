@@ -184,7 +184,7 @@ final class Revert {
             out.addProperty("skipped", skipped);
         }
         for (String k : others.keySet()) out.add(k, others.get(k));
-        out.addProperty("note", "what changed since is left: positions as conflicts in each job, player slots and effects as conflicts per player; "
+        out.addProperty("note", "what changed since is left: positions as conflicts in each job, what is a player's as conflicts per player (named in kept); "
                 + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
                 + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
         return out;
@@ -380,7 +380,8 @@ final class Revert {
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
-                () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)));
+                () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id), jobs.isEmpty()));
+        later(outcome, Journal.current());
         for (var r : outcome.players()) {
             players.add(r.json());
             if (r.online()) journal.markRestored(id, r.player());
@@ -389,6 +390,11 @@ final class Revert {
         out.add("players", players);
         if (!offline.isEmpty()) out.add("incomplete", offline);
         return out;
+    }
+
+    /** Whose place is not ready yet goes back by a job, after the blocks. */
+    private void later(PlayerSnapshot.Outcome outcome, Journal.Change into) {
+        if (!outcome.later().isEmpty()) jobs.add(gm.jobs().submit(new PlacesBack(gm, into, jobs, outcome.later())));
     }
 
     /**
@@ -407,7 +413,8 @@ final class Revert {
         // Another player's part already put back whole stays as it is.
         List<PlayerSnapshot.Delta> deltas = deltas(p -> p.equals(player) || !journal.restored(id, p));
         if (!deltas.isEmpty()) {
-            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id));
+            var outcome = PlayerSnapshot.restore(server, deltas, player, journal.takenSlots(id), jobs.isEmpty());
+            later(outcome, null);
             journal.markTaken(id, outcome.taken());
             for (var r : outcome.players()) {
                 if (!r.player().equals(player)) continue;

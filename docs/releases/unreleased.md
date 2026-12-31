@@ -14,3 +14,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
+  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
+  changing their mode still does.

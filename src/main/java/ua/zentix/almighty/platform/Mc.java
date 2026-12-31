@@ -948,6 +948,14 @@ public final class Mc {
         return null;
     }
 
+    /** Whether an effect acts once, at its first tick (instant health), instead of over a time. */
+    public static boolean instant(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        //? if >=26.3 {
+        /*return effect.value().isInstantaneous();
+        *///?} else
+        return effect.value().isInstantenous();
+    }
+
     /**
      * The mob effects a parsed argument names, empty when it names none: one {@code Holder} until 26.4; from it on a
      * result that is one effect or every effect of a tag ({@code effect give Bob #ns:tag}).

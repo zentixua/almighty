@@ -1,0 +1,386 @@
+package ua.zentix.almighty.audit;
+
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.MapCodec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.level.GameType;
+import ua.zentix.almighty.platform.Mc;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiConsumer;
+
+/**
+ * What an undo keeps of a player beside their items ({@link PlayerSnapshot}): a list of fields, each read as values by
+ * key, so a change is the values that differ before and after it whatever command made it. A new field is one more entry
+ * of {@link #FIELDS}, never a case for a command.
+ *
+ * <p>Conflict-aware, as slots are: a value goes back only while it still is what the change left. An amount (experience,
+ * health, food) gives back only the change's own difference, so what the player earned or lost since stays; it stays
+ * whole when the difference can no longer be taken (the given levels were spent, taking the health would kill).
+ *
+ * <p>Not kept: attributes, advancements, recipes, the respawn point, scoreboard tags, what someone rides, a player's own data
+ * of a mod, and what a value led to while it held (items taken out in creative, a fall after a flight, the health an effect
+ * gave or took on later ticks: also one that acts at once does so a tick after its command, {@link #acts}).
+ */
+public final class PlayerState {
+    private PlayerState() {}
+
+    /** Whether a parsed argument names an effect that acts at once ({@code instant_health}): what it did is in no change. */
+    public static boolean acts(Object parsed) {
+        return Mc.mobEffects(parsed).stream().anyMatch(Mc::instant);
+    }
+
+    /** What became of one value. */
+    enum Back {
+        /** As it was before the change. */
+        DONE,
+        /** Changed since: left as it is. */
+        KEPT,
+        /** Where the player goes back to is not loaded, or its blocks are still being put back: {@link PlacesBack}. */
+        LATER
+    }
+
+    /** One value a change altered: {@code before} or {@code after} empty where the player had none. */
+    record Part<T>(Field<T> field, String key, Optional<T> before, Optional<T> after) {
+        static final Codec<Part<?>> CODEC = Codec.STRING.<Field<?>>comapFlatMap(PlayerState::field, f -> f.name).dispatch("field", Part::field, Field::parts);
+
+        /** {@code effect minecraft:speed}, {@code place}. */
+        String name() {
+            return key.isEmpty() ? field.name : field.name + " " + key;
+        }
+
+        /** This part after {@code later} of the same change and key: undone once, as one. */
+        @SuppressWarnings("unchecked")
+        private Part<T> then(Part<?> later) {
+            Part<T> next = (Part<T>) later;
+            return new Part<>(field, key, field.first(before, after, next.before), next.after);
+        }
+
+        Back restore(ServerPlayer p, boolean blocksDone) {
+            return field.restore(p, key, before.orElse(null), after.orElse(null), blocksDone);
+        }
+    }
+
+    /** One kind of value. */
+    abstract static class Field<T> {
+        final String name;
+        private final Codec<T> codec;
+
+        Field(String name, Codec<T> codec) {
+            this.name = name;
+            this.codec = codec;
+        }
+
+        private MapCodec<Part<T>> parts() {
+            return RecordCodecBuilder.mapCodec(i -> i.group(
+                    Codec.STRING.optionalFieldOf("key", "").forGetter(Part::key),
+                    codec.optionalFieldOf("before").forGetter(Part::before),
+                    codec.optionalFieldOf("after").forGetter(Part::after)).apply(i, (k, b, a) -> new Part<>(this, k, b, a)));
+        }
+
+        abstract void read(ServerPlayer p, BiConsumer<String, T> out);
+
+        abstract Back restore(ServerPlayer p, String key, T before, T after, boolean blocksDone);
+
+        /** Whether what a change left ({@code after}) is what its next write found. */
+        boolean still(T after, T now) {
+            return Objects.equals(after, now);
+        }
+
+        /**
+         * The before of two writes of one change: the first one's, unless somebody changed the value between them. Then the
+         * undo goes back to what they left, never to something they have replaced since.
+         */
+        Optional<T> first(Optional<T> before, Optional<T> after, Optional<T> found) {
+            return still(after.orElse(null), found.orElse(null)) ? before : found;
+        }
+    }
+
+    record Place(String dimension, double x, double y, double z, float yaw, float pitch) {
+        static final Codec<Place> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.fieldOf("dimension").forGetter(Place::dimension),
+                Codec.DOUBLE.fieldOf("x").forGetter(Place::x), Codec.DOUBLE.fieldOf("y").forGetter(Place::y), Codec.DOUBLE.fieldOf("z").forGetter(Place::z),
+                Codec.FLOAT.fieldOf("yaw").forGetter(Place::yaw), Codec.FLOAT.fieldOf("pitch").forGetter(Place::pitch)).apply(i, Place::new));
+
+        static Place of(ServerPlayer p) {
+            return new Place(Mc.id(p.level().dimension()).toString(), p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
+        }
+
+        boolean at(Place o) {
+            return dimension.equals(o.dimension) && x == o.x && y == o.y && z == o.z;
+        }
+
+        /** Within {@link #NEAR} across of {@code o}, at any height: whoever is sent somewhere takes a few steps or falls. */
+        boolean near(Place o) {
+            return dimension.equals(o.dimension) && Math.hypot(x - o.x, z - o.z) <= NEAR;
+        }
+    }
+
+    /** How far from where a change sent them someone still counts as there: a chunk's width. */
+    static final double NEAR = 16;
+
+    private static final Field<Place> PLACE = new Field<>("place", Place.CODEC) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, Place> out) {
+            out.accept("", Place.of(p));
+        }
+
+        @Override
+        boolean still(Place after, Place now) {
+            return now.near(after);
+        }
+
+        @Override
+        Back restore(ServerPlayer p, String key, Place before, Place after, boolean blocksDone) {
+            Place now = Place.of(p);
+            if (!now.near(after)) return Back.KEPT;
+            // Only turned: they turn back where they are.
+            if (before.at(after)) {
+                Mc.teleport(p, Mc.level(p), now.x, now.y, now.z, before.yaw, before.pitch);
+                return Back.DONE;
+            }
+            ServerLevel level = PlayerSnapshot.level(Mc.server(p), before.dimension);
+            if (level == null) return Back.KEPT;
+            // A teleport loads its chunk on the spot where it is not there yet: never from here.
+            if (!blocksDone || level.getChunkSource().getChunkNow((int) Math.floor(before.x) >> 4, (int) Math.floor(before.z) >> 4) == null) return Back.LATER;
+            Mc.teleport(p, level, before.x, before.y, before.z, before.yaw, before.pitch);
+            return Back.DONE;
+        }
+    };
+
+    private static final Field<GameType> MODE = new Field<>("game mode", GameType.CODEC) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, GameType> out) {
+            out.accept("", p.gameMode.getGameModeForPlayer());
+        }
+
+        @Override
+        Back restore(ServerPlayer p, String key, GameType before, GameType after, boolean blocksDone) {
+            GameType now = p.gameMode.getGameModeForPlayer();
+            if (now != after && now != before) return Back.KEPT;
+            // A mod may refuse the change of mode.
+            return now == before || p.setGameMode(before) ? Back.DONE : Back.KEPT;
+        }
+    };
+
+    private static final Field<MobEffectInstance> EFFECT = new Field<>("effect", MobEffectInstance.CODEC) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, MobEffectInstance> out) {
+            for (MobEffectInstance e : p.getActiveEffects()) out.accept(e.getEffect().getRegisteredName(), new MobEffectInstance(e));
+        }
+
+        /** The same effect, with no more time left than it was given: nobody renewed it or gave a stronger one. */
+        @Override
+        boolean still(MobEffectInstance after, MobEffectInstance now) {
+            if (after == null || now == null) return after == now;
+            return now.getAmplifier() == after.getAmplifier() && now.isAmbient() == after.isAmbient()
+                    && (after.isInfiniteDuration() || !now.isInfiniteDuration() && now.getDuration() <= after.getDuration());
+        }
+
+        @Override
+        Back restore(ServerPlayer p, String key, MobEffectInstance before, MobEffectInstance after, boolean blocksDone) {
+            MobEffectInstance now = null;
+            for (MobEffectInstance e : p.getActiveEffects()) if (e.getEffect().getRegisteredName().equals(key)) now = e;
+            // One that acts at once (healing) has done so by now, outside the change.
+            if (now == null && after != null && Mc.instant(after.getEffect())) return Back.KEPT;
+            if (!still(after, now)) return still(before, now) ? Back.DONE : Back.KEPT;
+            if (now != null) p.removeEffect(now.getEffect());
+            if (before == null) return Back.DONE;
+            // The time it would have run meanwhile is over, where the change's own effect tells how long that was.
+            int left = before.getDuration();
+            if (now != null && !before.isInfiniteDuration() && !now.isInfiniteDuration()) left -= after.getDuration() - now.getDuration();
+            if (before.isInfiniteDuration() || left > 0) {
+                p.addEffect(new MobEffectInstance(before.getEffect(), left, before.getAmplifier(), before.isAmbient(), before.isVisible(), before.showIcon()));
+            }
+            return Back.DONE;
+        }
+    };
+
+    /** A field whose undo takes back only the change's own difference. */
+    private abstract static class Amount<T> extends Field<T> {
+        Amount(String name, Codec<T> codec) {
+            super(name, codec);
+        }
+
+        abstract T get(ServerPlayer p);
+
+        /** {@code now} without the difference between {@code before} and {@code after}; null where that cannot be taken. */
+        abstract T without(T now, T before, T after);
+
+        abstract void set(ServerPlayer p, T value);
+
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, T> out) {
+            out.accept("", get(p));
+        }
+
+        @Override
+        Back restore(ServerPlayer p, String key, T before, T after, boolean blocksDone) {
+            T now = get(p), back = now.equals(after) ? before : without(now, before, after);
+            if (back == null) return Back.KEPT;
+            set(p, back);
+            return Back.DONE;
+        }
+
+        /** The differences add up: before the second write without the first one's. */
+        @Override
+        Optional<T> first(Optional<T> before, Optional<T> after, Optional<T> found) {
+            if (found.equals(after)) return before;
+            T first = without(found.orElseThrow(), before.orElseThrow(), after.orElseThrow());
+            return first == null ? found : Optional.of(first);
+        }
+    }
+
+    /** Level and the way to the next one; {@code total} is the game's own count of all points earned. */
+    record Experience(int level, float progress, int total) {
+        static final Codec<Experience> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.INT.fieldOf("level").forGetter(Experience::level), Codec.FLOAT.fieldOf("progress").forGetter(Experience::progress),
+                Codec.INT.fieldOf("total").forGetter(Experience::total)).apply(i, Experience::new));
+
+        /** Points from one level to the next ({@code Player.getXpNeededForNextLevel}). */
+        static long needed(long level) {
+            return level >= 30 ? 112 + (level - 30) * 9 : level >= 15 ? 37 + (level - 15) * 5 : 7 + level * 2;
+        }
+
+        /** Points from nothing to {@code level}. */
+        static double upTo(long level) {
+            if (level <= 16) return level * level + 6.0 * level;
+            if (level <= 31) return 2.5 * level * level - 40.5 * level + 360;
+            return 4.5 * level * level - 162.5 * level + 2220;
+        }
+
+        double points() {
+            return upTo(level) + Math.round(progress * needed(level));
+        }
+
+        static Experience of(double points, int total) {
+            long low = 0, high = Integer.MAX_VALUE;
+            while (low < high) {
+                long mid = (low + high + 1) / 2;
+                if (upTo(mid) <= points) low = mid;
+                else high = mid - 1;
+            }
+            return new Experience((int) low, (float) ((points - upTo(low)) / needed(low)), total);
+        }
+    }
+
+    private static final Field<Experience> EXPERIENCE = new Amount<>("experience", Experience.CODEC) {
+        @Override
+        Experience get(ServerPlayer p) {
+            return new Experience(p.experienceLevel, p.experienceProgress, p.totalExperience);
+        }
+
+        @Override
+        Experience without(Experience now, Experience before, Experience after) {
+            double points = now.points() - (after.points() - before.points());
+            return points < 0 ? null : Experience.of(points, Math.clamp((long) now.total - ((long) after.total - before.total), 0, Integer.MAX_VALUE));
+        }
+
+        @Override
+        void set(ServerPlayer p, Experience value) {
+            p.experienceProgress = value.progress;
+            p.totalExperience = value.total;
+            // Tells the client too.
+            p.setExperienceLevels(value.level);
+        }
+    };
+
+    private static final Field<Float> HEALTH = new Amount<>("health", Codec.FLOAT) {
+        @Override
+        Float get(ServerPlayer p) {
+            return p.getHealth();
+        }
+
+        @Override
+        Float without(Float now, Float before, Float after) {
+            float back = now - (after - before);
+            return back <= 0 ? null : back;
+        }
+
+        @Override
+        void set(ServerPlayer p, Float value) {
+            p.setHealth(value);
+        }
+    };
+
+    record Food(int level, float saturation) {
+        static final Codec<Food> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.INT.fieldOf("level").forGetter(Food::level), Codec.FLOAT.fieldOf("saturation").forGetter(Food::saturation)).apply(i, Food::new));
+    }
+
+    private static final Field<Food> FOOD = new Amount<>("food", Food.CODEC) {
+        @Override
+        Food get(ServerPlayer p) {
+            return new Food(p.getFoodData().getFoodLevel(), p.getFoodData().getSaturationLevel());
+        }
+
+        @Override
+        Food without(Food now, Food before, Food after) {
+            int level = now.level - (after.level - before.level);
+            if (level < 0) return null;
+            level = Math.min(level, 20);
+            return new Food(level, Math.clamp(now.saturation - (after.saturation - before.saturation), 0, level));
+        }
+
+        @Override
+        void set(ServerPlayer p, Food value) {
+            p.getFoodData().setFoodLevel(value.level);
+            p.getFoodData().setSaturation(value.saturation);
+        }
+    };
+
+    /** In the order they go back: effects before the health they may cap, the place last. */
+    private static final List<Field<?>> FIELDS = List.of(MODE, EFFECT, EXPERIENCE, HEALTH, FOOD, PLACE);
+
+    private static DataResult<Field<?>> field(String name) {
+        for (Field<?> f : FIELDS) if (f.name.equals(name)) return DataResult.success(f);
+        return DataResult.error(() -> "no player field " + name);
+    }
+
+    /** Everything these fields hold of a player now, by field and key: copies. */
+    static Map<Field<?>, Map<String, Object>> read(ServerPlayer p) {
+        Map<Field<?>, Map<String, Object>> out = new LinkedHashMap<>();
+        for (Field<?> f : FIELDS) {
+            Map<String, Object> values = new LinkedHashMap<>();
+            f.read(p, values::put);
+            out.put(f, values);
+        }
+        return out;
+    }
+
+    /** What differs between two reads of one player. */
+    static List<Part<?>> diff(Map<Field<?>, Map<String, Object>> a, Map<Field<?>, Map<String, Object>> b) {
+        List<Part<?>> out = new ArrayList<>();
+        for (Field<?> f : FIELDS) diff(f, a.get(f), b.get(f), out);
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> void diff(Field<T> f, Map<String, Object> a, Map<String, Object> b, List<Part<?>> out) {
+        Map<String, Object> keys = new LinkedHashMap<>(a);
+        keys.putAll(b);
+        for (String k : keys.keySet()) {
+            T before = (T) a.get(k), after = (T) b.get(k);
+            if (!Objects.equals(before, after)) out.add(new Part<>(f, k, Optional.ofNullable(before), Optional.ofNullable(after)));
+        }
+    }
+
+    /** The parts of one change's writes to one player as one each (oldest first in), in the order they go back. */
+    static List<Part<?>> merge(List<Part<?>> parts) {
+        Map<String, Part<?>> by = new LinkedHashMap<>();
+        for (Part<?> p : parts) by.merge(p.name(), p, Part::then);
+        List<Part<?>> out = new ArrayList<>(by.values());
+        out.removeIf(p -> p.before().equals(p.after()));
+        out.sort(java.util.Comparator.comparingInt(p -> FIELDS.indexOf(p.field())));
+        return out;
+    }
+}

@@ -91,7 +91,7 @@ final class ApiCommands {
 
     /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
     static void charge(GmServer gm, Args a, EffectDecisions.ByEffect decided) throws RpcException {
-        gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes(), decided.explosions(), decided.size());
+        gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes());
         gm.effectDecisions().record(decided);
     }
 

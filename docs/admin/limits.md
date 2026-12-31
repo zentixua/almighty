@@ -47,6 +47,21 @@ summon, per hour, by any path (methods, commands, function lines, rules). Owners
 quota; each agent's own unasked builds share one budget per agent. LuckPerms meta can set one player's own limits
 ([LuckPerms](luckperms.md)).
 
+Any effect kind can have an amount too, written in quotes, as how many times an hour one player's requests may do it:
+
+```toml
+[quotas]
+"others.move" = 20
+"world.shared" = 10
+"chat.all" = 30
+```
+
+It counts commands (each time `execute` runs one, or each player it acts on), builds that place explosives, what bots
+do, rules' commands and what the game master, its bots and rules say to others; answers to whoever asked are never
+counted. `"code"` also counts scripts. One message counts once, however many people hear it. What a summoned mob or a
+datapack does by itself is not counted. The kinds are those of the profile's roles, all but `blocks` (that is
+`build_blocks`) and those that only look or answer. Without a line a kind has no limit.
+
 More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) counts each of
 its workers apart, so one token can serve many conversations at once (a client names its worker with the header
 `X-Almighty-Worker`, or `?worker=<name>` on the MCP address; a call without a name counts in the scope it acts in, so
@@ -73,6 +88,8 @@ live_mobs = 300         # mobs with AI the game master summoned for one player, 
 live_mobs_area = 150    # the same, within any 4×4 chunks
 live_scripts = 1        # scripts running at once below the owner: for one player's requests, or the agent's own work
 ```
+
+Any effect kind in quotes, such as `"others.move" = 5`, works here too, counted as in `[quotas]`.
 
 Over a limit the request is refused with the number, the window and who can raise it ("20 explosives in 10 minutes
 is this server's limit … Artem can raise it"). Nobody is asked "are you sure?". Mobs summoned with `{NoAI:1b}`

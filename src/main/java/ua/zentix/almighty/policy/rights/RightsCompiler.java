@@ -90,6 +90,7 @@ public final class RightsCompiler {
         c.quota("summons", PolicyNumbers.Key.SUMMONS);
         // The agent's bots spawned below owner: online minutes per hour, charged to the agent (Bots.chargeMinute).
         c.quota("bot_minutes", PolicyNumbers.Key.BOT_MINUTES);
+        policy.numbers().kinds().forEach((kind, n) -> c.amount(BELOW_OWNER, new HowMuch("rate", kind, n, HOUR), "policy.toml quotas"));
         return new RightsTable(c.rows, policy.zones().values(), live);
     }
 

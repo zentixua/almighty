@@ -13,6 +13,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([/almighty role](../reference/commands.md#almighty-role)).
 - What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
   (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
+- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
+  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy

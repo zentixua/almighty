@@ -539,7 +539,10 @@ public final class Api {
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> {
+                if (!ownerCall) gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
+                return new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS);
+            }, wait);
         } catch (RuntimeException e) {
             compiled.close();
             throw e;

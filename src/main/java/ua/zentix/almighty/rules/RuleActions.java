@@ -353,7 +353,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields), c);
     }
 
     @Override
@@ -395,7 +395,7 @@ public final class RuleActions implements Guard {
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().places().rule(c, role, source, command);
             gm.effectDecisions().liveMobs().check(c.player(), c.agent(), d.effects(), source);
-            gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
+            gm.charges().charge(c.agent(), c.player(), d.takes());
             as = d.as();
         }
         ua.zentix.almighty.act.CommandRunner.As runs = as;

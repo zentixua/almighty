@@ -68,6 +68,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
   that hands them on.
 - A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
+- Voice: the end of a message is no longer cut. Up to 50 ms of sound was lost when the key was released.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was

@@ -72,9 +72,9 @@ public final class Media {
 
     /** The player whose client handed a file up, and the program there that did ({@code program} null: one run once). */
     public record Sender(UUID id, String player, String program) {
-        /** Whether this file's text says that the same program, or this player's client, put it there. */
+        /** Whether this file's text says that this player's client put it there. */
         boolean put(JsonObject line) {
-            return id.toString().equals(JsonFields.string(line, PLAYER_ID)) || program != null && program.equals(JsonFields.string(line, "program"));
+            return id.toString().equals(JsonFields.string(line, PLAYER_ID));
         }
     }
 
@@ -86,6 +86,8 @@ public final class Media {
     static final long MAX_PLAYER = 64L << 20, MAX_PLAYERS = 256L << 20;
     /** Names under {@link #DIR} that one player's client may fill: files are counted ({@code max_files}). */
     static final int MAX_NAMES = 64;
+    /** Contents kept of one player's client, and of all: however small, each is some files, read again with every one that comes. */
+    static final int MAX_KEPT = 256, MAX_KEPT_ALL = 1024;
 
     /** The bytes a file's text names. */
     public record Named(String sha, int bytes) {}
@@ -183,11 +185,13 @@ public final class Media {
         line.addProperty("sha256", sha);
         if (given.by() != null) {
             line.addProperty(PLAYER_ID, given.by().id().toString());
-            room(path, given.by(), bytes.length);
+            fits(path, given.by(), sha, bytes.length);
         }
         store(sha, bytes);
         try {
             JsonObject out = file.write(line.toString());
+            // Only now: one that is refused costs no version.
+            if (given.by() != null) trim(given.by().id().toString());
             what.entrySet().forEach(e -> out.add(e.getKey(), e.getValue()));
             return out;
         } finally {
@@ -226,53 +230,84 @@ public final class Media {
         }
     }
 
-    /** A text that names bytes a client handed up: the file it is of, or {@code kept}, an earlier version of one. */
-    private record Up(Path text, boolean kept, String id, String sha, long bytes) {}
+    /** Bytes that clients handed up: whose, every text that names them (files, versions, the journal's copies), whether a file does now, and when the last of the others was kept. */
+    private static final class Up {
+        final Set<String> ids = new HashSet<>(), files = new HashSet<>();
+        final List<Path> kept = new ArrayList<>();
+        long bytes, time;
+    }
 
-    /**
-     * Makes room for what a player's client hands up: past its share ({@link #MAX_PLAYER}) its oldest kept versions go, past
-     * the share of all clients the oldest of any; refused when that is not enough. So a program that writes one picture again
-     * and again goes on, and no client fills the disk or takes the names.
-     */
-    private synchronized void room(String path, Sender by, long more) throws IOException, RpcException {
+    /** Refuses what does not fit beside the files clients have there now; their earlier versions make room ({@link #trim}). */
+    private synchronized void fits(String path, Sender by, String sha, long more) throws IOException, RpcException {
         String id = by.id().toString();
-        List<Up> all = ups();
-        Path file = texts.resolve(path.substring(DIR.length()));
-        if (all.stream().filter(u -> !u.kept() && u.id().equals(id) && !u.text().equals(file)).count() >= MAX_NAMES) {
+        long mine = more, all = more;
+        Set<String> names = new HashSet<>();
+        for (var e : ups().entrySet()) {
+            Up u = e.getValue();
+            if (u.ids.contains(id)) names.addAll(u.files);
+            // What this file holds now is an earlier version in a moment.
+            if (e.getKey().equals(sha) || u.files.stream().allMatch(path::equals)) continue;
+            all += u.bytes;
+            if (u.ids.contains(id)) mine += u.bytes;
+        }
+        names.remove(path);
+        if (names.size() >= MAX_NAMES) {
             throw new RpcException(429, "limit", MAX_NAMES + " files under " + DIR + " came from " + by.player() + "'s client already: put it under one of their names, or the game master removes some");
         }
-        List<Up> kept = all.stream().filter(Up::kept).sorted(java.util.Comparator.comparing(u -> u.text().getFileName().toString())).toList();
-        for (Up u : kept) {
-            boolean full = bytes(all, id) + more > MAX_PLAYER;
-            if (!full && bytes(all, null) + more <= MAX_PLAYERS) return;
-            if (full && !u.id().equals(id)) continue;
-            DocumentStore.at(texts.getParent().getParent()).forget(u.text());
-            all.remove(u);
-        }
-        if (bytes(all, id) + more > MAX_PLAYER) throw full(by.player() + "'s client", MAX_PLAYER);
-        if (bytes(all, null) + more > MAX_PLAYERS) throw full("players' clients", MAX_PLAYERS);
+        if (mine > MAX_PLAYER) throw full(by.player() + "'s client", MAX_PLAYER);
+        if (all > MAX_PLAYERS) throw full("players' clients", MAX_PLAYERS);
     }
 
     private static RpcException full(String whose, long share) {
-        return new RpcException(429, "limit", "The files under " + DIR + " that came from " + whose + " hold " + (share >> 20) + " MB already: the game master makes room with file {action: \"purge\"}");
+        return new RpcException(429, "limit", "The files under " + DIR + " that came from " + whose + " hold " + (share >> 20) + " MB already: the game master makes room by removing some");
     }
 
-    /** The bytes these name, each once; {@code id}: of this player's client alone. */
-    private static long bytes(List<Up> all, String id) {
-        Set<String> seen = new HashSet<>();
-        return all.stream().filter(u -> (id == null || u.id().equals(id)) && seen.add(u.sha())).mapToLong(Up::bytes).sum();
+    /**
+     * Past the share of this player's client its oldest earlier contents go, with every text that names them; past the share of
+     * all clients the oldest of any. So a program that writes one picture again and again goes on, and no client fills the disk.
+     */
+    private synchronized void trim(String id) throws IOException {
+        Map<String, Up> all = ups();
+        List<Up> mine = new ArrayList<>(all.values().stream().filter(u -> u.ids.contains(id)).toList());
+        trim(mine, MAX_PLAYER, MAX_KEPT);
+        trim(new ArrayList<>(all.values().stream().filter(u -> !u.kept.isEmpty() || !u.files.isEmpty()).toList()), MAX_PLAYERS, MAX_KEPT_ALL);
     }
 
-    private List<Up> ups() throws IOException {
-        List<Up> out = new ArrayList<>();
+    private void trim(List<Up> all, long share, int most) throws IOException {
+        long bytes = all.stream().mapToLong(u -> u.bytes).sum();
+        int count = all.size();
+        for (Up u : all.stream().filter(u -> u.files.isEmpty()).sorted(java.util.Comparator.comparingLong(u -> u.time)).toList()) {
+            if (bytes <= share && count <= most) return;
+            for (Path f : u.kept) DocumentStore.at(texts.getParent().getParent()).forget(f);
+            u.kept.clear();
+            bytes -= u.bytes;
+            count--;
+        }
+    }
+
+    /** By their hash. */
+    private Map<String, Up> ups() throws IOException {
+        Map<String, Up> out = new java.util.HashMap<>();
         each((f, text) -> {
             if (!text.contains(PLAYER_ID)) return;
             try {
-                JsonObject line = line(text);
+                String id = JsonFields.string(line(text), PLAYER_ID);
                 Named named = named(text);
-                out.add(new Up(f, texts.relativize(f).toString().contains(".history"), JsonFields.string(line, PLAYER_ID), named.sha(), named.bytes()));
+                if (id == null) return;
+                Up u = out.computeIfAbsent(named.sha(), k -> new Up());
+                u.ids.add(id);
+                u.bytes = named.bytes();
+                String path = texts.relativize(f).toString().replace('\\', '/');
+                if (!path.contains(".history/")) {
+                    u.files.add(DIR + path);
+                    return;
+                }
+                u.kept.add(f);
+                // An entry of the history is named by its time.
+                String stamp = f.getFileName().toString().replaceFirst("\\..*", "");
+                u.time = Math.max(u.time, stamp.matches("\\d{1,15}") ? Long.parseLong(stamp) : Files.getLastModifiedTime(f).toMillis());
             } catch (IOException | RuntimeException notOurs) {
-                // Put there by hand.
+                // Put there by hand, or gone meanwhile.
             }
         });
         return out;
@@ -380,7 +415,10 @@ public final class Media {
         return !serverThread.getAsBoolean();
     }
 
-    /** Whether a program on a client may write over the file with this text (empty: none is there): one that it, or this player's client, put there. */
+    /**
+     * Whether a client may write over the file with this text (empty: none is there): one that came from the same player's.
+     * The name of its program says nothing: any client that runs it could then replace what another player's sent.
+     */
     static void over(String path, String now, Sender by) throws RpcException {
         boolean own = now.isEmpty();
         try {
@@ -388,7 +426,7 @@ public final class Media {
         } catch (RuntimeException byHand) {
             // Nobody's client wrote that.
         }
-        if (!own) throw new RpcException(403, "policy", path + " is not one that this program or this player's client put there: a client's file never takes the place of another, put it under a name of its own")
+        if (!own) throw new RpcException(403, "policy", path + " did not come from this player's client: what a client hands up never takes the place of another's file, put it under a name of its own (with the player's in it, when several players run the program)")
                 .detail("who_can_allow", "whoever wrote it, by removing it");
     }
 
@@ -403,7 +441,12 @@ public final class Media {
      */
     JsonObject shown(JsonObject read, Integer size) throws IOException {
         String text = read.get("text").getAsString();
-        Named named = named(text);
+        Named named;
+        try {
+            named = named(text);
+        } catch (IOException byHand) {
+            return read;
+        }
         JsonObject line = line(text);
         String kind = JsonFields.string(line, "kind");
         boolean words = "text".equals(kind);

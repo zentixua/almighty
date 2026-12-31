@@ -127,14 +127,13 @@ class MediaTest {
         assertFalse(w.has("player_id"));
         JsonObject read = call(GM, "read", "media/shot.png", ",\"size\":0");
         assertTrue(read.get("text").getAsString().contains("\"program\":\"cam\"") && read.get("untrusted").toString().equals("[\"picture\"]"), read::toString);
-        up("media/shot.png", Arrays.copyOf(PNG, 61), EVE, "cam");
-        up("media/shot.png", Arrays.copyOf(PNG, 62), EVE, null);
-        assertEquals(403, assertThrows(RpcException.class, () -> up("media/shot.png", PNG, BOB, "other")).status());
-        assertEquals(403, assertThrows(RpcException.class, () -> up("media/shot.png", PNG, BOB, null)).status());
+        assertEquals(403, assertThrows(RpcException.class, () -> up("media/shot.png", PNG, EVE, "cam")).status(), "not by another client with the same program");
+        up("media/shot.png", Arrays.copyOf(PNG, 61), BOB, null);
+        up("media/shot.png", Arrays.copyOf(PNG, 62), BOB, "other");
         call(GM, "undo", "media/shot.png", "");
         assertEquals(61, tree.bytes("media/shot.png", GM).length);
         // A name of its own is enough of them.
-        for (int i = 0; i < Media.MAX_NAMES; i++) up("media/n" + i + ".txt", new byte[] {'a', (byte) ('0' + i % 70)}, BOB, "many");
+        for (int i = 1; i < Media.MAX_NAMES; i++) up("media/n" + i + ".txt", new byte[] {'a', (byte) ('0' + i % 70)}, BOB, "many");
         assertTrue(assertThrows(RpcException.class, () -> up("media/more.txt", PNG, BOB, "many")).getMessage().contains("already"));
         up("media/n1.txt", new byte[] {'b'}, BOB, "many");
         up("media/eve.txt", new byte[] {'b'}, EVE, "many");
@@ -145,13 +144,30 @@ class MediaTest {
     void aClientsShareOfTheDisk() throws Exception {
         up("media/eve.bin", new byte[] {1, -1}, EVE, "cam");
         up("media/eve.bin", new byte[] {2, -1}, EVE, "cam");
+        // The journal keeps a copy of every text beside the history (DocumentChanges).
+        DocumentStore.listen((store, path, change) -> {
+            try {
+                store.keep(path, change.before(), change.beforeSha());
+                store.keep(path, change.after(), change.afterSha());
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        try {
+            share();
+        } finally {
+            DocumentStore.listen(null);
+        }
+    }
+
+    private void share() throws Exception {
         for (int i = 0; i < 12; i++) {
             byte[] big = new byte[Media.MAX_BYTES];
             big[0] = (byte) (200 + i);
             up("media/bob.bin", big, BOB, "cam");
         }
         assertEquals((byte) 211, tree.bytes("media/bob.bin", GM)[0]);
-        assertEquals(7, call(GM, "history", "media/bob.bin", "").getAsJsonArray("earlier").size(), "64 MB: eight of them, the one of now among them");
+        assertEquals(8, call(GM, "history", "media/bob.bin", "").getAsJsonArray("earlier").size(), "64 MB: the one of now, seven before it, and that there was none");
         call(GM, "undo", "media/bob.bin", "");
         assertEquals((byte) 210, tree.bytes("media/bob.bin", GM)[0]);
         call(GM, "undo", "media/eve.bin", "");
@@ -163,6 +179,8 @@ class MediaTest {
             up("media/b" + i + ".bin", big, BOB, "cam");
         }
         assertTrue(assertThrows(RpcException.class, () -> up("media/b8.bin", new byte[Media.MAX_BYTES], BOB, "cam")).getMessage().contains("64 MB"));
+        for (int i = 0; i < 20; i++) up("media/bob.bin", new byte[] {(byte) i, -1, 1}, BOB, "cam");
+        assertTrue(call(GM, "history", "media/bob.bin", "").getAsJsonArray("earlier").size() > 19, "small ones cost no large ones and none of themselves");
     }
 
     /** "The model sees it": a read gives the picture, scaled; a text as pages; nothing of either on the server's thread. */

@@ -7,6 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
@@ -45,7 +46,7 @@ final class MediaPuts {
     static final int MAX_OPEN = 8;
     /** Files one client offers that wait for their turn. */
     static final int MAX_OFFERS = 16;
-    /** Files of one client: at once, and a second. Each is a change with a history. */
+    /** Files of one client: at once, and a second. */
     static final int BURST = 20, PER_SECOND = 1;
     /** How long a client may be silent about a part, and the slowest line that a file still comes over whole (256 Kbit/s): nobody holds a place for ever. */
     static final long SILENT_MS = 15_000, SLOWEST = 32 << 10;
@@ -119,7 +120,8 @@ final class MediaPuts {
     }
 
     void left(UUID player) {
-        puts.removeIf(x -> x.player.equals(player));
+        // One that is being written still holds its place.
+        puts.removeIf(x -> x.player.equals(player) && !x.landing);
         rates.remove(player);
     }
 
@@ -160,6 +162,10 @@ final class MediaPuts {
         String name = p == null ? put.player.toString() : Mc.name(p.getGameProfile());
         byte[] bytes = put.data.toByteArray();
         put.data.reset();
+        // One change for what a program hands up within a minute, as for a rule's fires: a client cannot push others' out of the journal.
+        String of = put.player + (put.program == null ? "" : "/" + put.program);
+        Journal.Change change = gm.ruleChanges().of(put.maker, "put/" + of, "media.put");
+        change.joinsCalls = true;
         CompletableFuture.supplyAsync(() -> {
             String ticket = gm.media().arrived(new Media.Given(bytes, null, new Media.Sender(put.player, name, put.program)));
             try {
@@ -171,7 +177,7 @@ final class MediaPuts {
                 if (put.readers != null) call.add("readers", put.readers);
                 // Whatever lies elsewhere is no picture or data, and a table of the owner's has the owner's words in it.
                 if (!FileTree.clean(put.path, false).startsWith(Media.DIR)) throw RpcException.badRequest("a program puts files under " + Media.DIR + ", not " + put.path);
-                return gm.dispatch().invoke(caller(put.maker, name), "file", call).join();
+                return Journal.with(change, () -> gm.dispatch().invoke(caller(put.maker, name), "file", call)).join();
             } catch (RpcException e) {
                 throw new CompletionException(e);
             } finally {

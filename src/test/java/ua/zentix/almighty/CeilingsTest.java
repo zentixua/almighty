@@ -105,6 +105,8 @@ class CeilingsTest {
             Map.entry("documents/Media.MAX_PLAYER", "a guard: what one player's client may take of the disk the game master's files have"),
             Map.entry("documents/Media.MAX_PLAYERS", "a guard: what all players' clients may take of it"),
             Map.entry("documents/Media.MAX_NAMES", HEAP + " (files of one player's client, of those max_files counts)"),
+            Map.entry("documents/Media.MAX_KEPT", HEAP + " (contents kept of one player's client, each some small files)"),
+            Map.entry("documents/Media.MAX_KEPT_ALL", HEAP + " (the same of all players' clients)"),
             Map.entry("documents/Media.MAX_SHOWN", OUTPUT + " (the longer side of a picture a read shows)"),
             Map.entry("documents/Media.MAX_PNG", OUTPUT + " (its bytes: the models' interfaces take 5 MB as base64)"),
             Map.entry("client/program/MediaPart.MAX_WAITS", BOX + " (files it waits for)"),

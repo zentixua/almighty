@@ -855,7 +855,10 @@ public final class GmClientGameTests {
                     check(file.get("path").getAsString().equals("media/cu.bin") && file.get("bytes").getAsInt() == data.length && !file.has("as"), "what was written: " + o);
                     JsonObject read = done(tool(gm, GM, "file", "{'action':'read','path':'media/cu.bin'}"));
                     check(read.get("text").getAsString().contains("\"player\":\"cu-ann\",\"program\":\"cu\""), "from whom: " + read);
-                    done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "file") + "}"));
+                    // One change for a minute of them, as a rule's.
+                    check(refused(tool(gm, GM, "build", "{'undo_change':" + change(gm, "media.put") + "}")) == 409, "it still collects");
+                    gm.ruleChanges().close();
+                    done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "media.put") + "}"));
                     check(refused(tool(gm, GM, "file", "{'action':'read','path':'media/cu.bin'}")) == 404, "undone");
                     w.sent.get(ann.getUUID()).clear();
                     w.says(ann, "media.put", "{'id':3,'path':'media/cu-logo.txt','size':1," + whose + "}");
@@ -893,9 +896,9 @@ public final class GmClientGameTests {
                 })
                 .thenWaitUntil(() -> {
                     JsonObject want = answered(w, ann, "media.want");
-                    // The maker may write no files from now on.
+                    // The maker may write no files from now on (an owner always may).
                     try {
-                        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\ndeny = [\"files.write\"]\n"));
+                        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\ndeny = [\"files.write\"]\n"));
                     } catch (Policy.Invalid e) {
                         throw new GameTestAssertException(e.getMessage());
                     }

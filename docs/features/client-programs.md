@@ -116,7 +116,8 @@ saved and run again when you switch it back on.
   default). A client gets a file only while a program runs there, asks nobody but your server for it and writes
   nothing to disk. A file that is limited to some readers goes to nobody else.
 - What programs hand up from one player's client takes at most 64 files and 64 MB of that, from all players 256 MB; the
-  oldest earlier versions make room by themselves. Such a file never replaces one of the game master's own.
+  oldest earlier versions make room by themselves. Such a file never replaces one of the
+  game master's own or another player's.
 - All programs together get at most a fifth of each frame's time, 1 to 10 ms. One that computes for longer than 2
   seconds without a pause is ended.
 - What the game itself waits for counts apart: a program's answer to a game event may hold it for up to 2 seconds at

@@ -114,10 +114,11 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   part (`media.want`, 128 KB, one a tick) and says what it wrote (`media.done`). A part nobody asked for is dropped unread (`ui/Incoming`), so what comes
   is the server's choice: 8 files at once, one of a client, the others wait; a silent or too slow one loses its place. The whole is written by the call an agent
   makes, `Dispatch.invoke("file")` as the program's maker, with a `Caller` of its own rate: rights, pause, journal and undo are that call's. Bytes go
-  into it by a ticket (`Media.arrived`), so nobody else can say that a client sent them.
-- **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same program or the same player's client
-  (`Media.over`), so a hostile client reaches no file of the game master's. One client has 64 MB and 64 names, all of them 256 MB of the 512
-  (`Media.room`): the oldest kept versions go first. At most one a second, 20 at once.
+  into it by a ticket (`Media.arrived`), so nobody else can say that a client sent them. What one program on one client hands up within a minute is one
+  change (`RuleChanges`), so a flood does not push others' changes out of the journal.
+- **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same player's client
+  (`Media.over`), so a hostile client reaches no file of the game master's or of another player's. One client has 64 MB, 64 names and 256 contents,
+  all of them 256 MB of the 512 and 1024 contents: the oldest earlier ones go first, with their copies for the journal's undo (`Media.trim`). At most one a second, 20 at once.
 - **Shown to a model** (`Media.shown`, `documents/Shown`): `file read` of a picture gives `png_base64`, which MCP hands on as an image, its longer side 1008 pixels
   or `size`; read by ImageIO, so no WebP (`not_shown` says so). A text comes as itself, in pages, its line in `file`. On the server thread: the line alone.
 - **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it

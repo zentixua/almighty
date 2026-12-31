@@ -18,8 +18,8 @@ import java.util.concurrent.CompletableFuture;
  * offered, then the server asks for its parts one after the other and says at last what it wrote, or why not. Any thread.
  */
 public final class MediaPuts {
-    /** How long the server may be silent about one: it takes a few at a time and lets the others wait. */
-    static final long WAIT_MS = 120_000;
+    /** How long the server may be silent about one: it takes a few at a time, each for up to four and a half minutes, and lets the others wait. */
+    static final long WAIT_MS = 300_000;
 
     private static final class Put {
         final String path;

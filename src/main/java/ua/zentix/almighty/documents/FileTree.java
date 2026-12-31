@@ -358,7 +358,12 @@ public final class FileTree {
                     // On the server thread its line alone: a rule and gm.sync wait for no disk.
                     if (!bytes || !media.reads()) yield done(offset == null ? whole : part(whole, offset));
                     yield walking(() -> {
-                        JsonObject shown = media.shown(whole, size);
+                        JsonObject shown;
+                        try {
+                            shown = media.shown(whole, size);
+                        } catch (IOException e) {
+                            throw gone(path, e);
+                        }
                         return offset == null ? shown : part(shown, offset);
                     });
                 }
@@ -742,8 +747,13 @@ public final class FileTree {
         try {
             return media.part(Media.named(read(clean, who).get("text").getAsString()), 0, Media.MAX_BYTES);
         } catch (IOException e) {
-            throw new RpcException(500, "io", clean + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
+            throw gone(clean, e);
         }
+    }
+
+    /** Never the exception's own words: they name the server's folders. */
+    private static RpcException gone(String path, IOException e) {
+        return new RpcException(500, "io", path + ": its bytes are not here (" + e.getClass().getSimpleName() + "): write it again");
     }
 
     /** A file's line for a client, and whether readers limit it. */

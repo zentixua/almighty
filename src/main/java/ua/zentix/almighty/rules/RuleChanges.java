@@ -33,6 +33,11 @@ public final class RuleChanges {
      * ({@code GmJournalGameTests.undoSinceRevertsAnOpenMinuteChange}).
      */
     public Journal.Change of(Declarative.Creator c, String rule) {
+        return of(c, rule, "rule " + rule);
+    }
+
+    /** The same for any other work that comes in small steps by itself ({@code clients/MediaPuts}); {@code method}: what the journal calls it. */
+    public Journal.Change of(Declarative.Creator c, String rule, String method) {
         String key = (c.agent() == null ? "" : c.agent()) + "/" + (c.player() == null ? "" : c.player()) + "/" + rule
                 + "/" + (c.scope() == null ? "" : c.scope());
         Open now = open.get(key);
@@ -40,7 +45,7 @@ public final class RuleChanges {
         // In the rule's scope: what its fires make (jobs, bots driven, buttons) joins it, and scope undo finds its writes.
         long seq = gm.scopes().seq();
         Journal.Change change = gm.journal().begin(c.agent() == null ? Caller.INTERNAL.name() : c.agent(),
-                "rule " + rule, c.player(), c.scope());
+                method, c.player(), c.scope());
         change.scopeSeq = seq;
         change.fires = true;
         // A rule's commands meet other requests' holds (its creator owns what it writes); the owner's rules pass.

@@ -275,6 +275,8 @@ public final class Undo {
         if (meta.has("open")) {
             throw RpcException.conflict(meta.get("method").getAsString().startsWith("rule ")
                     ? "Change " + id + " still collects its rule's writes (up to a minute after it opened); retry then"
+                    : meta.get("method").getAsString().equals("media.put")
+                    ? "Change " + id + " still collects what its program hands up (up to a minute after it opened); retry then, or take one file back now with file {action: \"undo\", path}"
                     : "Change " + id + " is still running (a job of it has not finished): cancel it first");
         }
         boolean checked = given == null && caller != null && caller.agent() != null;

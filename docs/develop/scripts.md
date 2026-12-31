@@ -46,7 +46,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 | Name | What it does |
 |---|---|
 | `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
-| `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('ships')`, `gm.call('changes', [limit: 5])` |
+| `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('players')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
 | `gm.sleep(ms)` | Waits on the script's own thread; a stop ends the wait |
@@ -183,6 +183,12 @@ only `null` and is neither less nor more; `ne` a value and `exists: false` hold 
 of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`.
 Read a few events of the stream with `events` first to see their fields.
 
+A condition that can never hold is refused as the rule is made, because it needs a field that a loader event, a clock or
+`tick:<n>` does not have (the refusal lists those it has), or a file that `files` does not name. If it can hold without
+that field, as in an `any`, the rule is made and the answer carries a `note`. What a stream's events hold is not fixed:
+there a `note` says when the condition needs a field that none of the events so far has. A rule file of the owner is
+not checked this way.
+
 ```json
 {"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}
 ```
@@ -206,7 +212,7 @@ These act:
 | `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` | Changes the loader event while it happens ([Altering an event](#altering-an-event)); where and when a `cancel` may stand |
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
-| `{"say": [deliveries]}` | Deliveries as in the `say` method |
+| `{"say": [deliveries]}` | Deliveries as in the `say` method; one it would refuse is refused as the rule is made |
 | `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
 | `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual, people's grants or `media/`: a rule changes a client program's `data` through `client/<name>`) |
 
@@ -218,15 +224,18 @@ A call is decided when it runs, by the same rights, limits and deny list as any 
 belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
 the program and is an error of the rule. A rule asks nobody: a call that needs a yes is refused. No call of a rule
 writes the owner's tables or a player's consent or puts them back by an undo, changes roles or moves to another scope. A
-rule made below the owner makes no rules, and speaks only by its own `say` step. Fields fill a call's arguments only
-with plain names, ids and numbers, inside lists and objects too.
+rule made below the owner makes no rules, opens and changes no minds, and speaks only by its own `say` step. An entity
+list that left players out, because the creator may not see where they are, is an error: it does not say that nobody is
+there. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects too.
 
-What waits for nothing happens within the event. The rest goes on after it, one program at a time for each rule: while
-it does, further events run only the rule's cancels and are counted as `busy` in the list. A program stands still while
-the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart
-or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
-until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after the
-program ends; its scope's stop reaches it.
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player the
+rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody share
+one), 16 together: while it does, further events about them run only the rule's cancels and are counted as `busy` in the
+list, and so is an event about another player while 16 go on. The list's `running` is how many do. A program stands
+still while the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a
+server restart or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes
+what it began: until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes
+on after the program ends; its scope's stop reaches it.
 
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
@@ -358,8 +367,12 @@ day; it also gets one when the rule turns off. For a script the note names the e
 may quote a player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
-again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when
-the right comes back.
+again under the same name. It stays off after a restart too, until somebody adds it again or, for a script in a
+rule file of the owner, the rule in the file changes; `rule remove` of such a rule also lets it start anew at the next
+start. The owner's rule files without a script are on again after a restart.
+A person's line or a note to their companion that nobody could take, because no host is connected or the companion
+could not open, is a `rule.error`, but never one of the ten that turn a rule off. A rule whose
+creator no longer holds a right it needs is held instead, and goes on when the right comes back.
 
 Two kinds of rules stay on:
 

@@ -586,7 +586,7 @@ public final class GmRuleGameTests {
             JsonObject spec = new JsonObject();
             spec.addProperty("on", Gt.BREAK_EVENT);
             spec.addProperty("name", "script-when");
-            spec.add("when", com.google.gson.JsonParser.parseString("{\"no_such_field\": {\"exists\": true}}"));
+            spec.add("when", com.google.gson.JsonParser.parseString("{\"player.name\": \"somebody-else\"}"));
             spec.addProperty("script", String.format(Locale.ROOT,
                     "event.level.setBlock(new BlockPos(%d, %d, %d), Blocks.GOLD_BLOCK.defaultBlockState(), 3)", mark.getX(), mark.getY(), mark.getZ()));
             JsonObject added = callOwner(gm, "rule.add", spec.toString()).getAsJsonObject();

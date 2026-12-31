@@ -27,13 +27,12 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `status` | `detail?` (true, or a list of sections) | Players online, tick rate and lag, your jobs, who you are and whose rights you carry; more with `detail` | `status` | `observe.world` |
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `name` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
-| `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
+| `entities` | `center` + `radius?` \| `from` + `to` (neither: everywhere), `type?` (an id, a `#tag`, `ship`), `where?`, `fields?`, `limit?` (50) | Entities and Sable's ships chosen by any field, nearest first, with counts by type; much to read becomes a job | `entities` | `observe.world` (other players are left out without `observe.players`; `type` player, `data` and a `where` on `vehicle`, `passengers`, `owner` or `team` need it) |
 | `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states) | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `image?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `look` (side), `image?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `name` \| `uuid` \| `at` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
 | `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; `incomplete` while that mod is still writing many rows; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
-| `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting
 
@@ -80,8 +79,8 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
-| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
+| `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`; a kind that does not exist is a 400), `where?` ([conditions](scripts.md#when) on an event's fields as you may see it; `next` passes the others too, so keep a cursor for each filter, and such a read never counts as having picked a player's line up), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
+| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
 | `event.types` | `query`, `limit?` (50, up to 500) | Loader event names for `on` | `rule {action: "types"}` | `knowledge` |

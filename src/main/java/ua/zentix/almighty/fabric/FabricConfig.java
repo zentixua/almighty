@@ -33,6 +33,7 @@ final class FabricConfig {
         name = "config/" + path.getFileName();
         file = CommentedFileConfig.builder(path).sync().preserveInsertionOrder().build();
         file.load();
+        for (String unused : Setting.unused(file, settings)) LOG.warn("{}: {} is not used: this version has no such setting", name, unused);
         boolean changed = false;
         for (Setting<?> s : settings) {
             List<String> key = path(s);

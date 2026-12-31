@@ -7,6 +7,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - An undo puts back everything a server shares, not only the time and the game rules: the world's spawn, the default
@@ -34,6 +36,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
+- A rule that could never act is refused as it is made, and the reason names the wrong field: a condition that needs
+  what its event does not have, a message that would be refused each time. On a stream, whose events may hold
+  anything, the game master is told when no event so far had the field.
+- A rule the server turned off, after ten errors for example, stays off after a restart, until it is made anew or, for a
+  script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
+  that hands them on.
+- A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -47,6 +59,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
+- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
+  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
+- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
+  whatever a mod adds, not only blocks, items and creatures. So it can look such names up instead of guessing.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
@@ -59,6 +79,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line
+  out of `almighty-common.toml` and did not say which.
 - **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
@@ -70,8 +92,16 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
   some seconds, the game master is told so and why (#986).
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees
+  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
+  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
+  of its reach.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
+- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.

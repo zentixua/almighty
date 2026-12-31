@@ -38,7 +38,7 @@ public final class ResultBudget {
      * large for its use (game 29.12: 16 pages of events filled 30,000 characters and were a third of all that events cost,
      * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). */
     static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "history", 40_000, "rules", 30_000,
-            "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000);
+            "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000, "map", 40_000);
     /** What a job answered stays with it: it is read again, and the work with its effects is never run again for it. */
     private static final String JOB_WHOLE = "do not run it again; in a script gm.call('job', [id: <its id>]) reads the whole answer, to pick from or write to a file";
     /** A command may have changed something: a long answer is read where only what is needed of it comes back. */

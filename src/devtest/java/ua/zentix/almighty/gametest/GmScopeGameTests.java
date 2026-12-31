@@ -478,7 +478,43 @@ public final class GmScopeGameTests {
                     boolean apples = petya.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.APPLE));
                     end.run();
                     check(gold.equals(List.of(false, true, true)) && !apples, "his in the arena goes, the rest stays: " + gold + ", apples " + apples + ": " + r);
-                    check(said.get("count").getAsInt() == 2 && r.getAsJsonArray("reverted").size() == 2 && !said.toString().contains("spots"), "said before: " + said + ", " + r);
+                    check(said.get("count").getAsInt() == 2 && r.getAsJsonArray("reverted").size() == 2 && !said.toString().contains("acted"), "said before: " + said + ", " + r);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * "list with the same select first shows what it would take": also of a rule whose change still collects its writes, which an
+     * undo closes first. The list and the undo name the same changes.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_undo_list", timeoutTicks = 20_000)
+    public static void aListNamesWhatTheUndoTakes(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller c = new Caller(AGENTS.get("gm"), "test");
+        loadNow(h, 0, 0, 6, 6);
+        BlockPos block = h.absolutePos(new BlockPos(2, 2, 2));
+        String select = String.format(java.util.Locale.ROOT, "{\"name\":\"ul\",\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":\"rule\"}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
+        now(as(gm, c, "rule.add", "{\"on\":\"tick\",\"every\":72000,\"name\":\"ul-rule\",\"scope\":\"ul\",\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}",
+                block.getX(), block.getY(), block.getZ()));
+        AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK), "the rule placed it"))
+                .thenExecute(() -> list.set(as(gm, Caller.INTERNAL, "scopes", select.replace("\"ul\"", "\"agent:gm/ul\""))))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(list.get().isDone(), "listed"))
+                .thenExecute(() -> {
+                    check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK), "a list undoes nothing");
+                    undo.set(as(gm, Caller.INTERNAL, "scope.undo", select.replace("\"ul\"", "\"agent:gm/ul\"")));
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
+                    boolean gone = h.getLevel().getBlockState(block).isAir();
+                    h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+                    if (rule(gm, "ul-rule") != null) GmGameTests.call(h, "rule.remove", params("{\"name\":\"ul-rule\"}"));
+                    List<Long> told = new java.util.ArrayList<>(), taken = new java.util.ArrayList<>();
+                    for (JsonElement e : said.getAsJsonArray("changes")) told.add(e.getAsJsonObject().get("id").getAsLong());
+                    for (JsonElement e : r.getAsJsonArray("reverted")) taken.add(e.getAsLong());
+                    check(gone && told.size() == 1 && told.equals(taken) && !said.toString().contains("\"open\""), "said before: " + said + ", taken: " + r);
                 })
                 .thenSucceed();
     }

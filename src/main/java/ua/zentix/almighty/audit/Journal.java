@@ -700,7 +700,7 @@ public final class Journal {
             return chunks != null ? chunks.length : ((long) box[2] - box[0] + 1) * ((long) box[3] - box[1] + 1);
         }
 
-            /** The areas an index entry lists. */
+        /** The areas an index entry lists. */
         public static List<Area> of(JsonObject meta) {
             return of(meta, "area");
         }
@@ -1040,22 +1040,13 @@ public final class Journal {
         JsonArray area = new JsonArray();
         for (Place p : c.places.values()) {
             if (p.written.isEmpty()) continue;
-            JsonObject a = new JsonObject();
-            a.addProperty("dim", p.dim);
             var set = p.chunks();
-            if (set.size() <= AREA_CHUNKS) {
-                JsonArray cs = new JsonArray(), claimed = new JsonArray();
-                for (long k : set) {
-                    cs.add(k);
-                    if (claimedNow != null && claimedNow.test(p.dim, k)) claimed.add(k);
-                }
-                a.add("chunks", cs);
+            JsonObject a = chunks(p.dim, set);
+            if (a.has("chunks") && claimedNow != null) {
+                JsonArray claimed = new JsonArray();
+                for (long k : set) if (claimedNow.test(p.dim, k)) claimed.add(k);
                 // Chunks some claim kept strangers out of when the change ended: only those can be a victim's claim.
                 if (!claimed.isEmpty()) a.add("claimed", claimed);
-            } else {
-                JsonArray box = new JsonArray();
-                for (int v : new int[] {p.lo[0], p.lo[2], p.hi[0], p.hi[2]}) box.add(v >> 4);
-                a.add("box", box);
             }
             area.add(a);
         }
@@ -1065,29 +1056,31 @@ public final class Journal {
     /** As {@link #area}, the chunks of what is no block write: summons, players changed, block entities edited. */
     private static JsonArray acted(Change c) {
         JsonArray out = new JsonArray();
-        for (Place p : c.places.values()) {
-            if (p.edits.isEmpty()) continue;
-            JsonObject a = new JsonObject();
-            a.addProperty("dim", p.dim);
-            JsonArray list = new JsonArray();
-            if (p.edits.size() <= AREA_CHUNKS) {
-                for (long k : p.edits) list.add(k);
-                a.add("chunks", list);
-            } else {
-                int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
-                for (long k : p.edits) {
-                    var at = Mc.chunkPos(k);
-                    box[0] = Math.min(box[0], Mc.chunkX(at));
-                    box[1] = Math.min(box[1], Mc.chunkZ(at));
-                    box[2] = Math.max(box[2], Mc.chunkX(at));
-                    box[3] = Math.max(box[3], Mc.chunkZ(at));
-                }
-                for (int v : box) list.add(v);
-                a.add("box", list);
-            }
-            out.add(a);
-        }
+        for (Place p : c.places.values()) if (!p.edits.isEmpty()) out.add(chunks(p.dim, p.edits));
         return out.isEmpty() ? null : out;
+    }
+
+    /** Chunks of one dimension as an index entry lists them ({@link Area}). */
+    private static JsonObject chunks(String dim, java.util.SortedSet<Long> set) {
+        JsonObject a = new JsonObject();
+        a.addProperty("dim", dim);
+        JsonArray list = new JsonArray();
+        if (set.size() <= AREA_CHUNKS) {
+            for (long k : set) list.add(k);
+            a.add("chunks", list);
+            return a;
+        }
+        int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (long k : set) {
+            var at = Mc.chunkPos(k);
+            box[0] = Math.min(box[0], Mc.chunkX(at));
+            box[1] = Math.min(box[1], Mc.chunkZ(at));
+            box[2] = Math.max(box[2], Mc.chunkX(at));
+            box[3] = Math.max(box[3], Mc.chunkZ(at));
+        }
+        for (int v : box) list.add(v);
+        a.add("box", list);
+        return a;
     }
 
     /**

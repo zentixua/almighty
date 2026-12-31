@@ -177,7 +177,7 @@ public final class Condition {
             else if (field.test(e.getKey())) {
                 if (v instanceof JsonObject told) {
                     JsonObject of = new JsonObject();
-                    for (var op : told.entrySet()) of.add(op.getKey(), ops.contains(op.getKey()) ? each(op.getValue(), here, swap) : op.getValue());
+                    for (var op : told.entrySet()) of.add(op.getKey(), ops.contains(op.getKey()) ? each(op.getValue(), here + "." + op.getKey(), swap) : op.getValue());
                     v = of;
                 } else v = each(v, here, swap);
             }

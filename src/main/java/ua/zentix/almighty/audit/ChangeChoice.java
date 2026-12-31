@@ -94,8 +94,11 @@ public final class ChangeChoice {
         long since = s.has("since") ? now - 1000 * s.longValue("since", 0, 1, TEN_YEARS) : Long.MIN_VALUE;
         long until = s.has("until") ? now - 1000 * s.longValue("until", 0, 0, TEN_YEARS) : Long.MAX_VALUE;
         if (since >= until) throw RpcException.badRequest("select.until: fewer seconds back than since");
-        JsonElement people = Condition.swapped(s.raw().get("where"), "select.where", Set.of("for", "players")::contains, Set.of("ne", "in", "contains"),
-                (who, at) -> who instanceof JsonPrimitive p && p.isString() ? new JsonPrimitive(whom.of(p.getAsString()).toString()) : who);
+        JsonElement people = Condition.swapped(s.raw().get("where"), "select.where", f -> f.equals("for") || f.equals("players") || f.startsWith("players."), Set.of("ne", "in", "contains"), (who, at) -> {
+            // A list equals no name: "not Petya" said of it would mean every change, those on Petya too.
+            if (at.contains(".players") && !at.endsWith(".contains")) throw RpcException.badRequest(at + ": those a change did something to are a list: say {\"players\": {\"contains\": \"<name>\"}}, within a not for the others");
+            return who instanceof JsonPrimitive p && p.isString() ? new JsonPrimitive(whom.of(p.getAsString()).toString()) : who;
+        });
         Condition where = Condition.parse(people, "select.where");
         EntityFields.check(where.paths(), "select.where", FIELDS);
         return new ChangeChoice(dim, lo, hi, since, until, where);
@@ -127,9 +130,18 @@ public final class ChangeChoice {
     boolean may(JsonObject e) {
         long time = e.get("time").getAsLong();
         if (time < since || time >= until) return false;
-        // One still open, and one a crash cut, has not said what it did.
-        if (e.has("open") || e.has("interrupted")) return true;
-        return holds(e) && (dim == null || near(e, "area") || near(e, "acted") || unplaced(e) || e.has("truncated"));
+        boolean untold = e.has("open") || e.has("interrupted");
+        return (untold && asksPlayers() || holds(e)) && (untold || dim == null || near(e, "area") || near(e, "acted") || unplaced(e) || cutShort(e));
+    }
+
+    /** One still open, and one a crash cut, names nobody it did something to: only its records do. */
+    private boolean asksPlayers() {
+        return where.paths().stream().anyMatch(p -> p.startsWith("players"));
+    }
+
+    /** Some of its records are missing. */
+    private static boolean cutShort(JsonObject e) {
+        return e.has("truncated") || e.has("failed");
     }
 
     /** A change's records. */
@@ -139,7 +151,7 @@ public final class ChangeChoice {
 
     /** Whether one that {@link #may} be is; null: nobody can tell. */
     Boolean is(JsonObject e, Reading reading) {
-        boolean cut = e.has("interrupted");
+        boolean cut = e.has("interrupted") && asksPlayers();
         if (!cut && (dim == null || lo == null && (near(e, "area") || near(e, "acted")))) return true;
         JournalFiles.Records rec;
         try {
@@ -147,21 +159,21 @@ public final class ChangeChoice {
         } catch (IOException x) {
             return null;
         }
-        if (cut) {
+        if (cut && !rec.players().isEmpty()) {
             JsonArray players = new JsonArray();
             for (CompoundTag p : rec.players()) players.add(Mc.text(p.get("player")));
             e.add("players", players);
-            if (!holds(e)) return false;
         }
+        if (cut && !holds(e)) return false;
         if (dim == null) return true;
         for (int i = 0; i < rec.size(); i++) if (in(rec.dims().get(rec.dim()[i]), rec.pos()[i])) return true;
         if (rec.blockEntities().stream().anyMatch(b -> in(b.dim(), b.pos())) || rec.acted().stream().anyMatch(a -> in(a.dim(), a.pos()))) return true;
-        return unplaced(e) || e.has("truncated") || rec.acted().isEmpty() && !(rec.players().isEmpty() && rec.entities().isEmpty()) ? null : false;
+        return unplaced(e) || cutShort(e) || rec.acted().isEmpty() && !(rec.players().isEmpty() && rec.entities().isEmpty()) ? null : false;
     }
 
     /** One that summoned or changed players before the journal kept where. */
     private static boolean unplaced(JsonObject e) {
-        return !e.has("acted") && (e.has("entities") || e.has("players"));
+        return !e.has("interrupted") && !e.has("acted") && (e.has("entities") || e.has("players"));
     }
 
     private boolean holds(JsonObject e) {

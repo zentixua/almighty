@@ -80,10 +80,10 @@ Details: [How permissions work](../admin/permissions.md).
 ## Changes, undo and scopes
 
 - **Every call with an effect opens a change** in the journal, kept on disk. Undo reverts exactly what the game
-  master's own operations recorded: blocks its builds and block commands wrote, what it did to players (items, place,
-  mode, effects, experience), creatures it summoned, settings and files it wrote, rules it made. What players changed
-  since stays. What the journal does not record (an explosion's spread, a killed mob) is marked as not undoable, and
-  below the owner the riskiest of these need the owner's yes.
+  master's own operations recorded: blocks its builds and block commands wrote, items it gave or took, creatures it
+  summoned, settings and files it wrote, rules it made. What players changed since stays. What the journal does not
+  record (an explosion's spread, a teleport) is marked as not undoable, and below the owner the riskiest of these
+  need the owner's yes.
 - **Scopes** keep what belongs together: every rule, job, bot, area, forced chunk, button and mind a call makes joins
   the caller's scope, so a whole game is listed, paused, stopped or undone at once. Work done for a player sits in a
   scope that serves them, so their `/gm stop` stops exactly it.

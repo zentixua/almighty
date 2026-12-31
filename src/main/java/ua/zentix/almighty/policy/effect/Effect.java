@@ -170,8 +170,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
     public static final String UNRESTORABLE = "undoable.none";
 
     /**
-     * Principle 5: what an undo of its change cannot bring back ({@code undoable = none}; for another player also what
-     * comes back only in part, {@code partial}: a move, a game mode) and lands on
+     * Principle 5: what an undo of its change cannot bring back ({@code undoable = none}) and lands on
      * another player or the world itself: targets another player (or what they own; not a {@link #visit}, which
      * changes nothing of theirs), or a world kind (blocks, {@code world.*}, server administration, code) with no entity
      * target, or what spreads on its own ({@link #spreads}: a blast, fire, a fluid, a falling block reach past the
@@ -179,10 +178,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      * play with the world's mobs), not chat.
      */
     public boolean unrestorable() {
-        if (!parsed || kind == null) return false;
-        // What is given or taken goes back slot by slot; a move, a mode or a hurt only while they are still there.
-        boolean theirs = target == EffectTable.Target.OTHERS && !visit && (kind.equals("others.move") || kind.equals("others.harm") || kind.equals("others.prank"));
-        if (!"none".equals(undoable) && !(theirs && "partial".equals(undoable))) return false;
+        if (!parsed || !"none".equals(undoable) || kind == null) return false;
         // Words said to a player are no harm undo must repair: a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.
         if (kind.startsWith("chat.")) return false;

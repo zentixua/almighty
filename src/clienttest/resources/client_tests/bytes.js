@@ -38,24 +38,28 @@ if (NEO21) refused('the window written', () => { mc.getWindow().width = 5; }, no
 const list = game('it.unimi.dsi.fastutil.ints.IntArrayList').wrap(new Int32Array([1, -2, 70000]));
 same('an int[] of the program\'s', list.getInt(2), 70000);
 same('and back', [...new Int32Array(game.bytes(list.toIntArray()).buffer)], [1, -2, 70000]);
-// A full HD frame crosses whole, both ways, beside a copy of it.
-const D = game('net.minecraft.client.renderer.texture.DynamicTexture'), hd = attempt(() => new D(1920, 1080, true)) ?? new D(() => 'hd', 1920, 1080, true);
-works('a full HD image', () => {
-  const pixels = game.bytes(hd.getPixels());
-  check('all of it', pixels.length === 1920 * 1080 * 4);
-  for (let i = 0; i < pixels.length; i += 4099) pixels[i] = i;
-  game.paint(hd.getPixels(), pixels);
-  const back = game.bytes(hd.getPixels());
-  let wrong = 0;
-  for (let i = 0; i < pixels.length; i += 4099) if (back[i] !== pixels[i]) wrong++;
-  same('painted whole and read back', wrong, 0);
-});
-refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
-hd.close();
-const wide = attempt(() => new D(2560, 1440, true)) ?? new D(() => 'wide', 2560, 1440, true);
-works('a PNG of a frame larger than its bytes may be', () => check('is small', game.png(wide.getPixels()).length < 1e6));
-refused('its bytes at once', () => game.bytes(wide.getPixels()), /take a part/);
-wide.close();
+// As much as a full HD frame crosses whole, and into an image and back beside a copy of it.
+const many = game.bytes(game('it.unimi.dsi.fastutil.ints.IntArrays').forceCapacity(list.toIntArray(), 1920 * 1080, 3));
+same('8 MB of numbers', [many.length, ...new Int32Array(many.buffer, 0, 4)], [1920 * 1080 * 4, 1, -2, 70000, 0]);
+const D = attempt(() => game('net.minecraft.client.renderer.texture.DynamicTexture')); // 26.4 has none
+const image = (w, h) => attempt(() => new D(w, h, true)) ?? new D(() => 'test', w, h, true);
+if (!D) skipped.push('large images of one\'s own');
+else {
+  const hd = image(1920, 1080), wide = image(2560, 1440);
+  works('a full HD image', () => {
+    const pixels = game.bytes(hd.getPixels());
+    for (let i = 0; i < pixels.length; i += 4099) pixels[i] = i;
+    game.paint(hd.getPixels(), pixels);
+    const back = game.bytes(hd.getPixels());
+    let wrong = 0;
+    for (let i = 0; i < pixels.length; i += 4099) if (back[i] !== pixels[i]) wrong++;
+    same('painted whole and read back', wrong, 0);
+  });
+  refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
+  works('a PNG of a frame larger than its bytes may be', () => check('is small', game.png(wide.getPixels()).length < 1e6));
+  refused('its bytes at once', () => game.bytes(wide.getPixels()), /take a part/);
+  hd.close(); wide.close();
+}
 const icon = mc.getResourceManager().getResource(id('minecraft:textures/item/apple.png')).get().open();
 same('a pack\'s file', [...game.bytes(icon).slice(1, 4)], [80, 78, 71]);
 refused('an object without bytes', () => game.bytes(mc), no);
@@ -76,7 +80,7 @@ if (NEO21) {
 }
 if (!NEO21) {
   const E = attempt(() => game(B + 'systems.RenderSystem').getDevice().createCommandEncoder());
-  const image = sheet.getSprite(id('minecraft:block/stone')).contents().originalImage;
+  const stone = sheet.getSprite(id('minecraft:block/stone')).contents().originalImage;
   for (const at of [[2 ** 31 - 1, 0, 1, 1], [0, 2 ** 31 - 1, 1, 1], [-1, 0, 1, 1]]) if (attempt(() => E.backend) && attempt(() => sheet.getTexture()))
-    refused('a part of an image outside it on its way to the card: ' + at, () => E.writeToTexture(sheet.getTexture(), image, 0, 0, 0, 0, at[2], at[3], at[0], at[1]), /outside|closed|not large enough|other values|USAGE/);
+    refused('a part of an image outside it on its way to the card: ' + at, () => E.writeToTexture(sheet.getTexture(), stone, 0, 0, 0, 0, at[2], at[3], at[0], at[1]), /outside|closed|not large enough|other values|USAGE/);
 }

@@ -334,15 +334,25 @@ final class Revert {
      * Fingerprints#changed}).
      */
     private Summons takeSummoned(UUID player) {
-        Summons out = new Summons();
+        List<JournalFiles.Summoned> which = new ArrayList<>(rec.entities().reversed());
+        if (player != null) which.removeIf(s -> !player.equals(s.at()));
+        return take(which, new Summons());
+    }
+
+    /** Takes those of {@code which} that are there; the rest stays in it. */
+    private Summons take(List<JournalFiles.Summoned> which, Summons out) {
         String tag = Journal.summonTag(id);
-        for (JournalFiles.Summoned s : rec.entities().reversed()) {
-            if (player != null && !player.equals(s.at())) continue;
+        out.missing = 0;
+        for (var it = which.iterator(); it.hasNext(); ) {
+            JournalFiles.Summoned s = it.next();
             ServerLevel level = PlayerSnapshot.level(server, s.dim());
             Entity e = level == null ? null : level.getEntity(s.id());
             if (e == null || e.isRemoved() || !Mc.tags(e).contains(tag)) {
                 out.missing++;
-            } else if (Fingerprints.changed(e, s.held())) {
+                continue;
+            }
+            it.remove();
+            if (Fingerprints.changed(e, s.held())) {
                 out.kept++;
             } else {
                 // What it was summoned with goes with it: vanilla lets a chest minecart or boat spill it however it is removed.
@@ -352,6 +362,18 @@ final class Revert {
             }
         }
         return out;
+    }
+
+    private JsonObject said(Summons s, JsonObject en) {
+        en.addProperty("removed", s.removed);
+        for (var e : Map.of("missing", s.missing, "kept", s.kept).entrySet()) {
+            if (e.getValue() > 0) en.addProperty(e.getKey(), e.getValue());
+            else en.remove(e.getKey());
+        }
+        // Each that stays keeps its tag.
+        if (s.missing + s.kept > 0) en.addProperty("tag", Journal.summonTag(id));
+        else en.remove("tag");
+        return en;
     }
 
     /** The change's player deltas that {@code which} players' parts are still to put back. */
@@ -376,15 +398,20 @@ final class Revert {
     private JsonObject others() {
         JsonObject out = new JsonObject();
         if (!rec.entities().isEmpty() && !journal.restored(id, null)) {
-            Summons s = takeSummoned(null);
-            JsonObject en = new JsonObject();
-            en.addProperty("removed", s.removed);
-            if (s.missing > 0) en.addProperty("missing", s.missing);
-            if (s.kept > 0) en.addProperty("kept", s.kept);
-            // Each that stays keeps its tag.
-            if (s.missing + s.kept > 0) en.addProperty("tag", Journal.summonTag(id));
+            List<JournalFiles.Summoned> left = new ArrayList<>(rec.entities().reversed());
+            Summons s = take(left, new Summons());
+            JsonObject en = said(s, new JsonObject());
             out.add("entities", en);
-            journal.markRestored(id, null);
+            // A build lays far from anyone: the pieces load its chunks, and take what is there before they write. Until each of
+            // them has, an undo run again (one was cancelled) looks for the rest once more.
+            List<BuildJob> pending = new ArrayList<>();
+            if (!left.isEmpty()) for (Job j : jobs) if (j instanceof BuildJob piece) pending.add(piece);
+            if (pending.isEmpty()) journal.markRestored(id, null);
+            for (BuildJob piece : List.copyOf(pending)) piece.takesFirst(() -> {
+                said(take(left, s), en);
+                pending.remove(piece);
+                if (left.isEmpty() || pending.isEmpty()) journal.markRestored(id, null);
+            });
         }
         List<PlayerSnapshot.Delta> deltas = deltas(p -> !journal.restored(id, p));
         if (deltas.isEmpty()) return out;

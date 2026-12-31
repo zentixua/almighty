@@ -74,10 +74,17 @@ final class ApiBuild {
         if (cleared > 0) args.put("clears", Effect.Arg.text(String.valueOf(cleared)));
         if (saves > 0) args.put("saves", Effect.Arg.text(String.valueOf(saves)));
         Effect e = read.effect();
-        boolean stays = saves > 0 || read.cells().any(c -> c.spreads() || c.explosive());
+        boolean stays = saves > 0 || read.cells().entities().stream().anyMatch(ApiBuild::explodes) || read.cells().any(c -> c.spreads() || c.explosive());
         return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(), e.places(),
-                new ContentLimits.Amounts(0, written, 0), 0, 1, null, 0, 0, stays ? "none" : "journal", List.of(), true, false, Map.of(), false,
+                new ContentLimits.Amounts(0, written, read.cells().entities().size()), 0, 1, null, 0, 0, stays ? "none" : "journal", List.of(), true, false, Map.of(), false,
                 args, e.unusual());
+    }
+
+    /** Whether an entity of a template blows up by itself: what it blows up is not undone. */
+    private static boolean explodes(ua.zentix.almighty.building.TemplateEntity e) {
+        var id = net.minecraft.resources.ResourceLocation.tryParse(Mc.text(e.data().get("id")));
+        return id != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(id)
+                .filter(t -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(t).is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE)).isPresent();
     }
 
     /**
@@ -142,8 +149,22 @@ final class ApiBuild {
                     if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
                 }
             }
+            // Laying an entity down is summoning it: decided, limited and counted as that command, before anything is written.
+            ua.zentix.almighty.policy.Taken all = takes;
+            ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect decided = null;
+            boolean lasting = cells.entities().stream().anyMatch(ApiBuild::explodes);
+            if (limited && !cells.entities().isEmpty()) {
+                // Read only where the quota has room for them: each is a command to parse.
+                gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
+                var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
+                        cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
+                gm.effectDecisions().places().call(a, summons);
+                decided = summons;
+                all = all.plus(summons.takes());
+                lasting |= summons.effects().stream().anyMatch(e -> !"journal".equals(e.undoable()));
+            }
             // Its own blocks come back on undo; what they burn, flood or blow up does not: the receipt says so.
-            if (cells.any(c -> c.spreads() || c.explosive())) {
+            if (lasting || cells.any(c -> c.spreads() || c.explosive())) {
                 ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
                 if (c != null) c.unrestorable();
             }
@@ -151,8 +172,9 @@ final class ApiBuild {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.charges().charge(a.caller().name(), requester, takes);
-            return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities());
+            if (decided != null) gm.effectDecisions().record(decided);
+            if (limited) gm.charges().charge(a.caller().name(), requester, all);
+            return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities(), cells.entitiesLeft());
         }, Api.waitSeconds(a));
     }
 }

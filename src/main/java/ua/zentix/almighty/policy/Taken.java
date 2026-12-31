@@ -47,6 +47,13 @@ public record Taken(ContentLimits.Amounts amounts, long explosions, double size,
         return new Taken(amounts, explosions, 0, kind != null && COUNTED.contains(kind) ? Map.of(kind, 1L) : Map.of());
     }
 
+    /** Both together. */
+    public Taken plus(Taken more) {
+        Map<String, Long> all = new HashMap<>(times);
+        more.times.forEach((k, n) -> all.merge(k, n, Long::sum));
+        return new Taken(amounts.plus(more.amounts), explosions + more.explosions, size + more.size, all);
+    }
+
     public Taken with(ContentLimits.Amounts a) {
         return new Taken(a, explosions, size, times);
     }

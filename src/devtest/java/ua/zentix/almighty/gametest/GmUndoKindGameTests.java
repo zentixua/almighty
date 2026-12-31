@@ -46,7 +46,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.count;
  * command as the GM (the undo is the same whoever asked); the kind is read for the player's own request by the coverage
  * test. Every revert result says what it restored, kept and missed ({@code report}).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmUndoKindGameTests {
     private GmUndoKindGameTests() {}

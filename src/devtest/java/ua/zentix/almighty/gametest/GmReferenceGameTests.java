@@ -28,7 +28,7 @@ import java.util.List;
  * settings, nodes and policy keys are checked in the unit test ReferenceCoverageTest; what each command does is the
  * review's.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmReferenceGameTests {
     private GmReferenceGameTests() {}

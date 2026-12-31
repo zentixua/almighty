@@ -39,7 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.at;
  * any notice, a progress bar only for the requester while their build runs, one receipt per request only once its
  * jobs are done, and {@code /gm stop} stopping only that player's work (the scope serving them).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmStatusGameTests {
     private GmStatusGameTests() {}

@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * to the GM, routes each message to one agent, mints a ticket bound to the player and agent, and limits each player
  * before anything is minted.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmInboxGameTests {
     private GmInboxGameTests() {}

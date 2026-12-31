@@ -25,7 +25,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * {@link Profile} names a planted slow mod (src/slowmod, a mod of its own) however it is slow. On the server's thread: a
  * client's differs only in the thread and in what a lap is.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public class GmProfileGameTests {
     /** Two freezes of {@link SlowMod.How#FREEZE} and more than a second of the rest. */

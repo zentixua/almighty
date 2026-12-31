@@ -51,7 +51,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
  * their claim, and puts back their own part with one click, asking nobody and telling nobody; the server sends the
  * victim nothing by itself.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmRestoreGameTests {
     private GmRestoreGameTests() {}

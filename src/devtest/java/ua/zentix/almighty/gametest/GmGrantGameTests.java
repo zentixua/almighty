@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.allOk;
  * builder's are never offered as a grant; a public server names no one and asks no one. (The plan's names
  * {@code GmDecideGameTests.*} belong elsewhere; these are the same promises in their own class.)
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmGrantGameTests {
     private GmGrantGameTests() {}

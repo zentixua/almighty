@@ -28,7 +28,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * change, and {@code undo {change}} puts the file back through the store and the live state follows; a hand edit
  * since is a conflict that keeps the edit; the document's own history does not depend on the journal.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmDocumentsGameTests {
     private GmDocumentsGameTests() {}

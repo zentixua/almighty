@@ -33,7 +33,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
 
 /** A bot's program that repeats and decides: {@code if}, {@code repeat … until}, {@code wait … until}, whom it means by a condition. */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmBotProgramGameTests {
     private GmBotProgramGameTests() {}

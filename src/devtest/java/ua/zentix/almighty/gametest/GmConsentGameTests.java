@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
  * judge runs at the host agent's member floor, where another player's game mode ({@code others.harm}) is the admin's,
  * so only consent lets it set theirs; an owner's deny of that kind to the agent stands above the consent.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmConsentGameTests {
     private GmConsentGameTests() {}

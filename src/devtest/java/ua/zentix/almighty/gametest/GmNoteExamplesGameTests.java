@@ -52,7 +52,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * The manual's examples of what needs no script, run as the notes print them, through the tools' own routing: a model copies
  * them. Only places are moved to the test's own, and a rule's half minute is not waited for.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmNoteExamplesGameTests {
     private GmNoteExamplesGameTests() {}

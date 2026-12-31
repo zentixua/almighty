@@ -42,7 +42,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * #575: an undo keeps a summoned entity people changed since, whatever they did to it, and still removes one that only
  * lived. Both sides go through vanilla's own click ({@code Player.interactOn}), never a list of mob types.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmSummonGameTests {
     private GmSummonGameTests() {}

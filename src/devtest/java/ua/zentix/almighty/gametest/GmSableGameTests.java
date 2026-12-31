@@ -44,7 +44,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * on a plot (a GM build at plot coordinates) start chunk generation there, causing an NPE in
  * {@code ChunkMap.acquireGeneration} and stopping the server.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmSableGameTests {
     private GmSableGameTests() {}

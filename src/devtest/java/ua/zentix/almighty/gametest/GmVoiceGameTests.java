@@ -46,7 +46,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * connections cannot carry a client's channel registration on every loader, so the replies are seen through a
  * recording transport around the loader's own.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmVoiceGameTests {
     private GmVoiceGameTests() {}

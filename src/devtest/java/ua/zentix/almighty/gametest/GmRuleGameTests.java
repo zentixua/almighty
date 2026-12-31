@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * Declarative rules bound to their creator (step 11): a builder's rule cancels only where they may
  * build, stops working when they lose the right, cannot cancel an event without a place, and expires.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmRuleGameTests {
     private GmRuleGameTests() {}

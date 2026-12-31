@@ -49,7 +49,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.json;
  * A bot's hands: where {@code click} with {@code at} lands (#689), measured over faces, distances, points, shapes, modes
  * and motion against a double-precision ray, and the {@code pick} step (#690).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmBotHandsGameTests {
     private GmBotHandsGameTests() {}

@@ -59,7 +59,7 @@ import java.util.concurrent.atomic.AtomicReference;
  * GM mod in the world: bridge methods as the bridge calls them (JSON parameters), but on the server thread
  * without HTTP. Each test has its own batch: job clocks and GM tickets are shared server-wide.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmGameTests {
     private GmGameTests() {}

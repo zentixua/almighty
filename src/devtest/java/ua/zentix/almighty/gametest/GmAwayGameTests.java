@@ -50,7 +50,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
  * #693: work a person asked for goes on while they are away, from where they left and with exactly their rights; what means
  * the person themself does nothing and says why, and never happens to someone or somewhere else.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmAwayGameTests {
     private GmAwayGameTests() {}

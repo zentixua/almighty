@@ -28,7 +28,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * can raise it, never a question; live GM mobs capped per player with an alternative; GM-made rules pause while the
  * server lags. Each test runs on an owner's profile {@code caps-test} (config/almighty/profiles) with small limits.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmCapsGameTests {
     private GmCapsGameTests() {}

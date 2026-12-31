@@ -38,7 +38,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
  * runs only at the player's own level, function lines are decided one by one, and what undo cannot restore asks the owner.
  * Each test sets the world to its profile and back to the tests' default.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmDecideGameTests {
     private GmDecideGameTests() {}

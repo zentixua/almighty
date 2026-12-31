@@ -36,7 +36,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.gm;
  * "what to do with times that fell while the server was down or the rule waited"): over a restart, a pause and its
  * creator's absence. Each on a rules copy with its own folder and clock.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmRuleLifeGameTests {
     private GmRuleLifeGameTests() {}

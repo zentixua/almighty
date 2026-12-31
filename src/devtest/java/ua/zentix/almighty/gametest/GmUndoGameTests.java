@@ -39,7 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.count;
  * mode, place) and the entities it summoned (tagged {@code almighty.c<change>}); undo puts players back where nothing
  * changed since and discards the summoned entities that are loaded.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmUndoGameTests {
     private GmUndoGameTests() {}

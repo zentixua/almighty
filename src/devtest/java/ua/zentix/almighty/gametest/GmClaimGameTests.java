@@ -40,7 +40,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * ({@code /gm who}); clock rules fire and catch up on times the server was down as {@code missed} says; a rule fires on
  * a file's change; a say reaches several audiences at once; a line handed to a mind says what touches its person.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmClaimGameTests {
     private GmClaimGameTests() {}

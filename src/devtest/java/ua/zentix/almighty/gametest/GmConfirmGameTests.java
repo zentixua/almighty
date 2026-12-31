@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * irreversible request waits until that player confirms the exact call; a request above the player's rights reaches
  * an admin only if its kind is in ask_admin, and then runs with the deciding admin's rights.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmConfirmGameTests {
     private GmConfirmGameTests() {}

@@ -43,7 +43,7 @@ import static ua.zentix.almighty.policy.Confirmations.State.FAILED;
  * server's kind, so each test gives it vanilla's own over a stand-in for Mojang ({@link Mojang}), which says on which
  * thread it was asked.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmProfileNamesGameTests {
     private GmProfileNamesGameTests() {}

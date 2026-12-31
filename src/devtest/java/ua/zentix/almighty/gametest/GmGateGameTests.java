@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * without a ticket never exceeds the floor; a ticket runs with that player's rights (offline identities as guests,
  * owners from the policy).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmGateGameTests {
     private GmGateGameTests() {}

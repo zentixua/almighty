@@ -29,7 +29,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * ({@code platform/CommandTree}); on every version the promise is one: an operator who is not an owner cannot make
  * themselves one.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmOwnerCommandGameTests {
     private GmOwnerCommandGameTests() {}

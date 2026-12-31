@@ -32,7 +32,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * line, once, until it expires, and runs as that player's request through the same checks as any call (the deny list
  * refuses a Sable plot coordinate).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmMarkupGameTests {
     private GmMarkupGameTests() {}

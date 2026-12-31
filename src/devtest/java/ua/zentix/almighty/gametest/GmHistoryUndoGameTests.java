@@ -50,7 +50,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * can come late, fail or be counted; {@code GmLedgerGameTests} does it with the real mod. Each test's rows lie in its own
  * box, and one stand-in for all of them passes every other question on to the server's real logger: tests run side by side.
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmHistoryUndoGameTests {
     private GmHistoryUndoGameTests() {}

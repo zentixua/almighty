@@ -373,7 +373,20 @@ public final class Room {
             best = new Vec3(px, top, pz);
             nearest = off;
         }
-        return best;
+        return best == NO_AIR ? best : off(best, cx, cz);
+    }
+
+    /** As {@link #away}, in the air: pressed flush along a wall, a hair too near it would hang on its edge. */
+    private Vec3 off(Vec3 flush, double x, double z) {
+        for (double off : new double[] {BERTH, BERTH / 2, BERTH / 12}) {
+            double dx = Math.signum(flush.x - x) * off, dz = Math.signum(flush.z - z) * off;
+            for (double[] by : new double[][] {{dx, dz}, {dx, 0}, {0, dz}}) {
+                double px = flush.x + by[0], pz = flush.z + by[1];
+                if (by[0] == 0 && by[1] == 0 || Math.floor(px) != Math.floor(x) || Math.floor(pz) != Math.floor(z)) continue;
+                if (free(px, flush.y, pz)) return new Vec3(px, flush.y, pz);
+            }
+        }
+        return flush;
     }
 
     /** The middle of a cell, or a little beside it where something thin is close by (an open door), so that nobody has to fly by to the hair. */

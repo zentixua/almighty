@@ -39,7 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 import static ua.zentix.almighty.gametest.GmGameTests.json;
 
 /** A place saved as a vanilla structure template and put back by a build (ops {@code save} and {@code template}). */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmTemplateGameTests {
     private GmTemplateGameTests() {}

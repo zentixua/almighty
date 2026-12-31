@@ -43,7 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * speed, as they are at that moment, and where there is none the answer names the body. Every walk also checks that
  * nothing hurt the bot and that no chunk was loaded ({@link GmBotWalkGameTests#walked}).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmBotBodyGameTests {
     private static final org.slf4j.Logger LOG = LogUtils.getLogger();

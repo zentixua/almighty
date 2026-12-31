@@ -178,7 +178,7 @@ public final class GmBotFlightWayGameTests {
     public static void aBigBodyByANarrowGate(GameTestHelper h) {
         for (int x = 1; x < 63; x++) for (int y = 2; y <= 24; y++) if (!((x == 30 || x == 31) && y <= 8)) h.setBlock(new BlockPos(x, y, 30), Blocks.STONE);
         List<Trip> trips = new ArrayList<>();
-        for (double size : new double[] {1.6, 2, 3, 3.3}) for (double x : new double[] {31, 26.5, 38}) {
+        for (double size : new double[] {1.6, 2, 3, 3.3}) for (double x : new double[] {31, 24.1, 26.5, 36.7, 38}) {
             trips.add(new Trip("size " + size + " by a gate 2 wide", new Vec3(x, 3, 22.5), new Vec3(34.5, 3, 40.5), size, 0.05F, false, null));
         }
         // The same gate the only way out of a room: a way that is missed would be "proven" to be none.

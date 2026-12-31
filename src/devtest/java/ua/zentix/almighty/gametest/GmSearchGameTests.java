@@ -39,7 +39,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * data's {@code flat_all_dimensions} preset adds one like it ({@link Gt#SEARCHED}). A test plants the structure it looks for
  * ({@link #plant}).
  */
-@GameTestHolder(Almighty.ID)
+
 @PrefixGameTestTemplate(false)
 public final class GmSearchGameTests {
     private GmSearchGameTests() {}

@@ -31,6 +31,7 @@ final class FabricConfig {
     @SuppressWarnings({"unchecked", "rawtypes"})
     FabricConfig(Path path, List<Setting<?>> settings) {
         name = "config/" + path.getFileName();
+        ua.zentix.almighty.documents.Settings.tellUnknown(path, settings);
         file = CommentedFileConfig.builder(path).sync().preserveInsertionOrder().build();
         file.load();
         boolean changed = false;

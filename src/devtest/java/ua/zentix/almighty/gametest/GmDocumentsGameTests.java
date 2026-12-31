@@ -295,6 +295,17 @@ public final class GmDocumentsGameTests {
 
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"undo\",\"path\":\"settings.toml\",\"for\":\"%s\"}", ot)).join();
             check(Files.readString(file, StandardCharsets.UTF_8).equals(original), "the owner's undo puts the earlier text back");
+
+            // A file from an earlier version, on either loader: what this one no longer has stands in nobody's way.
+            var old = new com.electronwill.nightconfig.toml.TomlParser().parse(original);
+            old.set(java.util.List.of("work", "jobs_per_worker"), 8);
+            old.set(java.util.List.of("dropped", "some_ms"), 5);
+            Files.writeString(file, new com.electronwill.nightconfig.toml.TomlWriter().writeToString(old), StandardCharsets.UTF_8);
+            gm.dispatch().invoke(GM, "file", params(write, ot)).join();
+            written = new com.electronwill.nightconfig.toml.TomlParser().parse(Files.readString(file, StandardCharsets.UTF_8));
+            check(((Number) written.get(java.util.List.of("journal", "max_days"))).intValue() == next, "a setting that is gone stops no change: " + written);
+            JsonObject told = gm.dispatch().invoke(GM, "file", params(write.replace("[journal]", "[work]\\njobs_per_worker = 9\\n[journal]"), ot)).join().getAsJsonObject();
+            check(told.get("passed_over").toString().contains("work.jobs_per_scope holds in its place"), "and is named: " + told);
         } finally {
             if (!original.equals(Files.readString(file, StandardCharsets.UTF_8))) {
                 Files.writeString(file, original, StandardCharsets.UTF_8);

@@ -37,6 +37,9 @@ public final class AlmightyNeoForge {
     public AlmightyNeoForge(IEventBus modBus, ModContainer container) {
         NeoForgePlatform platform = new NeoForgePlatform();
         Platform.set(platform);
+        // Before the loader reads the file: it takes unknown lines out of it.
+        ua.zentix.almighty.documents.Settings.tellUnknown(platform.configDir().resolve(Almighty.ID + "-common.toml"),
+                ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
         // config/almighty-common.toml on every version (26.3's FML calls the unsynced type LOCAL).
         //? if >=26.3 {
         /*container.registerConfig(ModConfig.Type.LOCAL, NeoForgeConfig.build(), Almighty.ID + "-common.toml");

@@ -63,3 +63,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
   effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
   changing their mode still does.
+- A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
+  the game master from changing other settings on Fabric. It is named in the log with what holds in its place.

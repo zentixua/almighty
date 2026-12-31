@@ -9,7 +9,9 @@ player's computer. Policy (who may do what) is in [`policy.toml`](policy.md).
 
 Written with comments on first start. The server rereads the file within seconds of a change; the Applies column says
 whether a change takes effect then, only when the server starts again, or only for companions opened after it. On Fabric
-a file with a mistake keeps the current settings, and the log names the key. An owner (or a role holding
+a file with a mistake keeps the current settings, and the log names the key. A setting this version does not have (a
+mistyped name, or one an update dropped) is passed over: the log names it at the start, with what holds in its place, and
+NeoForge takes its line out of the file. An owner (or a role holding
 `almighty.file.settings`) can also change these settings by asking the game master, except the machine's own keys (where
 the bridge listens, its certificate, public addresses, the restart supervision and the on and off switches), which
 change only by hand. The game master's names are in `policy.toml` (`[agents.<name>]`, see

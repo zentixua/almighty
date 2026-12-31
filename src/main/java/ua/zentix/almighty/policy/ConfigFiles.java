@@ -419,7 +419,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
      * {@code file} on {@code settings.toml} (principle 6): the mod's settings in words, with history and undo through
      * the document store beside the file. Read by any agent; written and walked back only when the owner asks (a
      * request holding {@code almighty.file.settings}, the owner's by default: owner defaults such as the journal's size, the
-     * journal's bounds and message limits live here). Checked against the declared settings; the machine's own keys
+     * journal's bounds and message limits live here). Checked against the declared settings; one the mod does not have is named and passed over; the machine's own keys
      * keep their current values. Both loaders read the file again when it changes.
      */
     private JsonObject writeSettings(Args a) throws IOException, RpcException,
@@ -434,13 +434,19 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(current))) {
             throw RpcException.conflict(SETTINGS + " changed after it was read: not written; read it again");
         }
+        List<ua.zentix.almighty.platform.Setting<?>> declared = ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL);
+        List<String> unknown;
         try {
-            text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
+            unknown = ua.zentix.almighty.documents.Settings.unknown(a.string("text"), declared);
+            text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current, declared);
         } catch (RuntimeException e) {
             throw RpcException.badRequest(SETTINGS + " refused, the current one stays: not TOML: " + e.getMessage());
         }
-        String why = ua.zentix.almighty.documents.Settings.error(text,
-                ua.zentix.almighty.voice.VoiceConfig.with(ua.zentix.almighty.GmConfig.ALL));
+        if (!unknown.isEmpty() && !ua.zentix.almighty.documents.Settings.anyKnown(a.string("text"), declared)) {
+            throw RpcException.badRequest(SETTINGS + ": nothing to set in this text: " + String.join("; ", unknown));
+        }
+        // What the text sets, and not what else the file holds: that stands in nobody's way.
+        String why = ua.zentix.almighty.documents.Settings.error(a.string("text"), declared);
         if (why != null) throw RpcException.badRequest(SETTINGS + " refused, the current one stays: " + why);
         List<String> changed = ua.zentix.almighty.documents.Settings.changes(current, text);
         List<String> kept = ua.zentix.almighty.documents.Settings.machineKeys(a.string("text"));
@@ -450,6 +456,11 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         JsonArray list = new JsonArray();
         changed.forEach(list::add);
         out.add("changed", list);
+        if (!unknown.isEmpty()) {
+            JsonArray passed = new JsonArray();
+            unknown.forEach(passed::add);
+            out.add("passed_over", passed);
+        }
         return out;
     }
 

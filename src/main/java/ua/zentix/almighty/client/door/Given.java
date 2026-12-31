@@ -1,5 +1,9 @@
 package ua.zentix.almighty.client.door;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -20,7 +24,8 @@ final class Given {
 
     /** One program, as far as it gives. */
     static final class Program {
-        private final Set<String> texts = ConcurrentHashMap.newKeySet();
+        /** Hashes of its texts, the older and the newer ones: at 200,000 the older go. So 4 MB each at most, whatever it gives and for how long. */
+        private LongOpenHashSet older = new LongOpenHashSet(), newer = new LongOpenHashSet();
         private final java.util.function.Consumer<String> end;
 
         Program(java.util.function.Consumer<String> end) {
@@ -32,14 +37,29 @@ final class Given {
             end.accept(why);
         }
 
+        private synchronized void remember(String text) {
+            if (newer.add(hash(text)) && newer.size() >= 200_000) {
+                older = newer;
+                newer = new LongOpenHashSet();
+            }
+        }
+
+        private synchronized boolean gave(long hash) {
+            return newer.contains(hash) || older.contains(hash);
+        }
+
         void close() {
             ALL.remove(this);
         }
     }
 
     private static final Set<Program> ALL = ConcurrentHashMap.newKeySet();
-    /** Different texts of one program: past it, it ends, as a text nobody remembers would be the player's. */
-    private static final int MAX_TEXTS = 200_000;
+
+    private static long hash(String text) {
+        long h = text.length();
+        for (int i = 0; i < text.length(); i++) h = (h ^ text.charAt(i)) * 0x100000001b3L;
+        return h;
+    }
 
     /** @param depth of the outermost method that counts, from the thread's first */
     private record Near(int depth, String method, Program by) {}
@@ -52,7 +72,7 @@ final class Given {
     private static final StackWalker STACK = StackWalker.getInstance();
     private static final String OURS = Guard.class.getPackageName() + ".", LOOP = "net.minecraft.client.Minecraft.";
     /** Between a caller and what it calls may stand any number of Java's own: a stream, a proxy. */
-    private static final Pattern JAVA = Pattern.compile("(java|jdk|sun)\\..*");
+    private static final Pattern JAVA = Pattern.compile("(java|jdk|sun)\\..*|.*\\.\\$Proxy\\d+\\..*");
 
     /** @param inside how many methods of the game's, the inmost first, are the asked one's own and not the asking */
     static void near(Program by, int inside) {
@@ -77,9 +97,9 @@ final class Given {
         return near.isEmpty() ? null : near.getFirst().by;
     }
 
-    /** A new frame of the client thread's: nothing of the last one runs any more. */
+    /** A new frame of the client thread's: of the last one hardly anything runs any more, and what is called again by the same way is another call. */
     static void anew() {
-        if (any) NEAR.get().clear();
+        near();
     }
 
     private static boolean runs(Near n, List<String> all) {
@@ -101,10 +121,8 @@ final class Given {
         if (o == null || o instanceof Number || o instanceof Boolean || o instanceof Enum<?>) return false;
         if (deep > 4) return true;
         switch (o) {
-            case CharSequence s -> {
-                if (by.texts.add(s.toString()) && by.texts.size() > MAX_TEXTS) by.end("it gave the game over " + MAX_TEXTS + " different texts");
-            }
-            case Character c -> by.texts.add(c.toString());
+            case CharSequence s -> by.remember(s.toString());
+            case Character c -> by.remember(c.toString());
             case Object[] all -> {
                 for (int i = 0; i < Math.min(all.length, 1000); i++) remember(by, all[i], deep + 1);
             }
@@ -118,7 +136,9 @@ final class Given {
 
     /** Who gave this very text some time, or null. */
     static Program text(String text) {
-        for (Program p : ALL) if (p.texts.contains(text)) return p;
+        if (ALL.isEmpty()) return null;
+        long hash = hash(text);
+        for (Program p : ALL) if (p.gave(hash)) return p;
         return null;
     }
 
@@ -128,6 +148,13 @@ final class Given {
             Program p = switch (o) {
                 case null -> null;
                 case CharSequence s -> text(s.toString());
+                // As native code gets one: its end is a zero.
+                case ByteBuffer b -> {
+                    ByteBuffer bytes = b.duplicate();
+                    int end = bytes.position();
+                    while (end < bytes.limit() && bytes.get(end) != 0) end++;
+                    yield text(StandardCharsets.UTF_8.decode(bytes.limit(end)).toString());
+                }
                 case ProcessBuilder b -> in(b.command().toArray());
                 case Object[] all -> in(all);
                 case Collection<?> all -> in(all.toArray());

@@ -8,6 +8,7 @@ import ua.zentix.almighty.client.program.BoxPart;
 
 import java.io.ByteArrayOutputStream;
 import java.io.CharArrayWriter;
+import java.io.DataOutput;
 import java.io.File;
 import java.io.OutputStream;
 import java.io.StringWriter;
@@ -225,7 +226,7 @@ final class Values {
 
     /** May what is written into it leave the game? */
     boolean writes(Object o) {
-        return (o instanceof OutputStream || o instanceof Writer) && !IN_MEMORY.contains(o.getClass()) && !streams.contains(o);
+        return (o instanceof OutputStream || o instanceof Writer || o instanceof DataOutput) && !IN_MEMORY.contains(o.getClass()) && !streams.contains(o);
     }
 
     private Object map(Map<?, ?> m, Class<?> as) {
@@ -350,7 +351,7 @@ final class Values {
         }
         BoxFunction f = (BoxFunction) named.get(m.getName());
         if (f == null && m.isDefault()) return InvocationHandler.invokeDefault(self, m, args);
-        return f == null ? nothing(m.getReturnType()) : ask(f, m, args == null ? new Object[0] : args, 1, () -> nothing(m.getReturnType()));
+        return f == null ? nothing(m.getReturnType()) : ask(f, m, args == null ? new Object[0] : args, 0, () -> nothing(m.getReturnType()));
     }
 
     interface Else {

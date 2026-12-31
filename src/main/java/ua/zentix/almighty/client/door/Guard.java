@@ -191,7 +191,7 @@ public final class Guard {
 
     /** After every lambda and method reference: one made while held stays held. */
     public static Object carry(Object made) {
-        if (ACTIVE.getPlain() == 0 && near() == null || made == null || starting()) return made;
+        if (made == null || !held() && near() == null || starting()) return made;
         return carried(made, made.getClass().getInterfaces());
     }
 
@@ -587,7 +587,7 @@ public final class Guard {
             tell();
             return DROP;
         }
-        if (!held()) return packet != null && speaks(packet) ? said() : alone();
+        if (!held()) return packet != null && speaks(packet) && !(packet instanceof ServerboundCustomPayloadPacket) ? said() : alone();
         if (packet != null && speaks(packet)) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
         return own(packet);
     }

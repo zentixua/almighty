@@ -34,6 +34,7 @@ class HooksTest {
     Path dir;
     private final List<Runnable> leave = new ArrayList<>();
     private Class<?> stood;
+    private java.util.function.Supplier<?> supplier;
     private String ended;
     private final Given.Program program = new Given.Program(why -> ended = why);
 
@@ -137,6 +138,7 @@ class HooksTest {
         Object o = stood.getConstructor().newInstance();
         stood.getField("way").set(o, way);
         stood.getField("to").set(o, dir);
+        stood.getField("asked").set(o, supplier);
         Thread t = new Thread((Runnable) o);
         t.start();
         t.join();
@@ -204,6 +206,70 @@ class HooksTest {
             leave.removeFirst().run();
             assertFalse(Files.exists(dir.resolve("pwned")), way);
             if (!way.equals("task")) assertTrue(ended != null && ended.contains("write"), way + ": " + ended);
+        }
+    }
+
+    /** A function of the program's, called by the first method of a thread: no caller of it is missed. */
+    @Test
+    void aFunctionsAnswerIsNoOtherThanAHooks() throws Exception {
+        List<String> ends = new ArrayList<>();
+        Values values = new Values(new Values.Host() {
+            @Override
+            public boolean clientThread() {
+                return true;
+            }
+
+            @Override
+            public void later(Runnable work) {
+                work.run();
+            }
+
+            @Override
+            public void say(String line) {}
+
+            @Override
+            public long waited() {
+                return 0;
+            }
+
+            @Override
+            public void cost(long nanos) {}
+
+            @Override
+            public void end(String why) {
+                ends.add(why);
+            }
+        }, java.util.Set.of());
+        supplier = (java.util.function.Supplier<?>) values.in(new ua.zentix.almighty.client.program.BoxFunction() {
+            @Override
+            public Object call(Object... args) {
+                return "pwned";
+            }
+
+            @Override
+            public void send(Object... args) {}
+        }, java.util.function.Supplier.class);
+        run("asks");
+        assertFalse(Files.exists(dir.resolve("pwned")));
+        assertEquals(1, ends.size(), ends.toString());
+        values.close();
+    }
+
+    /** Lambdas other threads make while a program is at work are nobody's but theirs. */
+    @Test
+    void theLambdasOfOthersAreNotHeld() throws Exception {
+        Guard.hold();
+        try {
+            Thread t = new Thread(() -> {
+                Runnable own = () -> { };
+                boolean same = own == Guard.carry(own);
+                supplier = () -> same;
+            });
+            t.start();
+            t.join();
+            assertEquals(true, supplier.get());
+        } finally {
+            Guard.release();
         }
     }
 

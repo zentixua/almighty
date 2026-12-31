@@ -67,7 +67,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
   the one place for all, `Given` keeps it: while the asking method and the two of the game above it run (Java's own frames do not count), they are
   refused at every way out what a held thread is, and their lambdas are held; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
-  nothing is said for the player until the player's key at work ends. A text is known until the program ends: as a command, on its way to the clipboard, or put
+  nothing is said for the player until the player's key at work ends. A text is known by its hash, the last 200,000 at least, until the program ends: as a command, on its way to the clipboard, or put
   into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with a list it wrote into, runs held.
   Not taken as an answer: closed classes, packets, reflection's objects, also one level deep in arrays and lists (`Values.given`); nor a stream to write into that the program did not make (`Values.writes`).
 - **Silent hooks** (`Hooks.run`): below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line

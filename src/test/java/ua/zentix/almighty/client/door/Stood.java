@@ -16,6 +16,7 @@ public class Stood implements Runnable {
     public String way;
     public Path to;
     public Object came;
+    public java.util.function.Supplier<String> asked;
 
     @Override
     public void run() {
@@ -30,6 +31,7 @@ public class Stood implements Runnable {
                     String n = far();
                     yield write(n);
                 }
+                case "asks" -> write(asked.get());
                 case "many" -> {
                     for (int i = 0; i < 3000; i++) down(1);
                     yield write(name());

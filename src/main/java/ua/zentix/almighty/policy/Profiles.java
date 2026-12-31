@@ -170,7 +170,8 @@ public final class Profiles {
         if (ls != null) {
             if (!(ls instanceof Config lc)) throw new Invalid(name + ": [limits] is a table");
             for (Config.Entry e : lc.entrySet()) {
-                if (!LIMITS.contains(e.getKey())) throw new Invalid(name + ": limits: unknown " + e.getKey() + " (" + String.join(", ", LIMITS) + ")");
+                String why = LIMITS.contains(e.getKey()) ? null : Taken.notCounted(e.getKey());
+                if (why != null) throw new Invalid(name + ": limits: " + why + "; also " + String.join(", ", LIMITS));
                 if (!(e.<Object>getValue() instanceof Number n) || n.longValue() < 0 || n.longValue() > Integer.MAX_VALUE) {
                     throw new Invalid(name + ": limits." + e.getKey() + " is a whole number, 0 or more");
                 }

@@ -135,8 +135,10 @@ dependencies {
 
     // GM scripts (Groovy) and the TOML of config/almighty-common.toml and policy.toml (NightConfig, which NeoForge
     // ships and Fabric does not): nested jars in the mod jar (Jar-in-Jar).
-    implementation("org.apache.groovy:groovy:${groovy_version}")
-    include("org.apache.groovy:groovy:${groovy_version}")
+    groovy_modules.split(',').each {
+        implementation("${it}:${groovy_version}")
+        include("${it}:${groovy_version}")
+    }
     // Client programs (client/program).
     client_programs.split(',').each {
         implementation(it) { transitive = false }

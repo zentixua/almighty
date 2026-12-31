@@ -62,6 +62,11 @@ public final class McpEndpoint implements HttpHandler {
         default Facts facts() {
             return null;
         }
+
+        /** Where cut answers are kept, or null: nowhere. */
+        default Answers answers() {
+            return null;
+        }
     }
 
     /**
@@ -235,9 +240,19 @@ public final class McpEndpoint implements HttpHandler {
 
     private McpProtocol.Backend backend(Caller caller) {
         return new McpProtocol.Backend() {
+            /** Whom the call made here acted for: its answer is kept for them. */
+            private volatile Caller acted = caller;
+
             @Override
             public JsonElement call(String method, JsonObject params) throws RpcException {
-                return bridge.call(caller, method, params);
+                return bridge.call(caller, method, params, acting -> acted = acting);
+            }
+
+            @Override
+            public String keep(String json) {
+                Defaults d = defaults;
+                Answers answers = d == null ? null : d.answers();
+                return answers == null ? null : answers.keep(acted, json);
             }
 
             @Override

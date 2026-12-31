@@ -105,12 +105,13 @@ public final class RoleChanges {
                         : a.caller().agent() != null ? Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(gm.server());
+        String note = RoleCalls.noEffect(role, id);
         // A grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
         // rendering of it with [Undo], as grant's receipt: the GM's reading of their words, which others' text could steer.
         if (a.caller().agent() != null && a.caller().requester() != null && !ownerApproved
                 && RoleCalls.grants(before, role, until)) {
             String words = "the " + roleName + " role for " + Mc.name(profile) + (until == 0 ? ", always" : ", until "
-                    + minute(until).toString().replace('T', ' '));
+                    + minute(until).toString().replace('T', ' ')) + (note == null ? "" : " (" + note + ")");
             gm.decisions().grantReceipt(List.of(a.caller().requester()), words, by);
         }
         if (a.caller().agent() != null && a.caller().requester() == null && !ownerApproved) {
@@ -129,6 +130,8 @@ public final class RoleChanges {
             out.addProperty("previous_until", at(before.until()).toOffsetDateTime().toString());
         }
         out.addProperty("previous", before == null ? "none" : before.role().id());
+        if (Nodes.known(id)) out.addProperty("holds", Nodes.role(id).id());
+        if (note != null) out.addProperty("note", note);
         out.add("undo", undo);
         return out;
     }
@@ -145,6 +148,7 @@ public final class RoleChanges {
      */
     public JsonObject grant(Args a) throws RpcException {
         String kind = a.string("kind");
+        if (a.string("role").equalsIgnoreCase("clear")) return clear(a, kind);
         Role role = Role.parse(a.string("role").toLowerCase(Locale.ROOT));
         if (role == null || role == Role.GUEST || role == Role.OWNER) {
             throw RpcException.badRequest("role: member, builder or admin (that role and up)");
@@ -196,6 +200,32 @@ public final class RoleChanges {
         if (until != 0) out.addProperty("until", at(until).toOffsetDateTime().toString());
         out.addProperty("receipt", words);
         if (change != null) out.addProperty("change", change.id);
+        return out;
+    }
+
+    /**
+     * Ends a lifted right before its time: whoever could have given it at once, the console or an owner's request. The store
+     * keeps the row for the change's undo.
+     */
+    private JsonObject clear(Args a, String kind) throws RpcException {
+        if (a.caller().agent() != null) {
+            Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
+            if (a.caller().requester() == null || !r.owner()) {
+                RpcException e = new RpcException(403, "policy", "Only the owner ends a right given to a role");
+                gm.gate().asks().notYours(e, r, "end a right given to a role", Role.OWNER);
+                throw e;
+            }
+        }
+        Roles.KindGrant was = gm.roles().kindGrants().stream().filter(g -> ua.zentix.almighty.policy.rights.HeldRights.bare(g).equals(kind)).findFirst()
+                .orElseThrow(() -> RpcException.notFound("No right " + kind + " is given to a role now"));
+        gm.roles().clearKey(was.node());
+        Nodes.refresh(gm.server());
+        LOG.info("Almighty: {} for {} and up ended (by {})", kind, was.role().id(), a.caller().name());
+        JsonObject out = new JsonObject();
+        out.addProperty("kind", kind);
+        out.addProperty("role", "clear");
+        out.addProperty("previous", was.role().id());
+        if (was.until() != 0) out.addProperty("previous_until", at(was.until()).toOffsetDateTime().toString());
         return out;
     }
 

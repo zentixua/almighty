@@ -76,6 +76,8 @@ public final class ScriptCalls {
     private final java.util.function.BooleanSupplier owner;
     private final long syncMs;
     private final Consumer<Json.Read> emit;
+    /** The ways its sync blocks have gone (server thread): what one does for the first time is not its own time. */
+    private final it.unimi.dsi.fastutil.longs.LongSet ways = Scripts.untrodden();
 
     ScriptCalls(GmServer gm, Caller caller, ScriptJob job, java.util.function.BooleanSupplier owner, long syncMs, Consumer<Json.Read> emit) {
         this.gm = gm;
@@ -88,7 +90,7 @@ public final class ScriptCalls {
 
     /**
      * Call a tool as the script's caller, with the arguments your tools take: {@code gm.call('area', [action: 'prepare',
-     * start: [0, 0], end: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
+     * from: [0, 0], to: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
      * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; 106 failed
      * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
      * own name and parameters ({@code gm.call('changes')}, {@code players}). The result as plain data; a
@@ -246,7 +248,7 @@ public final class ScriptCalls {
                 if (running != null) running.scripted();
                 long start = System.nanoTime();
                 try {
-                    Object v = Scripts.within(syncMs, () -> block.getMaximumNumberOfParameters() >= 2
+                    Object v = Scripts.within(syncMs, ways, () -> block.getMaximumNumberOfParameters() >= 2
                             ? block.call(gm.server(), api) : block.call(gm.server()));
                     // Back to the script whole, as a call's result comes back; on the server thread, so within a size.
                     try {

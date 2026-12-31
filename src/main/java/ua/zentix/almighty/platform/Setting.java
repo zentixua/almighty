@@ -1,8 +1,5 @@
 package ua.zentix.almighty.platform;
 
-import com.electronwill.nightconfig.core.UnmodifiableConfig;
-
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -72,28 +69,6 @@ public final class Setting<T> {
     /** For {@link Kind#STRING_LIST}: the value a config editor offers for a new element. */
     public String newElement() { return newElement; }
     public List<String> comment() { return comment; }
-
-    /**
-     * The keys of a settings file that are none of {@code known}, as {@code section.key}: a setting of another
-     * version of the mod, or a mistyped one. The loaders drop such a line or pass over it without its name. Its value is
-     * left out: a mistyped key may hold a secret, and these go to the log.
-     */
-    public static List<String> unused(UnmodifiableConfig file, List<Setting<?>> known) {
-        List<String> out = new ArrayList<>();
-        unused(file, "", known, out);
-        return out;
-    }
-
-    private static void unused(UnmodifiableConfig in, String section, List<Setting<?>> known, List<String> out) {
-        for (UnmodifiableConfig.Entry e : in.entrySet()) {
-            String key = e.getKey();
-            Object value = e.getRawValue();
-            if (section.isEmpty() && value instanceof UnmodifiableConfig inner) unused(inner, key, known, out);
-            else if (known.stream().noneMatch(s -> s.section().equals(section) && s.key().equals(key))) {
-                out.add((section.isEmpty() ? "" : section + ".") + key);
-            }
-        }
-    }
 
     /** Declares settings in file order; sections in {@link #section}. */
     public static final class Declarer {

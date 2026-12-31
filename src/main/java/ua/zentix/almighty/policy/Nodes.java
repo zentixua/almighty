@@ -325,6 +325,18 @@ public final class Nodes {
         return role(id, false);
     }
 
+    /** What makes a player's {@link #role} what it is, in the same order: said beside it to whoever reads it. */
+    public static String roleSource(UUID id) {
+        if (id.equals(host)) return "the host of this world";
+        if (!Identity.verified(id)) return "their UUID is not verified on this server: a guest";
+        Policy p = policy.get();
+        if (p.owners().contains(id)) return "the owners in policy.toml";
+        if (explicitRole(id) != null) return "permission plugin (almighty.role)";
+        Role role = role(id);
+        if (role == p.preset().playerRole()) return "the preset " + p.preset().id();
+        return roleWithoutGrant(id) == role ? "operator level " + opLevel(id) : "role given to a player";
+    }
+
     private static Role role(UUID id, boolean withGrant) {
         if (id.equals(host)) return Role.OWNER;
         Policy p = policy.get();

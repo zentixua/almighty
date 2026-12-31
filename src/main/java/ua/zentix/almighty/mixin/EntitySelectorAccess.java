@@ -24,6 +24,11 @@ public interface EntitySelectorAccess {
     @Accessor("position")
     java.util.function.Function<Vec3, Vec3> almighty$position();
 
+    /** The box it looks in ({@code distance=}, {@code dx=}), around where it counts from; null: a whole world. */
+    @org.jetbrains.annotations.Nullable
+    @Accessor("aabb")
+    net.minecraft.world.phys.AABB almighty$aabb();
+
     @Accessor("type")
     EntityTypeTest<Entity, ?> almighty$type();
 }

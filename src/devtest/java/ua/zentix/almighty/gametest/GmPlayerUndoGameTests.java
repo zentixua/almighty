@@ -376,6 +376,11 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
+    /** Without the mod's own marks. */
+    private static java.util.Set<String> tags(ServerPlayer p) {
+        return Mc.tags(p).stream().filter(t -> !t.startsWith("almighty.")).collect(java.util.stream.Collectors.toSet());
+    }
+
     private static int held(ServerPlayer p, boolean items) {
         return items ? p.getInventory().countItem(Items.DIAMOND) : p.experienceLevel;
     }
@@ -489,11 +494,11 @@ public final class GmPlayerUndoGameTests {
             check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams"),
                     "tag putagged add red", "tag putagged add blue", "tag putagged remove old"))), "tags run at once");
             long id = gm.journal().list(1, e -> e.get("method").getAsString().equals("command")).get(0).getAsJsonObject().get("id").getAsLong();
-            check(Mc.tags(bob).equals(java.util.Set.of("red", "blue")), "tagged: " + Mc.tags(bob));
+            check(tags(bob).equals(java.util.Set.of("red", "blue")), "tagged: " + tags(bob));
             bob.removeTag("blue");
             bob.addTag("own");
             gm.undo().typed(id, true).join();
-            check(Mc.tags(bob).equals(java.util.Set.of("old", "own")), "off, back on, and their own stays: " + Mc.tags(bob));
+            check(tags(bob).equals(java.util.Set.of("old", "own")), "off, back on, and their own stays: " + tags(bob));
 
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             var no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams again"), "tag putagged add red"));

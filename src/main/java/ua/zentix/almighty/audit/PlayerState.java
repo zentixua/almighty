@@ -312,11 +312,11 @@ public final class PlayerState {
         }
     };
 
-    /** A scoreboard tag, which a player has or has not. */
+    /** A scoreboard tag, which a player has or has not. The mod's own marks ({@code almighty.}: a notice shown) are no command's doing. */
     private static final Field<Boolean> TAG = new Field<>("tag", Codec.BOOL) {
         @Override
         void read(ServerPlayer p, BiConsumer<String, Boolean> out) {
-            for (String tag : Mc.tags(p)) out.accept(tag, true);
+            for (String tag : Mc.tags(p)) if (!tag.startsWith("almighty.")) out.accept(tag, true);
         }
 
         /** With two states, whoever changed it since has put it back themselves. */

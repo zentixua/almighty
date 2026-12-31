@@ -100,7 +100,8 @@ class Check5(unittest.TestCase):
              {"t": 18600, "kind": "deliver", "mind": m, "delivery": "d20", "item": "line", "redelivered": True},
              {"t": 18600, "kind": "deliver", "mind": m, "delivery": "d21", "item": "line", "redelivered": True},
              {"t": 18700, "kind": "deliver", "mind": m, "delivery": "d30", "item": "line"},
-             {"t": 25000, "kind": "result", "mind": m, "read": ["delivery:d20", "delivery:d21", "delivery:d30"]}]
+             {"t": 25000, "kind": "result", "mind": m, "read": ["delivery:d20", "delivery:d21", "delivery:d30"]},
+             {"t": 25500, "kind": "result", "mind": m, "read": ["work:restart"]}]
         if d2_twice:
             h.insert(4, {"t": 6500, "kind": "result", "mind": m, "read": ["delivery:d20"]})
         return h
@@ -114,6 +115,7 @@ class Check5(unittest.TestCase):
         self.assertEqual(r["not_answered"], [])
         self.assertEqual(r["answered_twice"], [])
         self.assertEqual(r["redelivered_after_restart"], ["d20", "d21"])
+        self.assertEqual(r["lost_tasks_told"], [["work:restart"]])
         self.assertEqual([c["method"] for c in r["gm_calls_while_host_down"]], ["build"], "an effect while no host ran")
 
     def test_a_line_read_before_the_kill_and_handed_over_again_counts_twice(self):

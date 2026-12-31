@@ -572,6 +572,27 @@ for (const how of ['restart', 'crash'])
     await second.stopAll();
   });
 
+test('work begun right after a stop was read, before the mind rested, is not forgotten by a restart', async () => {
+  const first = await atTask();
+  first.bridge.push(stop('alex', 's1'));
+  await waitFor(() => first.q.seen.length === 2, 'stop line');
+  first.q.finish();
+  await waitFor(() => first.bridge.of('host.stopped').length === 1, 'stopped');
+  first.bridge.push(line('alex', 'd2', 'a moat then'));
+  await waitFor(() => first.q.seen.length === 3, 'the line');
+  first.q.setTasks([{ task_id: 't2', description: 'moat digger' }]);
+  first.q.finish();
+  await waitFor(() => first.bridge.of('host.ack').some(a => a.delivery === 'd2'), 'answered');
+  first.q.wakes();
+  await waitFor(() => first.store.s.minds.alex.tasks.length === 0, 'the helper is over, its turn runs');
+  await first.halt();
+  assert.ok(!first.store.s.minds.alex.lost.length);
+  const second = await setup({ bridge: first.bridge, dir: first.dir });
+  await waitFor(() => saidTo(second.claude).length === 1, 'told');
+  assert.match(saidTo(second.claude)[0], /has been started again/);
+  await second.stopAll();
+});
+
 test('a stop while the retry of a turn that had read the note runs ends that turn, not the process', async () => {
   const { bridge, claude, q, stopAll } = await atTask();
   q.wakes();

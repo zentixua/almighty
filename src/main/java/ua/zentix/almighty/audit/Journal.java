@@ -200,7 +200,7 @@ public final class Journal {
         private long blocks;
         private int entities;
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
-        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
+        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
@@ -479,6 +479,7 @@ public final class Journal {
             if (!recording()) return;
             out.player(encoded);
             players.add(delta.player());
+            if (!delta.slots().isEmpty()) items.add(delta.player());
         }
 
         /**
@@ -854,6 +855,10 @@ public final class Journal {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
+            // Whose items it touched: theirs to restore (Affected). Of anyone else in players it changed only their state.
+            JsonArray items = new JsonArray();
+            for (UUID u : c.items) items.add(u.toString());
+            e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
         e.addProperty("bytes", c.out.size() + e.toString().length());

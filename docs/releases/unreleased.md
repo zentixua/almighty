@@ -5,12 +5,21 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
+- A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
+  table. They are files of the game master like any other, with a history and undo
+  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
+  there in pages.
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
@@ -55,8 +64,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
-- A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
-  table. They are files of the game master like any other, with a history and undo
-  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
-- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
-  there in pages.
+- Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
+  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
+  changing their mode still does.

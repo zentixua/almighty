@@ -95,3 +95,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
   right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
   ([Asking the owner](../admin/permissions.md#asking-the-owner)).
+- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
+  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
+  such a mind runs no scripts ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).

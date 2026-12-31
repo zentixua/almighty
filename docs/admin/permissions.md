@@ -98,6 +98,8 @@ stricter:
 - Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
   on a server open to strangers.
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
+  That can be a kind of effect too: "may build, but never with TNT". It then does not do it for you either, and runs
+  no scripts.
 
 ## Presets
 

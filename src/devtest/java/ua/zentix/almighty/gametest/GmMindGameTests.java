@@ -345,6 +345,52 @@ public final class GmMindGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * drop: "kinds of effects (world.explosive)": a mind kept from one does it by no way, though it acts as the owner: a command, a
+     * function, a build, a rule, a bot of its own, or code; what it was not kept from it does.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_drop_kind", timeoutTicks = 300)
+    public static void aMindKeptFromAKindDoesItNoWay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        String name = "mt-notnt";
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        String here = at.getX() + " " + at.getY() + " " + at.getZ(), pos = "[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]";
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You build.\",\"drop\":[\"world.explosive\"]}", name));
+            Caller mind = GM.withMind(name);
+            GmGameTests.now(as(gm, GM, "command", "{\"commands\":[\"setblock %s tnt\",\"setblock %s air\"]}", here, here));
+            GmGameTests.now(as(gm, mind, "command", "{\"commands\":[\"setblock %s stone\"]}", here));
+            String build = "{\"ops\":[{\"op\":\"set\",\"pos\":" + pos + ",\"block\":\"minecraft:%s\"}],\"wait\":0}";
+            for (String[] no : new String[][] {
+                    {"command", "{\"commands\":[\"execute positioned " + here + " run setblock ~ ~ ~ tnt\"]}"},
+                    {"command", "{\"commands\":[\"summon tnt " + here + "\"]}"},
+                    {"function", "{\"lines\":[\"setblock " + here + " tnt\"]}"},
+                    {"build", build.formatted("tnt")},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-tnt\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"},
+                    {"script", "{\"code\":\"1\"}"}}) {
+                RpcException e = refused(as(gm, mind, no[0], no[1].replace("%", "%%")), no[0]);
+                check(e.status() == 403, no[0] + ": " + e.status() + " " + e.getMessage());
+            }
+            GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
+            check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
+                    "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
+            GmGameTests.now(as(gm, mind, "bot.spawn", "{\"name\":\"GmTestNoTnt\",\"pos\":" + pos.replace("%", "%%") + ",\"gamemode\":\"survival\"}"));
+            var bot = gm.bots().find("GmTestNoTnt");
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT));
+            String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.PLACE, h.getLevel(), at.above(3), null);
+            check(why != null && why.contains("world.explosive"), "its bot places none: " + why);
+            check(refused(as(gm, GM, "mind.open", "{\"name\":\"mt-x\",\"brief\":\"x\",\"drop\":[\"chat.all\"]}"), "words go by their node").status() == 400, "speak.all is the way");
+        } finally {
+            as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
+            close(gm, name);
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
     /** The token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
     @GameTest(template = "floor", batch = "gm_mind_token")
     public static void aMindsTokenActsWithTheOpenersRightsMinusDrop(GameTestHelper h) throws Exception {

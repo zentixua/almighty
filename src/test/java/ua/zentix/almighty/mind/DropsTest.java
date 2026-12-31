@@ -69,6 +69,8 @@ class DropsTest {
     @Test
     void aDropThatWouldHideNothingIsRefused() throws Exception {
         assertEquals(List.of("file:client/shop", "web"), MindMethods.drop(new Args(json("{\"drop\":[\"file:client/shop\",\"web\"]}"))));
+        // Code would do any kind of effect unread.
+        assertEquals(List.of("others.harm", "engine", "scripts.run", "packs.write"), MindMethods.drop(new Args(json("{\"drop\":[\"others.harm\"]}"))));
         assertThrows(RpcException.class, () -> MindMethods.drop(new Args(json("{\"drop\":[\"file:catalog/items\"]}"))));
         assertThrows(RpcException.class, () -> MindMethods.drop(new Args(json("{\"drop\":[\"file:catalog\"]}"))));
     }

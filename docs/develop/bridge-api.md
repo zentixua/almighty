@@ -118,8 +118,9 @@ host protocol](https://github.com/zentixua/almighty/blob/main/contributing/archi
 
 ## Many conversations on one token
 
-A call that carries `scope` in its params (a path in your own tree, made on first use: `chat-17`) has the call rate and
-the job limit of that scope to itself, so a loop in one conversation leaves the others their calls. One `events` poll in a dispatcher that hands events out serves them all.
+A call that carries `scope` in its params (a path in your own tree, made on first use: `chat-17`) has the call rate
+and the job limit of that scope to itself, so a loop in one conversation leaves the others their calls. One `events`
+poll in a dispatcher that hands events out serves them all.
 
 ## Limits
 

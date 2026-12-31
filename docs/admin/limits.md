@@ -48,13 +48,13 @@ quota; each agent's own unasked builds share one budget per agent. LuckPerms met
 ([LuckPerms](luckperms.md)).
 
 More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) counts each
-scope it acts in apart, so each GM mind and each of its helpers has its own count (calls that name no scope share one);
-`agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its scopes together; a standing `events` poll
-(`events` with `wait` and the newest `after`, so it waits) is not counted, and cleaning up (`cancel`, releasing an
-area, removing a rule or a bot) counts only toward `agent_calls_per_minute`, never its own count, so a looping helper
-can always be stopped. The GM host's own calls (`host.*`), which carry the lines of all players, count the same way.
-`bot_minutes` (240): how many minutes per hour the bots it spawned below the owner may be online; then a running bot
-is removed and new ones are refused.
+scope it acts in apart, so each GM mind and each of its helpers has its own count (calls that name no scope share
+one); `agent_calls_per_minute` (unset: 20 times `calls_per_minute`, 24000; 0 for no limit) caps all its scopes
+together; a standing `events` poll (`events` with `wait` and the newest `after`, so it waits) is not counted, and
+cleaning up (`cancel`, releasing an area, removing a rule or a bot) counts only toward `agent_calls_per_minute`, never
+its own count, so a looping helper can always be stopped. The GM host's own calls (`host.*`), which carry the lines of
+all players, count the same way. `bot_minutes` (240): how many minutes per hour the bots it spawned below the owner
+may be online; then a running bot is removed and new ones are refused.
 
 ### Limits on profile worlds
 

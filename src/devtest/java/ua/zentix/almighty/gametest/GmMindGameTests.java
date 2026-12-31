@@ -383,7 +383,10 @@ public final class GmMindGameTests {
                     {"build", build.formatted("tnt")},
                     {"command", "{\"commands\":[\"place structure minecraft:desert_pyramid " + here + "\"]}"},
                     {"command", "{\"commands\":[\"function almighty_test:none\"]}"},
-                    {"command", "{\"commands\":[\"execute at @e[tag=nt-none] run summon tnt\"]}"},
+                    {"command", "{\"commands\":[\"setblock " + here + " repeating_command_block{auto:1b,Command:'summon tnt'}\"]}"},
+                    {"command", "{\"commands\":[\"summon command_block_minecart " + here + "\"]}"},
+                    {"build", build.formatted("command_block")},
+                    {"script", "{\"code\":\"1\"}"},
                     {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-tnt\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"},
                     {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-code\",\"then\":[{\"script\":\"1\"}]}"}}) {
                 RpcException e = refused(as(gm, person, no[0], no[1].replace("%", "%%")), no[0]);
@@ -391,15 +394,23 @@ public final class GmMindGameTests {
                 if (no[0].equals("command")) check(e.getMessage().endsWith(ua.zentix.almighty.policy.Gate.DROPPED), "nobody can allow it: " + e.getMessage());
             }
             check(gm.gate().rights(person, params("{}")).owner(), "it does work with the owner's rights");
+            String lines = GmGameTests.now(as(gm, person, "command", "{\"commands\":[\"summon marker " + here + " {Tags:['nt-here']}\",\"execute at @e[tag=nt-here] run summon tnt\",\"kill @e[tag=nt-here]\"]}")).toString();
+            check(lines.contains("kept from world.explosive"), "a later line is read at its turn: " + lines);
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new net.minecraft.world.phys.AABB(at).inflate(4)).isEmpty(), "no TNT stands there");
+            // One opened on its words is kept from the same, code included.
             // Another mind may not take up in a rule what this one is kept from.
             GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"mt-free\",\"brief\":\"You help.\"}"));
             Caller free = GM.withMind("mt-free").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner", null, java.util.Set.of("world.explosive"))), ownerId);
+            GmGameTests.now(as(gm, free, "mind.open", "{\"name\":\"mt-child\",\"brief\":\"You help.\"}"));
+            var child = gm.gate().dropped("mt-child");
+            check(child.contains("world.explosive") && child.contains(ua.zentix.almighty.policy.Node.ENGINE.kind()), "its child is kept too: " + child);
             check(refused(as(gm, free, "rule.add", "{\"on\":\"game/join\",\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a rule on its words").status() == 403, "no rule on a kept mind's words");
             GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
             check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
                     "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
             GmGameTests.now(as(gm, mind, "bot.spawn", "{\"name\":\"GmTestNoTnt\",\"pos\":" + pos.replace("%", "%%") + ",\"gamemode\":\"survival\"}"));
             var bot = gm.bots().find("GmTestNoTnt");
+            as(gm, mind, "bot.act", "{\"name\":\"GmTestNoTnt\",\"actions\":[{\"wait\":150}],\"wait\":0}");
             bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT));
             String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.PLACE, h.getLevel(), at.above(3), null);
             check(why != null && why.contains("world.explosive"), "its bot places none: " + why);
@@ -407,6 +418,7 @@ public final class GmMindGameTests {
         } finally {
             as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
             close(gm, name);
+            close(gm, "mt-child");
             close(gm, "mt-free");
             gm.policies().set(before);
         }

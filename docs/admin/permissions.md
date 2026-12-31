@@ -100,7 +100,7 @@ stricter:
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
   That can be a kind of effect too: "may build, but never with TNT". It then does not do it for you either, and runs
   nothing the server cannot read beforehand: no scripts, no functions of datapacks, no unknown commands of mods, no
-  `/place`.
+  `/place`, no command blocks, spawners or blocks with data of their own.
 
 ## Presets
 

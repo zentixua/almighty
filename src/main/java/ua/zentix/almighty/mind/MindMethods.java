@@ -325,10 +325,7 @@ public final class MindMethods {
             }
             String id = s;
             if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(id)) {
-                out.add(id);
-                // Code, a pack's function and a mod's unknown command do any kind of thing, unread: a mind kept from one runs none.
-                for (Node code : List.of(Node.ENGINE, Node.SCRIPTS_RUN, Node.PACKS_WRITE)) out.add(code.id());
-                out.add(ua.zentix.almighty.policy.effect.Effect.MODS);
+                keptFrom(out, id);
                 continue;
             }
             if (java.util.Arrays.stream(Node.values()).noneMatch(n -> n.id().equals(id) && !n.playerOnly())) {
@@ -342,6 +339,13 @@ public final class MindMethods {
             if (id.equals(Node.RULES.id())) out.add(Node.RULES_TIMER.id());
         }
         return new ArrayList<>(out);
+    }
+
+    /** Drops effect kind {@code kind}. Code, a pack's function and a mod's unknown command do any kind of thing, unread: they go with it. */
+    private static void keptFrom(Set<String> drop, String kind) {
+        drop.add(kind);
+        for (Node code : List.of(Node.ENGINE, Node.SCRIPTS_RUN, Node.PACKS_WRITE)) drop.add(code.id());
+        drop.add(ua.zentix.almighty.policy.effect.Effect.MODS);
     }
 
     /**
@@ -394,7 +398,7 @@ public final class MindMethods {
                 capAgent = parent.capAgent();
                 dropAll.addAll(parent.drop());
                 // And what a mind whose words this is on is kept from.
-                for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) dropAll.add(k);
+                for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) keptFrom(dropAll, k);
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();

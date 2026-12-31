@@ -88,6 +88,26 @@ final class ApiBuild {
     }
 
     /**
+     * Whom the plan would bury or burn where they stand: it fills another player's feet or head with what kills them, harm undo
+     * cannot bring back (shared with setblock, fill and clone). Server thread.
+     */
+    private static java.util.Collection<String> buried(GmServer gm, ServerLevel level, java.util.UUID requester, BuildPlan<Cell> plan, int[] b) {
+        int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
+        Set<Long> stand = new java.util.HashSet<>();
+        ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
+        if (stand.isEmpty()) return List.of();
+        // The last op at each such position decides (a room carved out of a fill leaves air), one look per
+        // op and position, never a walk of the plan on the server thread.
+        Set<Long> fills = new java.util.HashSet<>();
+        for (long k : stand) {
+            net.minecraft.core.BlockPos q = net.minecraft.core.BlockPos.of(k);
+            BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
+            if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
+        }
+        return ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> fills.contains(q.asLong())).values();
+    }
+
+    /**
      * Building: parse the plan on the bridge thread (registries are read-only after startup); acquire chunks
      * and submit the job on the server thread.
      */
@@ -114,29 +134,13 @@ final class ApiBuild {
             if (limited) {
                 String claimed = gm.claimRights().refusal(ua.zentix.almighty.policy.Gate.subject(buildRights), requester, level, b[0], b[2], b[3], b[5]);
                 if (claimed != null) throw ContentLimits.refusal(ContentLimits.CLAIMS, "Not built: " + claimed);
-                // A plan that fills another player's feet or head with what kills them is harm undo cannot bring
-                // back (shared with setblock, fill and clone): the owner's to decide.
+                // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
                 if (cells.any(Cell::kills)) {
-                    // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
                     gm.charges().affords(a.caller().name(), requester, takes);
-                    int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
-                    java.util.Set<Long> stand = new java.util.HashSet<>();
-                    ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
-                    if (!stand.isEmpty()) {
-                        // The last op at each such position decides (a room carved out of a fill leaves air), one look per
-                        // op and position, never a walk of the plan on the server thread.
-                        java.util.Set<Long> fills = new java.util.HashSet<>();
-                        for (long k : stand) {
-                            net.minecraft.core.BlockPos q = net.minecraft.core.BlockPos.of(k);
-                            BuildPlan.Placement<Cell> at = plan.finalAt(q.getX(), q.getY(), q.getZ());
-                            if (at != null && at.block.kills() && (!at.keep || level.getBlockState(q).isAir())) fills.add(k);
-                        }
-                        var hit = ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi,
-                                q -> fills.contains(q.asLong()));
-                        if (!hit.isEmpty()) {
-                            throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit.values())
-                                    + " where they stand, harm undo cannot bring back: only the owner may");
-                        }
+                    var hit = buried(gm, level, requester, plan, b);
+                    if (!hit.isEmpty()) {
+                        throw new RpcException(403, "policy", "Not built: it would bury or burn " + String.join(", ", hit)
+                                + " where they stand, harm undo cannot bring back: only the owner may");
                     }
                 }
                 // Decided by kind (blocks; world.explosive for TNT) where it builds, as a command's fill is.
@@ -153,8 +157,13 @@ final class ApiBuild {
             else if (buildRights != null) {
                 Set<String> dropped = buildRights.dropped();
                 ua.zentix.almighty.policy.effect.EffectDecisions.undropped(dropped, List.of(read.effect()));
-                if (dropped.contains("world.explosive") && cells.any(Cell::explosive)) {
-                    throw new RpcException(403, "policy", "Not built: " + ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords("world.explosive"));
+                String why = dropped.contains("world.explosive") && cells.any(Cell::explosive) ? "world.explosive"
+                        : dropped.contains("others.harm") && cells.any(Cell::kills) && !buried(gm, level, requester, plan, b).isEmpty() ? "others.harm" : null;
+                if (why != null) throw new RpcException(403, "policy", "Not built: " + ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(why));
+                // As a command placing it: a command block, a spawner, any block with data of its own.
+                if (buildRights.kept() && (!cells.unusual().filled().isEmpty() || cells.any(c -> c.save() == null && (c.block() != null ? c.block().getState() : c.state()).is(ContentLimits.NEVER_BUILD)))) {
+                    throw new RpcException(403, "policy", "Not built: what blocks with data of their own do is not read before they stand, and this mind is kept from a kind of effect. "
+                            + ua.zentix.almighty.policy.Gate.DROPPED);
                 }
             }
             // Laying an entity down is summoning it: decided, limited and counted as that command, before anything is written.

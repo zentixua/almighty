@@ -247,7 +247,7 @@ public final class EffectReader implements CommandWalk.Visitor {
 
     private void summons(Holder<EntityType<?>> type, CommandWalk.Step at) {
         explosiveSummon = type.is(Hazards.EXPLOSIVE);
-        if (explosiveSummon) explosives += times(at);
+        if (explosiveSummon) explosives += at.sources().size();
         // A living entity type (mobs; villagers and golems are MISC but alive): it counts toward the live caps unless
         // NoAI. Not an item, arrow, boat or TNT. Every summon resets which one a NoAI tag belongs to.
         summoned = DefaultAttributes.hasSupplier(type.value()) && !type.is(NOT_A_MOB) ? at.sources().size() : 0;

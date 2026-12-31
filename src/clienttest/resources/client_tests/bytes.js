@@ -72,10 +72,15 @@ if (NEO21) {
   works('and of its own', () => game.close(S.takeScreenshot(t)));
   // How rows are laid out in memory is a setting of the card's that anyone may leave behind.
   const R = game(B + 'systems.RenderSystem'), GL = game(B + 'platform.GlStateManager');
-  const row = (s) => { const r = [...game.bytes(s, 0, 0, 64, 1)]; game.close(s); return r; };
-  const plain = row(S.takeScreenshot(t));
-  R.pixelStore(3331, 1); R.pixelStore(3332, 1); R.pixelStore(3330, t.width + 1);
-  same('a frame lies in its image whatever was set before', row(S.takeScreenshot(t)), plain);
+  // Of one colour and nobody else's: a frame of the world's changes between two looks.
+  const own = new (game(B + 'pipeline.TextureTarget'))(16, 16, false, false);
+  own.setClearColor(1, 0, 1, 1); own.clear(false); t.bindWrite(true);
+  R.pixelStore(3331, 1); R.pixelStore(3332, 1); R.pixelStore(3330, 17);
+  const still = S.takeScreenshot(own), seen = game.bytes(still);
+  let other = 0;
+  for (let i = 0; i < seen.length; i += 4) if (seen[i] !== 255 || seen[i + 1] !== 0 || seen[i + 2] !== 255) other++;
+  same('a frame lies in its image whatever was set before', [seen.length, other], [1024, 0]);
+  game.close(still); own.destroyBuffers();
   same('and nothing of it stays', [3330, 3331, 3332].map((n) => GL._getInteger(n)), [0, 0, 0]);
 }
 if (!NEO21) {

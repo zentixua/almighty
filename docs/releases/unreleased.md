@@ -50,6 +50,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
+- **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
+  it, whatever the tool, instead of asking again more narrowly or doing the work twice.
+- **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
+  helper's work stops with the helper there too.
+- Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
+  followed and stopped.
+- A search of event names says how many there are when it does not show them all.
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
@@ -69,10 +76,3 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
-- **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
-  it, whatever the tool, instead of asking again more narrowly or doing the work twice.
-- **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
-  helper's work stops with the helper there too.
-- Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
-  followed and stopped.
-- A search of event names says how many there are when it does not show them all.

@@ -343,11 +343,17 @@ public final class GmViewGameTests {
         BlockPos s = h.absolutePos(sign);
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(),
                 "data modify block " + s.getX() + " " + s.getY() + " " + s.getZ() + " front_text.messages[0] set value '\"Keep out\"'");
-        JsonObject all = blocks(h, lo, hi, ",\"contents\":true").join().getAsJsonObject();
+        JsonObject all = ended(gm, blocks(h, lo, hi, ",\"contents\":true")).getAsJsonObject();
         String told = all.get("contents").toString();
         check(all.getAsJsonArray("contents").size() == 3 && told.contains("{\"4\":\"minecraft:diamond x7\"}") && told.contains("Keep out") && told.contains("chests/simple_dungeon"), "all three: " + told);
         check(!blocks(h, lo, hi, "").join().getAsJsonObject().has("contents"), "only where asked for");
-        check(blocks(h, loot, loot, ",\"contents\":true").join().toString().contains("simple_dungeon"), "looked at, the loot is still not rolled");
+        // A chunk that never ticked has its chests as saved data only.
+        var chunk = h.getLevel().getChunkAt(h.absolutePos(chest));
+        var kept = chunk.getBlockEntity(h.absolutePos(chest)).saveWithFullMetadata(h.getLevel().registryAccess());
+        chunk.removeBlockEntity(h.absolutePos(chest));
+        chunk.setBlockEntityNbt(kept);
+        check(ended(gm, blocks(h, lo, hi, ",\"contents\":true")).toString().contains("minecraft:diamond x7"), "a chest of a chunk that never ticked");
+        check(ended(gm, blocks(h, loot, loot, ",\"contents\":true")).toString().contains("simple_dungeon"), "looked at, the loot is still not rolled");
         refused(() -> blocks(h, lo, hi, ",\"contents\":true,\"find\":[\"chest\"]"), "small enough to write out");
         var alex = GmGameTests.player(h, "vc-alex", java.util.UUID.randomUUID());
         BlockPos a = h.absolutePos(lo), b = h.absolutePos(hi);
@@ -355,7 +361,7 @@ public final class GmViewGameTests {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", java.util.UUID.randomUUID());
             var gmCaller = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
             JsonObject asked = params("{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"contents\":true,\"for\":\"%s\"}", a.getX(), a.getY(), a.getZ(), b.getX(), b.getY(), b.getZ(), GmDecideGameTests.ticket(h, gm, alex, "what is in it"));
-            check(gm.dispatch().invoke(gmCaller, "blocks", asked).join().toString().contains("minecraft:diamond x7"), "a member reads what a command would tell them");
+            check(ended(gm, gm.dispatch().invoke(gmCaller, "blocks", asked)).toString().contains("minecraft:diamond x7"), "a member reads what a command would tell them");
             ua.zentix.almighty.world.Claims.testSource(new ua.zentix.almighty.world.Claims.Source() {
                 public String name() {
                     return "test claims";
@@ -365,13 +371,34 @@ public final class GmViewGameTests {
                     return false;
                 }
             });
-            JsonObject r = gm.dispatch().invoke(gmCaller, "blocks", asked).join().getAsJsonObject();
-            check(!r.toString().contains("x7") && r.get("contents_withheld").getAsString().startsWith("2 ") && r.toString().contains("Keep out"), "the chests of a claim are its owner's to show, a sign is not: " + r);
+            JsonObject r = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", asked)).getAsJsonObject();
+            check(!r.toString().contains("x7") && r.get("contents_withheld").toString().contains("test claims") && r.getAsJsonObject("contents_withheld").entrySet().stream().mapToInt(e -> e.getValue().getAsInt()).sum() == 2 && r.toString().contains("Keep out"), "the chests of a claim are its owner's to show, a sign is not: " + r);
+            // As many as one answer holds, each full of full boxes: more than a tick may take, so read one after another.
+            var full = new ItemStack(Items.SHULKER_BOX);
+            full.set(net.minecraft.core.component.DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.fromItems(java.util.Collections.nCopies(27, new ItemStack(Items.DIAMOND, 64))));
+            ua.zentix.almighty.world.Claims.testSource(null);
+            for (int i = 0; i < 64; i++) {
+                BlockPos p = new BlockPos(2 + i % 8, 5 + i / 64, 2 + i / 8);
+                h.setBlock(p, Blocks.BARREL);
+                var barrel = Gt.blockEntity(h, p, net.minecraft.world.level.block.entity.BarrelBlockEntity.class);
+                for (int slot = 0; slot < 27; slot++) barrel.setItem(slot, full.copy());
+            }
+            BlockPos c = h.absolutePos(new BlockPos(2, 5, 2)), d = h.absolutePos(new BlockPos(9, 5, 9));
+            JsonObject heavy = params("{\"from\":[%d,%d,%d],\"to\":[%d,%d,%d],\"contents\":true,\"for\":\"%s\"}", c.getX(), c.getY(), c.getZ(), d.getX(), d.getY(), d.getZ(), asked.get("for").getAsString());
+            JsonObject r0 = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", heavy)).getAsJsonObject();
+            check(r0.getAsJsonArray("contents").size() == 64 && r0.get("contents").toString().contains("too_long"), "each is too long to tell whole");
+            // A zone's refusal says its own words, and the blocks are told all the same.
+            ua.zentix.almighty.world.Claims.testSource(null);
+            var open = gm.policies().current();
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse(String.format(java.util.Locale.ROOT, "preset = \"friends\"\nidentity = \"proxy\"\n[zones.quiet]\nfrom = [%d, -64, %d]\nto = [%d, 300, %d]\ndeny = [\"command\"]",
+                    a.getX(), a.getZ(), b.getX(), b.getZ())));
+            r = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", asked)).getAsJsonObject();
+            check(r.has("layers") && r.getAsJsonArray("contents").isEmpty() && r.get("contents_withheld").toString().contains("quiet"), "a zone says its name: " + r.get("contents_withheld"));
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
             JsonObject guest = asked.deepCopy();
             guest.remove("for");
-            RpcException e = GmDecideGameTests.refused(gm, "blocks", guest);
-            check(e.status() == 403, "a guest reads blocks, not what they keep: " + e.getMessage());
+            r = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", guest)).getAsJsonObject();
+            check(r.has("layers") && r.getAsJsonArray("contents").isEmpty() && r.has("contents_withheld"), "a guest reads blocks, not what they keep: " + r);
         } finally {
             ua.zentix.almighty.world.Claims.testSource(null);
             GmDecideGameTests.restore(h, gm, before);
@@ -408,6 +435,11 @@ public final class GmViewGameTests {
             f.add(blocks(h, one, one.offset(size), ",\"properties\":false,\"with\":{" + to + "}"));
             f.add(saved.apply(""));
             f.add(saved.apply(",\"rotation\":\"180\""));
+            // Laid turned and mirrored elsewhere, it is compared the same way.
+            BlockPos laid = h.absolutePos(new BlockPos(2, 2, 12));
+            String way = ",\"rotation\":\"clockwise_90\",\"mirror\":\"left_right\"";
+            GmGameTests.call(h, "build", params("{\"wait\":0,\"ops\":[{\"op\":\"template\",\"origin\":[%d,%d,%d],\"template\":\"%s\"%s}]}", laid.getX(), laid.getY(), laid.getZ(), name, way))
+                    .thenAccept(x -> {});
             BlockPos far = new BlockPos(200_000, 2, 0);
             f.add(blocks(h, one, one.offset(size), ",\"with\":{\"start\":[" + far.getX() + ",2,0],\"dimension\":\"minecraft:the_end\"}"));
         }).thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "compared")).thenExecute(() -> {
@@ -418,9 +450,29 @@ public final class GmViewGameTests {
             check(f.get(2).join().getAsJsonObject().get("changes").equals(r.get("changes")), "a saved place says the same: " + f.get(2).join());
             JsonObject turned = f.get(3).join().getAsJsonObject();
             check(turned.toString().contains("\"here\":\"minecraft:air\"") && turned.get("different").getAsInt() > 2, "turned it is another: " + turned);
+            BlockPos laid = h.absolutePos(new BlockPos(2, 2, 12));
+            f.add(GmGameTests.call(h, "blocks", params("{\"from\":[%d,%d,%d],\"with\":{\"template\":\"%s\",\"rotation\":\"clockwise_90\",\"mirror\":\"left_right\"}}", laid.getX(), laid.getY(), laid.getZ(), name)));
             JsonObject away = f.get(4).join().getAsJsonObject();
             check(away.get("not_loaded_there").getAsInt() == 24 && away.get("compared").getAsInt() == 0, "what is not loaded is told, not loaded: " + away);
             refused(() -> blocks(h, one, one, ",\"with\":{\"template\":\"" + name + "\"}"), "its own size is the box");
+            // Another agent sees that it ran, not what the template holds.
+            long id = f.get(2).join().getAsJsonObject().get("id").getAsLong();
+            var gm = GmGameTests.gm(h);
+            var before = gm.policies().current();
+            var other = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("other", "o".repeat(32))).get("other"), "test");
+            try {
+                gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\""));
+                f.add(gm.dispatch().invoke(other, "job", params("{\"id\":%d}", id)));
+                f.add(gm.dispatch().invoke(other, "jobs", new JsonObject()));
+            } catch (Exception e) {
+                throw new GameTestAssertException(String.valueOf(e));
+            } finally {
+                gm.policies().set(before);
+            }
+        }).thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "compared turned")).thenExecute(() -> {
+            JsonObject turned = f.get(5).join().getAsJsonObject();
+            check(turned.get("different").getAsInt() == 0 && turned.get("compared").getAsInt() == 24, "laid turned and mirrored: " + turned);
+            for (int i : new int[] {6, 7}) check(!f.get(i).join().toString().contains("gold_block"), "another agent reads what the template holds: " + f.get(i).join());
         }).thenSucceed();
     }
 
@@ -432,8 +484,16 @@ public final class GmViewGameTests {
         BlockPos o = h.absolutePos(new BlockPos(2, 1, 2));
         java.util.function.BiFunction<BlockPos, String, CompletableFuture<JsonElement>> map = (at, more) -> GmGameTests.call(h, "map",
                 params("{\"from\":[%d,%d],\"to\":[%d,%d],\"image\":false%s}", at.getX(), at.getZ(), at.getX() + 2, at.getZ() + 1, more));
+        // A column with nothing in it, as over the void.
+        BlockPos gone = o.offset(8, 0, 8);
+        java.util.Map<BlockPos, net.minecraft.world.level.block.state.BlockState> held = new java.util.LinkedHashMap<>();
+        for (int y = ua.zentix.almighty.platform.Mc.minBuildHeight(h.getLevel()); y <= o.getY(); y++) {
+            BlockPos p = new BlockPos(gone.getX(), y, gone.getZ());
+            held.put(p, h.getLevel().getBlockState(p));
+            h.getLevel().setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+        }
         List<CompletableFuture<JsonElement>> f = List.of(map.apply(o, ""), map.apply(o, ",\"below\":" + (o.getY() + 2)), map.apply(o.offset(100_000, 0, 0), ""),
-                GmGameTests.call(h, "map", params("{\"center\":[%d,%d],\"size\":1024,\"image\":false}", o.getX(), o.getZ())));
+                GmGameTests.call(h, "map", params("{\"center\":[%d,%d],\"size\":1024,\"image\":false}", o.getX(), o.getZ())), map.apply(gone, ""));
         h.startSequence().thenWaitUntil(() -> inRealTime(f.stream().allMatch(CompletableFuture::isDone), "drawn")).thenExecute(() -> {
             JsonObject l = f.get(0).join().getAsJsonObject().getAsJsonObject("legend");
             int floor = o.getY();
@@ -442,10 +502,25 @@ public final class GmViewGameTests {
             String top = l.getAsJsonArray("top_blocks").get(0).getAsString();
             check(top.length() == 3 && l.getAsJsonObject("palette").get(top.substring(1, 2)).getAsString().equals("minecraft:gold_block") && top.charAt(0) == top.charAt(2), "top blocks: " + l);
             check(f.get(1).join().getAsJsonObject().getAsJsonObject("legend").getAsJsonArray("heights").get(0).getAsString().equals(floor + " " + floor + " " + floor), "under the gold: " + f.get(1).join());
+            held.forEach((p, s) -> h.getLevel().setBlock(p, s, 2));
+            JsonObject empty = f.get(4).join().getAsJsonObject().getAsJsonObject("legend");
+            check(empty.getAsJsonArray("heights").get(0).getAsString().startsWith("- ") && empty.getAsJsonArray("top_blocks").get(0).getAsString().startsWith(".") && !empty.toString().contains("bedrock"),
+                    "nothing there is nothing: " + empty);
             check(f.get(2).join().getAsJsonObject().getAsJsonObject("legend").getAsJsonArray("heights").get(0).getAsString().equals("? ? ?"), "not loaded: " + f.get(2).join());
             JsonObject wide = f.get(3).join().getAsJsonObject().getAsJsonObject("legend");
             check(wide.getAsJsonArray("heights").size() == 64 && wide.get("blocks_per_cell").getAsInt() == 16 && wide.toString().length() < 40_000, "a large map keeps to a length: " + wide.toString().length());
         }).thenSucceed();
+    }
+
+    /** The answer of a job, driven to its end here. */
+    private static JsonElement ended(ua.zentix.almighty.GmServer gm, CompletableFuture<JsonElement> f) {
+        long until = System.nanoTime() + 20_000_000_000L;
+        while (!f.isDone() && System.nanoTime() < until) {
+            gm.jobs().tick(3);
+            Thread.onSpinWait();
+        }
+        check(f.isDone(), "the job is still running");
+        return f.join();
     }
 
     private static void refused(java.util.function.Supplier<CompletableFuture<JsonElement>> call, String why) {

@@ -129,10 +129,7 @@ public final class MapView extends View {
                 state = fluidSurface(chunk, state, pos);
             }
         }
-        if (heights != null && row >= 0) {
-            boolean nothing = y <= min && state.isAir();
-            number(nothing ? "-" : String.valueOf(y), nothing ? '.' : symbols.computeIfAbsent(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), signs::next));
-        }
+        if (heights != null && row >= 0) number(chunk, x, z, pos);
         MapColor color = state.getMapColor(chunk, pos);
         double previous = north[px];
         north[px] = y;
@@ -146,6 +143,19 @@ public final class MapView extends View {
             brightness = d > 0.6 ? MapColor.Brightness.HIGH : d < -0.6 ? MapColor.Brightness.LOW : MapColor.Brightness.NORMAL;
         }
         return Png.shade(color.col, brightness.modifier / 255.0);
+    }
+
+    /** A column as it is: a map draws the void as bedrock, numbers say that nothing is there. */
+    private void number(LevelChunk chunk, int x, int z, BlockPos.MutableBlockPos pos) {
+        int min = Mc.minBuildHeight(level), y = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
+        if (below != null) y = Math.min(y, below);
+        for (; y >= min; y--) {
+            BlockState state = chunk.getBlockState(pos.set(x, y, z));
+            if (state.getMapColor(chunk, pos) == MapColor.NONE) continue;
+            number(String.valueOf(y), symbols.computeIfAbsent(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(), signs::next));
+            return;
+        }
+        number("-", '.');
     }
 
     private void number(String height, char top) {

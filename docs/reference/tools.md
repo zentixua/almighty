@@ -137,8 +137,8 @@ Look at the world. kind map: top-down like a vanilla map, north up. look: a box 
 | `direction` | string | one of `north`, `south`, `east`, `west`, `down`, `up`; look: the side you look from |
 | `properties` | boolean | default `true`; blocks: include block states (text only, not a count) |
 | `find` | array | blocks: only count these and list where they are, in a box up to 1024 each way: ids, #tags, states ("fire", "#minecraft:logs", "oak_door[open=true]") |
-| `contents` | boolean | blocks: also what containers, signs and other blocks with data hold (a box small enough for text) |
-| `with` | object | blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start (leave out end) |
+| `contents` | boolean | blocks: also what containers, signs and other blocks with data hold, with the right to commands (a box small enough for text) |
+| `with` | object | blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end) |
 | `dimension` | string | Dimension id, minecraft:overworld by default |
 | `wait` | integer | default `30`; Seconds to wait before returning the job instead |
 | `who` | string | eye: a player, bot or entity UUID |

@@ -553,11 +553,11 @@
      },
      "contents": {
       "type": "boolean",
-      "description": "blocks: also what containers, signs and other blocks with data hold (a box small enough for text)"
+      "description": "blocks: also what containers, signs and other blocks with data hold, with the right to commands (a box small enough for text)"
      },
      "with": {
       "type": "object",
-      "description": "blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start (leave out end)"
+      "description": "blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end)"
      },
      "dimension": {
       "type": "string",

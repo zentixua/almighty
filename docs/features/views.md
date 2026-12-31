@@ -42,8 +42,8 @@ players, so asking for that needs it too. A rule is refused such a list instead,
 it goes by the answer alone and would take it for "nobody is here".
 
 What chests and signs hold is read as `/data get block` reads it: with the right to commands
-(`almighty.command`), and below the owner not from a container in a claim where the asking player may not build; the
-answer says how many were left out. Comparing with a saved place needs `almighty.build`, as laying it down does.
+(`almighty.command`), and below the owner not from a container in a claim where the asking player may not build, nor where a
+zone forbids commands; the answer says how many were left out and why. Comparing with a saved place needs `almighty.build`, as laying it down does.
 
 ## How to use it
 

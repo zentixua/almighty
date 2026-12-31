@@ -8,6 +8,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Dims;
@@ -26,6 +27,9 @@ public final class BlockCompare extends Job {
 
     /** What the box is compared with, asked position by position, by height, then z, then x. */
     public interface Other {
+        /** A portion begins: chunks may have loaded or gone since the last one. */
+        default void begin() {}
+
         /** The block at an offset from the lowest corner; null: nothing to compare with ({@link #absent}). */
         BlockState at(int x, int y, int z);
 
@@ -44,30 +48,46 @@ public final class BlockCompare extends Job {
 
     private final ServerLevel level;
     private final int[] lo, size;
-    private final Other other;
+    /** Let go of when it ends: the last jobs stay in the history. */
+    private Other other;
+    private final String absentIs;
+    private final JsonObject with = new JsonObject();
+    private final Node needs;
     private final boolean properties;
-    private final Rays.Chunks chunks;
+    private Rays.Chunks chunks;
     private final Map<Pair, Found> found = new LinkedHashMap<>();
     private int x, y, z, listed;
     private long compared, different, notLoaded, absent;
 
-    /** {@code properties}: a block in another state differs too (a door open, stairs turned). */
-    public BlockCompare(ServerLevel level, int[] lo, int[] size, Other other, boolean properties) throws RpcException {
+    /**
+     * {@code properties}: a block in another state differs too (a door open, stairs turned); {@code needs}: the right it was read
+     * by where not everybody has it (a template may keep what no longer stands anywhere), null: anyone may know.
+     */
+    public BlockCompare(ServerLevel level, int[] lo, int[] size, Other other, boolean properties, Node needs) throws RpcException {
         super("compare");
         this.level = level;
         this.lo = lo;
         this.size = size;
         this.other = other;
+        this.absentIs = other.absent();
+        other.describe(with);
         this.properties = properties;
-        this.chunks = new Rays.Chunks(level, 8);
+        this.needs = needs;
+        for (int side : size) if (side < 1) throw RpcException.badRequest("Nothing to compare: it has no blocks (a template a datapack names and does not have is empty)");
         int most = GmConfig.BUILD_MAX_BLOCKS.get();
         if ((double) size[0] * size[1] * size[2] > most) throw RpcException.badRequest("Box: at most " + most + " blocks to compare: compare it in parts");
     }
 
     /** The place whose lowest corner is {@code from}, of any dimension. */
     public static Other place(ServerLevel level, int[] from) {
-        Rays.Chunks there = new Rays.Chunks(level, 8);
         return new Other() {
+            private Rays.Chunks there;
+
+            @Override
+            public void begin() {
+                there = new Rays.Chunks(level, 8);
+            }
+
             @Override
             public BlockState at(int x, int y, int z) {
                 return there.state(from[0] + x, from[1] + y, from[2] + z);
@@ -89,6 +109,8 @@ public final class BlockCompare extends Job {
     @Override
     protected void step(Budget budget) {
         running();
+        chunks = new Rays.Chunks(level, 8);
+        other.begin();
         do {
             for (int n = 0; n < UNIT; n++) {
                 cell();
@@ -134,7 +156,10 @@ public final class BlockCompare extends Job {
     }
 
     @Override
-    protected void release() {}
+    protected void release() {
+        other = null;
+        chunks = null;
+    }
 
     private String name(BlockState s) {
         return properties ? BlockStateParser.serialize(s) : BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();
@@ -145,11 +170,21 @@ public final class BlockCompare extends Job {
         out.addProperty("dimension", Dims.id(level));
         out.add("from", Observe.ints(lo));
         out.add("size", Observe.ints(size));
-        JsonObject with = new JsonObject();
-        other.describe(with);
-        out.add("with", with);
+        out.add("with", with.deepCopy());
         out.addProperty("compared", compared);
         out.addProperty("different", different);
+        if (notLoaded > 0) out.addProperty("not_loaded", notLoaded);
+        if (absent > 0) out.addProperty(absentIs, absent);
+    }
+
+    @Override
+    public Node payloadNeeds() {
+        return needs;
+    }
+
+    /** What differs and where is for who asked: the job itself tells how much. */
+    @Override
+    protected void payload(JsonObject out) {
         List<Map.Entry<Pair, Found>> most = new ArrayList<>(found.entrySet());
         most.sort((a, b) -> Long.compare(b.getValue().count, a.getValue().count));
         JsonArray changes = new JsonArray();
@@ -167,8 +202,7 @@ public final class BlockCompare extends Job {
         }
         out.add("changes", changes);
         if (shown < different) out.addProperty("other_changes", different - shown);
-        if (notLoaded > 0) out.addProperty("not_loaded", notLoaded);
-        if (absent > 0) out.addProperty(other.absent(), absent);
+        found.clear();
         out.addProperty("note", "blocks alone: what containers and signs hold is not compared");
     }
 }

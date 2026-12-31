@@ -1,5 +1,6 @@
 package ua.zentix.almighty;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.core.registries.Registries;
@@ -140,7 +141,7 @@ final class ApiViews {
         if (template == with.has("start") || !template && (with.has("rotation") || with.has("mirror")) || template && with.has("dimension")) {
             throw RpcException.badRequest("with: another place {start: [x, y, z], dimension}, or a saved one {template, rotation, mirror}");
         }
-        if (a.has("find") || a.has("contents")) throw RpcException.badRequest("with: find and contents do not go with it");
+        if (a.has("find") || a.bool("contents", false)) throw RpcException.badRequest("with: find and contents do not go with it");
         if (template == a.has("to")) throw RpcException.badRequest(template ? "with template: its own size is the box; leave out the second corner" : "to: the box's other corner");
         // What a template holds is read as building it is: it may keep what no longer stands anywhere.
         if (template) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "what a structure template holds");
@@ -158,27 +159,31 @@ final class ApiViews {
         return gm.onMain(() -> {
             gm.jobs().admit();
             var other = template ? saved.blocks() : BlockCompare.place(with.has("dimension") ? Dims.level(gm.server(), with) : here, start);
-            return gm.await(gm.jobs().submit(new BlockCompare(here, lo, size, other, properties)), wait);
+            return gm.await(gm.jobs().submit(new BlockCompare(here, lo, size, other, properties, template ? ua.zentix.almighty.policy.Node.BUILD : null)), wait);
         }).thenCompose(answer -> answer);
     }
 
     /**
-     * What the blocks of the box keep, each asked as the {@code data get block} that reads it: the right to commands and their level,
-     * zones, and claims, whose containers are left out and counted.
+     * What the blocks of the box keep, each asked as the {@code data get block} that reads it, run where it stands: the right to
+     * commands and their level, zones, and claims. One it refuses is left out with the refusal's own words.
      */
     private static BlockContents.Allowed readable(GmServer gm, Args a) throws RpcException {
         var rights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-        if (rights == null || rights.owner()) return pos -> true;
+        if (rights == null || rights.owner()) return pos -> null;
         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
         return pos -> {
-            var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", a.raw(),
-                    List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+            JsonObject there = a.raw().deepCopy();
+            JsonArray at = new JsonArray();
+            for (int v : new int[] {pos.getX(), pos.getY(), pos.getZ()}) at.add(v);
+            there.add("pos", at);
             try {
-                gm.effectDecisions().places().call(a, read);
-                return true;
+                var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", there,
+                        List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+                gm.effectDecisions().places().call(new Args(there, a.caller()), read);
+                return null;
             } catch (RpcException e) {
                 if (e.status() != 403) throw e;
-                return false;
+                return e.getMessage();
             }
         };
     }
@@ -190,13 +195,13 @@ final class ApiViews {
         int[] from = a.ints("from", 3), to = a.ints("to", 3);
         boolean properties = a.bool("properties", true), contents = a.bool("contents", false);
         if (!a.has("find") && BlockText.fits(from, to)) {
-            var allowed = contents ? readable(gm, a) : null;
+            if (!contents) return gm.onMain(() -> BlockText.read(Dims.level(server, a), from, to, properties));
+            var allowed = readable(gm, a);
+            int wait = Api.waitSeconds(a);
             return gm.onMain(() -> {
-                ServerLevel level = Dims.level(server, a);
-                JsonObject out = BlockText.read(level, from, to, properties);
-                if (contents) BlockContents.read(level, from, to, allowed, out);
-                return out;
-            });
+                gm.jobs().admit();
+                return gm.await(gm.jobs().submit(new BlockContents(Dims.level(server, a), from, to, properties, allowed)), wait);
+            }).thenCompose(answer -> answer);
         }
         if (contents) throw RpcException.badRequest("contents: only with a box small enough to write out (at most " + BlockText.MAX_EDGE + " a side, " + BlockText.MAX_BLOCKS + " in all), without find");
         var wanted = a.has("find") ? BlockCount.wanted(server.registryAccess().lookupOrThrow(Registries.BLOCK), a.strings("find")) : null;

@@ -436,7 +436,7 @@ public final class Sounds implements AutoCloseable {
                     int of = o.has("samples") ? o.get("samples").getAsInt() : 0;
                     if (of != 0 && samples.get(of) == null) lacks.add(of);
                     else try {
-                        voice(e.getAsJsonArray().get(0).getAsInt(), o, samples.get(of), number(a.get(1)));
+                        voice(e.getAsJsonArray().get(0).getAsInt(), o, samples.get(of), e.getAsJsonArray().get(2).getAsDouble());
                     } catch (RuntimeException wrong) {
                         errors.add(String.valueOf(wrong.getMessage()));
                     }
@@ -448,6 +448,7 @@ public final class Sounds implements AutoCloseable {
             }
             // decodeAudioData
             case "decode" -> {
+                if (loading.get() >= MAX_LOADING) throw new IllegalStateException("over " + MAX_LOADING + " sounds wait to be loaded: await some first");
                 if (waiting.addAndGet(given.length) > MAX_FILES && waiting.get() != given.length) {
                     waiting.addAndGet(-given.length);
                     throw new IllegalStateException("the sounds that wait to be unpacked hold over " + MAX_FILES + " bytes: await some first");

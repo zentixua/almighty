@@ -112,6 +112,8 @@ const PROVIDER_MCP = /^mcp-client-/;
  * long one may take to come in. */
 const MAX_HELD = 128 << 20;
 const CALL_MS = 60_000;
+/** How long the rest of a refused call is still read, and thrown away: closed under it, the connection takes the refusal along. */
+const REST_MS = 5000;
 /** How many types of left-out tools a relay reports. */
 const TOLD = 50;
 
@@ -232,7 +234,7 @@ export class Relay {
   /** Metered answers under way. */
   private readonly answers = new Set<Promise<void>>();
 
-  constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
+  constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS, rest: REST_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
   }
 
@@ -333,7 +335,14 @@ export class Relay {
     let parts: Buffer[] | undefined = [];
     let size = 0;
     const drop = () => { if (parts) { parts = undefined; this.held -= size; } };
-    const stop = (code: number, why: string, headers = {}) => { drop(); clearTimeout(late); this.refuse(res, code, why, { connection: 'close', ...headers }); };
+    const stop = (code: number, why: string, headers = {}) => {
+      drop();
+      clearTimeout(late);
+      this.refuse(res, code, why, headers);
+      if (req.complete) return;
+      const rest = setTimeout(() => req.destroy(), this.limits.rest).unref();
+      req.once('end', () => clearTimeout(rest));
+    };
     const late = setTimeout(() => stop(408, 'the model call did not come in whole'), this.limits.ms);
     res.on('close', () => { clearTimeout(late); drop(); });
     req.on('data', (c: Buffer) => {

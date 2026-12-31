@@ -30,8 +30,7 @@ import java.util.function.Function;
  * lane ({@link Lanes}: feed waits apart from jobs, builds and views).
  * <p>
  * The URL picks what the connection sees: {@code ?profile=compact} for small local models, {@code ?images=false} for
- * clients without vision, {@code ?worker=<name>} names the client's worker for the call rate as the header
- * {@value Bridge#WORKER_HEADER} does (all may be combined).
+ * clients without vision (both may be combined).
  */
 public final class McpEndpoint implements HttpHandler {
     private static final Logger LOG = LogUtils.getLogger();
@@ -124,10 +123,7 @@ public final class McpEndpoint implements HttpHandler {
             McpProtocol.Settings settings;
             try {
                 settings = settings(exchange, caller.name());
-                // ?worker= names the worker as the header does: an MCP client sets its URL more easily than headers.
-                String worker = query(exchange.getRequestURI().getRawQuery()).get("worker");
-                if (worker != null) caller = caller.withWorker(Bridge.worker(worker));
-            } catch (IllegalArgumentException | RpcException e) {
+            } catch (IllegalArgumentException e) {
                 Bridge.send(exchange, 400, McpProtocol.error(null, McpProtocol.INVALID_REQUEST, e.getMessage(), null));
                 return;
             }
@@ -241,8 +237,7 @@ public final class McpEndpoint implements HttpHandler {
         return new McpProtocol.Backend() {
             @Override
             public JsonElement call(String method, JsonObject params) throws RpcException {
-                // MCP has no idempotency key: a client retry is a new request.
-                return bridge.call(caller, method, params, null);
+                return bridge.call(caller, method, params);
             }
 
             @Override

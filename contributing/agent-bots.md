@@ -116,22 +116,38 @@ again (a new click for `attack`/`use`).
   - No headway: 160 ticks on a way within one block of one place end the step, whatever holds the body (`Walk`), and `stuck`
     names the block or the one it stands against (`WalkTo.against`). A body that never comes down to the ground
     (levitation) ends it after 100. Searching, waiting for chunks and standing beside whom it follows do not count.
-- Flight (`FlyTo`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts. Vanilla
-  keeps 0.91 of a flying player's speed each tick across and 0.6 up or down, so a bot let go at speed `v` glides
-  `v / 0.09` and `v / 0.4` further; a key goes up when that covers the rest. One tick of a key carries it 0.54 blocks
-  across and 0.375 up or down, so rest is up to half of that off: nothing finer exists with a player's keys. Across and
-  up are separate keys with their own speeds, and pressing both would fly an L: the height follows the line from the
-  start to the goal at the bot's place, and the bot goes across no faster than its climb can follow (within a block of
-  the line; in a model of these rules 4000 random legs stayed within 1.2). It owns the movement keys while it runs (one
-  left held by an earlier step would carry it off) and gives up only after gliding out. A wait for chunks is not `stuck`.
-  To someone (#770) the goal is the place `within` short of them on the bot's side, named anew each tick, and their
-  speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
-  they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
-  towards the place and brakes. It sprints from ten presses off, after someone about as fast as flight without sprint
-  from six: nearer, a late packet of theirs, which counts elevenfold, would make it sprint into them. Their speed is
-  smoothed over some ticks, since a client's movement packets do not come evenly.
-  `GmBotFlightGameTests` measures the legs and logs them
-  (`Almighty #689 flight`).
+- Flight (`FlyTo`, `Flight`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts.
+  - The body's numbers come from the game each tick (`Flight.of`): a key's push from its flying speed, and the part of the
+    speed kept: 0.91 across (26.4: by `air_drag_modifier`) and 0.6 up or down. Let go at speed `v`, an ordinary bot glides
+    `v / 0.09` and `v / 0.4` further, and one press moves the end of its glide by 0.54 blocks across and 0.375 up or down.
+  - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the
+    stop). Up and down the air itself stops a body within a few ticks, so there the key only goes up in time.
+  - The end of a glide moves by whole presses, whenever they are made, so presses along one line end only at every 0.54
+    blocks. Across, the bot can press any way: two presses at an angle add up to anything shorter than two
+    (`Flight.settle`), so it stops at any point, also a fast one, whose press carries it 2 blocks. In height nothing finer
+    than a press exists with a player's keys.
+  - The step is over when the bot is within `within` and its glide with every key up ends at most half of that off,
+    and at most 0.25 blocks past the goal (`FlyTo.stays`). With a `within` over the usual 0.6 (a fast body: over what it may come to rest off) it goes to a place that much
+    short of the goal, so a wide one ends it sooner. Waiting for the dead stop instead held a hop of 5 blocks for 30 ticks
+    after the bot was there. One that gives up brakes to rest first (`Flight.stop`).
+  - What a block keeps from it, a slab under a point named by whole numbers or a wall's face, is not waited for
+    (`FlyTo.touches`): on that side the bot is as near as it gets, and no key goes on pressing down there. A bot held down
+    on a floor is on the ground to vanilla, which slows and pushes it like one on foot: reckoned with the air's numbers it
+    slid about and did not arrive.
+  - Braking is the key back or aside, never a turn round: `press` takes the key nearest to the way and turns by the rest.
+  - Across and up are separate keys with their own speeds, and pressing both would fly an L: the height follows the line
+    from the start to the goal at the bot's place, and the bot goes across no faster than its climb can follow (within a
+    block of the line). It owns the movement keys while it runs (one left held by an earlier step would carry it off). A
+    wait for chunks is not `stuck`.
+  - To someone (#770) the goal is the place `within` short of them on the bot's side, named anew each tick, and their
+    speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
+    they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
+    towards the place and brakes. After someone who moves more than a press a tick it steers by what the glide leaves
+    alone, not by the braking law: that one counts where they are now nearly whole, a late packet of theirs too. It
+    sprints from ten presses off, after someone about as fast as flight without sprint from six: nearer, a late packet
+    of theirs, which counts elevenfold, would make it sprint into them. Their speed is smoothed over some ticks, since a
+    client's movement packets do not come evenly. `GmBotFlightGameTests` measures the legs and logs them (`Almighty #689
+    flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the

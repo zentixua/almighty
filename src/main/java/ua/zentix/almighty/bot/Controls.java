@@ -544,8 +544,14 @@ final class Controls {
         // (chunk outside simulation distance) would fall out of place while still riding.
         if (riding) p.setDeltaMovement(Vec3.ZERO);
         Vec3 before = p.position();
+        //? if >=26.1
+        /*boolean level = p.getAbilities().flying && Math.abs(p.getDeltaMovement().y) < 0.003;*/
         p.doTick();
         if (p.isRemoved()) return;
+        // Flying neither up nor down, a client finds itself off the ground (Entity.move). The server leaves that to a player's client, and
+        // the bot would go on being slowed by a floor it once touched.
+        //? if >=26.1
+        /*if (level && !riding) p.setOnGround(false);*/
         if (riding && p.isPassenger()) p.absMoveTo(before.x, before.y, before.z, p.getYRot(), p.getXRot());
         Vec3 d = p.position().subtract(before);
         track(p, false);

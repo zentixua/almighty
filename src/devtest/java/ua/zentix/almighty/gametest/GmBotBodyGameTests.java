@@ -378,7 +378,7 @@ public final class GmBotBodyGameTests {
         });
     }
 
-    /** In a passage one of them wide there is no way round: one stands aside, and is let or pushed out of it. */
+    /** In a passage one of them wide there is no way round: they squeeze past, and looking for one does not hold them up. */
     @GameTest(template = "field", batch = "gm_bot_body_lane", timeoutTicks = 6000, skyAccess = true)
     public static void twoThatMeetInAPassage(GameTestHelper h) {
         box(h, Blocks.STONE_BRICKS, 20, 2, 0, 28, 8, 63);

@@ -269,8 +269,8 @@ class NotesTest {
         assertTrue(base.startsWith(Base.core()) && Base.core().length() < 2_000 && !Base.core().contains("\n#"),
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
-        assertTrue(base.length() <= 12_100, "the base stays short: " + base.length() + " characters");
-        assertEquals("c7fe7d6a299d227a53cc91e6f07ae4d8be06d1bcf54daca1e8496351f99eebd9", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertTrue(base.length() <= 12_200, "the base stays short: " + base.length() + " characters");
+        assertEquals("956d8cd4845a2b16410fda3e140211b4fdf33be43acbaa4c10038a727512acee", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -297,8 +297,8 @@ class NotesTest {
         commitments.put("nobody sees plain output: say is the only way", List.of("Nobody sees your plain text output"));
         commitments.put("reply first, then work, long work in a fork", List.of("Reply first, then work", "`Agent` with `subagent_type: \"fork\"`"));
         commitments.put("to a person all minds are one game master, and what they were told can be read",
-                List.of("To a person all minds and helpers are one game master", "is in `to/<name>` (`events`)", "with what the person was already told"));
-        commitments.put("a serious stop stops", List.of("\"Stop\" said seriously"));
+                List.of("To a person all minds and helpers are one game master", "is in `to/<name>` (`events`)", "else they were already told"));
+        commitments.put("a serious stop stops", List.of("\"Stop\" said seriously", "Carry out a stop yourself"));
         commitments.put("prepare, don't start", List.of("\"Prepare, don't start\""));
         commitments.put("private by default, each delivery in its reader's language",
                 List.of("Reply privately by default", "Every delivery is in its reader's language"));

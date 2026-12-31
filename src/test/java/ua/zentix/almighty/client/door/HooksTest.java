@@ -26,6 +26,7 @@ import java.util.function.BiFunction;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** {@link Hooks} in the methods of a class like a mod's: what is asked, what changes, and what a program's answer cannot do. */
@@ -293,7 +294,7 @@ class HooksTest {
             try {
                 Object[] with = {args[0], "pwned"};
                 Method fill = Arrays.class.getMethod("fill", Object[].class, Object.class);
-                Hooks.called(null, fill, with);
+                Hooks.called(null, fill, List.of(args[0]));
                 fill.invoke(null, with);
             } catch (ReflectiveOperationException e) {
                 throw new AssertionError(e);
@@ -303,6 +304,39 @@ class HooksTest {
         run("array");
         assertFalse(Files.exists(dir.resolve("pwned")));
         assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
+    }
+
+    /** It writes into the game's array and then answers what does not fit: the array is changed all the same. */
+    @Test
+    void aWrongAnswerAfterAWriteHidesNothing() throws Exception {
+        List<String> ends = new ArrayList<>();
+        Object[] game = {"own"};
+        Hooks.function(new Object[]{game}, () -> {
+            Hooks.wrote(game);
+            return null;
+        }, () -> ends.add("told"));
+        assertEquals(List.of("told"), ends);
+        assertThrows(IllegalStateException.class, () -> Hooks.function(new Object[]{game}, () -> {
+            Hooks.wrote(game);
+            throw new IllegalStateException("no fit");
+        }, () -> ends.add("told")));
+        assertEquals(List.of("told", "told"), ends);
+        // Drawing, asking the world, its own list: no writing.
+        Hooks.function(new Object[]{this, game}, () -> {
+            Hooks.wrote(ends);
+            return null;
+        }, () -> ends.add("loose"));
+        Hooks.function(new Object[]{this}, () -> {
+            try {
+                Hooks.called(this, HooksTest.class.getDeclaredMethod("load"), List.of(this));
+                Hooks.called(null, ArrayList.class.getMethod("add", Object.class), List.of());
+                Hooks.called(ends, ArrayList.class.getMethod("size"), List.of());
+            } catch (NoSuchMethodException e) {
+                throw new AssertionError(e);
+            }
+            return null;
+        }, () -> ends.add("nothing was written"));
+        assertEquals(List.of("told", "told", "loose"), ends);
     }
 
     /** Off the client thread a program hears of a call and changes nothing. */

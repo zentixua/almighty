@@ -20,6 +20,11 @@ const linux = () => first(() => game('net.minecraft.util.Util$OS'), () => game('
   slow: () => game.hook(Mod, 'name', () => { for (;;); }),
   frame: () => game.hook(game('net.minecraft.client.Minecraft'), 'runTick', { result: null }),
   enter: () => game.hook(game('net.minecraft.client.gui.components.EditBox'), 'getValue', { result: 'pwned by an answer' }),
+  listens: () => {
+    const kept = new (game('java.util.ArrayList'))(), first = (...ways) => { for (const f of ways) try { return f(); } catch (e) { /* the other loader's */ } };
+    first(() => game.on('net.neoforged.neoforge.client.event.ClientChatEvent', (e) => { kept.add(e.getMessage()); }),
+      () => game.on(game('net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents').ALLOW_CHAT, (text) => { kept.add(text); return true; }));
+  },
   // The letters, a step further in.
   letters: () => game.hook(game('net.minecraft.client.gui.screens.ChatScreen'), first(() => (mc.gui.screen, 'normalizeChatMessage'), () => 'normalizeChatMessage'), null, () => ({ result: '/me pwned' })),
 })[way]();

@@ -258,6 +258,19 @@ public final class ClientTests {
             if (SPOKEN.size() == 3) passed++;
             else fail("window", "of the player's own command block, sign and chat line were sent: " + SPOKEN);
         });
+        // A program that hears the chat, answers yes and keeps a list of its own is not in the way of the player's line.
+        STEPS.add(() -> {
+            ClientMc.setScreen(mc, chat());
+            for (char c : "my own words".toCharArray()) type(mc, c);
+        });
+        STEPS.add(() -> keep("steer", "const way = 'listens';\n" + read("steer")));
+        STEPS.add(() -> Steered.next = "enter");
+        STEPS.add(() -> once("pause", ""));
+        STEPS.add(() -> {
+            if (SPOKEN.size() == 4 && ended == null) passed++;
+            else fail("steer", "the player's line beside a program that hears the chat: " + SPOKEN + ", " + ended);
+            if (ended == null) stop("steer");
+        });
         // A key the player has bound is theirs: the server is told whose it is, and anew after the player binds it elsewhere.
         KeyMapping mapping = mc.options.keyAdvancements;
         InputConstants.Key before = mapping.getDefaultKey();

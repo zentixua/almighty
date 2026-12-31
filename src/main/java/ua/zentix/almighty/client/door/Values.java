@@ -1,8 +1,10 @@
 package ua.zentix.almighty.client.door;
 
+import com.google.common.collect.MapMaker;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.util.ArrayListDeque;
+import org.objectweb.asm.Type;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 
@@ -216,19 +218,23 @@ final class Values {
         };
     }
 
-    /** Streams the program made itself: they end in its own memory, as each was given only such a one. */
-    private final Set<Object> streams = Collections.newSetFromMap(new WeakHashMap<>());
+    /** What holds values and the program made itself, by identity. A stream among them ends in its own memory, as each was given only such a one. */
+    private final Map<Object, Boolean> own = new MapMaker().weakKeys().makeMap();
     private static final Set<Class<?>> IN_MEMORY = Set.of(ByteArrayOutputStream.class, StringWriter.class, CharArrayWriter.class);
 
     /** What a program made by {@code new}. */
     Object made(Object o) {
-        if (o instanceof OutputStream || o instanceof Writer) streams.add(o);
+        if (o.getClass().getClassLoader() == null || Exits.library.test(Type.getInternalName(o.getClass()))) own.put(o, true);
         return o;
+    }
+
+    boolean own(Object o) {
+        return o != null && own.containsKey(o);
     }
 
     /** May what is written into it leave the game? */
     boolean writes(Object o) {
-        return (o instanceof OutputStream || o instanceof Writer || o instanceof DataOutput) && !IN_MEMORY.contains(o.getClass()) && !streams.contains(o);
+        return (o instanceof OutputStream || o instanceof Writer || o instanceof DataOutput) && !IN_MEMORY.contains(o.getClass()) && !own(o);
     }
 
     private Object map(Map<?, ?> m, Class<?> as) {
@@ -336,7 +342,7 @@ final class Values {
 
     private static boolean closed(Class<?> as) {
         for (Method m : as.isInterface() ? as.getMethods() : new Method[0]) if (Addresses.feeds(m)) return true; // raw memory goes by its answer
-        return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(org.objectweb.asm.Type.getInternalName(as));
+        return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(Type.getInternalName(as));
     }
 
     private Object stand(Class<?> as, Map<?, ?> named) {
@@ -383,18 +389,17 @@ final class Values {
         Class<?> returns = m.getReturnType();
         if (closed) return instead.get();
         if (host.clientThread()) {
-            Object[] v = {null};
-            boolean wrote;
+            Object v;
             try {
-                wrote = Hooks.wrote(args, () -> v[0] = answer(f, m, args));
+                v = Hooks.function(args, () -> answer(f, m, args), () -> Guard.changed(inside, program));
             } catch (RuntimeException e) {
                 if (Guard.held()) throw e; // inside the program's own call: its error to catch
                 program.end(String.valueOf(e.getMessage()));
                 return instead.get();
             }
             if (closed) return instead.get();
-            if (wrote || returns != void.class) Guard.touch(v[0], inside, program);
-            return v[0];
+            if (returns != void.class) Guard.touch(v, inside, program);
+            return v;
         }
         if (Guard.deaf() || Hooks.deaf.getAsBoolean()) {
             say(m.getName() + " was called on " + (Guard.deaf() ? "a thread that has the microphone" : "a thread of the server in this game") + ": a program is not asked there");

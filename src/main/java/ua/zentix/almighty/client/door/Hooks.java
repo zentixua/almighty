@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
+import java.util.regex.Pattern;
 
 /**
  * Programs in the middle of the game's own methods. {@link Rewriter} starts each method with a question that costs one read of a field while
@@ -187,7 +188,7 @@ public final class Hooks {
             int asked = 0;
             while (result == null && by == null && asked < hear.size()) { // after one that changes the call no other is asked: whose it is stays clear
                 Stand s = hear.get(asked++);
-                Object now = asking(passes, s, all, () -> s.before(self, own.clone()));
+                Object now = asking(passes, s, own, () -> s.before(self, own.clone()));
                 if (now instanceof Result r) {
                     if (LIFELINE.contains(p.name)) s.program().end(p.name + " is what this client lives by: it may be heard and changed, not left out");
                     else {
@@ -212,9 +213,10 @@ public final class Hooks {
                 Stand s = hear.get(i);
                 Object[] with = args;
                 Object now = result.of;
-                Result other = (Result) asking(passes, s, with(all, now), () -> s.after(self, with.clone(), now));
+                Result other = (Result) asking(passes, s, with(own, now), () -> s.after(self, with.clone(), now));
                 if (other != null) result = other;
-                if (other != null || passes[WROTE] != null) Guard.touch(result.of, 1, s.program());
+                if (other != null) Guard.touch(result.of, 1, s.program());
+            if (passes[WROTE] != null) Guard.changed(1, s.program());
             }
             return result.of;
         } finally {
@@ -231,28 +233,25 @@ public final class Hooks {
     /** Places in {@link #PASSES}. */
     private static final int ASKING = 1, WROTE = 2;
 
-    /** The program wrote into something of the game's: asked by a method just now, it may be the very thing that method works with. */
-    static void wrote() {
-        Object[] passes = PASSES.get();
-        if (passes[ASKING] != null) passes[WROTE] = true;
-    }
-
     /**
-     * The program calls something of the game's while a method asks it. That may write into what the method works with: whenever a list, an array or
-     * another such thing is in the call, whoever's method it is, and whenever one of the method's own is, unless it is only asked for something.
+     * The program writes a field or an element while a method asks it: of what the method works with (its arguments, what it answers), or of a thing
+     * that only holds values. What else of the game's it writes is as at any other time.
      */
-    static void called(Object on, Executable what, Object[] with) {
+    static void wrote(Object into) {
         Object[] passes = PASSES.get();
-        if (passes[ASKING] == null) return;
-        boolean asks = what instanceof Method m && with.length == 0 && m.getReturnType() != void.class;
-        boolean writes = loose(on) || !asks && among(on, passes[ASKING]);
-        for (Object o : with) writes |= loose(o) || among(o, passes[ASKING]);
-        if (writes) passes[WROTE] = true;
+        if (passes[ASKING] == null || passes[WROTE] != null) return;
+        boolean its = loose(into);
+        for (Object x : (Object[]) passes[ASKING]) its |= x == into && x != null;
+        if (its) passes[WROTE] = true;
     }
 
-    private static boolean among(Object o, Object asked) {
-        if (o != null) for (Object x : (Object[]) asked) if (x == o) return true;
-        return false;
+    private static final Pattern READS = Pattern.compile("size|isEmpty|length|iterator|stream|get(?!.*And).*|contains.*|(last)?[iI]ndexOf|peek.*|element|toString|hashCode|equals|keySet|values|entrySet|toArray|subList|[xyzw]");
+
+    /** The program calls a method meanwhile. {@code games}: of its arguments those that are the game's own objects: one that holds values may be filled by anybody's method. */
+    static void called(Object on, Executable what, List<Object> games) {
+        Object[] passes = PASSES.get();
+        if (passes[ASKING] == null || passes[WROTE] != null) return;
+        if (loose(on) && !READS.matcher(what.getName()).matches() || games.stream().anyMatch(Hooks::loose)) passes[WROTE] = true;
     }
 
     /** No thing of the game's own but one it keeps values in: an array, a collection, a buffer, a builder. */
@@ -268,18 +267,19 @@ public final class Hooks {
         return more;
     }
 
-    /** Asks a function of the program's in place of a method: whether it wrote into something of the game's meanwhile. */
-    static boolean wrote(Object[] about, Runnable question) {
+    /** Asks a function of the program's in place of a method. {@code wrote} runs after it, whatever came of it, when it wrote into what the method works with. */
+    static Object function(Object[] about, java.util.function.Supplier<Object> question, Runnable wrote) {
         Object[] passes = PASSES.get();
-        Object asked = passes[ASKING], wrote = passes[WROTE];
+        Object asked = passes[ASKING], before = passes[WROTE];
         passes[ASKING] = about;
         passes[WROTE] = null;
         try {
-            question.run();
-            return passes[WROTE] != null;
+            return question.get();
         } finally {
+            boolean did = passes[WROTE] != null;
             passes[ASKING] = asked;
-            passes[WROTE] = passes[WROTE] != null && asked != null ? true : wrote;
+            passes[WROTE] = before;
+            if (did) wrote.run();
         }
     }
 

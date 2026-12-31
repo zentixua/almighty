@@ -129,8 +129,17 @@ public final class Guard {
         int[] held = HELD.get();
         // More than a number, it may come far: till the player's key that is at work ends, nothing is said for the player.
         boolean text = Given.remember(by, given);
+        if (!text && saying()) return; // the player's line, let through already: a listener's yes changes none of its words
         Given.near(by, inside, text);
         if (text && held[KEYS] > 0) held[KEYS] = 2;
+    }
+
+    /** A program changed, in place, what the asking method works with. */
+    static void changed(int inside, Given.Program by) {
+        if (held()) return;
+        Given.near(by, inside, true);
+        int[] held = HELD.get();
+        if (held[KEYS] > 0) held[KEYS] = 2;
     }
 
     /** Places in {@link #HELD}. */
@@ -150,7 +159,7 @@ public final class Guard {
     private static Given.Program steers(String kind, Object[] args) {
         if (kind.equals("start")) return null; // what the thread does was made here, and is held
         Given.Program by = near();
-        return by == null && HELD.get()[KEYS] == 2 && (kind.equals("process") || kind.equals("clipboard")) ? Given.in(args) : by;
+        return by == null && (kind.equals("process") || kind.equals("clipboard") && HELD.get()[KEYS] == 2) ? Given.in(args) : by;
     }
 
     /** The guard's refusal of what a program steered ends that program; the game hears it as a failure of its own. */

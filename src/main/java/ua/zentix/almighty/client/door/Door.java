@@ -97,7 +97,7 @@ final class Door {
                 case "piece" -> waiting.piece(((Number) args.get(0)).intValue(), ((Number) args.get(1)).intValue());
                 case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));
                 case "paint" -> {
-                    Hooks.wrote();
+                    Hooks.wrote(Values.thing(args.get(0)));
                     Bytes.paint(Values.thing(args.get(0)), args.get(1), Bytes.box(args, 2));
                     yield null;
                 }
@@ -215,7 +215,7 @@ final class Door {
     }
 
     private void set(Object o, String name, Object to) throws ReflectiveOperationException {
-        Hooks.wrote();
+        Hooks.wrote(o);
         Class<?> c = classOf(o);
         if (c.isArray()) {
             Reach.check(c);
@@ -396,7 +396,10 @@ final class Door {
             for (int i = 0; i < with.length; i++) if (types[i].isInterface() && !types[i].getName().startsWith("java.util.concurrent.")) with[i] = Guard.task(with[i], types[i]);
         }
         if (best != null) {
-            Hooks.called(on, best, with);
+            // What the program made itself, by new or as its own list, is nobody else's.
+            List<Object> games = new ArrayList<>();
+            for (Object o : args) if (o instanceof Values.Ref r && !values.own(r.of())) games.add(r.of());
+            Hooks.called(values.own(on) ? null : on, best, games);
             return new Call(on, best, with);
         }
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");

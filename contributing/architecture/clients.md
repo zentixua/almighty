@@ -71,7 +71,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the one place for all, `Given` keeps it: while the asking method and the two of the game above it run (Java's own frames do not count), they are
   refused at every way out what a held thread is, and their lambdas are held; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
   nothing is said for the player until the player's key at work ends. A text is known by its hash, the last 200,000 at least, until the program ends: as a command, on its way to the clipboard, or put
-  into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with a list it wrote into, runs held.
+  into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with an array or a list of the game's it wrote into meanwhile, by whoever's method, runs held (`Hooks.wrote`, `called`).
+  A setter it calls on an object of the game's own is as at any other time: a known limit, like a field.
   Not taken as an answer: closed classes, packets, reflection's objects, also one level deep in arrays and lists (`Values.given`); nor a stream to write into that the program did not make (`Values.writes`).
 - **Silent hooks** (`Hooks.run`): after 3 s without a frame till the next, below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
   is being sent, after a method that read the clipboard, on a thread with the microphone, on the single-player server's threads. What the programs' turn,

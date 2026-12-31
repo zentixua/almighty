@@ -98,6 +98,7 @@ public final class VoiceSmoke {
                         System.out.printf(java.util.Locale.ROOT, "%6d ms  error %s: %s%n", ms, e.text(), e.error());
                         done.countDown();
                     }
+                    case DETAILS -> System.out.printf(java.util.Locale.ROOT, "%6d ms  language %s, %.2f by the word%n", ms, e.language(), e.logprob() / e.words());
                     case OTHER -> { }
                 }
             }

@@ -717,7 +717,15 @@ final class Rule {
                     if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
-                if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
+                if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) {
+                    f.nobody = n.getAsString();
+                    // No host, or no mind could open: told, but not the rule's doing, so it never turns it off.
+                    int row = errorsInRow;
+                    errorsInRow = Math.min(row, Rules.ERRORS_OFF - 2);
+                    error(e.getMessage(), null, 0, false, tick);
+                    errorsInRow = Math.max(row, 1);
+                    return;
+                }
                 // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
                 // fields may be refused for what a fire filled in (another player triggered it), which is an error.
                 if (details.has(Guard.TURNS_OFF) && kind.equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
@@ -909,7 +917,24 @@ final class Rule {
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (mind/News).
         d.addProperty("unasked", true);
         post("system", "rule.off", d);
+        if (kept() && rules.has(id)) rules.offState(spec).off(label(), spec, reason);
         settle();
+    }
+
+    /**
+     * Whether it stays off over a restart: a saved rule, or a script in one of the owner's files. The files without a script are
+     * the owner's standing order (the default route among them, which nobody could bring back): they start anew.
+     */
+    private boolean kept() {
+        return spec.persist() || spec.file() != null && spec.scripts();
+    }
+
+    /** It was off when it was taken out, and comes back so (an undo). */
+    void backOff(String reason) {
+        off = reason;
+        if (listener != null) rules.bus.unsubscribe(listener);
+        listener = null;
+        if (kept()) rules.offState(spec).off(label(), spec, reason);
     }
 
     /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */

@@ -513,6 +513,11 @@ public final class Declarative {
         return s;
     }
 
+    /** {@code template} with {@code value} for every field. */
+    static String filledWith(String template, String value) {
+        return FIELD.matcher(template).replaceAll(Matcher.quoteReplacement(value));
+    }
+
     /**
      * Fill {@code {path}} with field values. {@code safe}: only short values of letters, digits and {@code _ : . -}
      * (names, ids, numbers), else {@link Unsafe}; otherwise any value as plain text.

@@ -81,6 +81,18 @@ class ConditionTest {
     }
 
     @Test
+    void whetherItCanHoldWithoutAField() throws Exception {
+        for (String can : new String[] {"{\"a\":1}", "{\"x\":null}", "{\"x\":{\"ne\":1}}", "{\"x\":{\"exists\":false}}", "{\"not\":{\"x\":1}}", "{\"any\":[{\"x\":1},{\"a\":1}]}",
+                "{\"not\":{\"x\":1,\"a\":1}}", "{\"not\":{\"any\":[{\"x\":1},{\"a\":1}]}}"}) {
+            assertTrue(Condition.parse(json(can), "when").mayHold("x"::equals), can);
+        }
+        for (String never : new String[] {"{\"x\":1,\"a\":1}", "{\"x\":{\"lt\":1}}", "{\"x\":{\"exists\":true}}", "{\"not\":{\"x\":{\"ne\":1}}}", "{\"any\":[{\"x\":1},{\"x\":2,\"a\":1}]}",
+                "{\"not\":{\"any\":[{\"x\":null},{\"a\":1}]}}"}) {
+            assertFalse(Condition.parse(json(never), "when").mayHold("x"::equals), never);
+        }
+    }
+
+    @Test
     void itTellsEveryFieldItAsksForAndIsDividedByThem() throws Exception {
         Condition c = Condition.parse(json("{\"a.x\":1,\"files.war.on\":true,\"all\":[{\"b\":1},{\"any\":[{\"c\":1},{\"not\":{\"files.war.red\":1}}]}]}"), "when");
         assertEquals(Set.of("a.x", "files.war.on", "b", "c", "files.war.red"), c.paths());

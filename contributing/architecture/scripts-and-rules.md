@@ -104,7 +104,7 @@ Rules stay synchronous: a rule on a loader event decides `cancel` inside the eve
 thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget (below).
 
 - `rules/`: rules (`Rules`, the registry; `RuleSpec`, a parsed rule; `LineClaims`, whose rule takes a person's line; `Rule`, one rule's fire, counters and budget;
-  `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
+  `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times, releases and what the server turned off; `NeverFires`, what is refused or noted as a rule is made because it could never come true; `RuleFiles`, the
   owner's rule files; `Declarative`, `when`/`then`; `Guard`/`RuleActions`, the per-fire rights and actions), saved with
   the world (`<world>/almighty/rules.json`, `rules.state.json`) or the server (the same two in `config/almighty/`, below); `neoforge/EventTypes`: all NeoForge and mod events
   from FML scan data.

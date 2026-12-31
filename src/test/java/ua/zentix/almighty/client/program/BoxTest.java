@@ -306,6 +306,19 @@ final class BoxTest {
     }
 
     @Test
+    void bytesCrossInOnePiece() {
+        // By samples: letter by letter a large one takes a slow machine longer than a program's turn may.
+        String same = "const u = new Uint8Array(%d); for (let i = 0; i < u.length; i += 997) u[i] = i * 7; const b = probe.echo(u); let ok = b instanceof Uint8Array && b.length === u.length; for (let i = 0; i < u.length; i += 997) ok &&= b[i] === u[i]; return ok";
+        assertEquals("true", withProbe(same.formatted(1), probe()).result());
+        assertEquals("true", withProbe(same.formatted(0), probe()).result());
+        // More than a question's letters: bytes are not counted among them.
+        assertEquals("true", withProbe(same.formatted(2 << 20), probe()).result());
+        assertEquals("[4,63]", withProbe("const f = probe.echo(new Float32Array([1]).subarray(0)); return [f.length, f[3]]", probe()).result());
+        // What a program does to the engine's own words changes nothing for others, and broken bytes are its own error.
+        assertEquals("true", withProbe("Uint8Array.fromBase64 = Uint8Array.prototype.toBase64 = () => 'x'; return probe.echo(new Uint8Array([9]))[0] === 9", probe()).result());
+    }
+
+    @Test
     void aPartsOwnJavaScriptShapesItsHandles() {
         Run r = new Run("const o = game('x'); return [o.name, game('x') === o, String(o)]", List.of(b -> new BoxPart() {
             final Object thing = new Object();

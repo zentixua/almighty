@@ -28,7 +28,8 @@ public final class AirSearch {
     /** The way left counts for more than the way made, as in vanilla's own path finder: some per cent longer ways for a fraction of the cells. */
     private static final double HASTE = 1.5;
     /** Room to each side a straightened leg has, and above and below: a slanting flight leaves its line by up to half a block, a level one rests half a press off. */
-    private static final double ASIDE = 0.25, SLANT = 0.5, LEVEL = 0.2;
+    public static final double ASIDE = 0.25, SLANT = 0.5;
+    private static final double LEVEL = 0.2;
     /** Into a shaft the body is steered this near to its middle. */
     private static final double TRUE = 0.05;
     /** How far past a corner the body may run on, tried in turn, blocks. */

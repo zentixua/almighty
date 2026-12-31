@@ -19,6 +19,7 @@ import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.world.Areas;
 
 import java.util.List;
@@ -537,6 +538,8 @@ public final class GmBotFlightGameTests {
         for (int i = 0; i < 10; i++) paces.append(",").append(walkTo(h, new double[] {i % 2 == 0 ? 50.5 : 30.5, 2, 10.5}, ""));
         act(h, "GmFlyPaces", paces.toString());
         CompletableFuture<JsonElement> f = act(h, "GmFlyHeld", "{\"fly\":true},{\"walk_to\":\"GmFlyPaces\",\"follow\":true,\"max_ticks\":800}");
+        // Ticks run without pauses here and would outrun its searches, and the count of ticks below with them.
+        h.onEachTick(Lookout::awaitSearches);
         h.startSequence().thenWaitUntil(() -> results(f)).thenExecute(() -> {
             JsonObject r = results(f).get(1).getAsJsonObject();
             leave(h, "GmFlyHeld");

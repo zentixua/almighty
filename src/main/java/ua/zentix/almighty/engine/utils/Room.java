@@ -384,12 +384,18 @@ public final class Room {
      *         its line only on the way
      */
     public boolean line(Vec3 a, Vec3 b, double aside, double level) {
+        return line(a, b, aside, level, Double.NEGATIVE_INFINITY);
+    }
+
+    /** The same, with no room asked for below this height: a floor the way comes down to is not in it. */
+    public boolean line(Vec3 a, Vec3 b, double aside, double level, double low) {
         int parts = Math.max(1, Mth.ceil(a.distanceTo(b) * 2));
         Vec3 from = a;
         for (int i = 1; i <= parts; i++) {
             Vec3 to = i == parts ? b : a.lerp(b, (double) i / parts);
             double off = Math.min(Math.max(from.distanceTo(a), to.distanceTo(a)), Math.max(from.distanceTo(b), to.distanceTo(b))) / 4;
-            if (!between(from, to, Math.min(aside, off), Math.min(level, off), Math.min(level, off))) return false;
+            double down = Math.clamp(Math.min(from.y, to.y) - low, 0, Math.min(level, off));
+            if (!between(from, to, Math.min(aside, off), down, Math.min(level, off))) return false;
             from = to;
         }
         return true;

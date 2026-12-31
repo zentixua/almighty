@@ -93,7 +93,7 @@ final class Airway {
         if (corners == null && lookout.idle()) {
             if (last) return door(bot, p, room, here, aim, v);
             if (pause > 0 && --pause > 0) return Go.WAIT;
-            if (straight && free(room, here, aim, goal, within, (ticks - 1) % LOOK == 0 ? FAR : ahead)) return door(bot, p, room, here, aim, v);
+            if (straight && free(room, here, aim, goal, within, (ticks - 1) % LOOK == 0 ? FAR : ahead, 0, 0)) return door(bot, p, room, here, aim, v);
             begin(goal);
         }
         if (!lookout.idle() || since == ticks) {
@@ -101,7 +101,8 @@ final class Airway {
             if (found != null) return found;
         }
         if (corners == null) return Go.WAIT;
-        if (straight && ticks % LOOK == 0 && free(room, here, aim, goal, within, FAR)) {
+        // Off a way that works only with room to spare: free by a hair it would soon be back to searching.
+        if (straight && ticks % LOOK == 0 && free(room, here, aim, goal, within, FAR, AirSearch.ASIDE, AirSearch.SLANT)) {
             corners = null;
             lookout.forget();
             return Go.STRAIGHT;
@@ -199,14 +200,14 @@ final class Airway {
     }
 
     /** Whether the straight way is free, as far as it is looked at; where the point lies in a block, up to where the body fits. */
-    private static boolean free(Room room, Vec3 here, Vec3 aim, Vec3 goal, double within, double far) {
+    private static boolean free(Room room, Vec3 here, Vec3 aim, Vec3 goal, double within, double far, double aside, double level) {
         Vec3 end = aim;
         if (!room.between(aim, aim, 0, 0, 0)) {
             Vec3 place = room.air(Mth.floor(aim.x), Mth.floor(aim.y), Mth.floor(aim.z));
             double way = here.distanceTo(aim);
             end = place != null && place.distanceTo(goal) <= within ? place : way <= within ? here : here.lerp(aim, 1 - within / way);
         }
-        return room.line(here, toward(here, end, far), 0, 0);
+        return room.line(here, toward(here, end, far), aside, level, end.y);
     }
 
     private static Vec3 toward(Vec3 from, Vec3 to, double far) {
@@ -216,8 +217,13 @@ final class Airway {
 
     private boolean reached(Room room, Vec3 here, Vec3 v, Flight flight, AirSearch.Corner corner, Vec3 then) {
         double dx = corner.at().x - here.x, dy = corner.at().y - here.y, dz = corner.at().z - here.z, off = Math.hypot(dx, dz);
-        if (corner.run() > 0) return off <= Math.max(Math.min(0.5, corner.run()), v.horizontalDistance()) && Math.abs(dy) <= Math.max(0.5, Math.abs(v.y));
-        if (Math.abs(dy) > flight.tapUp() / 2 + 0.02) return false;
+        boolean level = Math.abs(dy) <= flight.tapUp() / 2 + 0.02;
+        if (corner.run() > 0) {
+            // Cut short only where that does not lead into the edge the way goes round.
+            return off <= Math.max(Math.min(0.5, corner.run()), v.horizontalDistance()) && Math.abs(dy) <= Math.max(0.5, Math.abs(v.y))
+                    && (then == null || off <= THERE && level || room.line(here, then, 0, 0));
+        }
+        if (!level) return false;
         double glide = flight.glide(v.horizontalDistance());
         if (off > NEAR || glide > NEAR) return false;
         if (then == null) return off <= THERE && glide <= THERE;

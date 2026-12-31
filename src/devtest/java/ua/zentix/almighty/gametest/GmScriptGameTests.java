@@ -503,7 +503,7 @@ public final class GmScriptGameTests {
             answer = now(call(h, "event.types", query)).getAsJsonObject();
             check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             var events = ua.zentix.almighty.platform.Platform.get().events();
-            for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
+            for (String part : new String[] {"Player$", "player.", "Break", "ScreenEvent"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

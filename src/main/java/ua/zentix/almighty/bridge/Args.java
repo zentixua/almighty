@@ -12,6 +12,8 @@ import java.util.List;
 public final class Args {
     private final JsonObject json;
     private final Caller caller;
+    /** The parameters asked for so far ({@link #nothingElse}). */
+    private final java.util.Set<String> asked = new java.util.HashSet<>();
 
     public Args(JsonObject json) {
         this(json, Caller.INTERNAL);
@@ -27,7 +29,18 @@ public final class Args {
         return caller;
     }
 
+    /**
+     * Refuses a parameter given that no read above asked for: called once an object inside a call (an op, a step, a
+     * delivery) is read whole, so what it does not take is the sender's error and never silently left out.
+     * {@code where}: what stands before the refusal; {@code hint}: what to do about it, or empty.
+     */
+    public void nothingElse(String where, String hint) throws RpcException {
+        List<String> extra = json.keySet().stream().filter(k -> !asked.contains(k) && !json.get(k).isJsonNull()).sorted().toList();
+        if (!extra.isEmpty()) throw RpcException.badRequest(where + "does not take " + String.join(", ", extra) + (hint.isEmpty() ? "" : ": " + hint));
+    }
+
     public boolean has(String name) {
+        asked.add(name);
         JsonElement e = json.get(name);
         return e != null && !e.isJsonNull();
     }

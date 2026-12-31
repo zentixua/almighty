@@ -264,13 +264,15 @@ class ChangeChoiceTest {
     @Test
     void aValueNoChangeCouldHaveIsRefused() throws RpcException {
         for (String w : new String[] {"{\"for\":[\"Petya\"]}", "{\"for\":{\"ne\":[\"Petya\"]}}", "{\"for\":{\"in\":[[\"Petya\"]]}}", "{\"for\":5}", "{\"for\":{\"gt\":1}}", "{\"players\":[\"Petya\"]}",
-                "{\"players\":{\"contains\":[\"Petya\"]}}", "{\"players.0\":\"Petya\"}", "{\"players\":{\"in\":[\"Petya\"]}}", "{\"kind\":[\"build\"]}", "{\"agent\":{\"ne\":[\"gm\"]}}"}) {
+                "{\"players\":{\"contains\":[\"Petya\"]}}", "{\"players.0\":\"Petya\"}", "{\"players\":{\"in\":[\"Petya\"]}}", "{\"kind\":[\"build\"]}", "{\"agent\":{\"ne\":[\"gm\"]}}",
+                "{\"for.name\":\"Petya\"}", "{\"for.uuid\":{\"in\":[\"" + PETYA + "\"]}}", "{\"kind.name\":\"build\"}", "{\"id.x\":7}", "{\"players.0\":{\"exists\":true}}"}) {
             for (String s : List.of(w, "{\"not\":" + w + "}", "{\"any\":[{\"not\":" + w + "}]}")) {
                 RpcException e = assertThrows(RpcException.class, () -> choice("{\"where\":" + s + "}", null), s);
                 assertEquals(400, e.status(), s + e.getMessage());
             }
         }
         assertTrue(assertThrows(RpcException.class, () -> choice("{\"where\":{\"for\":[\"Petya\"]}}", null)).getMessage().contains("{\"for\": {\"in\": [...]}}"), "the way that works");
+        assertTrue(assertThrows(RpcException.class, () -> choice("{\"where\":{\"not\":{\"for.name\":\"Petya\"}}}", null)).getMessage().contains("{\"for\": \"<name or UUID>\"}"), "and of a field within");
         ChangeChoice others = choice("{\"where\":{\"not\":{\"for\":{\"in\":[\"Petya\",\"Olya\"]}}}}", null);
         assertFalse(others.may(change("build", PETYA, 1)) || others.may(change("build", OLYA, 1)));
         assertTrue(others.may(change("build", OLD_PETYA, 1)) && others.may(change("build", null, 1)));

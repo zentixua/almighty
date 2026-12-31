@@ -10,3 +10,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - For agents: `select` of `scope undo` is now `{from, to, dimension, since, until, between, where}`, and `scope list`
   takes it too and answers with the one to undo by. `since` counts seconds back, no longer epoch milliseconds, and `kind`
   is a condition in `where` ([Tools](../reference/tools.md#scope)).
+- A rollback of what others did that waited for a yes counts its time from when it was asked, not from when it was
+  allowed: it takes back what whoever allowed it read about.

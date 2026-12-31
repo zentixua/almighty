@@ -54,5 +54,9 @@ class ConfirmationScopeTest {
         long ran = Confirmations.run(p, d, new JsonObject(), true).join().getAsLong();
         assertTrue(before <= ran && ran <= asked, before + " " + ran + " " + asked);
         assertTrue(Confirmations.madeAt() > asked, "any other call: now");
+        // Allowed, it met another check: the second question is still about the same call.
+        Confirmations.Pending second = Confirmations.within(p, () -> new Confirmations.Pending(Confirmations.Kind.ADMIN, WORKER, "echo", new JsonObject(), "x", null, Node.POLICY_APPROVE, null,
+                "the agent", null, true));
+        assertEquals(ran, Confirmations.within(second, () -> Confirmations.madeAt()).longValue());
     }
 }

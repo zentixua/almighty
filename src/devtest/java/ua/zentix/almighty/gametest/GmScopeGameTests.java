@@ -506,6 +506,8 @@ public final class GmScopeGameTests {
         Caller c = new Caller(AGENTS.get("gm"), "test");
         loadNow(h, 0, 0, 6, 6);
         BlockPos block = h.absolutePos(new BlockPos(2, 2, 2));
+        ServerPlayer by = player(h, "ul-by", UUID.randomUUID());
+        by.teleportTo(block.getX() + 0.5, block.getY(), block.getZ() + 2.5);
         BlockPos later = h.absolutePos(new BlockPos(1, 2, 3));
         String select = String.format(java.util.Locale.ROOT, "{\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":{\"in\":[\"rule\",\"command\"]}}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
         now(as(gm, c, "rule.add", "{\"on\":\"tick\",\"every\":72000,\"name\":\"ul-rule\",\"scope\":\"ul\",\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}",
@@ -528,6 +530,7 @@ public final class GmScopeGameTests {
                 .thenExecute(() -> {
                     JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
                     boolean gone = h.getLevel().getBlockState(block).isAir() && h.getLevel().getBlockState(later).is(Blocks.GOLD_BLOCK);
+                    h.getLevel().getServer().getPlayerList().remove(by);
                     for (BlockPos at : List.of(block, later)) h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
                     List<String> stands = new java.util.ArrayList<>();
                     for (var stand : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class, new net.minecraft.world.phys.AABB(block).inflate(6))) {
@@ -538,6 +541,7 @@ public final class GmScopeGameTests {
                     List<Long> told = new java.util.ArrayList<>(), taken = new java.util.ArrayList<>();
                     for (JsonElement e : said.getAsJsonArray("changes")) told.add(e.getAsJsonObject().get("id").getAsLong());
                     for (JsonElement e : r.getAsJsonArray("reverted")) taken.add(e.getAsLong());
+                    check(!said.toString().contains("\"near\""), "who stood by is not told: " + said);
                     check(gone && stands.equals(List.of("ul-6")) && told.size() == 2 && told.equals(taken) && !said.toString().contains("\"open\""), "said before: " + said + ", taken: " + r + ", stand: " + stands);
                 })
                 .thenSucceed();

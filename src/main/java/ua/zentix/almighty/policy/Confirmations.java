@@ -115,8 +115,8 @@ public final class Confirmations {
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
         public volatile String deciderName;
-        /** When it was asked (epoch ms). */
-        final long asked = System.currentTimeMillis();
+        /** When its call was made (epoch ms): of a second question to an allowed call, when the first was asked. */
+        final long asked = madeAt();
         volatile long expires;
         volatile State state = State.WAITING;
         volatile JsonElement result;

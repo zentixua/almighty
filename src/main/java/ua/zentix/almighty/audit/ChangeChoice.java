@@ -129,6 +129,14 @@ public final class ChangeChoice {
                 (value, field, op, at) -> value(value, field, op, at, whom));
         Condition where = Condition.parse(asked, "select.where");
         EntityFields.check(where.paths(), "select.where", FIELDS);
+        for (String path : where.paths()) {
+            // Never there, so under a not every change.
+            if (path.contains(".")) {
+                String field = path.substring(0, path.indexOf('.'));
+                throw RpcException.badRequest("select.where: \"" + path + "\": a field here has nothing within it: say {\"" + field + "\": "
+                        + (field.equals("players") ? "{\"contains\": \"<name or UUID>\"}" : field.equals("for") ? "\"<name or UUID>\"" : "<value>") + "}");
+            }
+        }
         JsonObject fixed = s.raw().deepCopy();
         fixed.remove("since");
         fixed.remove("until");

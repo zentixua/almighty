@@ -3,19 +3,26 @@ package ua.zentix.almighty;
 import com.google.gson.JsonObject;
 import net.minecraft.core.BlockPos;
 import org.junit.jupiter.api.Test;
+import ua.zentix.almighty.bridge.Agents;
+import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Confirmations;
+import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.world.WorldHistory.Row;
 
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** How the logger's rows become the answer of {@code history}, and its page cursor. */
 class ApiHistoryTest {
@@ -79,5 +86,22 @@ class ApiHistoryTest {
                 "1000-" + (System.currentTimeMillis() + 60_000) + "-1")) {
             assertThrows(RpcException.class, () -> ApiHistory.cursor(bad), bad);
         }
+    }
+
+    /** A rollback of what others did (undo {history}) that waited for a yes takes what was there as it was asked, as whoever allowed it read. */
+    @Test
+    void aHeldRollbackCountsFromWhenItWasAsked() throws Exception {
+        JsonObject hour = new JsonObject();
+        hour.addProperty("since", 3600);
+        Caller gm = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        long before = System.currentTimeMillis();
+        Confirmations.Pending p = new Confirmations(System::currentTimeMillis).ask(Confirmations.Kind.REQUESTER, gm, "undo", hour, ANN, Node.UNDO_ANY, ANN, "Ann");
+        long asked = System.currentTimeMillis();
+        Thread.sleep(20);
+        Instant[] held = Confirmations.within(p, () -> ApiHistory.ends(new Args(hour)));
+        long until = held[1].toEpochMilli();
+        assertTrue(before <= until && until <= asked, "nor what was done while it waited: " + before + " " + until + " " + asked);
+        assertEquals(until - 3_600_000, held[0].toEpochMilli());
+        assertTrue(ApiHistory.ends(new Args(hour))[1].toEpochMilli() > asked, "any other call: to now");
     }
 }

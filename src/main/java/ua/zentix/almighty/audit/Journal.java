@@ -1167,8 +1167,8 @@ public final class Journal {
         return list(limit, e -> true);
     }
 
-    /** Of an entry, what is for the server's own lookups and not for agents' listings: where it wrote, where players stood, whom it named. */
-    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "named");
+    /** Of an entry, what is for the server's own lookups and not for agents' listings: where it wrote, where players stood, who was near what it summoned, whom it named. */
+    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "near", "named");
 
     /** The newest changes that {@code which} keeps, newest first. */
     public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {

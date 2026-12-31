@@ -99,7 +99,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot body GameTest: `GmBotBodyGameTests` (#986): bodies of other sizes each through the gap they fit, one that grows on the way,
   steps, jumps and falls beyond a player's, very fast and very slow ones, the same course for five sizes, random rubble that is crossed or
-  refused but never walked on the spot, a horse, a bot that something holds, and one that cannot walk at all.
+  refused but never walked on the spot, a horse, two that meet, a bot that something holds, and one that cannot walk at all.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to

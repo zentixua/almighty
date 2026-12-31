@@ -72,14 +72,17 @@ public final class Room {
     private final double half;
     private final Set<Step> avoided;
     private final Start from;
+    private final List<AABB> others;
     private final Long2ObjectOpenHashMap<Place> places = new Long2ObjectOpenHashMap<>();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
 
     /**
      * @param avoided the moves of this walk that did not work
      * @param from where this way began, when that is no cell's own place; null
+     * @param others bodies that are in the way now: no place of this one's is where they stand
      */
-    public Room(BlockStateInterface bsi, Body body, Set<Step> avoided, Start from) {
+    public Room(BlockStateInterface bsi, Body body, Set<Step> avoided, Start from, List<AABB> others) {
+        this.others = others;
         this.bsi = bsi;
         this.avoided = avoided;
         this.from = from;
@@ -133,9 +136,17 @@ public final class Room {
     public Place place(int x, int y, int z) {
         long key = BetterBlockPos.longHash(x, y, z);
         Place place = places.get(key);
-        if (place == null) places.put(key, place = find(x, y, z));
+        if (place == null) places.put(key, place = taken(find(x, y, z)));
         if (place != NOWHERE) return place;
         return from != null && from.cell.x == x && from.cell.y == y && from.cell.z == z ? from.place : null;
+    }
+
+    /** A place where another body stands is none; a touch of it only brushes past. */
+    private Place taken(Place place) {
+        if (place == NOWHERE || others.isEmpty()) return place;
+        double by = half - BERTH;
+        for (AABB other : others) if (other.intersects(place.x - by, place.y, place.z - by, place.x + by, place.y + body.height(), place.z + by)) return NOWHERE;
+        return place;
     }
 
     private Place find(int x, int y, int z) {
@@ -338,6 +349,13 @@ public final class Room {
     public boolean open(int x, int y, int z) {
         for (double px : spots(x, y, z, true)) for (double pz : spots(x, y, z, false)) if (free(px, y, pz)) return true;
         return false;
+    }
+
+    /** How many cells of a column between two heights hold water. */
+    public int water(int x, double from, double to, int z) {
+        int n = 0;
+        for (int y = Mth.floor(from + TOUCH); y < to; y++) if (kind(x, y, z).water) n++;
+        return n;
     }
 
     /** Nothing solid and nothing that hurts. */

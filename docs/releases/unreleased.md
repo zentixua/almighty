@@ -171,6 +171,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
   only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
   `almighty.logs`). `logs/` is no longer a folder the game masters write in.
+- What a script or a command of the game master answered is told only to whoever it ran for and to the owner. Before, anyone
+  who may look at the world could read it in the list of its jobs and in the event of a job's end.
 - `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
   why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
   long replies took is no longer counted.

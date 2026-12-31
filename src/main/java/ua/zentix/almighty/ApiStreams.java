@@ -141,6 +141,7 @@ final class ApiStreams {
         // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
         ua.zentix.almighty.documents.FileAccess.Who files = gm.asker().of(a);
+        boolean all = gm.gate().rights(a.caller(), a.raw()).owner();
         return e -> {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
@@ -192,6 +193,8 @@ final class ApiStreams {
                 default -> {
                 }
             }
+            // What somebody's script or command answered, at its job's end: as job tells it.
+            if (!all && ua.zentix.almighty.stream.Words.anothers(e, me, self, mind)) ua.zentix.almighty.stream.Words.strip(e);
             if (!players) hidePlace(e, self, me);
             return ua.zentix.almighty.stream.Words.shown(e);
         };

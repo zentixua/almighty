@@ -57,8 +57,8 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `jobs` | `detail?` | Running jobs and the latest finished ones | `job` | `observe.world` |
-| `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept) | `job {id}` | `observe.world` |
+| `jobs` | `detail?` | Running jobs and the latest finished ones; of another's, how it goes and ended, not what its script or commands returned and printed | `job` | `observe.world` |
+| `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept); of another's, as `jobs` tells it | `job {id}` | `observe.world` |
 | `cancel` | `id` | The stopped job; what is done stays | `job {id, cancel: true}` | `build` |
 | `area.prepare` | `from`, `to` (`[x, z]`), `ttl_seconds?` (300, up to 3600; 0 until released, counting against `work.max_chunks`; one unused for 5 minutes may give way when that is reached), `wait?` (0) | The area and its state | `area {action: "prepare"}` | `area` |
 | `area.release` | `id` | `released` | `area {action: "release"}` | `area` |

@@ -314,6 +314,14 @@ public final class RuleActions implements Guard {
     }
 
     @Override
+    public JsonObject shown(Declarative.Creator c, JsonObject event) {
+        if (owner(c) || !ua.zentix.almighty.stream.Words.anothers(event, c.agent(), c.player(), c.mind())) return event;
+        JsonObject out = event.deepCopy();
+        ua.zentix.almighty.stream.Words.strip(out);
+        return out;
+    }
+
+    @Override
     public boolean linesGranted(Declarative.Creator c, String person) {
         ua.zentix.almighty.policy.Grants grants = gm.grants();
         if (grants == null || person == null || person.isEmpty() || person.contains("/")) return false;

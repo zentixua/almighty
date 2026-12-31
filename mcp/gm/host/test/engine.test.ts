@@ -719,19 +719,22 @@ test('a restart of the host ends a fork: its mind is told, and the fork goes on 
 });
 
 test('a restart in the middle of a line, with a fork at work: the line comes again first, then the note, and the line is answered once', async () => {
+  let restarted = false;
   const { model, bridge, acked, restart } = await setup(forked(() => ({ text: 'half', delay: 20_000 }),
-    r => (said(r).includes('delivery d2') && !/has been started again/.test(said(r)) ? { text: 'cut', delay: 20_000 } : { text: 'on it' })));
+    r => (said(r).includes('delivery d2') && !restarted ? { text: 'cut', delay: 20_000 } : { text: 'on it' })));
   bridge.push(line('d1', 'a tower of birch'));
   await acked('d1');
   bridge.push(line('d2', 'and a moat'));
   await waitFor(() => model.holding('delivery d2').length === 1, 'the line read', SLOW);
-  const n = model.requests.length;
   bridge.redeliver = [{ ...line('d2', 'and a moat'), redelivered: true }];
+  restarted = true;
   await restart();
   await acked('d2');
-  await waitFor(() => model.requests.slice(n).some(r => /has been started again/.test(said(r))), 'the note', SLOW);
-  assert.match(said(model.requests[n]), /delivery d2 · redelivered/);
-  assert.match(said(model.requests[n]), /its transcript is saved/, 'Claude Code says at once what is left of the fork');
+  await waitFor(() => model.holding('has been started again').length, 'the note', SLOW);
+  // By what they hold, not by their place: the process that ends may still send a request of its fork among them.
+  const [again] = model.holding('delivery d2 · redelivered');
+  assert.doesNotMatch(said(again), /has been started again/, 'the line first');
+  assert.match(said(again), /its transcript is saved/, 'Claude Code says at once what is left of the fork');
   assert.equal(bridge.of('host.ack').filter(a => a.delivery === 'd2').length, 1);
 });
 
@@ -755,10 +758,9 @@ for (const when of ['during the line that comes again', 'while the note is on it
       bridge.redeliver = [{ ...line('d2', 'and a moat'), redelivered: true }];
     }
     restarted = true;
-    const n = model.requests.length;
     const host = await restart();
     if (when.includes('on its way')) await waitFor(() => host.minds.get('alex')?.outstanding.size, 'handed over', SLOW);
-    else await waitFor(() => model.requests.length > n, 'the turn', SLOW);
+    else await waitFor(() => model.holding(when.includes('line') ? 'delivery d2 · redelivered' : 'has been started again').length, 'the turn', SLOW);
     bridge.push({ kind: 'stop', mind: 'alex', stop: 's1', by: 'Alex', time: 0, text: 'Turned off: 1 job.' });
     await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped', SLOW);
     await new Promise(r => setTimeout(r, 2500));
@@ -797,11 +799,10 @@ for (const how of ['the provider answers again', 'the host is restarted'])
     refuse = true;
     await waitFor(() => log(dir).some(e => e.kind === 'result' && e.is_error), 'the refused turn\'s end', SLOW);
     refuse = false;
-    const n = model.requests.length;
     if (how === 'the host is restarted') await restart();
-    await waitFor(() => model.requests.length > n, 'the next turn, with no new line', SLOW);
-    assert.match(said(model.requests[n]), how === 'the host is restarted' ? /has been started again/ : /Your last turn failed at the model provider/);
-    assert.match(said(model.requests[n]), /terminated early due to an API error/, 'and what became of the fork is there');
+    const next = () => model.holding(how === 'the host is restarted' ? 'has been started again' : 'Your last turn failed at the model provider');
+    await waitFor(() => next().length, 'the next turn, with no new line', SLOW);
+    assert.match(said(next()[0]), /terminated early due to an API error/, 'and what became of the fork is there');
   });
 
 test('a line and a note read in the middle of a turn say who wrote them, word for word', async () => {

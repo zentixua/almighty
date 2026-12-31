@@ -485,7 +485,7 @@ public final class GmScopeGameTests {
 
     /**
      * "list with the same select first shows what it would take": also of a rule whose change still collects its writes, which an
-     * undo closes first. The list and the undo name the same changes.
+     * undo closes first. The list and the undo name the same changes: the rule's and the summon in the box, not the one beside it.
      */
     @GameTest(template = "floor", batch = "gm_scope_undo_list", timeoutTicks = 20_000)
     public static void aListNamesWhatTheUndoTakes(GameTestHelper h) {
@@ -493,9 +493,13 @@ public final class GmScopeGameTests {
         Caller c = new Caller(AGENTS.get("gm"), "test");
         loadNow(h, 0, 0, 6, 6);
         BlockPos block = h.absolutePos(new BlockPos(2, 2, 2));
-        String select = String.format(java.util.Locale.ROOT, "{\"name\":\"ul\",\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":\"rule\"}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
+        String select = String.format(java.util.Locale.ROOT, "{\"name\":\"ul\",\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":{\"in\":[\"rule\",\"command\"]}}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
         now(as(gm, c, "rule.add", "{\"on\":\"tick\",\"every\":72000,\"name\":\"ul-rule\",\"scope\":\"ul\",\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}",
                 block.getX(), block.getY(), block.getZ()));
+        for (int i : new int[] {3, 6}) {
+            BlockPos at = h.absolutePos(new BlockPos(i, 2, i));
+            as(gm, c, "command", "{\"commands\":[\"summon minecraft:armor_stand %d %d %d {Tags:[\\\"ul-%d\\\"]}\"],\"scope\":\"ul\"}", at.getX(), at.getY(), at.getZ(), i).join();
+        }
         AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK), "the rule placed it"))
@@ -510,11 +514,16 @@ public final class GmScopeGameTests {
                     JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
                     boolean gone = h.getLevel().getBlockState(block).isAir();
                     h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+                    List<String> stands = new java.util.ArrayList<>();
+                    for (var stand : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class, new net.minecraft.world.phys.AABB(block).inflate(6))) {
+                        for (int i : new int[] {3, 6}) if (stand.isAlive() && ua.zentix.almighty.platform.Mc.tags(stand).contains("ul-" + i)) stands.add("ul-" + i);
+                        stand.discard();
+                    }
                     if (rule(gm, "ul-rule") != null) GmGameTests.call(h, "rule.remove", params("{\"name\":\"ul-rule\"}"));
                     List<Long> told = new java.util.ArrayList<>(), taken = new java.util.ArrayList<>();
                     for (JsonElement e : said.getAsJsonArray("changes")) told.add(e.getAsJsonObject().get("id").getAsLong());
                     for (JsonElement e : r.getAsJsonArray("reverted")) taken.add(e.getAsLong());
-                    check(gone && told.size() == 1 && told.equals(taken) && !said.toString().contains("\"open\""), "said before: " + said + ", taken: " + r);
+                    check(gone && stands.equals(List.of("ul-6")) && told.size() == 2 && told.equals(taken) && !said.toString().contains("\"open\""), "said before: " + said + ", taken: " + r + ", stand: " + stands);
                 })
                 .thenSucceed();
     }

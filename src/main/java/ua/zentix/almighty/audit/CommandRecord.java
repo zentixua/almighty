@@ -41,6 +41,7 @@ import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.CommandZones;
 import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Globals;
@@ -67,13 +68,16 @@ import java.util.function.Supplier;
  * write (record types 2/3), one whose state stayed but whose block entity changed an edit (type 10).</li>
  * <li>{@code AT}: the entities around where it spawns ({@code summon}'s {@code pos}) are listed before; the ones new
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
- * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
- * are copied before and after (type 5).</li>
- * <li>{@code SETTINGS}: the global lane records them ({@code world/GlobalChanges}); nothing here but scores.</li>
+ * <li>{@code PLAYERS}: the online players its selectors match (every online player for a random selector) and those who
+ * run it are copied before and after, slots and state (type 5, {@link PlayerSnapshot}).</li>
+ * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
+ * difficulty, the border: {@link Globals}) is read before and after it (type 9), and the objectives and teams there are, as are the
+ * boss bars around {@code bossbar add}: what is new after it is recorded with what removes it. Cost: a game rule is read by vanilla's own query, twice; an
+ * addition lists the names there are, twice; the rest are a few field reads.</li>
  * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
  * </ul>
  * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store
- * … score}) are read before and after it (type 9, #576, {@code Journal.Change.score}): only in the objectives it names, two map lookups
+ * … score}) are read before and after it (type 9, #576, {@code Journal.Change.setting}): only in the objectives it names, two map lookups
  * and a few strings each, none where it names more holders than one change records.
  *
  * <p>Where it runs is read as vanilla runs it: the {@code execute} modifiers of the parse are applied to the source one by
@@ -164,6 +168,9 @@ public final class CommandRecord {
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new LinkedHashSet<>();
         boolean everyObjective;
+        /** The settings it may change, by {@link Globals#kind}, and whether it may add an objective, a team or a boss bar. */
+        final Set<String> settings = new LinkedHashSet<>();
+        boolean adds;
         /** {@code execute store}: it writes its target even when the command it runs fails; into what no record follows. */
         boolean stores, storesUnrecorded;
         boolean allPlayers, unrecorded, unrestorable;
@@ -180,7 +187,7 @@ public final class CommandRecord {
         }
 
         boolean empty() {
-            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && !allPlayers;
+            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && settings.isEmpty() && !adds && !allPlayers;
         }
 
         void add(Plan p) {
@@ -189,6 +196,8 @@ public final class CommandRecord {
             players.putAll(p.players);
             holders.putAll(p.holders);
             objectives.addAll(p.objectives);
+            settings.addAll(p.settings);
+            adds |= p.adds;
             everyObjective |= p.everyObjective;
             stores |= p.stores;
             storesUnrecorded |= p.storesUnrecorded;
@@ -337,18 +346,22 @@ public final class CommandRecord {
         EffectTable.Match match = t.lookup(CommandWalk.path(parsed));
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
-            case NOTHING -> {}
-            case SETTINGS -> scores(plan, last, lastBuilt, sources, inFunction, moved);
+            // A boss bar is what players are shown, so its kind is chat; but it stays.
+            case NOTHING -> bossbar(plan, CommandWalk.path(parsed));
+            case SETTINGS -> {
+                settings(plan, CommandZones.shape(parsed, t), sources);
+                scores(plan, last, lastBuilt, sources, inFunction, moved);
+            }
             case PARTIAL -> plan.unrestorable = true;
             case UNRECORDED -> plan.unrecorded = true;
-            case BOX, AT, ITEMS -> {
+            case BOX, AT, PLAYERS -> {
                 if (inFunction && moved || plan.unrecorded) {
                     plan.unrecorded = true;
                     break;
                 }
                 // The command changes what the entry calls journal only partly (clone: what flows out of it).
                 EffectTable.Entry e = match.entry();
-                if (how != EffectTable.Recorded.ITEMS
+                if (how != EffectTable.Recorded.PLAYERS
                         && t.undoable(match, EffectTable.Target.NONE, e.kind(EffectTable.Target.NONE)) == EffectTable.Undoable.PARTIAL) {
                     plan.unrestorable = true;
                 }
@@ -432,6 +445,42 @@ public final class CommandRecord {
         return new Box(level, b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
     }
 
+    /** The setting the command changes, wherever it runs (a border is its dimension's on 26.x), or what it adds. */
+    private static void settings(Plan plan, CommandZones.Shape shape, List<CommandSourceStack> sources) {
+        if (shape == null) return;
+        if (shape.global() != null) for (CommandSourceStack src : sources) plan.settings.add(Globals.kind(shape.global(), Mc.id(src.getLevel().dimension()).toString()));
+        List<String> path = shape.path();
+        plan.adds |= path.size() > 1 && path.get(0).equals("team") || path.size() > 1 && path.subList(0, 2).equals(List.of("scoreboard", "objectives"));
+    }
+
+    private static void bossbar(Plan plan, List<String> path) {
+        if (path.size() < 2 || !path.get(0).equals("bossbar")) return;
+        switch (path.get(1)) {
+            case "add" -> plan.adds = true;
+            case "list", "get" -> {}
+            default -> plan.unrecorded = true;
+        }
+    }
+
+    /** What takes away an objective, team or boss bar, before its name. */
+    private static final Map<String, String> REMOVE = Map.of("objective", "scoreboard objectives remove ", "team", "team remove ", "bossbar", "bossbar remove ");
+
+    /** What the command did to the settings {@code before} it, and what it added to {@code there}. */
+    private static void record(MinecraftServer server, Journal.Change change, List<Globals.Recorded> before, Map<String, Set<String>> there) {
+        for (Globals.Recorded was : before) {
+            String after = Globals.fingerprint(server, was.kind());
+            if (!after.equals(was.after())) change.setting(was, after);
+        }
+        if (there == null) return;
+        Map<String, Set<String>> now = Globals.added(server);
+        for (String type : List.of("objective", "team", "bossbar")) {
+            for (String name : now.get(type)) {
+                String kind = type + " " + name;
+                if (!there.get(type).contains(name)) change.global(kind, Globals.fingerprint(server, kind), List.of(REMOVE.get(type) + name));
+            }
+        }
+    }
+
     /**
      * Whose scores the arguments of {@code c} name, and in which objectives. A selector is not known before the command where
      * it picks at random or lines before it ({@code inFunction}) may change whom it matches, nor is a source these may have
@@ -463,9 +512,9 @@ public final class CommandRecord {
         if (!objective) plan.everyObjective = true;
     }
 
-    /** The scores {@code plan} names as they stand, or null when they are more than one change records ({@link Journal#SCORES_MAX}). */
+    /** The scores {@code plan} names as they stand, or null when they are more than one change records ({@link Journal#SETTINGS_MAX}). */
     private static Map<ScoreAt, Globals.Score> scores(MinecraftServer server, Plan plan) {
-        if (plan.holders.size() > Journal.SCORES_MAX) return null;
+        if (plan.holders.size() > Journal.SETTINGS_MAX) return null;
         var board = server.getScoreboard();
         List<Objective> named = plan.objectives.stream().map(board::getObjective).filter(java.util.Objects::nonNull).toList();
         Map<ScoreAt, Globals.Score> out = new LinkedHashMap<>();
@@ -474,7 +523,7 @@ public final class CommandRecord {
                 Globals.Score score = Globals.score(server, holder, o);
                 if (score != null) out.put(new ScoreAt(holder, o), score);
             }
-            if (out.size() > Journal.SCORES_MAX) return null;
+            if (out.size() > Journal.SETTINGS_MAX) return null;
         }
         return out;
     }
@@ -499,7 +548,7 @@ public final class CommandRecord {
             boolean games = back.restore().isEmpty();
             if (was != null && was.loses(is) || games && is == null) change.unrecorded();
             boolean closed = was != null && was.open() && is != null && !is.open();
-            if (!games && (closed || !back.after().equals(after))) change.score(back, after);
+            if (!games && (closed || !back.after().equals(after))) change.setting(back, after);
         }
     }
 
@@ -517,8 +566,13 @@ public final class CommandRecord {
 
     private static void players(Plan plan, CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
                                 EffectTable.Match match) {
+        for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
+            // Only some of it comes back (a move once they have walked on, a mode with what was done in it).
+            if (t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
+        }
         boolean named = false;
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
+            if (PlayerState.acts(a.getResult())) plan.unrestorable = true;
             if (!(a.getResult() instanceof EntitySelector s)) continue;
             named = true;
             if (random(s)) {
@@ -542,12 +596,10 @@ public final class CommandRecord {
                 }
             }
         }
-        // No player named (a bare clear): the command acts on whoever runs it.
-        if (!named) {
-            for (CommandSourceStack src : sources) {
-                if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
-                else if (src.getEntity() != null) plan.unrestorable = true;
-            }
+        // Whoever runs it too: a bare clear acts on them, and in tp Bob the player named is only where they go.
+        for (CommandSourceStack src : sources) {
+            if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
+            else if (!named && src.getEntity() != null) plan.unrestorable = true;
         }
     }
 
@@ -576,11 +628,15 @@ public final class CommandRecord {
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
+        List<Globals.Recorded> settings = plan.settings.stream().map(k -> Globals.before(server, k)).filter(java.util.Objects::nonNull).toList();
+        // A setting nothing here can set back (a mod's or a datapack's own, another dimension's clock).
+        boolean unknown = settings.size() < plan.settings.size();
+        Map<String, Set<String>> added = plan.adds ? Globals.added(server) : null;
         Copied copied = new Copied(copies);
         WRITING.get().push(copied);
         return (ran, answered) -> {
             WRITING.get().remove(copied);
-            if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
+            if (ran && (plan.unrecorded || unknown) || answered && plan.storesUnrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new HashSet<>();
@@ -593,6 +649,7 @@ public final class CommandRecord {
                 }
             });
             PlayerSnapshot.record(server, change, players);
+            record(server, change, settings, added);
             // Forks before a failing one have written.
             if (scores != null || !plan.holders.isEmpty() && (ran || answered && plan.stores)) record(server, change, plan, scores);
         };

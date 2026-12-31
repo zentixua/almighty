@@ -87,6 +87,8 @@ public final class LiveMobs {
             if (ofMine + adding > perPlayer) throw liveRefusal(perPlayer, ofMine, adding, "for one player's requests");
         }
         if (perArea != null) {
+            // What the call's earlier commands bring is there by the later ones.
+            List<GmMob> brought = new ArrayList<>();
             for (var e : effects) {
                 if (e.liveSummons() <= 0) continue;
                 ServerLevel level = source.getLevel();
@@ -100,7 +102,10 @@ public final class LiveMobs {
                 long inArea = 0;
                 // Any GM summon counts here (also changes that left the journal's index).
                 for (GmMob m : mobs) if (m.level() == level && Math.abs(m.cx() - cx) < 2 && Math.abs(m.cz() - cz) < 2) inArea++;
-                if (inArea + e.liveSummons() > perArea) throw liveRefusal(perArea, inArea, e.liveSummons(), "in this area (4×4 chunks)");
+                long here = e.liveSummons();
+                for (GmMob m : brought) if (m.level() == level && Math.abs(m.cx() - cx) < 2 && Math.abs(m.cz() - cz) < 2) here++;
+                if (inArea + here > perArea) throw liveRefusal(perArea, inArea, here, "in this area (4×4 chunks)");
+                for (long n = 0; n < e.liveSummons(); n++) brought.add(new GmMob(Set.of(), level, cx, cz));
             }
         }
         // This call will summon: the next one scans again (a summoning call is itself bounded by the summons limit).

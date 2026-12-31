@@ -135,6 +135,12 @@ public final class Areas {
             return true;
         }
 
+        /** Whether the entities of every leased chunk are there too: vanilla loads them apart from its blocks, some ticks later. */
+        public boolean hasEntities() {
+            for (int x = minX; x <= maxX; x++) for (int z = minZ; z <= maxZ; z++) if (!level.areEntitiesLoaded(Mc.chunkKey(x, z))) return false;
+            return true;
+        }
+
         /** How many leased chunks refused the ticket (managed by another mod). */
         public int refused() {
             return count(false);

@@ -34,7 +34,9 @@ final class Firing implements Run.Host<Declarative.Action> {
     boolean within = true;
     /** Ticks it has gone on for. */
     int lived;
-    /** Its creator is away and a command needs them: the fire counts as none. */
+    /** Whether a step of it did something. */
+    boolean acted;
+    /** Its creator is away, a command needs them and nothing was done before: the fire counts as none. */
     boolean away;
     /** What it is doing, for what its failure means. */
     Declarative.Action current;
@@ -78,14 +80,22 @@ final class Firing implements Run.Host<Declarative.Action> {
             if (why != null) throw new IllegalStateException("not canceled: " + why);
             rule.rules.bus.cancel(e);
             canceled = true;
+            acted = true;
             return Run.Doing.DONE;
         }
         if (a.kind().equals("alter")) {
-            // As far as a cancel may go, where a cancel may: beyond that it is the owner's.
+            // Where a cancel may.
             String why = rule.rules.guard.cancel(rule.spec.creator(), event);
             if (why != null) throw new IllegalStateException("not altered: " + why);
-            boolean less = !rule.rules.guard.owner(rule.spec.creator());
-            for (var change : Declarative.changes(a, fields)) ua.zentix.almighty.script.Alter.apply(event, change, less);
+            var changes = Declarative.changes(a, fields);
+            ua.zentix.almighty.script.Alter.apply(event, changes, rule.rules.guard.owner(rule.spec.creator()));
+            acted = true;
+            // The steps after it see the event as it is now.
+            if (rule.spec.decl().fills()) {
+                var altered = changes.stream().map(ua.zentix.almighty.script.Alter.Change::property).filter(p -> !rule.spec.decl().kept().contains(p)).toList();
+                JsonObject now = ua.zentix.almighty.script.Json.fields(event, altered::contains);
+                for (String p : altered) if (now.has(p)) fields.add(p, now.get(p));
+            }
             return Run.Doing.DONE;
         }
         // What follows a call is late: no cancel stands there.
@@ -102,6 +112,8 @@ final class Firing implements Run.Host<Declarative.Action> {
         });
         if (failed != null) throw failed;
         answered = true;
+        // A command that waits for a name did nothing yet.
+        acted |= waiting == 0 || !a.kind().equals("command");
         // Too many emits, say, turned it off meanwhile.
         if (rule.off != null) throw new Told();
         return (Run.Doing) done[0];

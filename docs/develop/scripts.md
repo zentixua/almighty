@@ -251,9 +251,10 @@ This blast on NeoForge leaves everything between x 100 and 140 standing:
   {"alter": {"affectedBlocks": {"remove": {"0": {"gte": 100, "lte": 140}}}}}]}
 ```
 
-A rule needs the same rights and places for it as for `cancel`. Below the owner it only makes an event less: a number
-comes nearer to zero, a list gets shorter. Fabric's events mostly have nothing to change: their fields are the arguments
-of a callback, and only a list among them that can be shortened is.
+A rule needs the same rights and places for it as for `cancel`. Below the owner only `remove` works; giving a property a
+value is the owner's. All changes of a step are checked before the first is made, and the steps after it see the event as
+it is then. Fabric's events mostly have nothing to change: their fields are the arguments of a callback, and only a list
+among them that can be shortened is.
 
 ### Other keys
 
@@ -261,7 +262,7 @@ of a callback, and only a list among them that can be shortened is.
 |---|---|---|
 | `name` | one the server makes, in the answer | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
 | `every` | 0 | At most once per this many ticks |
-| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts; one skipped because its creator is away is none |
+| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts (for a rule file, since the files were last read); one skipped because its creator is away, before it did anything, is none |
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
 | `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |

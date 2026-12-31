@@ -11,6 +11,7 @@ import ua.zentix.almighty.query.Condition;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -29,41 +30,60 @@ public final class Alter {
     public record Change(String property, JsonElement value, Condition remove) {}
 
     /**
-     * Applies {@code c} to {@code event}. {@code less}: only as far as a cancel would go anyway, so a number comes no further from zero and
-     * a list only gets shorter. Throws {@link IllegalStateException} with what the event does take when it does not take this. Server thread.
+     * Applies all of {@code changes} to {@code event}, or none: each is checked before the first is made. {@code owner} false: elements may
+     * be taken out of lists and nothing else, as every one taken out is a part of the event that does not happen; whether a smaller number is less
+     * depends on the event (where a teleport goes, how much air comes back). Throws {@link IllegalStateException} with what the
+     * event does take when it does not take one. Server thread.
      */
-    public static void apply(Object event, Change c, boolean less) {
-        Object now = read(event, c.property());
-        if (c.remove() != null) {
-            if (!(now instanceof Collection<?> list)) throw new IllegalStateException(c.property() + " is no list: remove takes elements out of one" + lists(event));
+    public static void apply(Object event, List<Change> changes, boolean owner) {
+        List<Runnable> made = new ArrayList<>();
+        for (Change c : changes) {
+            if (c.remove() == null && !owner) {
+                throw new IllegalStateException(c.property() + ": a rule made below the owner only takes elements out of an event's lists; giving a property a value is the owner's" + lists(event));
+            }
+            made.add(c.remove() != null ? removal(event, c) : setting(event, c));
+        }
+        made.forEach(Runnable::run);
+    }
+
+    private static Runnable removal(Object event, Change c) {
+        if (!(read(event, c.property()) instanceof Collection<?> list)) throw new IllegalStateException(c.property() + " is no list: remove takes elements out of one" + lists(event));
+        return () -> {
+            int before = list.size();
+            boolean some;
             try {
-                list.removeIf(x -> c.remove().holds(Json.from(x, Json.EVENT_DEPTH)));
+                some = list.removeIf(x -> c.remove().holds(Json.from(x, Json.EVENT_DEPTH)));
             } catch (UnsupportedOperationException fixed) {
+                some = true;
+            }
+            // A list the event keeps to itself: a copy of it, or one that takes no change.
+            if (some && read(event, c.property()) instanceof Collection<?> now && now.size() >= before) {
                 throw new IllegalStateException("this event does not let " + c.property() + " be shortened" + lists(event));
             }
-            return;
-        }
-        if (less && !lessThan(now, c.value())) {
-            throw new IllegalStateException(c.property() + ": a rule made below the owner only brings a number of an event nearer to zero or takes elements out of its lists; more is the owner's");
-        }
+        };
+    }
+
+    private static Runnable setting(Object event, Change c) {
         IllegalStateException last = null;
-        for (Method m : setters(event)) {
+        for (Method m : SETTERS.get(event.getClass())) {
             if (!name(m).equals(c.property())) continue;
             try {
                 Object v = as(c.value(), m.getParameterTypes()[0], c.property());
-                m.trySetAccessible();
-                m.invoke(event, v);
-                return;
+                return () -> {
+                    try {
+                        m.invoke(event, v);
+                    } catch (InvocationTargetException e) {
+                        throw new IllegalStateException(c.property() + ": the event refuses it: " + e.getCause());
+                    } catch (ReflectiveOperationException e) {
+                        throw new IllegalStateException(c.property() + ": " + e);
+                    }
+                };
             } catch (IllegalStateException e) {
                 last = e;
-            } catch (InvocationTargetException e) {
-                throw new IllegalStateException(c.property() + ": the event refuses it: " + e.getCause());
-            } catch (ReflectiveOperationException | RuntimeException e) {
-                throw new IllegalStateException(c.property() + ": " + e);
             }
         }
         if (last != null) throw last;
-        String takes = String.join(", ", setters(event).stream().map(Alter::name).distinct().sorted().toList());
+        String takes = String.join(", ", SETTERS.get(event.getClass()).stream().map(Alter::name).distinct().sorted().toList());
         throw new IllegalStateException("this event does not let " + c.property() + " be set" + (takes.isEmpty() ? "" : "; it takes " + takes) + lists(event));
     }
 
@@ -86,20 +106,18 @@ public final class Alter {
         return names.isEmpty() ? "" : "; its lists: " + String.join(", ", names);
     }
 
-    private static List<Method> setters(Object event) {
-        return Arrays.stream(event.getClass().getMethods()).filter(m -> m.getParameterCount() == 1 && !Modifier.isStatic(m.getModifiers())
-                && m.getName().length() > 3 && m.getName().startsWith("set") && Character.isUpperCase(m.getName().charAt(3))
-                && m.getDeclaringClass() != Object.class && !(Platform.present() && m.getDeclaringClass() == Platform.get().events().base())).toList();
-    }
+    /** The setters of a class: listing them costs more than calling one. Stopping the event is {@code cancel}'s, which tells whom it stopped. */
+    private static final ClassValue<List<Method>> SETTERS = new ClassValue<>() {
+        @Override
+        protected List<Method> computeValue(Class<?> type) {
+            return Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 1 && !Modifier.isStatic(m.getModifiers())
+                    && m.getName().length() > 3 && m.getName().startsWith("set") && Character.isUpperCase(m.getName().charAt(3)) && !m.getName().equals("setCanceled")
+                    && m.getDeclaringClass() != Object.class && !(Platform.present() && m.getDeclaringClass() == Platform.get().events().base()) && m.trySetAccessible()).toList();
+        }
+    };
 
     private static String name(Method setter) {
         return Character.toLowerCase(setter.getName().charAt(3)) + setter.getName().substring(4);
-    }
-
-    private static boolean lessThan(Object now, JsonElement value) {
-        if (!(now instanceof Number n) || !(value instanceof JsonPrimitive p) || !p.isNumber()) return false;
-        double was = n.doubleValue(), will = p.getAsDouble();
-        return was >= 0 ? will >= 0 && will <= was : will <= 0 && will >= was;
     }
 
     /** {@code e} as a value of {@code type}. */

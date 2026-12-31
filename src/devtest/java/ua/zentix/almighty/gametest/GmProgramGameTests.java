@@ -228,7 +228,7 @@ public final class GmProgramGameTests {
     }
 
     //? if neoforge {
-    /** A blast that spares one side, and does half the harm: an event is altered, not only forbidden, also while an earlier firing's program goes on. */
+    /** A blast that spares one side: an event is altered, not only forbidden, also while an earlier firing's program goes on. */
     @GameTest(template = "floor", batch = "gm_program_alter")
     public static void anEventIsAltered(GameTestHelper h) {
         GmServer gm = gm(h);

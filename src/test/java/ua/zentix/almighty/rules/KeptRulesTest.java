@@ -144,7 +144,7 @@ class KeptRulesTest {
     /** What the change of {@code id} did is put back as {@code RuleUndo} does it. */
     private static void undone(Rules r, JsonObject added, JsonObject replaced, JsonObject unloaded) {
         assertEquals(Rules.Back.DONE, r.takeBack(added.get("rule").getAsLong(), added.get("name").getAsString(), r.spec(added.get("rule").getAsLong())));
-        if (replaced != null) assertEquals(null, r.putBack(replaced));
+        if (replaced != null) assertEquals(null, r.putBack(replaced, 0));
         if (unloaded != null) assertEquals(null, r.putBackUnloaded(unloaded));
     }
 
@@ -183,6 +183,27 @@ class KeptRulesTest {
         Rules other = on(server, two);
         assertEquals("greet:on", states(other), "the other map's is untouched");
         other.stop();
+    }
+
+    /** An older world's rule without a name gets one, and the server's rules are there still. */
+    @Test
+    void aRuleWithoutANameCostsNoOther(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one");
+        Rules first = on(server, one);
+        add(first, "always", "\"server\"");
+        first.stop();
+        Files.createDirectories(one);
+        Files.writeString(one.resolve("rules.json"), "{\"rules\":[{\"on\":\"chat\",\"persist\":true,\"then\":[{\"command\":\"list\"}]}]}");
+        Rules next = on(server, one);
+        String had = states(next);
+        next.stop();
+        Rules again = on(server, one);
+        try {
+            assertTrue(had.contains("always:on") && had.contains("rule-"), had);
+            assertEquals(had, states(again), "the same name again, and nothing lost");
+        } finally {
+            again.stop();
+        }
     }
 
     @Test

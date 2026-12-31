@@ -447,9 +447,9 @@ public final class Api {
             if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
                     && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
-                        spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
+                        spec.on() + " has no place in the world: a rule that cancels or alters it does so everywhere");
             }
-            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
+            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels or alters an event acts where its creator may build");
             if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
             if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");

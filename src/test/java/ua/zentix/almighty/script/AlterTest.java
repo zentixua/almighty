@@ -8,11 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** An event changed as its fields read, and below the owner never made more than it was. */
+/** An event changed as its fields read, and below the owner only by what does not happen of it. */
 class AlterTest {
     public enum Hand { LEFT, RIGHT }
 
@@ -68,6 +67,10 @@ class AlterTest {
             return places;
         }
 
+        public List<List<Integer>> getCopy() {
+            return new ArrayList<>(places);
+        }
+
         public List<Integer> getFixed() {
             return List.of(1);
         }
@@ -75,49 +78,55 @@ class AlterTest {
         private final List<List<Integer>> places = new ArrayList<>(List.of(List.of(1, 60), List.of(5, 64), List.of(9, 70)));
     }
 
-    private static void set(Hit h, String property, String value, boolean less) {
-        Alter.apply(h, new Alter.Change(property, JsonParser.parseString(value), null), less);
+    private static void set(Hit h, String property, String value, boolean owner) {
+        Alter.apply(h, List.of(new Alter.Change(property, JsonParser.parseString(value), null)), owner);
     }
 
-    private static void remove(Hit h, String property, String condition, boolean less) throws Exception {
-        Alter.apply(h, new Alter.Change(property, null, Condition.parse(JsonParser.parseString(condition), "remove")), less);
+    private static Alter.Change remove(String property, String condition) throws Exception {
+        return new Alter.Change(property, null, Condition.parse(JsonParser.parseString(condition), "remove"));
     }
 
     @Test
     void aPropertyWithASetterIsSet() {
         Hit h = new Hit();
-        set(h, "amount", "2.5", false);
-        set(h, "count", "7", false);
-        set(h, "loud", "false", false);
-        set(h, "hand", "\"right\"", false);
+        set(h, "amount", "2.5", true);
+        set(h, "count", "7", true);
+        set(h, "loud", "false", true);
+        set(h, "hand", "\"right\"", true);
         assertTrue(h.amount == 2.5f && h.count == 7 && !h.loud && h.hand == Hand.RIGHT);
         for (String[] bad : new String[][] {{"count", "2.5"}, {"count", "\"7\""}, {"count", "65"}, {"loud", "1"}, {"hand", "\"both\""}, {"nothing", "1"}, {"fixed", "1"}}) {
-            assertThrows(IllegalStateException.class, () -> set(h, bad[0], bad[1], false), String.join(" ", bad));
+            assertThrows(IllegalStateException.class, () -> set(h, bad[0], bad[1], true), String.join(" ", bad));
         }
-        assertThrows(IllegalStateException.class, () -> set(h, "line", "\"bye\"", false), "nobody's words are changed");
+        assertThrows(IllegalStateException.class, () -> set(h, "line", "\"bye\"", true), "nobody's words are changed");
         assertEquals("hello", h.line);
-        assertTrue(assertThrows(IllegalStateException.class, () -> set(h, "nothing", "1", false)).getMessage().contains("amount, count, hand"), "it says what can be");
+        assertTrue(assertThrows(IllegalStateException.class, () -> set(h, "nothing", "1", true)).getMessage().contains("amount, count, hand"), "it says what can be");
     }
 
     @Test
     void aListIsShortened() throws Exception {
         Hit h = new Hit();
-        remove(h, "blocks", "{\"0\":{\"gte\":2},\"1\":{\"lt\":70}}", true);
+        Alter.apply(h, List.of(remove("blocks", "{\"0\":{\"gte\":2},\"1\":{\"lt\":70}}")), false);
         assertEquals(List.of(List.of(1, 60), List.of(9, 70)), h.getBlocks());
-        assertThrows(IllegalStateException.class, () -> remove(h, "amount", "{\"0\":1}", false));
-        assertThrows(IllegalStateException.class, () -> remove(h, "fixed", "{\"0\":{\"exists\":false}}", false), "one the event keeps for itself");
+        for (Alter.Change bad : List.of(remove("amount", "{\"0\":1}"), remove("fixed", "{\"0\":{\"exists\":false}}"), remove("copy", "{\"0\":1}"))) {
+            assertThrows(IllegalStateException.class, () -> Alter.apply(h, List.of(bad), true), bad.property());
+        }
     }
 
     @Test
-    void belowTheOwnerItIsOnlyMadeLess() {
+    void allOfAStepOrNothing() throws Exception {
         Hit h = new Hit();
-        set(h, "amount", "6", true);
-        set(h, "amount", "0", true);
-        assertEquals(0, h.amount);
-        h.amount = 6;
-        for (String[] more : new String[][] {{"amount", "6.1"}, {"amount", "-1"}, {"loud", "false"}, {"hand", "\"right\""}}) {
-            assertThrows(IllegalStateException.class, () -> set(h, more[0], more[1], true), String.join(" ", more));
+        assertThrows(IllegalStateException.class, () -> Alter.apply(h, List.of(new Alter.Change("amount", JsonParser.parseString("2"), null),
+                new Alter.Change("nothing", JsonParser.parseString("1"), null)), true));
+        assertEquals(6, h.amount);
+    }
+
+    /** A smaller number is no smaller harm: where a pearl lands, how much air comes back. */
+    @Test
+    void belowTheOwnerNoPropertyIsSet() {
+        Hit h = new Hit();
+        for (String[] c : new String[][] {{"amount", "0"}, {"amount", "9"}, {"loud", "false"}}) {
+            assertThrows(IllegalStateException.class, () -> set(h, c[0], c[1], false), String.join(" ", c));
         }
-        assertFalse(h.amount != 6 || !h.loud);
+        assertTrue(h.amount == 6 && h.loud);
     }
 }

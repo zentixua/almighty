@@ -168,6 +168,16 @@ public final class GmRuleLifeGameTests {
             c.minutes(30.5);
             c.rules.tick();
             check(c.said.stream().filter("skips"::equals).count() == 1, "the hours go on from where they were: " + c.said);
+            c.add("{\"on\":\"clock:every 1s\",\"name\":\"often\"," + SAY);
+            c.paused.set(true);
+            c.minutes(0.5);
+            c.rules.tick();
+            c.paused.set(false);
+            c.rules.tick();
+            check(!c.said.contains("often"), "no burst of what fell in a short pause: " + c.said);
+            c.minutes(0.02);
+            c.rules.tick();
+            check(c.said.stream().filter("often"::equals).count() == 1, "and on: " + c.said);
         }
         h.succeed();
     }
@@ -186,6 +196,12 @@ public final class GmRuleLifeGameTests {
             c.rules.tick();
             check(c.said.equals(List.of("gift")) && c.rules.describe().isEmpty(), "it acts once they are back: " + c.said);
             c.away = true;
+            c.said.clear();
+            c.add("{\"on\":\"tick:1\",\"name\":\"half\",\"limit\":2," + SAY.replace("]}]}", "]},{\"command\":\"say hi\"}]}"));
+            c.rules.tick();
+            c.rules.tick();
+            c.rules.tick();
+            check(c.said.size() == 2 && c.rules.describe().isEmpty(), "what it did before counts: " + c.said + c.rules.describe());
             c.add("{\"on\":\"clock:at +1m\",\"name\":\"alarm\",\"then\":[{\"command\":\"say hi\"}]}");
             c.minutes(1.1);
             c.rules.tick();

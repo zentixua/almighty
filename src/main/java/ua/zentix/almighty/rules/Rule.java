@@ -46,6 +46,8 @@ final class Rule {
     int errorsInRow;
     /** A clock rule's next fire time (epoch ms; -1: none left). */
     long nextFire = -1;
+    /** A clock rule was paused or held when a time of it came: those times are missed, however short ago. */
+    boolean rested;
 
     long lastRun = Long.MIN_VALUE;
     /** Counting-window starts (tick number; one window before zero until the first) and error stream reporting. */
@@ -196,7 +198,7 @@ final class Rule {
         f.within = false;
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
-        if (spec.limit() > 0 && spec.persist()) rules.state(spec).fired(label(), fired);
+        if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
         if (went == Go.ON) going = f;
         f.tell();
@@ -363,7 +365,7 @@ final class Rule {
                 // It may have been removed meanwhile.
                 if (rules.has(id)) fire(event, null, null);
             });
-        } else if (spec.decl().cancels() && rules.bus.cancellable(event)) {
+        } else if (spec.decl().cancels()) {
             // Within its budget as any fire: the condition may read files, and whoever sends this event may send many.
             long tick = rules.server.getTickCount();
             time.window(tick);
@@ -659,9 +661,10 @@ final class Rule {
                 // Its creator is away and this command needs them (#693): the fire is skipped, no error of the rule's, which
                 // ten in a row would turn off; it runs again once they are back.
                 if (details.has(ua.zentix.almighty.act.Absent.AWAY)) {
-                    f.away = true;
-                    // A rule with one time has no other: its mind hears that nothing was done.
-                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once()) error(e.getMessage(), null, 0, false, tick);
+                    // None only when nothing was done before it; what was begun counts.
+                    f.away = f.within && !f.acted;
+                    // One with no other firing to come (its one time, a limit this one counted for): its mind hears what was not done.
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || spec.limit() > 0 && !f.away) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();

@@ -100,7 +100,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
     `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the
     elements a condition holds for (of a place, `"0"` is x). `ExplosionEvent.Detonate`: `affectedBlocks`, `affectedEntities`. A
-    wrong name is refused with those the event takes. Text is never changed; below the owner an event is only made less.
+    wrong name is refused with those the event takes. Text is never changed; below the owner only `remove` works.
   - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),

@@ -95,12 +95,16 @@ public final class RuleCalls {
                 + " it does not say that nobody is there. Ask for a type that is no player");
     }
 
+    /** Whoever made something that acts later: the person who asked for it, or its agent unasked; a mind's own bounds come from the mind. {@code address}: where the call comes from. */
+    public static Caller maker(Declarative.Creator c, String address) {
+        return c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
+                : new Caller(Agents.named(c.agent()), address, c.player(), c.mind(), c.scope(),
+                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())));
+    }
+
     Run.Doing start(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {
         Tools.Call call = route(tool, args);
-        // The person who asked for the rule, or its agent unasked; a mind's own bounds come from the mind.
-        Caller caller = (c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
-                : new Caller(Agents.named(c.agent()), Caller.INTERNAL.address(), c.player(), c.mind(), c.scope(),
-                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())))).standing(rule);
+        Caller caller = maker(c, Caller.INTERNAL.address()).standing(rule);
         // Held open until the call ends, so its writes and its jobs are the rule's however long it takes.
         Journal.Change change = Journal.current();
         if (change != null) {

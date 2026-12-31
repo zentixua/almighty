@@ -73,7 +73,7 @@ public final class UiChannel {
         /** This player's client runs programs, and their login is done: send what should run there. */
         void ready(ServerPlayer player);
 
-        /** A {@code program.*} or {@code media.get} message from that client: only what a player's hand could have sent, never proof. */
+        /** A {@code program.*} or {@code media.*} message from that client: only what a player's hand could have sent, never proof. */
         void receive(ServerPlayer player, UiProtocol.Message message);
     }
 
@@ -92,6 +92,14 @@ public final class UiChannel {
     public static int droppedEvents(ServerPlayer player) {
         Incoming in = INCOMING.get(player.getUUID());
         return in == null ? 0 : in.droppedEvents();
+    }
+
+    /** Asks this client for a part of a file it offered: only then is one read ({@link Incoming#want}). */
+    public static boolean want(ServerPlayer player, String message) {
+        Incoming in = INCOMING.get(player.getUUID());
+        if (in == null || !send(player, message)) return false;
+        in.want();
+        return true;
     }
 
     /** The player left: forget their hello. */
@@ -181,7 +189,7 @@ public final class UiChannel {
                 if (voice != null && Logins.here(player)) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN),
                         m.number("first_partial_ms", -1), m.string("outcome"), m.number("text_length", 0));
             }
-            case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT, UiProtocol.MEDIA_GET -> {
+            case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT, UiProtocol.MEDIA_GET, UiProtocol.MEDIA_PUT, UiProtocol.MEDIA_DATA -> {
                 Programs p = programs;
                 if (p != null && RUNS.contains(player.getUUID()) && Logins.here(player)) p.receive(player, m);
             }

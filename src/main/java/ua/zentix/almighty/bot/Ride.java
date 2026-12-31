@@ -35,7 +35,7 @@ final class Ride implements Steps.Walking {
         if (left <= order.within()) return end(bot, p, out, null, left);
         if (p.isDeadOrDying()) return end(bot, p, out, "the bot died", left);
         if (ticks >= order.maxTicks()) return end(bot, p, out, "did not arrive within " + ticks + " ticks", left);
-        if (sinceBetter >= STUCK) return end(bot, p, out, "stuck", left);
+        if (sinceBetter >= STUCK) return end(bot, p, out, "stuck" + WalkTo.against(p), left);
         ticks++;
         if (left < best - 0.1) {
             best = left;

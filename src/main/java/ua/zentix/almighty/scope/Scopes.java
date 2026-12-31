@@ -859,12 +859,8 @@ public final class Scopes {
 
     synchronized JsonObject json() {
         JsonObject o = new JsonObject();
-        JsonArray all = new JsonArray();
-        tree.values().forEach(s -> all.add(s.json()));
-        o.add("scopes", all);
-        JsonObject cur = new JsonObject();
-        current.forEach(cur::addProperty);
-        o.add("current", cur);
+        o.add("scopes", JsonFile.GSON.toJsonTree(new ArrayList<>(tree.values())));
+        o.add("current", JsonFile.GSON.toJsonTree(current));
         return o;
     }
 
@@ -873,7 +869,10 @@ public final class Scopes {
         if (o.get("scopes") instanceof JsonArray all) {
             for (var e : all) {
                 try {
-                    Scope s = Scope.from(e.getAsJsonObject());
+                    Scope s = JsonFile.GSON.fromJson(e, Scope.class);
+                    // Null where a damaged file has null or a state nobody knows.
+                    Objects.requireNonNull(s.state);
+                    Objects.requireNonNull(s.adopters);
                     tree.put(s.path, s);
                 } catch (RuntimeException ex) {
                     LOG.warn("Almighty: skipping an unreadable scope in scopes.json: {}", ex.toString());

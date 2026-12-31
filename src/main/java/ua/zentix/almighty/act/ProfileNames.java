@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import com.mojang.brigadier.ParseResults;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.GameProfileArgument;
-import com.mojang.brigadier.context.StringRange;
 import net.minecraft.server.MinecraftServer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Dispatch;
@@ -49,14 +48,10 @@ public final class ProfileNames {
     static Set<String> unknown(MinecraftServer server, ParseResults<CommandSourceStack> parsed) {
         Set<String> out = new LinkedHashSet<>();
         if (!CommandWalk.complete(parsed)) return out;
-        CommandWalk.read(CommandTree.of(server), parsed, new CommandWalk.Reader() {
-            @Override
-            public void argument(String name, Object value, StringRange range, boolean inExecute) {
-                if (!(value instanceof GameProfileArgument.Result) || value instanceof GameProfileArgument.SelectorResult) return;
-                String player = range.get(parsed.getReader().getString());
-                if (!Mc.knowsProfile(server, player)) out.add(player);
-            }
-        });
+        for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (!(p.value() instanceof GameProfileArgument.Result) || p.value() instanceof GameProfileArgument.SelectorResult) continue;
+            if (!Mc.knowsProfile(server, p.text())) out.add(p.text());
+        }
         return out;
     }
 

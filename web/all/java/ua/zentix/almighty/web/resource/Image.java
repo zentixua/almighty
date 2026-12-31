@@ -36,7 +36,10 @@ public class Image {
         String format;
         if (ImageFormatSniffer.looksLikeSvg(data)) {
             format = "svg";
-            decoded = loadSvgTexture(data);
+            decoded = loadSvgTexture(cacheKey, data);
+        } else if (Pictures.webp(data)) {
+            format = "webp";
+            decoded = loadWebp(data);
         } else if (ImageFormatSniffer.isGif(data)) {
             format = "gif";
             decoded = loadGifTexture(data);
@@ -54,7 +57,8 @@ public class Image {
         return decoded;
     }
 
-    public static ITexture uploadDecoded(String cacheKey, DecodedImage decodedImage) {
+    public static ITexture uploadDecoded(String address, DecodedImage decodedImage) {
+        String cacheKey = Pictures.name(address);
         if (decodedImage == null) {
             ApricityUI.LOGGER.warn("[AUI Image] cannot upload an undecoded image path={}", cacheKey);
             return null;
@@ -109,6 +113,15 @@ public class Image {
         }
     }
 
+    /** A radial or conic gradient, by its address. */
+    public static DecodedImage gradient(String address) {
+        try {
+            return DecodedImage.ofStatic(convertToNative(RoundGradient.picture(address)));
+        } catch (RuntimeException wrong) {
+            return DecodedImage.ofStatic(convertToNative(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
+        }
+    }
+
     private static DecodedImage loadStaticTexture(byte[] data) {
         try (InputStream bis = new ByteArrayInputStream(data)) {
             if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));
@@ -119,11 +132,31 @@ public class Image {
         }
     }
 
-    private static DecodedImage loadSvgTexture(byte[] data) {
+    private static DecodedImage loadSvgTexture(String address, byte[] data) {
         try {
-            return DecodedImage.ofStatic(convertToNative(SvgImageDecoder.rasterize(data)));
+            return DecodedImage.ofStatic(convertToNative(ua.zentix.almighty.web.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data))));
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    private static DecodedImage loadWebp(byte[] data) throws IOException {
+        List<NativeImage> frames = new ArrayList<>();
+        List<Integer> delays = new ArrayList<>();
+        boolean made = false;
+        int turn = Pictures.turn(data);
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(Pictures.sound(data)))) {
+            for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), turn)));
+                // Its head may name fewer than it has.
+                if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
+            }
+            if (frames.isEmpty()) return null;
+            DecodedImage all = frames.size() == 1 ? DecodedImage.ofStatic(frames.get(0)) : DecodedImage.ofAnimated(frames, delays);
+            made = all != null;
+            return all;
+        } finally {
+            if (!made) frames.forEach(NativeImage::close);
         }
     }
 

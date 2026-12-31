@@ -47,7 +47,18 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
-        List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
+        List<Deliveries.Delivery> deliveries = a.has("pass") && !a.has("deliveries") ? List.of() : Deliveries.parse(a);
+        if (a.has("pass")) {
+            if (a.caller().mind() == null) throw RpcException.badRequest("pass: only a mind is handed lines");
+            List<String> pass = a.strings("pass");
+            if (pass.isEmpty()) throw RpcException.badRequest("pass: at least one delivery id");
+            gm.minds().pass(a.caller().mind(), pass);
+            if (deliveries.isEmpty()) {
+                JsonObject out = new JsonObject();
+                out.add("passed", a.raw().get("pass").deepCopy());
+                return CompletableFuture.completedFuture(out);
+            }
+        }
         Streams.Source source = Streams.Source.of(a.caller());
         return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));
     }
@@ -64,8 +75,16 @@ final class ApiStreams {
         if (streams.isEmpty() || streams.size() > 64) throw RpcException.badRequest("streams: 1 to 64 names or patterns");
         for (String s : streams) {
             if (!Streams.validName(s.replace("*", "x"))) throw RpcException.badRequest("streams: " + s + " is no stream name or pattern");
+            String unknown = Streams.unknown(s);
+            if (unknown != null) throw RpcException.badRequest("streams: " + unknown);
         }
-        Streams.Reader reader = reader(gm, a);
+        // Asked of the event as this caller sees it: what is not theirs to read, or taken out of it, matches nothing.
+        ua.zentix.almighty.query.Condition where = ua.zentix.almighty.query.Condition.parse(a.raw().get("where"), "where");
+        Streams.Reader mine = reader(gm, a);
+        Streams.Reader reader = where.isEmpty() ? mine : e -> {
+            JsonObject seen = mine.view(e);
+            return seen != null && where.holds(seen) ? seen : null;
+        };
         JsonObject page;
         try {
             page = gm.streams().read(streams, after, latest ? PART : limit, wait * 1000L, reader);
@@ -90,7 +109,8 @@ final class ApiStreams {
         // The away timer reads how far the agent has read people's lines: only a read that covers them counts.
         // The page's next as read, before an MCP result budget may cut it (mcp/ResultBudget): a cut page counts as read
         // up to here for the away notice; the agent reads on from the kept cursor, or is told where a left-out line is.
-        if (a.caller().agent() != null && Streams.matches(streams, "player/*")) {
+        // One with where read past lines it was not shown.
+        if (a.caller().agent() != null && where.isEmpty() && Streams.matches(streams, "player/*")) {
             a.caller().agent().read(page.get(page.has(ResultBudget.LINES_AFTER) ? ResultBudget.LINES_AFTER : "next").getAsLong());
         }
         // The per-request digest: the house norms beside every message addressed to an agent.
@@ -163,7 +183,9 @@ final class ApiStreams {
                     if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
                 case "client" -> {
-                    // What a program on a client reported: whoever made the program, and whom its player's lines reach.
+                    // What a program on a client reported: whoever made the program, and whom its player's lines reach; not
+                    // a mind that dropped the program's path, which the stream has too.
+                    if (mind != null && gm.minds().hidden(mind, stream)) return null;
                     if (!lines && !a.caller().principal().equals(ua.zentix.almighty.platform.JsonFields.string(e, "by"))
                             && (author == null || !author.equals(self) && (mind == null || !serving.computeIfAbsent(author, p -> gm.minds().serves(mind, p))))) return null;
                 }

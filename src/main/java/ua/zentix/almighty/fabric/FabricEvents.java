@@ -185,10 +185,9 @@ final class FabricEvents implements GameEvents {
 
     @Override
     public List<Map<String, Object>> search(String query, int limit) {
-        String q = query.toLowerCase(Locale.ROOT);
         List<Map<String, Object>> out = new ArrayList<>();
         for (Callback c : index().values()) {
-            if (!c.name().toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!GameEvents.matches(c.name(), query)) continue;
             if (out.size() == limit) break;
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("event", c.name());
@@ -207,6 +206,14 @@ final class FabricEvents implements GameEvents {
     public Map<String, String> all() {
         Map<String, String> out = new TreeMap<>();
         index().forEach((k, c) -> out.put(k, c.mod()));
+        return out;
+    }
+
+    @Override
+    public java.util.Set<String> fields(Found event) {
+        if (!(event.handle() instanceof Callback c)) return ua.zentix.almighty.script.Json.properties(event.type());
+        java.util.Set<String> out = new java.util.HashSet<>(ua.zentix.almighty.script.Json.properties(FabricEvent.class));
+        out.addAll(FabricEvent.names(c.method()));
         return out;
     }
 

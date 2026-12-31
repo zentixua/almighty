@@ -168,7 +168,8 @@ for (const [what, { callMs, first }] of Object.entries(occupations)) {
     const last = said(model.requests.at(-1)!);
     assert.match(last, /a copy of you answers this line[^]*what time is it[^]*said and did[^]*copy says[^]*evening/, 'the conversation knows it');
     assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
-    assert.equal(fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects'), { recursive: true }).filter(f => /[^/]+\/[^/]+\.jsonl$/.test(String(f))).length, 1, 'a copy leaves no transcript');
+    const kept = fs.readdirSync(path.join(process.env.CLAUDE_CONFIG_DIR!, 'projects'), { recursive: true, encoding: 'utf8' });
+    assert.equal(kept.filter(f => path.dirname(f) !== '.' && f.endsWith('.jsonl')).length, 1, `a copy leaves no transcript: ${kept.join(', ')}`);
   });
 }
 /** A message's text without the cache marks. */
@@ -550,6 +551,29 @@ test('a boxed mind on an API key or a gateway token: the relay adds it, under th
     await acked('d1');
     assert.equal(model.headers.at(-1)![header], value);
     assert.equal(model.requests.at(-1)!.system!.at(-1)!.cache_control?.ttl, undefined, 'five minutes, the default for a paid key');
+  }
+});
+
+test('gm in the shell calls the bridge as the mind, and from a subagent\'s shell in its scope, boxed as well', async t => {
+  if (process.getuid?.() === 0) return t.skip('Claude Code refuses the full toolset to root');
+  const auth = { ANTHROPIC_API_KEY: 'k-1' };
+  const real = await probe({ ...defaults(), state_dir: tempDir('gm-engine-') }, []);
+  const kinds: ((m: FakeModel) => Boxes)[] = [unwalled(auth)];
+  if (real.ok) kinds.push(m => ({ ok: true, auth: modelAuth({ ...auth, ANTHROPIC_BASE_URL: m.url }), denyRead: [] }));
+  for (const boxes of kinds) {
+    const gm = (text: string) => ({ tools: [{ name: 'Bash', input: { command: `gm say '{"text": "${text}"}'`, description: 'say' } }] });
+    const { model, bridge, acked } = await setup(r => {
+      const done = results(r).length;
+      if (!said(r).includes('delivery d1')) return done ? { text: 'helped' } : gm('helper');
+      return [gm('mind'), { tools: [{ name: 'Agent', input: { description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: false } }] }][done] ?? { text: 'ok' };
+    }, {}, {}, ['workspace'], { boxes });
+    bridge.push(line('d1', 'say it both ways'));
+    await acked('d1');
+    const calls = bridge.of('tools/call').map(c => c.arguments);
+    assert.deepEqual(calls.map(c => c.text), ['mind', 'helper'], JSON.stringify(model.requests.map(results)));
+    assert.equal(calls[0].scope, undefined);
+    assert.match(calls[1].scope, /^mind:alex\/general-purpose-[0-9a-f]{8}$/);
+    assert.ok(model.requests.some(r => results(r).some(x => x.includes('said'))), 'and the model reads the answer');
   }
 });
 

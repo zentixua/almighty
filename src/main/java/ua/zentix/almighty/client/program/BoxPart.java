@@ -19,7 +19,7 @@ import java.util.List;
  * {@link Box#event}.
  *
  * <p><b>Values.</b> Arguments arrive as null, Boolean, Double (Long or BigInteger for a BigInt), String, List, Map with
- * String keys, a {@link BoxFunction} for a function of the program, or the very object behind a handle. The same kinds
+ * String keys, a {@link BoxFunction} for a function of the program, {@code byte[]} for a Uint8Array (or any other view of bytes), or the very object behind a handle. The same kinds
  * may be returned (any Number; a List or a Map is copied, functions go back as themselves). Every other object, and any
  * wrapped in a {@link Handle}, stays in Java: the program holds a handle to it, the same one for the same object, and can
  * only pass it back. The box keeps the {@value Box#MAX_HANDLES} handles used last.

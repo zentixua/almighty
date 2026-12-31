@@ -1,7 +1,6 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmConfig;
@@ -11,10 +10,12 @@ import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.policy.effect.Effect;
+import ua.zentix.almighty.policy.effect.Kinds;
 import ua.zentix.almighty.policy.rights.LiveTable;
 import ua.zentix.almighty.policy.rights.RightsCompiler;
 import ua.zentix.almighty.policy.rights.RightsTable;
 import ua.zentix.almighty.policy.rights.RightsView;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.scope.ScopePaths;
 
 import java.util.ArrayList;
@@ -143,6 +144,18 @@ public final class Gate implements Dispatch.Check {
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
+    /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
+    public boolean allows(String agent, UUID player, String kind) {
+        return table().allows(subject(agent, player), kind, null, now());
+    }
+
+    /** As {@link #subject(String, UUID)} for what a {@code mind}'s program does (null: no mind's); null once that mind closed. */
+    public RightsTable.Subject subject(String agent, UUID requester, String mind) {
+        if (mind == null) return subject(agent, requester);
+        Rights r = authority.creator(agent, requester, mind);
+        return r == null ? null : subject(r);
+    }
+
     /**
      * Whether the agent's ceiling allows {@code node}, read from the compiled table (#590): the node's default, the
      * owner's grants to roles and the agent's own {@code grant}/{@code deny} rows, as a call is decided; never only the
@@ -237,6 +250,19 @@ public final class Gate implements Dispatch.Check {
          */
         public boolean owner() {
             return effective() == Role.OWNER;
+        }
+
+        /** Every key taken from the mind this call comes through, and from those whose words it carries. */
+        public Set<String> dropped() {
+            if (with.isEmpty()) return drop;
+            Set<String> all = new HashSet<>(drop);
+            for (Rights w : with) all.addAll(w.dropped());
+            return all;
+        }
+
+        /** Whether a kind of effect is among them: then nothing runs whose effects are not read first, whoever's request it is. */
+        public boolean kept() {
+            return dropped().stream().anyMatch(Kinds.DROPPABLE::contains);
         }
     }
 
@@ -459,7 +485,10 @@ public final class Gate implements Dispatch.Check {
         Rights r = rights(caller, params);
         if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = MethodNodes.selfScoped(method, params, r.ticket, node);
+        // Waking oneself needs less than any other rule, never more: whoever may make rules needs no second right for it.
+        if (method.equals("rule.add") && node == Node.RULES && caller.mind() != null && RuleSpec.timer(params, caller.mind()) && !holds(r, node, null)) node = Node.RULES_TIMER;
         boolean decided = Confirmations.running() != null;
+        standsForAnother(caller, method, params, r);
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
         if (holds(r, node, null)) {
             ownersConfirm(caller, method, params, r, node, decided);
@@ -483,6 +512,20 @@ public final class Gate implements Dispatch.Check {
             }
         }
         throw refused(caller, method, params, r, node, decided);
+    }
+
+    /**
+     * Work that goes on after the call (a rule, a bot's program, a button) goes by the drops of the mind that made it. Words of
+     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them.
+     */
+    private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
+        if (caller.mind() == null || !(Set.of("rule.add", "rule.set", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
+        Set<String> own = authority.dropped(caller.mind());
+        for (String k : r.dropped()) {
+            if (Kinds.DROPPABLE.contains(k) && !own.contains(k)) {
+                throw new RpcException(403, "policy", "Not allowed: this work is on the words of a mind kept from " + k + ", and a rule, a button or a bot's program would go on without that bound. " + DROPPED);
+            }
+        }
     }
 
     /**
@@ -517,8 +560,7 @@ public final class Gate implements Dispatch.Check {
     private RpcException refused(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (r.drop().contains(node.kind())) {
             // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
-            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
-                    + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "). " + DROPPED)
                     .detail("node", node.key());
         }
         // Above the requester's rights, or unasked above the agent's floor (the agent's own elevation):
@@ -555,9 +597,7 @@ public final class Gate implements Dispatch.Check {
      * decided ({@code EffectDecisions.decide}), a bot's own slash command when its step runs ({@code EffectDecisions.botCommand}).
      */
     private static void noForgery(JsonObject params) throws RpcException {
-        if (!(params.get("actions") instanceof JsonArray actions)) return;
-        for (JsonElement a : actions) {
-            if (!(a instanceof JsonObject act)) continue;
+        for (JsonObject act : ua.zentix.almighty.flow.Flow.objects(params.get("actions"))) {
             List<String> texts = new ArrayList<>();
             if (act.get("chat") instanceof JsonPrimitive chat) texts.add(chat.getAsString());
             if (act.has("sign")) {
@@ -576,7 +616,7 @@ public final class Gate implements Dispatch.Check {
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
-    static final Set<String> ZONED = Set.of("build", "picture", "area.prepare", "bot.spawn");
+    static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 
     /**
      * Zones, checked by the method once it knows the call's box ({@code lo}..{@code hi} in {@code dim}):
@@ -677,6 +717,9 @@ public final class Gate implements Dispatch.Check {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (holds(r, node, null)) return;
+        if (r.dropped().contains(node.kind())) {
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + "). " + DROPPED).detail("node", node.key());
+        }
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")"
                 + (caller.mind() == null || Confirmations.running() != null ? "" : "; " + authority.because(caller, params, one -> holds(one, node, null))));
         e.detail("node", node.key());
@@ -742,7 +785,16 @@ public final class Gate implements Dispatch.Check {
      * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
      */
     public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
-        var s = subject(agent, requester);
+        return actorRefusal(agent, requester, null, kind, node, dim, pos);
+    }
+
+    /**
+     * As {@link #actorRefusal(String, UUID, String, Node, String, int[])} for what a {@code mind}'s program does (null: no mind's):
+     * its own rows bind it here as they do its calls. What its opener dropped is asked by {@link #dropped}, for the acts it is about.
+     */
+    public String actorRefusal(String agent, UUID requester, String mind, String kind, Node node, String dim, int[] pos) {
+        var s = subject(agent, requester, mind);
+        if (s == null) return "not allowed: mind " + mind + " is closed";
         Role role = s.role();
         if (role == Role.OWNER) return null;
         var place = new RightsTable.Place(dim, pos, pos);
@@ -756,6 +808,13 @@ public final class Gate implements Dispatch.Check {
             if (deny != null) return deny;
         }
         return null;
+    }
+
+    /** Why {@code mind} may not do in the world what {@code node} is about: its opener dropped it. Null: not dropped, or no mind's. */
+    public String dropped(String agent, UUID requester, String mind, Node node) {
+        var s = subject(agent, requester, mind);
+        return s == null || !s.drop().contains(node.kind()) ? null
+                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it. " + DROPPED;
     }
 
     /**
@@ -772,6 +831,11 @@ public final class Gate implements Dispatch.Check {
                 .contains("owner")) return null;
         return Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
                 + " do it, or to lift the row (owner_decides_unrestorable)";
+    }
+
+    /** What the opener of the live mind {@code mind} took from it: node keys and effect kinds, refused to it whoever it works for. */
+    public Set<String> dropped(String mind) {
+        return authority.dropped(mind);
     }
 
     /** What concerns {@code player}: kinds others may use on them and grants lifted for them, with sources. */

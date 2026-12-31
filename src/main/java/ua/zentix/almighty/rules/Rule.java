@@ -7,6 +7,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
 /**
@@ -26,8 +28,8 @@ import java.util.concurrent.CompletionException;
  * order: off, pauses (all, its agent, its scope), the thread, {@code every}, expiry, the creator's rights (cached a
  * second), who may read a stream event, {@code when}; then runs {@code then} ({@link Firing}) inside the rule's journal change.
  *
- * <p>A program that waits goes on after its event ({@link #goOn}), one at a time: while it does, a further event only runs the
- * rule's cancels, so a rule that protects something always does. It stands still while the rule is paused, and ends with
+ * <p>A program that waits goes on after its event ({@link #goOn}), one at a time for each player events are about: while it does, a further event
+ * about them only runs the rule's cancels, so a rule that protects something always does. It stands still while the rule is paused, and ends with
  * the rule (removed, off, expired, its creator's rights gone, its scope stopped), or after {@link #MAX_LIFE} ticks. Fields
  * are server-thread only.
  */
@@ -59,8 +61,10 @@ final class Rule {
     private long slowTick = -SLOW_EVERY;
     int windowEmits;
     boolean running;
-    /** The run that goes on after its event, or null; how many events came meanwhile. */
-    private Firing going;
+    /** The runs that go on after their events, by the player the event was about ("": none). */
+    private final Map<String, Firing> going = new java.util.LinkedHashMap<>();
+    /** Runs of one rule at a time: each may hold a thread for its call and an answer it keeps. */
+    static final int MAX_RUNS = 16;
     /** Its commands that wait for a player's name ({@link Firing}). */
     private int waiting;
     /**
@@ -68,6 +72,10 @@ final class Rule {
      * so it can be seen, removed and replaced, but takes no event and is not saved.
      */
     String ending;
+    /** The programs of earlier events go on now, and when a failure of one last counted towards {@link Rules#ERRORS_OFF}. */
+    private boolean after;
+    private long rowTick = -Rules.WINDOW;
+    /** How many events were not acted on, as a run about the same player went on or {@link #MAX_RUNS} did. */
     private long busy;
     /** Ticks a program may go on for (an hour): one meant to go on for longer is a rule on {@code clock:}, which a restart does not end. */
     static final int MAX_LIFE = 72_000;
@@ -105,17 +113,30 @@ final class Rule {
         spec.close();
     }
 
-    /** Ends what goes on after its event, if anything does. */
+    /** Ends what goes on after its events, if anything does. */
     void stopGoing() {
-        Firing f = going;
-        if (f == null) return;
-        going = null;
-        f.run.stop();
+        List<Firing> all = List.copyOf(going.values());
+        going.clear();
+        for (Firing f : all) f.run.stop();
+    }
+
+    /** Whom an event is about, so that one player's run does not hold up another's; "" when it names nobody. */
+    private String about(Object event, JsonObject fields) {
+        if (event != null) {
+            var p = rules.bus.player(event);
+            if (p != null) return p.getUUID().toString();
+            var people = rules.bus.people(event);
+            if (!people.isEmpty()) return people.getFirst().getUUID().toString();
+            // A mob's death or hurt is about the player who did it.
+            var by = rules.bus.behind(event);
+            return by == null ? "" : by.getUUID().toString();
+        }
+        return fields.get("uuid") instanceof com.google.gson.JsonPrimitive id ? id.getAsString() : "";
     }
 
     /** One that is over ends once nothing it began goes on. */
     private void settle() {
-        if (ending != null && going == null && waiting == 0 && rules.has(id)) end(ending);
+        if (ending != null && going.isEmpty() && waiting == 0 && rules.has(id)) end(ending);
     }
 
     /**
@@ -154,7 +175,10 @@ final class Rule {
         TimeBudget.Start start = TimeBudget.Start.now();
         // Bound to its creator: the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
-            if (!mayStill(tick)) return Fired.SKIPPED;
+            if (!mayStill(tick)) {
+                if (creator.player() != null && !ua.zentix.almighty.policy.Nodes.known(creator.player())) keepStart(event, fields, tick);
+                return Fired.SKIPPED;
+            }
             // A stream event only as the creator could read it with events.
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         } else if (heldFor != null && !heldSticky) {
@@ -185,22 +209,29 @@ final class Rule {
             if (off == null) overBudget(tick);
             return unread == null ? Fired.SKIPPED : new Fired(true, false, null, null, null, unread);
         }
-        if (going != null) {
+        String about = spec.decl().goesOn() ? about(event, seen) : "";
+        if (going.containsKey(about) || going.size() >= MAX_RUNS) {
             busy++;
             if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
-            time.charge(start, true);
+            Fired handed = line == null ? Fired.SKIPPED : handOn(seen, line, tick, start);
+            if (line == null) time.charge(start, true);
             if (off == null) overBudget(tick);
-            return Fired.SKIPPED;
+            return handed;
         }
+        long ranBefore = lastRun;
         lastRun = tick;
         Firing f = new Firing(this, event, seen, line, false);
         Go went = go(f, Part.EVENT, tick, start);
         f.within = false;
+        // The start is offered again within its hour whatever every says; any other event tries at most once per every.
+        if (f.away && isStart(fields)) lastRun = ranBefore;
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
+        firedAway = f.away;
+        if (f.away && f.waiting == 0) keepStart(event, fields, tick);
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
-        if (went == Go.ON) going = f;
+        if (went == Go.ON) going.put(about, f);
         f.tell();
         // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer must not
         // get it too (exactly one taker).
@@ -209,6 +240,69 @@ final class Rule {
         if (off != null) return out;
         if (!overBudget(tick) && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
         return out;
+    }
+
+    /**
+     * A line of somebody whose earlier program still goes on: who takes a person's lines takes this one too. Only the way to the
+     * deliver is run, nothing beside or after it; a line that does not get there is not taken, and the next claimer is asked.
+     */
+    private Fired handOn(JsonObject seen, LineClaims.Line line, long tick, TimeBudget.Start start) {
+        var way = spec.decl().then().upTo(a -> a.kind().equals("deliver"));
+        if (way == null) {
+            time.charge(start, true);
+            return Fired.SKIPPED;
+        }
+        int row = errorsInRow;
+        Firing f = new Firing(this, null, seen, line, false, way);
+        Go went = go(f, Part.EVENT, tick, start);
+        f.within = false;
+        f.run.stop();
+        // That it could hand a line on says nothing of the program that fails later.
+        if (went != Go.FAILED) errorsInRow = row;
+        if (f.delivery == null) return went == Go.FAILED ? new Fired(true, false, null, null, f.nobody, f.failure) : Fired.SKIPPED;
+        lastRun = tick;
+        fired++;
+        if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
+        Fired out = new Fired(true, true, f.delivery, f.mind, null, null);
+        if (off == null && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
+        return out;
+    }
+
+    /** The server's start, not acted on yet as nobody could say what its creator may, or as they are away, and when it is given up. */
+    private JsonObject start;
+    private long startUntil;
+
+    /** A start comes once: unlike other events it is not over by the time the permission plugin has answered. */
+    private void keepStart(Object event, JsonObject fields, long tick) {
+        if (event != null || start != null || !isStart(fields)) return;
+        start = fields;
+        if (startUntil == 0) startUntil = tick + MAX_LIFE;
+    }
+
+    private static boolean isStart(JsonObject fields) {
+        return fields != null && "server".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "stream")) && "start".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "type"));
+    }
+
+    /** The start {@code old} still waits with, for the rule that took its place. */
+    void waitsAs(Rule old) {
+        start = old.start;
+        startUntil = old.startUntil;
+    }
+
+    /** Once a second: a start that waits is offered again, for an hour. */
+    void startAgain(long tick) {
+        if (start == null || tick % Rules.WINDOW != 0 || !rules.has(id) || off != null || ending != null) return;
+        JsonObject fields = start;
+        start = null;
+        if (tick >= startUntil) {
+            outage("the server's start was not acted on: " + spec.creator().describe() + " was away for an hour, or the permission plugin did not answer for them", tick);
+            return;
+        }
+        // At rest, held, cooling down or busy it keeps.
+        boolean cools = spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every();
+        if (paused() || heldFor != null || cools || running || !going.isEmpty()) start = fields;
+        else fire(null, fields, null);
+        if (start == null) startUntil = 0;
     }
 
     /** Runs only the cancels a firing on {@code event} would reach: all a rule does of an event while it is not to act on it. {@code told}: as any cancel is. */
@@ -224,21 +318,34 @@ final class Rule {
         if (told) f.tell();
     }
 
-    /** The program of an earlier event goes on, once a tick (server thread). */
+    /** The programs of earlier events go on, once a tick (server thread). */
     void goOn(long tick) {
-        Firing f = going;
-        // Paused: it stands still, its waits and its life too.
-        if (f == null || paused()) return;
+        // Paused: they stand still, their waits and their life too.
+        if (going.isEmpty() || paused()) return;
+        after = true;
+        try {
+            for (var e : List.copyOf(going.entrySet())) {
+                // One of them may have ended or paused the rest.
+                if (paused()) break;
+                if (going.get(e.getKey()) == e.getValue()) goOn(e.getKey(), e.getValue(), tick);
+            }
+        } finally {
+            after = false;
+        }
+        settle();
+    }
+
+    private void goOn(String about, Firing f, long tick) {
         String rests = rests();
         if (rests == null && spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) rests = "the rule expired (ttl_hours)";
         if (rests == null && ++f.lived > MAX_LIFE) {
             rests = "it went on for an hour (" + MAX_LIFE + " ticks): what goes on for longer is a rule on clock:every, which also outlives a restart";
         }
         if (rests != null) {
-            stopGoing();
+            if (f.lived > MAX_LIFE) drop(about, f);
+            else stopGoing();
             // A rule that was turned off, removed or is held says so itself.
             if (off == null && heldFor == null) error("its program was stopped: " + rests, null, 0, false, tick);
-            settle();
             return;
         }
         time.window(tick);
@@ -253,9 +360,14 @@ final class Rule {
             error(e.getMessage(), quotes(e), 0, false, tick);
             went = Go.FAILED;
         }
-        if (went != Go.ON) stopGoing();
+        if (went != Go.ON) drop(about, f);
         if (off == null) overBudget(tick);
-        settle();
+    }
+
+    /** One run is over. */
+    private void drop(String about, Firing f) {
+        going.remove(about, f);
+        f.run.stop();
     }
 
     /**
@@ -423,6 +535,19 @@ final class Rule {
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
         String rests = rests();
+        // The commands of many programs that wait for a name fail side by side too.
+        boolean outer = after;
+        after |= spec.decl().late().contains(a);
+        try {
+            lateNow(f, a, e, work, rests, tick, start);
+        } finally {
+            after = outer;
+        }
+        if (off == null && rules.has(id)) overBudget(tick);
+        settle();
+    }
+
+    private void lateNow(Firing f, Declarative.Action a, Throwable e, Late work, String rests, long tick, TimeBudget.Start start) {
         if (rests == null && e == null) {
             running = true;
             try {
@@ -445,8 +570,6 @@ final class Rule {
             f.failure = rests != null ? rests : String.valueOf(e.getMessage());
             error(rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage(), null, 0, false, tick);
         }
-        if (off == null && rules.has(id)) overBudget(tick);
-        settle();
     }
 
     interface Late {
@@ -455,6 +578,7 @@ final class Rule {
 
     /** Whether a pause holds the rule now. */
     private boolean paused() {
+        if (spec.paused()) return true;
         Declarative.Creator creator = spec.creator();
         // Pause of all: scripts stop, and so does every rule an agent made, an owner-floor agent's
         // too; only the console's, internal and the owner's file rules (no agent) keep running.
@@ -493,6 +617,14 @@ final class Rule {
     /** Whether its {@code ttl_hours} are over: then it ends, whether or not an event came. */
     boolean expired(long now) {
         if (spec.expires() <= 0 || now < spec.expires()) return false;
+        // A moment within its life is still due, however late the tick, or the server, comes to it; one paused or held is over.
+        if (spec.dueInTime() && goes()) return false;
+        // At rest its programs would never come to their end.
+        if (spec.paused()) {
+            stopGoing();
+            settle();
+            if (!rules.has(id)) return true;
+        }
         ranOut("expired (made for " + spec.creator().describe() + "; ttl_hours)");
         return true;
     }
@@ -505,7 +637,7 @@ final class Rule {
     /** It is over by itself (its limit, its time): what it began still goes on to its end, then it is gone. */
     void ranOut(String reason) {
         if (ending != null) return;
-        if (going == null && waiting == 0) {
+        if (going.isEmpty() && waiting == 0) {
             end(reason);
             return;
         }
@@ -588,12 +720,18 @@ final class Rule {
         Guard guard = rules.guard;
         owner = guard.owner(spec.creator());
         byGrant = false;
-        if (owner) return lacking = null;
+        // The owner lacks nothing but what the opener of the mind that made it took from that, maybe since.
+        if (owner) {
+            lacking = spec.creator().mind() == null ? null : spec.scripts() ? guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.ENGINE)
+                    : spec.decl().sets() ? guard.kept(spec.creator()) : null;
+            return lacking;
+        }
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
+        if (lacking != null && spec.timer()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_TIMER);
         // Kept past its world: only while they may keep one so.
         if (lacking == null && spec.keep() == RuleSpec.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
         if (lacking == null && !spec.decl().files().isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.KNOWLEDGE);
-        if (lacking == null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
+        if (lacking == null && spec.commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
         if (lacking == null && spec.writesFields()) {
             String no = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
             // A claim fires only on its person's own lines (never a copy): their join covers where those lines say
@@ -665,13 +803,18 @@ final class Rule {
                     f.away = f.within && !f.acted;
                     // One with no other firing to come (its one time, the last of its limit): its mind hears what was not done.
                     boolean last = f.within ? spec.limit() > 0 && fired + 1 >= spec.limit() : ending != null;
-                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away) error(e.getMessage(), null, 0, false, tick);
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away || (!f.away || f.waiting > 0) && f.event == null && isStart(f.fields())) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
+                if (details.has(Guard.NOBODY) || e.code().equals(Asks.UNKNOWN)) {
+                    // No host, no mind could open, or a place it asks about is not loaded.
+                    outage(e.getMessage(), tick);
+                    return;
+                }
                 // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
                 // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-                if (details.has(Guard.TURNS_OFF) && kind.equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
+                if (details.has(Guard.TURNS_OFF) && (kind.equals("command") && !Declarative.hasFields(current.text()) || kind.equals(Asks.KIND)) && rules.has(id)) {
                     hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
                 } else {
                     // What a refusal quotes was filled with plain names and numbers, but for a say's text.
@@ -711,6 +854,127 @@ final class Rule {
         return r.ok() ? null : r.message();
     }
 
+    /** An error that is not the rule's doing: told, but it never turns it off. */
+    private void outage(String message, long tick) {
+        int row = errorsInRow;
+        errorsInRow = Math.min(row, Rules.ERRORS_OFF - 2);
+        error(message, null, 0, false, tick);
+        errorsInRow = Math.max(row, 1);
+    }
+
+    /**
+     * For whom what it waits for was so when it was last asked ({@link Trigger.Becomes}; of no player: {@link #NOBODY_ASKED}); one who
+     * left stays, so that coming back is no news. Kept over a restart as the rule is.
+     */
+    final Set<UUID> so = new java.util.HashSet<>();
+    private static final UUID NOBODY_ASKED = new UUID(0, 0);
+    /** That it is asked where its creator may not ask was said; again only after an answer. */
+    private boolean refusedSaid;
+    /** The code of what it could not tell last, and when that was said. */
+    private String unsure;
+    private long unsureTick;
+    /** Held because its question was refused, not a command of it. */
+    private boolean heldAsking;
+    /** Its last fire was skipped as its creator is away. */
+    private boolean firedAway;
+    /** The world's time when it was last looked at ({@link Trigger.DayTime}); -1: not yet. */
+    long lastTime = -1;
+
+    /** Asks whether what it waits for is so now, and fires for whom it has become so since it was last asked. */
+    void look(Trigger.Becomes b, long tick) {
+        if (running || !goes()) return;
+        time.window(tick);
+        TimeBudget.Start start = TimeBudget.Start.now();
+        List<net.minecraft.server.level.ServerPlayer> now = new ArrayList<>();
+        RpcException why = null;
+        boolean changed = false;
+        try {
+            Guard.Asker asker = rules.guard.asker(spec.creator(), b.question());
+            List<net.minecraft.server.level.ServerPlayer> of = new ArrayList<>();
+            if (asker.ofEach()) of.addAll(rules.server.getPlayerList().getPlayers());
+            else of.add(null);
+            RpcException refused = null;
+            int answers = 0;
+            for (var p : of) {
+                if (p != null && !ua.zentix.almighty.policy.Logins.here(p)) continue;
+                UUID who = p == null ? NOBODY_ASKED : p.getUUID();
+                boolean is;
+                try {
+                    is = asker.is(p);
+                    answers++;
+                } catch (RpcException e) {
+                    if (e.status() != 403) {
+                        // What nobody knows leaves it as it was.
+                        why = e;
+                        continue;
+                    }
+                    // Where its creator may not ask, it is not so for them.
+                    refused = e;
+                    is = false;
+                }
+                if (!is) changed |= so.remove(who);
+                else if (!so.contains(who)) now.add(p);
+            }
+            if (answers > 0) refusedSaid = false;
+            // Everybody in the lobby is no fault to repeat.
+            else if (why == null && !refusedSaid) why = refused;
+            if (heldFor != null && heldAsking) unhold();
+        } catch (RpcException e) {
+            if (e.details() != null && e.details().has(Guard.TURNS_OFF)) {
+                hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
+                heldAsking = true;
+            } else {
+                why = e;
+            }
+        } catch (RuntimeException e) {
+            error(e.getMessage(), e.getClass().getSimpleName(), 0, false, tick);
+        }
+        if (asked) time.charge(start, false);
+        asked = true;
+        if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), start.held());
+        // Said when it begins and then once a minute, not at every tick it stays so.
+        if (why != null && (!why.code().equals(unsure) || tick - unsureTick >= 1200)) {
+            unsureTick = tick;
+            unsure = why.code();
+            refusedSaid |= why.status() == 403;
+            outage(why.getMessage(), tick);
+        } else if (why == null && tick - unsureTick >= 1200) {
+            unsure = null;
+        }
+        if (off == null) overBudget(tick);
+        for (var p : now) {
+            // The fire before may have ended, paused or held it.
+            if (off != null || ending != null || !rules.has(id) || !goes()) break;
+            UUID who = p == null ? NOBODY_ASKED : p.getUUID();
+            // Its turn comes once every allows it and an earlier program is over, if it is still so.
+            if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) break;
+            if (going.containsKey(p == null ? "" : who.toString()) || going.size() >= MAX_RUNS) continue;
+            so.add(who);
+            firedAway = false;
+            fire(null, became(p), null);
+            if (firedAway) so.remove(who);
+            else changed = true;
+        }
+        if (changed && (spec.persist() || spec.file() != null) && rules.has(id)) {
+            TimeBudget.Start saving = TimeBudget.Start.now();
+            rules.offState(spec).so(label(), spec, so);
+            time.charge(saving, false);
+        }
+    }
+
+    private static JsonObject became(net.minecraft.server.level.ServerPlayer p) {
+        JsonObject f = new JsonObject();
+        f.addProperty("type", "becomes");
+        if (p == null) return f;
+        f.addProperty("player", Mc.name(p.getGameProfile()));
+        f.addProperty("uuid", p.getUUID().toString());
+        f.addProperty("x", p.getBlockX());
+        f.addProperty("y", p.getBlockY());
+        f.addProperty("z", p.getBlockZ());
+        f.addProperty("dimension", Mc.id(p.level().dimension()).toString());
+        return f;
+    }
+
     /** The error its owning mind was last told of, whether that was since the rule last worked, when it may hear of the next, and the wait after that one (ticks). */
     private String toldError;
     private boolean toldThis;
@@ -723,7 +987,11 @@ final class Rule {
      */
     private void error(String message, String brief, int line, boolean computedTooLong, long tick) {
         errors++;
-        errorsInRow++;
+        // Runs that go on side by side meet one passing fault together: that is one failure in the row, not one for each player.
+        if (!after || tick - rowTick >= Rules.WINDOW) {
+            errorsInRow++;
+            if (after) rowTick = tick;
+        }
         if (errorsInRow == 1) toldThis = false;
         // A guard stays on, as past its budget, and says so below.
         if (errorsInRow >= Rules.ERRORS_OFF && !spec.decl().guards()) {
@@ -786,6 +1054,7 @@ final class Rule {
     /** Held: skipped until its creator's rights come back or someone adopts it; the person and the admins are told once. */
     void hold(String reason, boolean sticky) {
         heldSticky = sticky;
+        heldAsking = false;
         heldChanges = ua.zentix.almighty.policy.Policies.CHANGES.get();
         if (reason.equals(heldFor)) return;
         heldFor = reason;
@@ -856,7 +1125,24 @@ final class Rule {
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (mind/News).
         d.addProperty("unasked", true);
         post("system", "rule.off", d);
+        if (kept() && rules.has(id)) rules.offState(spec).off(label(), spec, reason);
         settle();
+    }
+
+    /**
+     * Whether it stays off over a restart: a saved rule, or a script in one of the owner's files. The files without a script are
+     * the owner's standing order (the default route among them, which nobody could bring back): they start anew.
+     */
+    private boolean kept() {
+        return spec.persist() || spec.file() != null && spec.scripts();
+    }
+
+    /** It was off when it was taken out, and comes back so (an undo). */
+    void backOff(String reason) {
+        off = reason;
+        if (listener != null) rules.bus.unsubscribe(listener);
+        listener = null;
+        if (kept()) rules.offState(spec).off(label(), spec, reason);
     }
 
     /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */
@@ -914,10 +1200,8 @@ final class Rule {
     }
 
     /**
-     * The rule as its creator and admins see it. {@code detail} (three searches of the disk for a turned-off
-     * rule's text) adds its script text: a top-level {@code script} as written, and each {@code {script}} of
-     * {@code then} with its code; without it {@code script} is whether one runs and {@code then} shows {@code script:
-     * true} in place of each body.
+     * The rule as its creator and admins see it. {@code script}: whether one runs; {@code detail} (three searches of the disk for
+     * a turned-off rule's text) shows the code of each among {@code then}, else {@code script: true} in place of it.
      */
     JsonObject describe(boolean detail) {
         JsonObject out = who();
@@ -926,12 +1210,11 @@ final class Rule {
             out.addProperty("event", b.event().name());
             out.addProperty("mod", b.event().mod());
         }
-        out.addProperty("state", off != null ? "off" : ending != null ? "ending" : heldFor != null ? "held" : "on");
+        out.addProperty("state", off != null ? "off" : ending != null ? "ending" : heldFor != null ? "held" : spec.paused() ? "paused" : "on");
         if (off != null) out.addProperty("reason", off);
         else if (ending != null) out.addProperty("reason", ending + "; its program goes on to its end");
         else if (heldFor != null) out.addProperty("reason", heldFor);
-        if (detail && spec.params().get("script") instanceof com.google.gson.JsonPrimitive code) out.add("script", code);
-        else out.addProperty("script", spec.scripts());
+        out.addProperty("script", spec.scripts());
         if (spec.params().has("when")) out.add("when", spec.params().get("when"));
         if (spec.params().has("files")) out.add("files", spec.params().get("files"));
         if (spec.params().get("then") instanceof JsonArray then) out.add("then", detail ? then : withoutScripts(then));
@@ -951,7 +1234,7 @@ final class Rule {
         if (spec.keep() == RuleSpec.Keep.SERVER) out.addProperty("persist", RuleSpec.Keep.KEY);
         else if (spec.persist()) out.addProperty("persist", true);
         out.addProperty("fired", fired);
-        if (going != null) out.addProperty("running", true);
+        if (!going.isEmpty()) out.addProperty("running", going.size());
         if (busy > 0) out.addProperty("busy", busy);
         if (emitted > 0) out.addProperty("emitted", emitted);
         out.addProperty("errors", errors);

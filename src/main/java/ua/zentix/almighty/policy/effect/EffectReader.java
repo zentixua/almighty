@@ -34,6 +34,7 @@ import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
+import ua.zentix.almighty.audit.PlayerState;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandContent;
 import ua.zentix.almighty.policy.CommandWalk;
@@ -41,6 +42,7 @@ import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.effect.EffectTable.Target;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -95,6 +97,10 @@ public final class EffectReader implements CommandWalk.Visitor {
     private static final String HARMS = "others.harm", EXPLODES = "world.explosive";
 
     private final MinecraftServer server;
+    /** An {@code execute store} writes over a storage value too large for undo to keep. */
+    private boolean lost;
+    /** The storage a store writes into, until its path is read. */
+    private String storage;
     private final CommandSourceStack source;
     private final String text;
     private final EffectTable table;
@@ -133,7 +139,7 @@ public final class EffectReader implements CommandWalk.Visitor {
      * @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
      */
     private boolean othersChanged;
-    /** A slot outside a player's own inventory (the ender chest), which the journal does not record, and a player it is of. */
+    /** A slot the journal does not record (or this reader cannot resolve), and a player it is of. */
     private boolean oddSlot, playerTarget;
     /** Where it puts its target kills whoever comes there. */
     private boolean deadlyPlace;
@@ -217,7 +223,7 @@ public final class EffectReader implements CommandWalk.Visitor {
             return;
         }
         if (v instanceof GameType mode) segments.add(mode.getName());
-        // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
+        // A slot no player has, or one this reader cannot resolve (26.3's slot sources).
         if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer slot && snapshotSlot(slot))) oddSlot = true;
         if (v instanceof EntitySelector s) {
             targets(name, s, range, at);
@@ -312,6 +318,11 @@ public final class EffectReader implements CommandWalk.Visitor {
                 default -> List.of("bossbar", "set");
             }, Set.of(Target.NONE));
             for (Whose w : holders(v, at)) if (w.others()) others.put(w.id(), w.name());
+            if (into.equals("storage")) storage = v.toString();
+        }
+        if (storage != null && v instanceof NbtPathArgument.NbtPath) {
+            lost |= !SharedSettings.keeps(server, List.of("data", "modify", "storage"), SharedSettings.Named.storage(storage, v));
+            storage = null;
         }
         // Execute if|unless function <f> runs that function as its condition: read as the function command it is
         // (mods: never above the player's own level).
@@ -474,14 +485,27 @@ public final class EffectReader implements CommandWalk.Visitor {
             if (match != null && path.get(0).equals("worldborder") && path.size() > 1) border(w, path.get(1), level);
             burial(w, path, level);
         }
+        boolean levelsTaken = false;
         // Lowering another player's experience takes from them (set to any value, or add a negative amount).
         if (match != null && target == Target.OTHERS && kind.equals("others.give") && path.size() > 1 && path.get(0).equals("experience")
                 && (path.get(1).equals("set") || path.get(1).equals("add") && value(w, "amount") instanceof Integer n && n < 0)) {
             kind = "others.take";
+            levelsTaken = true;
         }
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
+        // What is too large to keep, or reaches further than what undo sets back (a forced game mode).
+        if (undo != EffectTable.Undoable.NONE) {
+            SharedSettings.Named named = new SharedSettings.Named();
+            named.add(path, w.last().getArguments().values());
+            if (lost || !SharedSettings.keeps(server, path, named)) undo = EffectTable.Undoable.NONE;
+        }
+        // They come back, but not what they were wanted for meanwhile, so an owner decides first (Effect.unrestorable).
+        if (levelsTaken) undo = EffectTable.Undoable.NONE;
+        if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
+            undo = EffectTable.Undoable.min(undo, target == Target.OTHERS ? EffectTable.Undoable.NONE : EffectTable.Undoable.PARTIAL);
+        }
         also.remove(kind);
         double size = Math.max(nbtSize, match == null || match.entry().size() == null ? 0 : number(w, match.entry().size()));
         // #574: what a clone's sources hold (every fork's, CommandContent.cloneSource) is copied as it is: fire, a fluid
@@ -760,11 +784,11 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * Whether an {@code item}/{@code loot} slot argument names a slot of a player's own inventory, which the journal's
-     * player snapshot records: container, hotbar and inventory slots, the hands and the armour.
+     * Whether an {@code item}/{@code loot} slot argument names a slot of a player, which the journal's player snapshot
+     * records: container, hotbar and inventory slots, the hands and the armour, the ender chest, the cursor and the crafting grid.
      */
     static boolean snapshotSlot(int slot) {
-        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103;
+        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103 || slot >= 200 && slot < 227 || slot >= 499 && slot < 504;
     }
 
     /**

@@ -9,6 +9,7 @@ import java.time.ZonedDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -41,6 +42,17 @@ class RoleCallsTest {
                 RoleCalls.end(args("{\"player\": \"Bob\", \"role\": \"builder\", \"until\": \"tonight\"}"), WARSAW, evening),
                 "a role call's until: tonight");
         assertThrows(RpcException.class, () -> RoleCalls.end(args("{\"duration\": \"soon\"}"), WARSAW, evening));
+    }
+
+    /** permission-tasks.md: "roles never lower what the preset or the operator level gives": the answer says when one did not take. */
+    @Test
+    void aRoleThatChangesNothingSaysWhy() {
+        assertNull(RoleCalls.noEffect(Role.BUILDER, Role.BUILDER, true), "it holds");
+        assertNull(RoleCalls.noEffect(null, Role.MEMBER, true), "cleared");
+        assertTrue(RoleCalls.noEffect(Role.GUEST, Role.MEMBER, true).contains("they are member all the same: a given role never lowers"));
+        assertTrue(RoleCalls.noEffect(Role.BUILDER, Role.GUEST, false).contains("not verified"));
+        assertTrue(RoleCalls.noEffect(Role.BUILDER, Role.OWNER, false).contains("never lowers"), "a single-player host is the owner, verified or not");
+        assertTrue(RoleCalls.noEffect(Role.ADMIN, Role.BUILDER, true).contains("permission plugin"));
     }
 
     private static ua.zentix.almighty.bridge.Args args(String json) {

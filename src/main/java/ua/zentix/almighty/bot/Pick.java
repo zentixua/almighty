@@ -57,8 +57,8 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     private void named(Bot bot, ServerPlayer p, JsonObject out) {
         ItemStack stack = parsed(p);
         if (!p.isCreative()) {
-            throw new Steps.Failed("only a bot in creative takes an item by name, this one is in " + p.gameMode.getGameModeForPlayer().getName()
-                    + ": use {\"slot\"} or {\"menu\"} for what it carries, or {\"pick\": \"block\"}");
+            carried(bot, p, stack, out);
+            return;
         }
         if (count > stack.getMaxStackSize()) throw new Steps.Failed("count: at most " + stack.getMaxStackSize() + " of this item in one slot");
         stack.setCount(count);
@@ -69,6 +69,29 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
         }
         if (refused(bot, p, stack, out)) return;
         create(bot, p, stack, Inventory.isHotbarSlot(has) ? has : p.getInventory().getSuitableHotbarSlot(), out);
+    }
+
+    /** Outside creative: what it carries comes to hand, as the inventory's number keys bring it. The item alone counts unless its data is named. */
+    private void carried(Bot bot, ServerPlayer p, ItemStack wanted, JsonObject out) {
+        boolean exact = item.contains("[");
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
+            ItemStack has = p.getInventory().getItem(i);
+            if (has.isEmpty() || !(exact ? ItemStack.isSameItemSameComponents(has, wanted) : has.is(wanted.getItem()))) continue;
+            if (Inventory.isHotbarSlot(i)) {
+                select(bot, p, i, out);
+                return;
+            }
+            List<ItemStack> before = slots(p);
+            ItemStack comes = has.copy();
+            int slot = p.getInventory().getSuitableHotbarSlot();
+            bot.send(new ServerboundSetCarriedItemPacket(slot));
+            // The inventory menu numbers the main inventory as the inventory does.
+            Steps.click(bot, p.inventoryMenu, i, slot, net.minecraft.world.inventory.ClickType.SWAP);
+            done(p, comes, before, out);
+            return;
+        }
+        // It ran out, which ends no fight.
+        out.addProperty("ignored", "the bot carries no " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wanted.getItem()) + ", and only creative makes one");
     }
 
     private ItemStack parsed(ServerPlayer p) {
@@ -88,7 +111,7 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
 
     /** The pick-block key on the crosshair's block or entity. */
     private void world(Bot bot, ServerPlayer p, JsonObject out) {
-        if (at != null && !Aim.at(p, at, Aim.Click.PICK, out)) return;
+        if (at != null && !Aim.at(bot, p, at, Aim.Click.PICK, out)) return;
         HitResult hit = Controls.pick(p);
         Controls.describe(p, hit, out);
         if (hit.getType() == HitResult.Type.MISS) return;
@@ -189,7 +212,7 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     /** A new item the bot's requester may not be given: told as every refused act of a bot is, with who can allow it. */
     static boolean refused(Bot bot, ServerPlayer p, ItemStack stack, JsonObject out) {
         if (!(GmServer.of(Mc.server(p)) instanceof GmServer gm)) return false;
-        String why = gm.effectDecisions().botItem(bot.agent(), bot.requester(), p, stack);
+        String why = gm.effectDecisions().botItem(bot.agent(), bot.requester(), bot.mind(), p, stack);
         if (why == null) return false;
         out.addProperty("refused", ua.zentix.almighty.policy.OwnerAsks.plain(why,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, bot.requester())));

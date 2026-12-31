@@ -8,11 +8,13 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **The box** (`client/program/Box`): QuickJS as WebAssembly, translated to Java classes by QuickJs4J, on the WebAssembly
   runtime Endive (Apache-2.0, 1.3 MB, nested jars; `client_programs` in `gradle.properties`). Chosen over Rhino, which fills
   the heap with one line, and over a sandbox of Java objects, which reflection escapes. A program has memory of its own (a Java
-  byte array of at most 16 MiB) and one way out: a question in JSON. The engine asks Java for 13 functions, none of them
+  byte array of at most 32 MiB) and one way out: a question in JSON. The engine asks Java for 13 functions, none of them
   for files or the network; `BoxTest` holds that list at every update of the library.
 - **Its words** are `src/main/resources/almighty/program.js`: `data`, `on`, `emit`, timers, `console`. Everything else is a
   part (`BoxPart`, its comment is the contract), listed in `BoxParts`. A part's JavaScript shares the box with the program,
   so what must hold is checked in Java.
+- **Bytes are a value** between the box and Java, both ways and for every part: `byte[]` here, `Uint8Array` there (`{b: base64}` in the question; the engine has it built in: 256 KB in
+  9 ms, letter by letter 224). A question's bytes are not counted among its 1M characters.
 - **Two threads, one at a time.** A program computes on a thread of its own and asks the client thread, which answers in
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
@@ -20,7 +22,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
   10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
-- **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
+- **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and a box of 16 MiB was full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
   object once 8192 others were used since, a function once Java's garbage collector took it. The engine has neither
   `FinalizationRegistry` nor `WeakRef`, hence the count: a listener that gets an object with every frame fills it within seconds, so all of them
@@ -66,8 +68,15 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   player's clicks in a window a program opened.
 - **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
   host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports. A datagram is refused only to a place a program's word names, and never to one the socket has heard from: a voice mod reaches players at home.
-- **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
-  the bytecode): such a number would write past every check in Java.
+- **Memory**: a method that passes a `long` on to a class that works on raw addresses is closed (`Addresses`, read from
+  the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
+  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
+  and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
+- **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
+  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it
+  says so. An image's memory is given back by `close` only if a program's call made it (`Guard.marked`): another may be in use on another thread. Reading and
+  giving back take one lock (`NativeImage.close` is made synchronized): it frees first and forgets the place after. Where the game itself trusts numbers that a program can have set, `Rewriter`
+  asks before the native call (`Guard.whole`, `part`): a frame larger than its image, the card's row settings, a part outside an image.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
 - **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field a program typed into
@@ -110,6 +119,20 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **On its way** (`clients/MediaParts`, `client/program/MediaFiles`): the client asks for a file part by part (`media.get`, 256 KB each), the next once it has
   the last, so the server keeps nothing of a transfer and a slow line has one part ahead. Eight parts a tick for all
   clients (a question for a hash alone carries no bytes and does not count), 16 MB at once and 2 MB a second for one; a client that runs no program gets none.
+- **The other way** (`media.put`; `client/program/MediaPuts`, `clients/MediaPuts`): the client offers a file (`media.put`), the server asks for part after
+  part (`media.want`, 128 KB, one a tick) and says what it wrote (`media.done`). A part nobody asked for is dropped unread (`ui/Incoming`), so what comes
+  is the server's choice: 8 files at once, one of a client, the others wait; a silent or too slow one loses its place. The whole is written by the call an agent
+  makes, `Dispatch.invoke("file")` as the program's maker, with a `Caller` whose calls count for the client and not against the maker (`CallChecks.rate`): rights, pause, journal and undo are that call's. Bytes go
+  into it by a ticket (`Media.arrived`), so nobody else can say that a client sent them. What one program on one client hands up within a minute is one
+  change (`RuleChanges`), so a flood does not push others' changes out of the journal.
+- **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same player's client
+  (`Media.over`), so a hostile client reaches no file of the game master's or of another player's. One client has 64 MB, 64 names and 256 contents,
+  all of them 256 MB of the 512 and 1024 contents: the oldest earlier ones go first, with their copies for the journal's undo (`Media.trim`). At most one a second, 20 at once.
+- **Measured** on a real client (1.21.1, 1 MB of noise, a line throttled to its upload rate, 20 ms each way): 1.8 s at 20 Mbit/s, 2.3 s at 10, 3.0 s at 5, 5.6 s
+  at 2, 9.7 s at 1; a program's event sent meanwhile came at most 0.11, 0.17, 0.25, 0.6 and 1.1 s late, for one part is ahead of it and never more.
+  8 MB on one machine: 11 s, the longest frame as without it.
+- **Shown to a model** (`Media.shown`, `documents/Shown`): `file read` of a picture gives `png_base64`, which MCP hands on as an image, its longer side 1008 pixels
+  or `size`; read by ImageIO, so no WebP (`not_shown` says so). A text comes as itself, in pages, its line in `file`. On the server thread: the line alone.
 - **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it
   (`Clients.listeners`, `FileTree.serves`): any of those programs could tell its maker. The client drops such a file whenever a program starts and asks anew
   (`MediaFiles.joined`). A page already open goes on showing its picture. Who would not get a file is told only that some file changed.
@@ -121,7 +144,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
   (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
 - Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
-  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js` on a real client.
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas*.js`, `sound.js`, `pages.js` on a real client, `ToneTest`.
 
 ## The server's side
 
@@ -144,12 +167,12 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
   event says how many were `dropped`. What a client says is its player's words (`untrusted`).
   Before any message is read it is counted (`ui/Incoming`): 128K characters a second and as many at once for one client's
-  events, and as much for all the rest, so a talkative program silences neither voice nor states and answers. Past that a message is dropped
+  events, and as much for all the rest (parts of files that were asked for apart), so a talkative program silences neither voice nor states and answers. Past that a message is dropped
   unread and whole, and dropped events are in the next one's `dropped` (`GmClientGameTests.aFloodCostsNextToNothing`).
 - **The stream `client/<name>`**: `running` (with `page`: its place, size, what of it is visible), `page` (that again, when it changed after), `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
   player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
-- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "set": {"data": {...}}}}` in `then`. The template
+- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "text": {"data": {...}}}}` in `then`. The template
   is filled value by value (`Declarative.fillJson`): `"{event.n}"` alone keeps its type, and a player's words never become part
   of the JSON around them.
 - **Rights**: `almighty.client` (admin) for other players' clients, `almighty.client.self` (member) for the asking player's own.
@@ -226,7 +249,7 @@ newest version when it changes.
   the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
 - **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
   stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
-  field is told its value again, a canvas is blank.
+  field is told its value again.
 - **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
   folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
@@ -239,16 +262,38 @@ newest version when it changes.
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
   `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
-  masks. A canvas has no `filter`, no patterns and no way to read pixels.
+  masks.
+- **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
+  `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
+  (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+- **What scripts expect by habit** (`web/js/web.js`): the window is the global object, forms, pointer events out of the mouse's, `Element.animate` out of generated `@keyframes`, storage, small
+  words of the platform. Selectors are css-select's (Remote DOM's own know neither lists nor `:is`). Boxes to tick, bars, `<dialog>` and the like are drawn by `global.css`. Round gradients are painted by
+  `RoundGradient` as a picture of the box, 512 pixels at most a side: at once while they take under 8 ms of 50, so that one that turns does not blink, else on the picture threads. `client_tests/habits.js`; what is missing stands in the note `client_pages`.
+- **Several pages** (`page.create()`, 64 in all: one in which nothing moves takes 0.12 ms of a frame): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
+  record names its page by its element; one that goes to another page's body is moved there as it is, a canvas with its drawing (`PageTree.moved`). What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
+  letters. What a player has of each is told by its number (`page` in `program.state`; the first has none).
+- **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
+  (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in, if they are few: they count among the page's. Whether the program still holds it cannot
+  be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
+- **Bytes**: a part hands them over as letters 0 to 255 (`Page.Bytes`, `take`; the other way `give`). `URL.createObjectURL` keeps them in `Loader` behind an
+  address nobody can guess, until `revokeObjectURL` or the program's end, 16 MiB a program.
+- **Sound** (`page/Sounds`, `web/js/sound.js`): each is a `SoundInstance` of the game's engine in the master category, so the player's volume is the game's own work.
+  The engine drops all sounds when the player changes worlds, headphones or mutes the game, so each tick what should sound and does not is started where it is by now.
+  In the single-player pause the sounds stand still, and the program's own clock (`performance.now`) does not: its `ended` may come early then. The engine asks for samples by a resource pack's name; `SoundBufferMixin` answers for ours, the same on both loaders (their
+  hooks give a stream, not a whole buffer). Up to 10 s a sound lies whole on the card (247 places), a longer one is unpacked as it plays (8 places). ApricityUI's own player opens a second sound device
+  past the player's settings, so it is not taken. The box keeps the time and raises the events; the engine is not asked where it is, for it reads up to 4 s ahead.
+  Ogg by the game's reader, MP3 by JLayer (0.1 MB, nested), WAV in `SoundFile`. `Tone` is the part of Web Audio a tone needs, reckoned as it plays; one
+  that lasts takes a change as it plays, a fifth of a second later (four short pieces are given ahead), one that lies on the card begins anew from there. To hear a test run: `ALSOFT_CONF` with `drivers=wave` and a `file` under `[wave]`.
+- **An SVG** has no end that could be reckoned before it is drawn, so a canvas draws only one the picture threads have drawn already (`CanvasPixels.svg`).
 - **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
   counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
 - **Pictures**: the game's own reader takes PNG alone, Java's ImageIO the rest, on the engine's picture threads (half the processors, at least two; a JPEG of 8 million pixels: 0.1 to 0.2 s, in
-  passes 0.6 s; the game sets AWT headless, so no window system starts). ImageIO reads no WebP, and a library for it is not worth its size: the reason names the way out.
+  passes 0.6 s; the game sets AWT headless, so no window system starts). WebP, moving ones too, by `org.glavo:webp` (0.1 MB, nested). A camera's turn (EXIF) is applied as a picture is unpacked, for pages and canvases alike.
   `Pictures.check` refuses by the header, before anything is unpacked. `Wanted` has what a page asked for (`<img>` and styles) and does not have:
   the whole set is told with the reasons whenever it changes (`pictures` in `program.state`, `not_shown` in the answer), and each is logged once. Only Java's own
-  readers of PNG, JPEG and GIF are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
+  readers of PNG, JPEG, GIF and BMP are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
 - **Where the copy differs from ApricityUI**: an `<img>` has its natural size and proportions, and its `width` and `height` are a style below the page's rules (`Img.present`); the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
   and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
   its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer

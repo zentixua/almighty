@@ -119,7 +119,7 @@ public final class HistoryUndo {
                         + most + ", build_max_blocks): take a smaller box, a shorter time or one player (by). Nothing was changed"));
             }
             return CompletableFuture.<Void>completedFuture(null);
-        }).thenCompose(v -> take(logger, change.id, q)).thenCompose(t -> CompletableFuture.supplyAsync(() -> Ready.of(t, limited))
+        }).thenCompose(v -> take(logger, change.id, q)).thenCompose(t -> CompletableFuture.supplyAsync(() -> Ready.of(t, limited || rights != null && rights.kept()))
                 .thenCompose(r -> main.run(() -> start(level, logger, change, q, r)))
                 .handle((job, e) -> {
                     if (e == null) return CompletableFuture.completedFuture(job);

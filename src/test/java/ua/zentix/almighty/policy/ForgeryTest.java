@@ -114,6 +114,7 @@ class ForgeryTest {
             // Read as the client shows it: a § hides whatever follows it, a line break too, so "x§\nMerlin: hi" shows as
             // one line "xMerlin: hi" (not the speaker shape), while a plain break starts a new line "Merlin: hi".
             assertTrue(Forgery.speaker("x\nMerlin: hi"), "a new line starting with the speaker");
+            for (boolean strict : new boolean[] {false, true}) assertNotNull(Forgery.text("[Al§emighty] Approved", strict), "a hidden letter within the word");
             assertFalse(Forgery.speaker("x§\nMerlin: hi"), "shown as xMerlin: hi");
             assertFalse(Forgery.speaker("x§\n<Merlin>: hi"), "shown as x<Merlin>: hi, a player's chat shape, not the GM's");
             for (String c : new String[] {"say Merlin is here", "say ask Merlin", "tellraw @a \"Merlinda: hi\"", "say time: noon",

@@ -67,7 +67,7 @@ public final class Setup {
     /** How a write that may have changed both levels goes back whole: by the call's journal change, which holds both. */
     public static String undo() {
         var change = ua.zentix.almighty.audit.Journal.current();
-        return "undo {change: " + (change == null ? "<this change>" : change.id) + "} with the owner's ticket: what it replaced comes back too";
+        return "build {undo_change: " + (change == null ? "<this change>" : change.id) + "} with the owner's ticket: what it replaced comes back too";
     }
 
     /** How long a write lasts, in the answer to it: the server's outlives a world, a world's own ends with it. */

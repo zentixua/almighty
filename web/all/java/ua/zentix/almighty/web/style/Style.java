@@ -621,6 +621,10 @@ public class Style extends AbstractMap<String, String> implements Cloneable {
             ShorthandParser.applyBackground(this, value);
             return;
         }
+        if ("font".equals(styleName)) {
+            FontShorthand.expand(value).forEach(this::update);
+            return;
+        }
         if ("mask".equals(styleName)) {
             ShorthandParser.applyMask(this, value);
             return;

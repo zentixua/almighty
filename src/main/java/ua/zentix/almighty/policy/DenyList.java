@@ -1,6 +1,5 @@
 package ua.zentix.almighty.policy;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
@@ -153,18 +152,18 @@ public final class DenyList {
                 // A script call's code runs on its own thread: game objects only inside gm.sync.
                 return ScriptGuard.check(string(p.get("code")), true);
             }
-            case "rule.add" -> {
-                return script(string(p.get("script")));
+            case "rule.add", "rule.set" -> {
+                for (String code : ua.zentix.almighty.rules.Declarative.scripts(p.get("then"))) {
+                    String no = script(code);
+                    if (no != null) return no;
+                }
+                return null;
             }
             case "build", "area.prepare" -> {
                 // A compat module's unsafe region (Sable's plots); none without such a mod.
                 UnsafeRegions.Region r = unsafe(p.get("ops"));
                 if (r == null) r = unsafe(p.get("from"));
                 if (r == null) r = unsafe(p.get("to"));
-                if (r != null) return r.build();
-            }
-            case "picture" -> {
-                UnsafeRegions.Region r = unsafe(p.get("at"));
                 if (r != null) return r.build();
             }
             case "bot.spawn" -> {
@@ -215,14 +214,12 @@ public final class DenyList {
                 }
             }
             case "bot.act" -> {
-                if (p.get("actions") instanceof JsonArray actions) {
-                    for (JsonElement a : actions) {
-                        if (a instanceof JsonObject o && o.get("chat") instanceof JsonPrimitive chat && chat.getAsString().startsWith("/")) {
-                            // A bot's command runs vanilla's way (its own player): a reload would hold the tick. A
-                            // bot's own /gm is its own message (rehearsals), not a player's: allowed.
-                            String why = botCommand(dispatcher, source, chat.getAsString());
-                            if (why != null) return why;
-                        }
+                for (JsonObject o : ua.zentix.almighty.flow.Flow.objects(p.get("actions"))) {
+                    if (o.get("chat") instanceof JsonPrimitive chat && chat.getAsString().startsWith("/")) {
+                        // A bot's command runs vanilla's way (its own player): a reload would hold the tick. A
+                        // bot's own /gm is its own message (rehearsals), not a player's: allowed.
+                        String why = botCommand(dispatcher, source, chat.getAsString());
+                        if (why != null) return why;
                     }
                 }
             }
@@ -351,13 +348,13 @@ public final class DenyList {
         return ScriptGuard.check(code);
     }
 
-    /** A function line with its {@code $(name)} macro arguments filled in. */
+    /** A function line with its {@code $(name)} macro arguments filled in, as vanilla fills them: what is checked is what runs. */
     public static String expand(String line, JsonObject args) {
         Matcher m = MACRO.matcher(line);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
             JsonElement v = args.get(m.group(1));
-            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : v.isJsonPrimitive() ? v.getAsString() : v.toString()));
+            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : ua.zentix.almighty.act.CommandRunner.macroValue(v)));
         }
         m.appendTail(out);
         return out.toString();

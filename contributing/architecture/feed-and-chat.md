@@ -38,7 +38,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, pack (a resource pack `loaded`, `declined` or `failed`), bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `script_overrun` with `ms`, `cap_ms`, `job`, `by` for a `gm.sync` block past its cap, `script_abandoned` with `job`, `by`, `in`),
-  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then), `to/<p>` (what a
+  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then; of an owner's table, from the document store, `GmServer.tableChanged`; `end` of a right that ran out, on that right's path, `EndedRights`), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
@@ -73,7 +73,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
   sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
   `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
-  from players who may reach the reader; places hidden without `observe.players` (G71). Only a read whose patterns cover
+  from players who may reach the reader; places hidden without `observe.players` (G71). `where` (a `query/Condition`) is asked of the event as the reader shows it, so it tells nothing of what is hidden; the cursor passes what it left out, and such a read does not move the away cursor. Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
 - `say {deliveries: [{to, text | component, style, as, buttons}]}` (`act/Deliveries`):
   parsed on the bridge thread (at most 32 deliveries and 8 buttons each; selectors by vanilla's `EntitySelectorParser`),
@@ -128,7 +128,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
-  (`see {at}`: entities and the view ray) and `map` markers show no players but bots, and `events` drops the place of
+  (`see {eye}`: entities and the view ray) and `map` markers show no players but bots, and `events` drops the place of
   other players' events (`place_hidden`; G71, `GmGateGameTests.playerTextIsMarkedAndFreeCamerasHidePlayers`). `feed/Inbox`
   decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
   `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
@@ -136,7 +136,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   (claims and the default route, [scripts-and-rules](scripts-and-rules.md)), never the name; `/gm @<agent>` is
   plain text; an agent's `say` lines carry its display name, the server's own voice the default agent's;
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
-  `AddressingTest.anyAgentsNameCallsTheGameMaster`, `GmInboxGameTests.anyAgentsNameCallsTheGameMaster`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  `AddressingTest.anyAgentsNameCallsTheGameMaster`, `GmInboxGameTests.anyAgentsNameCallsTheGameMaster`), a conversation after addressing (below: what comes with such a line; `[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
@@ -156,3 +156,10 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   proxy, offline) sets which UUIDs count as verified. `timezone` (unset: the machine's) dates audit files and the
   times `/almighty role` shows; `[safety] privacy_notice` (true) tells each joining player, not bots, that an AI reads
   the public chat and acts on messages addressed to it (`almighty.gm.privacy_notice`); turning it off is a grant (`PolicyEdits`).
+  Whom a line that called nobody is for: a line `via` conversation or alone reached the game master only because it might be meant for
+  it. Who it is for shows in what was said before, which a mind did not have (30.12, 20:06:13: it looked the chat up itself, two
+  calls later, saw the line was for the other player and said so, since a turn without a `say` has its closing text sent to the
+  person). So such a line carries `chat`, what others said since the speaker's line before (`PersonLines.chat`: at most five, while a
+  conversation stays open, from people the agent may hear), which the host shows under it (`chat before it · Bo · …`), and a mind
+  passes it over by its delivery id (`say {pass: ["d7"]}`, `Minds.pass`; by name, since a line it has not read may have come meanwhile): the turn then ends without a word to anyone. For a line that called
+  that is refused. No word list decides; the model reads it (`GmClaimGameTests.aLineToAnotherPlayerCanBePassedOver`).

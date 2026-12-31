@@ -48,14 +48,20 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   last 50 jobs, views' images totaling at most 4 million pixels; a job keeps nothing for undo (E3.1): its
   answer names the journal change it wrote into (`Job.changeId`), which `undo {change}` reverts.
 
-- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors.
+- `world/Areas`: GM chunks, leased as a chunk rectangle with a one-chunk ring of neighbors. What is held and not used gives way to what is
+  wanted (`Areas.makeRoom`; 30.12: one helper's area left the others none, #989): work that finds too few chunks left takes them from
+  prepared areas nobody has used for 5 minutes, the longest unused first and only if that is enough, and each one's mind hears
+  of it (`area.released`, `unasked`, [minds](minds.md#the-servers-own-changes-to-a-minds-work)). Use is the game master's own work there: another
+  lease, block writes (`Consistency.claim`), the views; a player or bot standing in it loads the place itself. Leases of running work
+  never give way. A script that reads such a place only in `gm.sync` is not seen.
 
-- `ApiPicture` with `view/MapPicture`: a picture on a wall for clients with nothing installed. The colours are matched on a
-  pool thread; the maps are the world's own `MapItemSavedData`, locked, so a restart keeps them and no hand redraws them (maps
-  sent as packets were gone with the restart, game 30.12); the frames go up as `summon` lines through `Dispatch` in the same change,
-  so the rights, quotas and undo are a command's. A place inside a solid block, behind another frame or not loaded is refused before anything is
-  made, and the maps reach the disk only once `command` let the frames up, so a refusal leaves none. Below the owner a map is given only
-  when it is such a picture (`MapPicture.is`): another may show where somebody lives: an "ok" is a picture somebody can see. The answer carries it as it hangs (`png_base64`).
+- `ApiPicture` with `view/MapPicture` and `view/PictureMaps`: a picture as maps of the world's own (`MapItemSavedData`,
+  locked, so a restart keeps them and no hand redraws them), for clients with nothing installed. Read, matched, cut and
+  hashed on a pool thread; made on the server's. It answers ids and nothing about places: `command` puts them there, by
+  its own rights, quotas and undo, as the note `every_client` tells (its table is what `GmViewGameTests` places by). The game never
+  deletes a map, so `maps.json` names each by the hash of its colours and one that shows the same is given again, after a look that the
+  world still has it so; a new one counts as a block built below the owner. Undo leaves maps, as it leaves saved templates.
+  Below the owner a map is given only when it is such a picture (`MapPicture.is`): another may show where somebody lives.
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
   content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among
@@ -72,7 +78,8 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   out (`data_left_out`), or a saved chest would copy its items.
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text
-  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), PNG without AWT (`Png`). They read blocks through
+  (`BlockText`) or, in a larger box, counted and found (`BlockCount`), what they hold (`BlockContents`: each asked as the `data get
+  block` that reads it, a claimed container left out; a job, as 64 barrels of full shulker boxes took 482 ms at once), a place beside another or a template (`BlockCompare`), a map in numbers (`MapView`, `image: false`), PNG without AWT (`Png`). They read blocks through
   `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its

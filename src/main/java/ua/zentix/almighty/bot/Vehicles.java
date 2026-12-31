@@ -11,6 +11,8 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ItemSteerable;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PlayerRideableJumping;
 //? if >=26.1 {
 /*import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
@@ -69,6 +71,11 @@ final class Vehicles {
     static boolean local(ServerPlayer p) {
         Entity v = p.getVehicle();
         return v != null && v.getControllingPassenger() == p && ua.zentix.almighty.platform.Mc.isType(v, DRIVEN_BY_RIDER);
+    }
+
+    /** Whether the bot steers a mount that walks on the ground, so that a way can be planned for its body. A pig or a strider is only steered: it never stands still. */
+    static boolean walks(ServerPlayer p) {
+        return local(p) && p.getVehicle() instanceof LivingEntity && !(p.getVehicle() instanceof ItemSteerable);
     }
 
     /** Driver for the bot's mod vehicle; null if none. */

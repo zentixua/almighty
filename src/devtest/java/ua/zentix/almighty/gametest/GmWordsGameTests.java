@@ -237,7 +237,7 @@ public final class GmWordsGameTests {
                     check(by.size() == 1 && guest.equals(by.getFirst().person()) && by.getFirst().drop().equals(Set.of("command")), "the guest's, with that mind's limits: " + by);
                     check(!notes(gm, name, from).getLast().getAsJsonObject("event").has(ua.zentix.almighty.stream.Words.AUTHORS), "the record is the server's: " + notes(gm, name, from));
                     try {
-                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"then\":[{\"script\":\"gm.emit('%s')\"}]}", SAID);
                     } catch (RpcException e) {
                         throw new GameTestAssertException("rule.add: " + e);
                     }
@@ -334,7 +334,7 @@ public final class GmWordsGameTests {
                     keepsItsOwn(gm, mind, name, file, "wd-round-0", areas[0], "agent gm on its own");
                     try {
                         call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/emit\",\"name\":\"wd-watch\",\"then\":[{\"deliver\":\"mind/%s\"}]}", name);
-                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"then\":[{\"script\":\"gm.emit('%s')\"}]}", SAID);
                     } catch (RpcException e) {
                         throw new GameTestAssertException("rule.add: " + e);
                     }
@@ -367,12 +367,12 @@ public final class GmWordsGameTests {
         String engine = refused(gm, mind, "script", "{\"code\":\"1\"}");
         check(engine.contains("words of") && engine.contains("the mind works for wd-host (owner); " + whose + " lacks it"), work + ": whose words and who lacks it: " + engine);
         refused(gm, mind, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-more\",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}");
-        refused(gm, mind, "player", "{\"name\":\"wd-third\"}");
+        refused(gm, mind, "player", "{\"player\":\"wd-third\"}");
         String theirs = refused(gm, mind, "rule.remove", "{\"name\":\"wd-theirs\"}");
         check(theirs.contains("almighty.rules"), work + ": another's rule needs the right: " + theirs);
         check(gm.rules().describe(c -> true, false).toString().contains("wd-theirs"), work + ": it stands");
         try {
-            JsonElement seen = call(gm, mind, "player", "{\"name\":\"wd-host\"}");
+            JsonElement seen = call(gm, mind, "player", "{\"player\":\"wd-host\"}");
             check(seen.toString().contains("wd-host"), work + ": its own player: " + seen);
             call(gm, mind, "rule.remove", "{\"name\":\"%s\"}", rule);
             call(gm, mind, "area.release", "{\"id\":%s}", area);

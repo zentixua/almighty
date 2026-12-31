@@ -1,6 +1,8 @@
 package ua.zentix.almighty.neoforge;
 
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.platform.Setting;
 
@@ -11,12 +13,19 @@ final class NeoForgeConfig {
     private NeoForgeConfig() {}
 
     static ModConfigSpec build() {
-        return build(ua.zentix.almighty.voice.VoiceConfig.with(GmConfig.ALL));
+        return build(ua.zentix.almighty.voice.VoiceConfig.with(GmConfig.ALL), "common");
+    }
+
+    /** The settings of {@code config/almighty-<type>.toml} as one spec; keys of the file that are none of them are named first. */
+    static ModConfigSpec build(List<Setting<?>> settings, String type) {
+        // NeoForge takes such a key out of the file as it loads, and its log says only that the file was "not correct".
+        ua.zentix.almighty.documents.Settings.tellUnknown(FMLPaths.CONFIGDIR.get().resolve(Almighty.ID + "-" + type + ".toml"), settings);
+        return build(settings);
     }
 
     /** Any declared settings as one spec (the common file; the client part's {@code almighty-client.toml}). */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    static ModConfigSpec build(List<Setting<?>> settings) {
+    private static ModConfigSpec build(List<Setting<?>> settings) {
         ModConfigSpec.Builder b = new ModConfigSpec.Builder();
         String open = "";
         for (Setting<?> s : settings) {

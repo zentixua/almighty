@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.set", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -78,7 +78,7 @@ public class GateTest {
         assertEquals("policy", e.code());
         assertEquals("almighty.engine", e.details().get("node").getAsString());
         assertTrue(e.details().getAsJsonArray("allowed").toString().contains("almighty.build"), "the hint lists what is allowed");
-        assertThrows(RpcException.class, () -> g.check(gm, "player", json("{\"name\":\"Bob\"}")));
+        assertThrows(RpcException.class, () -> g.check(gm, "player", json("{\"player\":\"Bob\"}")));
         Gate pub = gate("preset = \"public\"");
         assertThrows(RpcException.class, () -> pub.check(gm, "build", new JsonObject()), "public floor is guest");
         assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}")), "everyone needs speak.all");
@@ -88,6 +88,8 @@ public class GateTest {
         tickets.mint(t, guest, "Guest", "gm", 1, true);
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/guest\",\"text\":\"hi\"},{\"to\":\"mind/gm\",\"text\":\"noted\"}],\"for\":\"" + t + "\"}"));
         pub.check(gm, "say", json("{\"deliveries\":[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"actionbar\"}],\"for\":\"" + t + "\"}"));
+        // Nothing said to anybody (a mind passes a line that was not for it) needs no more than a reply.
+        pub.check(gm, "say", json("{\"pass\":[\"d1\"],\"for\":\"" + t + "\"}"));
         for (String bad : new String[]{"[]", "[{\"to\":\"to/@all\",\"text\":\"hi\"}]", "[{\"to\":\"to/Guest\",\"text\":\"hi\"},{\"to\":\"to/Bob\",\"text\":\"hi\"}]",
                 "[{\"to\":\"to/Guest\",\"text\":\"hi\",\"style\":\"TITLE\"}]", "[{\"to\":\"to/@a\",\"text\":\"hi\"}]", "[{\"to\":\"out/log\",\"text\":\"hi\"}]"}) {
             assertThrows(RpcException.class, () -> pub.check(gm, "say", json("{\"deliveries\":" + bad + ",\"for\":\"" + t + "\"}")),
@@ -146,14 +148,26 @@ public class GateTest {
 
     @Test
     void nodesFollowParameters() throws Exception {
-        assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
-        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"who\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"who\":\"Bob\"}"), n -> false), "a player's eyes");
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"then\":[{\"script\":\"x\"}]}"), n -> false));
         assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // The game's own of a menu is a click like any other, and one a step sends is refused for that step; what nobody can judge is not.
+        for (String own : List.of("select_trade", "minecraft:rename_item", "minecraft:chat_command")) {
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + own + "\"}]}"), n -> false), own);
+        }
+        for (String other : List.of("minecraft:set_command_block", "minecraft:brand", "{it.name}", "mod:select_trade")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + other + "\"}]}"), n -> false), other);
+        }
+        // Wherever a program holds it.
+        for (String in : List.of("{\"repeat\":[%s],\"times\":1}", "{\"if\":{\"health\":1},\"then\":[%s]}", "{\"if\":{\"health\":1},\"then\":[{\"slot\":1}],\"else\":%s}")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"wait\":1}," + in.replace("%s", "{\"payload\":\"x:y\"}") + "]}"), n -> false), in);
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[" + in.replace("%s", "{\"slot\":2}") + "]}"), n -> false), in);
+        }
         // The world's files are read with knowledge, changed with files.write; the owner's tables stay under policy.
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"write\",\"path\":\"memory/ann/a.md\",\"text\":\"t\"}"), n -> false));
         assertEquals(Node.FILES_WRITE, Methods.node("file", json("{\"action\":\"purge\",\"path\":\"memory/ann/a.md\"}"), n -> false));
@@ -168,7 +182,8 @@ public class GateTest {
             }
         }
         assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "the list leaves players out");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"type\":\"player\"}"), n -> false));
         assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }
@@ -202,15 +217,15 @@ public class GateTest {
         Gate pub = gate("preset = \"public\"");
         String t = Tickets.newId();
         tickets.mint(t, guest, "Guest", "gm", 1, true);
-        pub.check(gm, "player", json("{\"name\":\"guest\",\"for\":\"" + t + "\"}"));
-        pub.check(gm, "see", json("{\"name\":\"Guest\",\"for\":\"" + t + "\"}"));
-        pub.check(gm, "see", json("{\"uuid\":\"" + guest + "\",\"for\":\"" + t + "\"}"));
-        for (String other : new String[] {"{\"name\":\"Bob\"", "{\"name\":null"}) {
+        pub.check(gm, "player", json("{\"player\":\"guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"who\":\"Guest\",\"for\":\"" + t + "\"}"));
+        pub.check(gm, "see", json("{\"who\":\"" + guest + "\",\"for\":\"" + t + "\"}"));
+        for (String other : new String[] {"{\"player\":\"Bob\"", "{\"player\":null"}) {
             RpcException e = assertThrows(RpcException.class, () -> pub.check(gm, "player", json(other + ",\"for\":\"" + t + "\"}")));
             assertEquals("almighty.observe.players", e.details().get("node").getAsString(), other);
         }
-        assertThrows(RpcException.class, () -> pub.check(gm, "see", json("{\"uuid\":\"" + admin + "\",\"for\":\"" + t + "\"}")));
-        assertThrows(RpcException.class, () -> pub.check(gm, "player", json("{\"name\":\"Guest\"}")), "no ticket: no self");
+        assertThrows(RpcException.class, () -> pub.check(gm, "see", json("{\"who\":\"" + admin + "\",\"for\":\"" + t + "\"}")));
+        assertThrows(RpcException.class, () -> pub.check(gm, "player", json("{\"player\":\"Guest\"}")), "no ticket: no self");
         assertThrows(RpcException.class, () -> pub.check(gm, "players", json("{\"for\":\"" + t + "\"}")), "the list is others too");
     }
 
@@ -365,7 +380,7 @@ public class GateTest {
 
     @Test
     void malformedParametersAre400() {
-        for (String[] c : new String[][]{{"see", "{\"name\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {
+        for (String[] c : new String[][]{{"see", "{\"who\":{}}"}, {"entities", "{\"type\":[]}"}, {"bot.spawn", "{\"gamemode\":{}}"}}) {
             RpcException e = assertThrows(RpcException.class, () -> Methods.node(c[0], json(c[1]), n -> false));
             assertEquals(400, e.status(), c[0] + " " + c[1]);
         }
@@ -539,17 +554,17 @@ public class GateTest {
             for (Gate.Request q : List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, unknown)), note(agent), line(w.newcomer))) {
                 w.held = List.of(q);
                 for (String ends : List.of("cancel", "rule.remove", "bot.remove", "area.release", "mind.close")) w.passes(ends, "{\"id\":1}");
-                w.passes("player", "{\"name\":\"Artem\"}");
-                w.passes("see", "{\"name\":\"Artem\"}");
+                w.passes("player", "{\"player\":\"Artem\"}");
+                w.passes("see", "{\"who\":\"Artem\"}");
                 // Of others, of the place around, of an agent that has no mind: bound as before.
-                w.stops("player", "{\"name\":\"Olga\"}");
+                w.stops("player", "{\"player\":\"Olga\"}");
                 w.stops("players", "{}");
-                w.stops("see", "{\"name\":\"Artem\",\"at\":[0,64,0]}");
-                w.stops("entities", "{}");
+                w.stops("see", "{\"who\":\"Artem\",\"eye\":[0,64,0]}");
+                w.stops("entities", "{\"type\":\"player\"}");
                 w.stops("script", ENGINE);
                 w.stops("rule.add", "{\"on\":\"tick:1\"}");
                 w.stops("area.prepare", "{}");
-                w.stops("client.run", "{\"player\":\"Artem\"}");
+                w.stops("client.run", "{\"on\":\"Artem\"}");
                 assertThrows(RpcException.class, () -> w.g.check(gm, "rule.remove", new JsonObject()), "an agent without a mind has no tree of its own");
                 // Whose the target is decides: its own passes, anybody else's needs the right.
                 assertDoesNotThrow(() -> w.g.requireEnds(w.god, "rule.remove", new JsonObject(), "mind:god/war"));
@@ -571,7 +586,7 @@ public class GateTest {
         try (Work w = new Work()) {
             w.g.minds(m -> new Gate.MindCap(null, w.owner, Set.of("observe.self"), "god"));
             w.held = List.of(note(Gate.Actor.FLOOR));
-            w.stops("player", "{\"name\":\"Artem\"}");
+            w.stops("player", "{\"player\":\"Artem\"}");
         }
     }
 

@@ -68,7 +68,13 @@ public final class GmScriptGameTests {
         JsonObject p = new JsonObject();
         p.addProperty("on", event);
         p.addProperty("name", name);
-        if (script != null) p.addProperty("script", script);
+        if (script != null) {
+            JsonObject step = new JsonObject();
+            step.addProperty("script", script);
+            com.google.gson.JsonArray then = new com.google.gson.JsonArray();
+            then.add(step);
+            p.add("then", then);
+        }
         for (int i = 0; i < more.length; i += 2) {
             Object v = more[i + 1];
             if (v instanceof Number n) p.addProperty((String) more[i], n);
@@ -138,7 +144,7 @@ public final class GmScriptGameTests {
         check(row.get("state").getAsString().equals("off") && row.has("reason"), "off with its reason: " + row);
         check(row.get("script").getAsBoolean() && !concise.toString().contains("throw new"), "no script body without detail: " + row);
         JsonObject full = now(call(h, "rules", params("{\"query\":\"gm-test-throw\",\"detail\":true}"))).getAsJsonArray().get(0).getAsJsonObject();
-        check(full.get("script").getAsString().contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
+        check(full.get("then").toString().replace("\\u0027", "'").contains("throw new IllegalStateException('intentional')"), "detail: the text: " + full);
         JsonObject p = params("{\"on\":\"tick\",\"name\":\"gm-test-then-script\",\"limit\":100,\"every\":72000,"
                 + "\"then\":[{\"script\":\"def secretBody = 1\"}]}");
         now(call(h, "rule.add", p));
@@ -219,7 +225,7 @@ public final class GmScriptGameTests {
 
     /**
      * 07.12b A, the script tool description: {@code gm.call} takes a tool's name and the tool's arguments, routed as the
-     * MCP endpoint routes them ({@code area} prepare with {@code start}/{@code end} reaches {@code area.prepare} with
+     * MCP endpoint routes them ({@code area} prepare with {@code from}/{@code to} reaches {@code area.prepare} with
      * {@code from}/{@code to}; {@code status} with {@code player} answers that player); a wrong argument throws the
      * tool's own text; a name that is neither a tool nor a method throws a 404 naming the tools; a method no tool
      * reaches ({@code players}) still answers.
@@ -234,7 +240,7 @@ public final class GmScriptGameTests {
         args.addProperty("z", p.getZ());
         var main = script(h, """
                 def r = [:]
-                def area = gm.call('area', [action: 'prepare', start: [args.x, args.z], end: [args.x, args.z]])
+                def area = gm.call('area', [action: 'prepare', from: [args.x, args.z], to: [args.x, args.z]])
                 r.area = area.id != null
                 gm.call('area', [action: 'release', id: area.id])
                 r.pos = gm.call('status', [player: 'gt-tooler']).pos
@@ -251,7 +257,7 @@ public final class GmScriptGameTests {
             if (players.getPlayer(tooler.getUUID()) != null) players.remove(tooler);
             check(r.get("ok").getAsBoolean(), "script: " + r);
             JsonObject v = r.getAsJsonObject("value");
-            check(v.get("area").getAsBoolean(), "area prepare with start/end: " + v);
+            check(v.get("area").getAsBoolean(), "area prepare with from/to: " + v);
             check(v.get("pos").isJsonArray() && v.getAsJsonArray("pos").size() == 3, "status with player answers that player's position: " + v);
             JsonObject bad = v.getAsJsonObject("bad");
             check(bad.get("status").getAsInt() == 400 && bad.get("message").getAsString().contains("nonsense"), "the tool's own text: " + bad);
@@ -495,7 +501,22 @@ public final class GmScriptGameTests {
 
             JsonObject query = new JsonObject();
             query.addProperty("query", Gt.BREAK_EVENT);
-            JsonArray types = now(call(h, "event.types", query)).getAsJsonArray();
+            JsonObject answer = now(call(h, "event.types", query)).getAsJsonObject();
+            JsonArray types = answer.getAsJsonArray("types");
+            check(answer.get("matched").getAsInt() == types.size(), "all of a few are shown: " + answer);
+            query.addProperty("query", "");
+            query.addProperty("limit", 3);
+            answer = now(call(h, "event.types", query)).getAsJsonObject();
+            check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
+            var events = ua.zentix.almighty.platform.Platform.get().events();
+            for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
+            // A client's events are named on a server too; where their classes do not load there (1.21.1), that is said, not thrown.
+            check(events.matched("ScreenEvent") == events.search("ScreenEvent", 5_000).size(), "a client's events are listed");
+            try {
+                events.resolve("ScreenEvent.Opening");
+            } catch (RpcException e) {
+                check(e.getMessage().startsWith("No event") || e.getMessage().startsWith("Event class"), "a client's event on a server: " + e.getMessage());
+            }
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

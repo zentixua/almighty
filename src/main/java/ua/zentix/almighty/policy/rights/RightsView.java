@@ -41,6 +41,21 @@ public final class RightsView {
         return b.toString();
     }
 
+    /** The same row as fields, all but its kind and its end: {@code who}, {@code refused}, {@code asks}, {@code where}, {@code how_much}, {@code source}. */
+    static JsonObject shape(RightsTable.Row r) {
+        JsonObject o = new JsonObject();
+        o.addProperty("who", who(r.who()));
+        if (r.grant() == RightsTable.Grant.REFUSE) o.addProperty("refused", true);
+        if (r.ask() != null) o.addProperty("asks", r.ask().whom() + " " + r.ask().when().replace('_', ' '));
+        if (!(r.where() instanceof RightsTable.Anywhere)) o.addProperty("where", where(r.where()));
+        if (r.howMuch() != null) {
+            RightsTable.HowMuch h = r.howMuch();
+            o.addProperty("how_much", h.counter() + " " + h.n() + (h.windowMs() > 0 ? " per " + h.windowMs() / 60_000 + " min" : ""));
+        }
+        o.addProperty("source", r.source());
+        return o;
+    }
+
     /**
      * Lifted defaults that concern every player whatever their source: chat buttons that act as whoever clicks
      * ({@code speak.clicks}) and what undo cannot restore running without the owner's word ({@code undoable.none}).
@@ -73,7 +88,7 @@ public final class RightsView {
             if (r.kind().startsWith("others.")) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
             else if (protecting != null) out.add(new String[]{"others", protecting.id(), who(r.who()), r.source()});
             else if (ALWAYS_TOLD.contains(r.kind()) && lifted(r)) out.add(new String[]{"others", r.kind(), who(r.who()), r.source()});
-            else if (r.source().startsWith("grant by ") && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
+            else if (r.source().startsWith(RightsCompiler.GIVEN) && r.who().matches(s)) out.add(new String[]{"lifted", r.kind(), who(r.who()), r.source()});
         }
         return out;
     }

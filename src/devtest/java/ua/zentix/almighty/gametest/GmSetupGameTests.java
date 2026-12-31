@@ -214,7 +214,7 @@ public final class GmSetupGameTests {
             // Undoing a server write brings this world's own choice back with it.
             JsonObject before = gm.dispatch().invoke(GM, "file", params(write, "world.toml", "profile = \\\"public\\\"")).join().getAsJsonObject();
             check(before.has("replaced") && profileOnDisk(gm).equals("public"), "replaced, and said so: " + before);
-            var id = java.util.regex.Pattern.compile("undo \\{change: (\\d+)}").matcher(before.get("undo").getAsString());
+            var id = java.util.regex.Pattern.compile("undo_change: (\\d+)}").matcher(before.get("undo").getAsString());
             check(id.find(), "the answer names its change: " + before);
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%s,\"for\":\"%s\"}", id.group(1), t)).join();
             check(!Files.exists(gm.profiles().serverToml()) && profileOnDisk(gm).equals("creative-friends"), "both levels back: " + profileOnDisk(gm));
@@ -268,7 +268,7 @@ public final class GmSetupGameTests {
                 check(gm.streams().read(seen, 100, 0).getAsJsonArray("events").isEmpty(), "not on LAN, or the host: nothing");
                 gm.setup().lanGuest(guest, host.getUUID(), true);
                 gm.setup().lanGuest(second, host.getUUID(), true);
-                var events = gm.streams().read(seen, 100, 0).getAsJsonArray("events");
+                var events = gm.streams().stream("system", seen);
                 check(events.size() == 1, "asked once per world: " + events);
                 JsonObject ev = events.get(0).getAsJsonObject();
                 check(ev.get("type").getAsString().equals("setup") && ev.get("kind").getAsString().equals("lan_guest")

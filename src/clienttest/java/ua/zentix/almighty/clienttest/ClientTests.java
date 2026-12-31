@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
+import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.ui.UiProtocol;
 
@@ -129,9 +130,14 @@ public final class ClientTests {
         mc.options.save(); // whole once, as the game writes it
         files = files(mc.gameDirectory.toPath());
 
+        // While one is written: ALMIGHTY_CLIENT_TESTS=canvas,media runs these alone.
+        if (System.getenv("ALMIGHTY_CLIENT_TESTS") instanceof String only) {
+            for (String name : only.split(",")) STEPS.add(() -> once(name, ""));
+            return;
+        }
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
-        for (String name : List.of("values", "game", "events", "settings", "screens", "media")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes", "canvas", "canvas_beside", "canvas_parts", "sound", "pages", "habits")) STEPS.add(() -> once(name, ""));
         STEPS.add(() -> {
             if (asks == 2) passed++;
             else fail("media", asks + " questions for two files");
@@ -427,6 +433,10 @@ public final class ClientTests {
     /** The server's files under media/, as these tests have them. */
     private static void serve(String text) {
         JsonObject o = JsonParser.parseString(text).getAsJsonObject();
+        if (!o.get("type").getAsString().equals(UiProtocol.MEDIA_GET)) {
+            take(o);
+            return;
+        }
         String path = o.get("path").getAsString();
         o.remove("type");
         String file = switch (path) {
@@ -442,6 +452,35 @@ public final class ClientTests {
             o.addProperty("data", file);
         }
         Minecraft.getInstance().execute(() -> MediaFiles.receive(new UiProtocol.Message(UiProtocol.MEDIA_PART, o)));
+    }
+
+    private static JsonObject offer;
+    private static final java.io.ByteArrayOutputStream TAKEN = new java.io.ByteArrayOutputStream();
+
+    /** What a program puts, taken part by part as the server does; the answer says its sum, for the program to compare. */
+    private static synchronized void take(JsonObject o) {
+        if (o.get("type").getAsString().equals(UiProtocol.MEDIA_PUT)) {
+            offer = o;
+            TAKEN.reset();
+        } else {
+            TAKEN.writeBytes(java.util.Base64.getDecoder().decode(o.get("data").getAsString()));
+        }
+        JsonObject answer = new JsonObject();
+        answer.add("id", offer.get("id"));
+        boolean all = TAKEN.size() == offer.get("size").getAsInt();
+        if (all) {
+            long sum = 0;
+            for (byte b : TAKEN.toByteArray()) sum += b & 255;
+            JsonObject file = new JsonObject();
+            file.add("path", offer.get("path"));
+            file.addProperty("bytes", TAKEN.size());
+            file.addProperty("sum", sum);
+            answer.add("file", file);
+        } else {
+            answer.addProperty("at", TAKEN.size());
+            answer.addProperty("most", UiProtocol.UP_PART);
+        }
+        Minecraft.getInstance().execute(() -> MediaPuts.receive(new UiProtocol.Message(all ? UiProtocol.MEDIA_DONE : UiProtocol.MEDIA_WANT, answer)));
     }
 
     private static void verdict(String name, JsonObject v) {

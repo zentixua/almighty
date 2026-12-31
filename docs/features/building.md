@@ -44,12 +44,13 @@ change, so it can be undone.
 
 ### Hang a picture
 
-"Hang our logo over the gate", "put this photo on my wall": the game master hangs a PNG, JPEG, GIF (its first frame)
-or BMP as maps in item frames. Every player sees it, whatever they have installed, and nothing has to be accepted or
-loaded. The maps belong to the world, so the picture stays across restarts; nobody can take or turn it, and one undo
-takes it down (the maps' small files stay in the world folder). It has 128 pixels a block in the colours vanilla maps
-have, so large words read well and small ones do not. Where a block would hide it, it is not hung and the game master
-is told so.
+"Hang our logo over the gate", "lay this map out on the floor", "give me this photo": the game master turns a PNG,
+JPEG, GIF (its first frame) or BMP into the game's own maps and puts them where you ask: in frames on a wall, a floor
+or a ceiling, in your hand, in a chest. Every player sees them, whatever they have installed, and nothing has to be
+accepted or loaded. The maps belong to the world, so the picture stays across restarts. An undo takes down the frames
+or takes the map back; the maps' small files stay in the world folder, and the same picture at the same size uses them
+again. It has 128 pixels a block in the colours vanilla maps have, so large words read well and small ones do not. A
+hand shows one map.
 
 ### Undo
 
@@ -73,15 +74,18 @@ skipped, never replaced with air.
 ### What undo puts back, and what it cannot
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
-`setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
-creatures it summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its
-files, rules, settings, datapacks, resource packs and programs kept on clients.
+`setblock`, `clone`, `place template`, block data and loot), what it did to online players (items given or taken,
+place, game mode, effects, tags, experience, health, food), the creatures it summoned, scores, what the whole server
+shares (time, weather, game rules, difficulty, the world border, the world's spawn, the tick rate, teams, objectives,
+boss bars, command storage), and its files, rules, settings, datapacks, resource packs and programs kept on clients.
 
-Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
-place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
-owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it needs the
-right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
+Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, `setblock` and
+`fill` in `destroy` mode, what a bot mines or builds, and what a script changes in its own code. Others are `partial`:
+a player who was moved goes back only while they are still near where they were sent, and one who was in creative
+keeps what they took. An effect given to another player ends with the undo, but what it did to them meanwhile stays,
+so it counts as the first kind. Below the owner, either kind of action on another player, and the first kind on the
+world, waits for the owner's yes first. What a [program run once on a client](client-programs.md) did is not undone
+either; it needs the right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).
 
 ### Roll back what others did
@@ -163,8 +167,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
   whole structure as one build, so one undo takes all of it back.
-- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Its frames count toward the hourly quota of
-  summoned entities below the owner.
+- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts as
+  one block toward the hourly quota, each map handed out or framed as an item given, and each frame as a summoned entity.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

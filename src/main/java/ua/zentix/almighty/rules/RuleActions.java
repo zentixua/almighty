@@ -116,7 +116,13 @@ public final class RuleActions implements Guard {
                     throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
                 }
             }
-            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), gm.lines().place(line, mind),
+            JsonObject around = gm.lines().place(line, mind);
+            com.google.gson.JsonArray chat = gm.lines().chat(line, mind);
+            if (!chat.isEmpty()) {
+                if (around == null) around = new JsonObject();
+                around.add("chat", chat);
+            }
+            String d = gm.minds().line(mind, line.person(), line.name(), line.seq(), line.ticket(), line.text(), line.via(), around,
                     gm.lines().touching(line.person(), line.name(), mind));
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
@@ -173,7 +179,7 @@ public final class RuleActions implements Guard {
             if (person != null && (person.equals(ua.zentix.almighty.bot.Bots.uuid(name)) || !mind.equals(gm.minds().companionOf(person, name)))) person = null;
         }
         if (person == null) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
-        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind);
+        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind).detail(NOBODY, new com.google.gson.JsonPrimitive("host"));
         if (!ua.zentix.almighty.policy.Nodes.covers(person, ua.zentix.almighty.policy.Nodes.policy().floor(gm.minds().hostAgent()))) {
             // Away, and the permission plugin has not answered for them yet (#693): this fire is skipped, no error of the rule's.
             if (!ua.zentix.almighty.policy.Nodes.known(person)) {
@@ -181,7 +187,11 @@ public final class RuleActions implements Guard {
             }
             throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
         }
-        gm.minds().companion(person, name);
+        try {
+            gm.minds().companion(person, name);
+        } catch (RpcException e) {
+            throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
+        }
     }
 
     @Override
@@ -221,8 +231,8 @@ public final class RuleActions implements Guard {
     @Override
     public String read(Declarative.Creator c, String path) throws RpcException {
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
-        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
-            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog)");
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || ua.zentix.almighty.documents.FileTree.live(clean)) {
+            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog, the logs)");
         }
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
@@ -239,7 +249,8 @@ public final class RuleActions implements Guard {
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         if (path.startsWith(Declarative.CLIENT)) {
-            if (mode.equals("append")) throw RpcException.badRequest(path + " is a program on clients: set {players?, code?, data?}");
+            if (!mode.equals("text")) throw RpcException.badRequest(path + " is a program on clients: text {players?, code?, data?}");
+            if (c.mind() != null && gm.minds().hidden(c.mind(), path)) throw RpcException.notFound("No " + path);
             ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
             return;
         }
@@ -252,9 +263,10 @@ public final class RuleActions implements Guard {
         }
         ua.zentix.almighty.documents.FileAccess.Who who = gm.asker().of(c, owner(c));
         JsonObject write = new JsonObject();
-        write.addProperty("action", mode.equals("append") ? "append" : "write");
+        write.addProperty("action", mode.equals("text") ? "write" : mode);
         write.addProperty("path", clean);
-        write.addProperty("text", text);
+        if (mode.equals("edit")) write.add("set", com.google.gson.JsonParser.parseString(text));
+        else write.addProperty("text", text);
         now(gm.fileTree().call(new ua.zentix.almighty.bridge.Args(write), who));
     }
 
@@ -275,9 +287,12 @@ public final class RuleActions implements Guard {
      */
     @Override
     public boolean reads(Declarative.Creator c, JsonObject event, boolean claim) {
-        if (owner(c)) return true;
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
+        // What its mind dropped stays hidden whoever the mind's owner is.
+        if (c.mind() != null && (kind.equals("client") && gm.minds().hidden(c.mind(), stream)
+                || kind.equals("file") && gm.minds().hidden(c.mind(), stream.substring(5)))) return false;
+        if (owner(c)) return true;
         return switch (kind) {
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
@@ -321,6 +336,11 @@ public final class RuleActions implements Guard {
         return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
     }
 
+    @Override
+    public String kept(Declarative.Creator c) {
+        return gm.gate().dropped(c.mind()).stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains) ? "its mind is kept from a kind of effect now" : null;
+    }
+
     /** The event's place: a block event's position, else its entity's; null for an event without one (or no loader event). */
     private static GameEvents.Place place(Object e) {
         return e == null ? null : ua.zentix.almighty.platform.Platform.get().events().place(e);
@@ -362,7 +382,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields), c);
     }
 
     @Override
@@ -376,8 +396,8 @@ public final class RuleActions implements Guard {
         }));
     }
 
-    @Override
-    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+    /** Where a rule's commands run: the event's place, its player's, a stream event's own, else the world's spawn. */
+    private GameEvents.Place where(Object e, JsonObject fields) throws RpcException {
         GameEvents.Place at = place(e);
         // A player event's commands run where the player stands (checked there); only a cancel ignores it.
         if (at == null && e != null) at = ua.zentix.almighty.platform.Platform.get().events().actor(e);
@@ -388,14 +408,98 @@ public final class RuleActions implements Guard {
             at = new GameEvents.Place(level, net.minecraft.core.BlockPos.containing(fields.get("x").getAsDouble(),
                     fields.get("y").getAsDouble(), fields.get("z").getAsDouble()));
         }
-        net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : at.level();
-        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : at.pos());
+        return at != null ? at : new GameEvents.Place(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+    }
+
+    /** {@code at} at the level the creator may ask {@code conditions} at; refused when they may not ask that anywhere. */
+    private net.minecraft.commands.CommandSourceStack asker(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
+        Role role = askerRole(c);
+        return role == Role.OWNER ? at : Mc.withLevel(at, gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others)));
+    }
+
+    private Role askerRole(Declarative.Creator c) {
+        return c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+    }
+
+    /** Refused where the creator may not ask: zones and claims by the places a condition names; one that finds entities is asked where it stands. */
+    private void asksHere(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
+        Role role = askerRole(c);
+        if (role == Role.OWNER) return;
+        for (Asks.One one : conditions) gm.effectDecisions().places().rule(c, role, at, one.others() ? "execute if dimension minecraft:overworld" : one.text());
+    }
+
+    /** As the event's player ({@code @s}) at its place, decided as a command of the creator's. */
+    @Override
+    public boolean ask(Declarative.Creator c, Object e, String question) throws RpcException {
+        GameEvents.Place at = where(e, null);
+        var source = asking(at.level(), at.pos());
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        var asker = asker(c, source, conditions);
+        asksHere(c, asker, conditions);
+        net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
+        return Asks.hold(who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), Asks.ready(asker, conditions));
+    }
+
+    @Override
+    public Asker asker(Declarative.Creator c, String question) throws RpcException {
+        var world = gm.server().overworld();
+        var source = asking(world, Mc.spawnPos(world));
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        var asker = asker(c, source, conditions);
+        java.util.List<Asks.Ready> ready = Asks.ready(asker, conditions);
+        boolean each = conditions.stream().anyMatch(Asks.One::self);
+        return new Asker() {
+            @Override
+            public boolean ofEach() {
+                return each;
+            }
+
+            @Override
+            public boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException {
+                // Exactly where they stand: a box of half a block tells.
+                var at = who == null ? asker : asker.withLevel((net.minecraft.server.level.ServerLevel) who.level()).withPosition(who.position())
+                        .withEntity(who).withRotation(who.getRotationVector());
+                asksHere(c, at, conditions);
+                return Asks.hold(at, ready);
+            }
+        };
+    }
+
+    private net.minecraft.commands.CommandSourceStack asking(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos at) {
+        return ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, net.minecraft.world.phys.Vec3.atBottomCenterOf(at),
+                ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
+    }
+
+    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. What to tell of one that could not be read whole, else null. */
+    public String mayAsk(RuleSpec spec) throws RpcException {
+        var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+        if (spec.trigger() instanceof Trigger.Becomes b) {
+            // Of each player it is asked where they stand, not at the spawn.
+            java.util.List<Asks.One> conditions = Asks.conditions(source, b.question());
+            asker(spec.creator(), source, conditions);
+            if (conditions.stream().noneMatch(Asks.One::self)) asksHere(spec.creator(), source, conditions);
+        }
+        String note = null;
+        for (Declarative.Action a : spec.decl().then().questions()) {
+            Asks.Shape shape = Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : new Asks.Shape(Asks.conditions(source, a.text()), null);
+            asker(spec.creator(), source, shape.conditions());
+            asksHere(spec.creator(), source, shape.conditions());
+            if (shape.note() != null) note = shape.note();
+        }
+        return note;
+    }
+
+    @Override
+    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+        GameEvents.Place at = where(e, fields);
+        net.minecraft.server.level.ServerLevel level = at.level();
+        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at.pos());
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
         // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
         ua.zentix.almighty.act.CommandRunner.As as = gm.effectDecisions().who(c.player(), c.name(), java.util.List.of(command)).at(4);
-        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command);
+        if (role == Role.OWNER) gm.effectDecisions().ownersLineOfRule(c, level, pos, command, as);
         if (role != Role.OWNER) {
             // By effect the filled command is decided as the creator's own request (allowance
             // by kind, the role's level under the ceiling, content limits), its zones and claims checked, its amounts
@@ -404,7 +508,7 @@ public final class RuleActions implements Guard {
             net.minecraft.commands.CommandSourceStack source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, pos, d.as());
             gm.effectDecisions().places().rule(c, role, source, command);
             gm.effectDecisions().liveMobs().check(c.player(), c.agent(), d.effects(), source);
-            gm.charges().charge(c.agent(), c.player(), d.takes(), d.explosions(), d.size());
+            gm.charges().charge(c.agent(), c.player(), d.takes());
             as = d.as();
         }
         ua.zentix.almighty.act.CommandRunner.As runs = as;

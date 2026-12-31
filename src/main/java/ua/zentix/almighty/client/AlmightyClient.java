@@ -7,6 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
+import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.client.voice.VoiceController;
 import ua.zentix.almighty.client.voice.VoiceSession;
@@ -58,7 +59,7 @@ public final class AlmightyClient {
         });
         // The game is asked for when it is needed: on NeoForge 26.x mods are made before it.
         MediaFiles.init(m -> Minecraft.getInstance().execute(() -> {
-            if (hooks.connected()) hooks.send(m);
+            if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
         }), () -> Minecraft.getInstance().isSameThread(), () -> Minecraft.getInstance().execute(Pages::mediaChanged));
         UiChannel.client = text -> Minecraft.getInstance().execute(() -> receive(text));
     }
@@ -110,6 +111,7 @@ public final class AlmightyClient {
         offered = null;
         Programs.left();
         MediaFiles.left();
+        MediaPuts.left();
         ComposeScreen.forget();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
@@ -133,6 +135,7 @@ public final class AlmightyClient {
             case UiProtocol.COMPOSE -> ComposeScreen.open((int) Math.max(1, Math.min(UiProtocol.MAX_ASK, m.number("max", UiProtocol.MAX_ASK))));
             case UiProtocol.PROGRAM_PUT, UiProtocol.PROGRAM_DATA, UiProtocol.PROGRAM_STOP, UiProtocol.PROGRAM_RUN -> Programs.receive(m);
             case UiProtocol.MEDIA_PART, UiProtocol.MEDIA_CHANGED -> MediaFiles.receive(m);
+            case UiProtocol.MEDIA_WANT, UiProtocol.MEDIA_DONE -> MediaPuts.receive(m);
             default -> { }
         }
     }
@@ -166,6 +169,7 @@ public final class AlmightyClient {
         }
         Programs.tick();
         MediaFiles.tick();
+        MediaPuts.tick();
         Pages.tick();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();

@@ -295,7 +295,7 @@ public final class Portable {
             String label = t[0] + "/" + FileTree.doc(t[1]);
             Write land = () -> FileTree.land(DocumentStore.at(roots.get(t[0])), t[1], t[2], null, t[3], null);
             if (tree == null) put(land, label);
-            else tree.whole(() -> put(land, label));
+            else if (tree.whole(() -> put(land, label)).changed()) tree.landed(t[1], "write", FileAccess.Who.SERVER);
             imported.add(label);
             if (t[3] != null) imported.add(t[0] + "/" + FileTree.metaDoc(t[1]));
         }
@@ -332,6 +332,6 @@ public final class Portable {
                 unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());
             }
         }
-        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+        return new com.google.gson.GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
     }
 }

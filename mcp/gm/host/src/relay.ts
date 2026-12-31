@@ -234,7 +234,7 @@ export class Relay {
   /** Metered answers under way. */
   private readonly answers = new Set<Promise<void>>();
 
-  constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS }) {
+  constructor(private o: RelayOptions, private limits = { held: MAX_HELD, ms: CALL_MS, rest: REST_MS }) {
     this.server = http.createServer((req, res) => this.forward(req, res));
   }
 
@@ -340,8 +340,8 @@ export class Relay {
       clearTimeout(late);
       this.refuse(res, code, why, headers);
       if (req.complete) return;
-      const rest = setTimeout(() => req.destroy(), REST_MS);
-      req.once('close', () => clearTimeout(rest)).once('end', () => clearTimeout(rest));
+      const rest = setTimeout(() => req.destroy(), this.limits.rest).unref();
+      req.once('end', () => clearTimeout(rest));
     };
     const late = setTimeout(() => stop(408, 'the model call did not come in whole'), this.limits.ms);
     res.on('close', () => { clearTimeout(late); drop(); });

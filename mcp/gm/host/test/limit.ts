@@ -4,8 +4,8 @@ import { after, afterEach, beforeEach } from 'node:test';
 import { ChildProcess } from 'node:child_process';
 import { Server, Socket } from 'node:net';
 
-/** Well over the slowest test on CI's slowest machine. */
-const TEST_MS = 180_000;
+/** Well over the slowest test on CI's slowest machine: one installs the packed host with npm. */
+const TEST_MS = 240_000;
 /** From the last test on: the file's own `after`, and what its tests left running. */
 const END_MS = 90_000;
 
@@ -16,14 +16,18 @@ function limit(ms: number, what: string) {
   // Not kept alive by the limit itself: a file with nothing open ends by itself.
   timer = setTimeout(() => {
     console.error(`HANGS: ${what} is not over after ${ms / 1000} s. Open:\n${open().map(o => `  ${o}\n`).join('')}`);
+    // A process that holds our output would keep the runner waiting for it.
+    for (const h of handles()) if (h instanceof ChildProcess) h.kill('SIGKILL');
     process.exit(1);
   }, ms).unref();
 }
 
-/** What keeps the process alive. Handles have no public list with more than their kind. */
+/** Handles have no public list with more than their kind. */
+const handles = () => (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
+
+/** What keeps the process alive. */
 function open(): string[] {
-  const handles = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
-  return [...handles.map(h => {
+  return [...handles().map(h => {
     if (h instanceof ChildProcess) return `process ${h.pid} ${h.spawnfile}, exit ${h.exitCode ?? h.signalCode ?? 'none'}: ${h.spawnargs.slice(1).join(' ').slice(0, 200)}`;
     if (h instanceof Server) return `server ${JSON.stringify(h.address())}`;
     if (h instanceof Socket) return `socket ${h.localPort ?? '(pipe)'} to ${h.remotePort ?? '(pipe)'}, ${h.readyState}${h.destroyed ? ', destroyed' : ''}`;

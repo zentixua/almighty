@@ -137,7 +137,12 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. A mind hears
   the outcome as a note on its inbox `mind/<m>` when the question ends (`Decisions.watch`); another agent polls `pending
   {id, wait?}` on `/rpc`; every state change is a `confirmation` event on `system`. Refusals never shut a player
-  out: each is a line of the audit, no more (`GmInboxGameTests.refusalsNeverCoolGmDown`).
+  out: each is a line of the audit, no more (`GmInboxGameTests.refusalsNeverCoolGmDown`). Both are read without the script
+  right (`policy/Asked`): `asked` and `refused` give each person (known for sure, `Identity.verified`) their own, a principal asked by
+  nobody its own, a question also to whoever may decide it, all to the owner or an `audit` holder; `withdraw` takes back one's own
+  question (`State.WITHDRAWN`), unless a merged one was asked by somebody else too
+  (`GmConfirmGameTests.eachSeesWhatTheyAskedAndWereRefused`). `refused` reads the audit's last 1000 lines in memory; older ones are in
+  `logs/almighty/`.
 
 - Presets, zones, roles, quotas, claims (step 9): a fresh install writes `policy.toml` with `preset = "friends"`
   (decision D1); GameTest gets `private` (its world is on a profile, see [testing](testing.md)). `[zones.<name>] dim, from, to, deny, agent_may` (`Policy.Zone`): below owner, a zone meeting a

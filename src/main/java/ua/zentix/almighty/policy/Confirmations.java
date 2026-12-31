@@ -55,7 +55,7 @@ public final class Confirmations {
     public enum Kind { REQUESTER, ADMIN }
 
     /** {@code ASKED_AGAIN}: allowed, and the run met another check that asks a person (its own question, {@code result}). */
-    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, DONE, FAILED, ASKED_AGAIN }
+    public enum State { WAITING, ALLOWED, DENIED, EXPIRED, WITHDRAWN, DONE, FAILED, ASKED_AGAIN }
 
     static final int PER_REQUESTER = 3;
 
@@ -120,6 +120,8 @@ public final class Confirmations {
         volatile JsonElement result;
         volatile String decidedBy;
         volatile int count = 1;
+        /** Whether somebody else asked the same ({@link #count}): then it is not one asker's to take back. */
+        volatile boolean shared;
         final CompletableFuture<JsonObject> done = new CompletableFuture<>();
 
         Pending(Kind kind, Caller caller, String method, JsonObject params, String whole, UUID confirmer, Node node,
@@ -465,6 +467,7 @@ public final class Confirmations {
                 if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(same) && p.method.equals(method)
                         && p.caller.principal().equals(caller.principal())) {
                     p.count++;
+                    if (!Objects.equals(p.requester, requester)) p.shared = true;
                     return p;
                 }
             }
@@ -560,6 +563,17 @@ public final class Confirmations {
         }
         p.state = allow ? State.ALLOWED : State.DENIED;
         if (!allow) p.end();
+        return null;
+    }
+
+    /** Whoever asked it ({@code byName}) takes a waiting question back. Returns null if it ended so, else why not. */
+    synchronized String withdraw(Pending p, String byName) {
+        expire(clockMillis.getAsLong());
+        if (p.state != State.WAITING) return "it is " + p.state.name().toLowerCase(Locale.ROOT) + " already";
+        if (p.shared) return "somebody else asked the same";
+        p.decidedBy = byName;
+        p.state = State.WITHDRAWN;
+        p.end();
         return null;
     }
 

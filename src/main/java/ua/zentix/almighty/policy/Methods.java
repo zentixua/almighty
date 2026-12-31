@@ -87,6 +87,10 @@ public final class Methods {
         row("events", Node.KNOWLEDGE, Trait.READS, Trait.PARKS);
         row("event.types", Node.KNOWLEDGE, Trait.READS);
         row("pending", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
+        // One's own questions and refusals are for anybody; the method knows whose each is (Asked).
+        row("asked", Node.KNOWLEDGE, Trait.READS);
+        row("withdraw", Node.KNOWLEDGE, Trait.CLEANS, Trait.NO_RECEIPT);
+        row("refused", Node.KNOWLEDGE, Trait.READS);
         // Building and undo.
         row("build", Node.BUILD, Trait.WAITS);
         row("picture", Node.BUILD, Trait.WAITS);

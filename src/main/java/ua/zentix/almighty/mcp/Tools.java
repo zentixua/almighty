@@ -527,7 +527,7 @@ public final class Tools {
     private static final List<String> PICTURE = List.of("file", "at", "facing", "wide");
 
     /** The {@code file} paths that are levers of their own method, not files of the tree. */
-    static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";
+    static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", ASKED = "rights/asked/", REFUSED = "rights/refused/", CLIENT = "client/";
 
     /**
      * A {@code file} call on a lever's path, as that lever's own method (so the gate checks that method's rights and
@@ -540,6 +540,8 @@ public final class Tools {
      * an empty text clears it; read: every right they have, list: the roles given ({@code rights}). As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
      * <li>{@code rights/lifts/<kind>}: a time-bound lift of an effect kind or method node for a role and up
      * ({@code grant}); write {@code {"role", "until" | "duration" | "always"}}, an empty text ends it sooner; read and list: what is lifted.</li>
+     * <li>{@code rights/asked/<id>}: a question that waits for a person's yes ({@code asked}); an empty text takes one's own back
+     * ({@code withdraw}). {@code rights/refused/}: what the server refused ({@code refused}).</li>
      * </ul>
      * Write, read and list are levers here: their undo is the change's ({@code build {undo_change}}).
      * Own code: these methods have their own rights and friction (the owner's approval of a role or a lift, the pack's
@@ -551,6 +553,7 @@ public final class Tools {
         String media = ua.zentix.almighty.documents.Media.DIR;
         if (a.has("text") && !a.get("text").isJsonPrimitive() && !path.startsWith(media)) throw new ToolError("file: text is a text (an object only under " + CLIENT + " and " + media + ")");
         String lever = path.startsWith(PACKS) || path.equals("packs") ? PACKS : path.startsWith(ROLES) ? ROLES : path.startsWith(LIFTS) ? LIFTS : null;
+        if ((path + "/").startsWith(ASKED) || (path + "/").startsWith(REFUSED)) return asked(action, a, path);
         if (lever == null) return null;
         String name = path.length() > lever.length() ? path.substring(lever.length()) : "";
         if (lever.equals(PACKS) && action.equals("read") && !name.isEmpty()) {
@@ -608,6 +611,22 @@ public final class Tools {
                 return new Call("grant", p);
             }
         }
+    }
+
+    /** {@code rights/asked/<id>} and {@code rights/refused/}: what waits for a yes, taken back with an empty text, and what was refused. */
+    private static Call asked(String action, A a, String path) throws ToolError {
+        a.only("file " + path, "base", "readers", "writers", "subject", "offset");
+        boolean look = action.equals("read") || action.equals("list");
+        if ((path + "/").startsWith(REFUSED)) {
+            if (!look || path.length() > REFUSED.length()) throw new ToolError("file: " + REFUSED + " takes list: what was refused, and why");
+            return call("refused");
+        }
+        String id = path.length() > ASKED.length() ? path.substring(ASKED.length()) : "";
+        if (look) return id.isEmpty() ? call("asked") : call("asked", "id", new com.google.gson.JsonPrimitive(id));
+        if (id.isEmpty() || !action.equals("write") || !a.string("text", "").isBlank()) {
+            throw new ToolError("file: " + ASKED + "<id> takes read, list, and write with an empty text, which takes your own question back; the yes is the person's click");
+        }
+        return call("withdraw", "id", new com.google.gson.JsonPrimitive(id));
     }
 
     /** {@code client/<name>}: a program on players' clients, by the same actions as a file; its text an object or that as JSON text. */

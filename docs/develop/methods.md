@@ -121,6 +121,9 @@ protocol](https://github.com/zentixua/almighty/blob/main/contributing/architectu
 | `changes` | `limit?` (20, up to 200), `mine?` | Journal changes, newest first; `mine`: those made for this call's player, or the agent's own | /rpc only | `observe.world` |
 | `audit` | `limit?` (50, up to 1000), `agent?`, `method?` | Audit log entries | /rpc only | `audit` |
 | `pending` | `id`, `wait?` (0) | A call waiting for a person's answer: its state, and its result once decided | /rpc only | `observe.world` |
+| `asked` | `id?` | `asked`: the questions waiting for a person's yes, each `id`, `state`, `kind`, `call`, `shown`, `requester`, `waits_for`, `until`; with an `id` that one, whatever became of it | `file {action: "list" \| "read", path: "rights/asked/<id>"}` | `knowledge`: one's own and those one may decide; the owner all |
+| `withdraw` | `id` | The question, `withdrawn`: nobody can answer it any more; 409 when it ended or somebody else asked the same | `file {path: "rights/asked/<id>", text: ""}` | `knowledge`, for whoever asked it |
+| `refused` | `limit?` (20, up to 200) | `refused`: the last calls, messages and clicks refused by a right or a limit, each `time`, `player`, `mind`, `method`, `params`, `why` | `file {action: "list", path: "rights/refused/"}` | `knowledge` for one's own; `audit` for all |
 
 A call that a person must approve first answers with a pending `id`; `pending {id, wait}` follows it.
 

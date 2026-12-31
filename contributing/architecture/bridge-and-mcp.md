@@ -87,7 +87,7 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (read/write/append/edit/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, both read and listed by `rights`, each written as
-JSON text); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
+JSON text; `rights/asked/<id>` → `asked` and, with an empty text, `withdraw`; `rights/refused/` → `refused`); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
 `undo {history}` are also the `build` tool's `undo_change` and `undo_history`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with

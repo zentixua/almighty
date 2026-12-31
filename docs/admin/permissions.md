@@ -289,5 +289,10 @@ waiting request is never asked again. The rest wait in `/almighty inbox`, announ
 minutes. An approved request runs once with that admin's rights. Empty `ask_admin` (the default) means such requests are
 simply refused.
 
+Ask the game master what waits for a yes and what was refused, and why: a player hears about their own, whoever may decide
+a request hears about it too, the owner about all; refusals of everybody are for whoever may read the audit log. A player
+who no longer wants what they asked for says so, and the question is taken back: nobody can allow it any more, unless
+somebody else asked for the same.
+
 See also: [Permission tasks](permission-tasks.md) · [`policy.toml`](../reference/policy.md) ·
 [Permission nodes](../reference/permission-nodes.md) · [Zones, quotas and limits](limits.md) · [LuckPerms](luckperms.md)

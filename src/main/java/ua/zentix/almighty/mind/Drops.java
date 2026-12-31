@@ -11,7 +11,7 @@ import java.util.function.BiPredicate;
 
 /**
  * A mind's {@code file:<path>} drop on the paths the {@code file} tool hands to a method of their own ({@code mcp/Tools}:
- * {@code packs/<name>}, {@code client/<name>}, {@code rights/roles/<player>}, {@code rights/lifts/<kind>}): what is hidden there is
+ * {@code packs/<name>}, {@code client/<name>}, {@code rights/roles/<player>}, {@code rights/lifts/<kind>}, {@code rights/asked/<id>}, {@code rights/refused/<n>}): what is hidden there is
  * missing (404) whoever names it and left out of the list, as a hidden file of the tree is ({@code FileTree.hide}).
  */
 public final class Drops {
@@ -30,7 +30,10 @@ public final class Drops {
             "client", new Door("client/", "name", "programs"),
             "role", new Door("rights/roles/", "player", null),
             "rights", new Door("rights/roles/", "player", "rights"),
-            "grant", new Door("rights/lifts/", "kind", null));
+            "grant", new Door("rights/lifts/", "kind", null),
+            "asked", new Door("rights/asked/", "id", "asked"),
+            "withdraw", new Door("rights/asked/", "id", null),
+            "refused", new Door("rights/refused/", "n", "refused"));
 
     /** Holds the methods of {@code m} to the drops: {@code hidden} says whether a mind (its name) dropped a path. */
     public static void hold(Map<String, Method> m, BiPredicate<String, String> hidden) {
@@ -51,7 +54,7 @@ public final class Drops {
             com.google.gson.JsonArray seen = new com.google.gson.JsonArray();
             for (JsonElement e : all) {
                 // A right names the path that ends it; one that has none is no file.
-                String at = door.list().equals("rights") ? JsonFields.string(e.getAsJsonObject(), "end") : door.path(JsonFields.string(e.getAsJsonObject(), "name"));
+                String at = door.list().equals("rights") ? JsonFields.string(e.getAsJsonObject(), "end") : door.path(e.getAsJsonObject().get(door.name()).getAsString());
                 if (at == null || !hidden.test(at.toLowerCase(java.util.Locale.ROOT))) seen.add(e);
             }
             o.add(door.list(), seen);

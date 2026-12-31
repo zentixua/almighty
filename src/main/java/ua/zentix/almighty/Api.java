@@ -123,6 +123,10 @@ public final class Api {
         ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
+        ua.zentix.almighty.policy.Asked asked = new ua.zentix.almighty.policy.Asked(gm);
+        m.put("asked", a -> gm.onMain(() -> asked.read(a)));
+        m.put("withdraw", a -> gm.onMain(() -> asked.withdraw(a)));
+        m.put("refused", a -> gm.onMain(() -> asked.refused(a)));
         m.put("blocks", a -> ApiViews.blocks(gm, a));
         m.put("map", a -> {
             // Player markers show where players are: observe.players, else bots only.

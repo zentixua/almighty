@@ -98,3 +98,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
   (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
   such a mind runs no scripts ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
+  owner about all. A question can be taken back by whoever asked it
+  ([Confirmations](../admin/permissions.md#confirmations)).

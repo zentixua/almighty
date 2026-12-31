@@ -171,9 +171,9 @@ class ReferenceCoverageTest {
         Map<String, Set<String>> tables = new LinkedHashMap<>();
         tables.put("[agents.", Policy.AGENT_KEYS);
         tables.put("[zones.", Policy.ZONE_KEYS);
-        tables.put("[quotas]", Policy.Limits.KEYS);
+        tables.put("[quotas]", ua.zentix.almighty.policy.PolicyNumbers.keys(ua.zentix.almighty.policy.PolicyNumbers.QUOTAS));
         tables.put("[safety]", Policy.SAFETY_KEYS);
-        tables.put("[defaults]", Policy.Defaults.KEYS);
+        tables.put("[defaults]", ua.zentix.almighty.policy.PolicyNumbers.keys(ua.zentix.almighty.policy.PolicyNumbers.DEFAULTS));
         List<String> errors = new ArrayList<>();
         for (Path page : pages("policy.md")) {
             List<Row> rows = rows(page);

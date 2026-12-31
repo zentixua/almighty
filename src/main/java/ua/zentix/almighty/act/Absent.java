@@ -124,7 +124,7 @@ public final class Absent {
         for (String c : commands) {
             String[] wrong = {null};
             var parsed = CommandWalk.parse(CommandTree.of(server), source, c);
-            var walked = CommandWalk.walk(CommandTree.of(server), parsed, new CommandWalk.Visitor() {
+            var walked = CommandWalk.walk(parsed, new CommandWalk.Visitor() {
                 @Override
                 public void argument(String argument, Object value, StringRange range, CommandWalk.Step at) {
                     if (wrong[0] == null) wrong[0] = elsewhere(who, value, range.get(parsed.getReader()), at);

@@ -82,6 +82,11 @@ public final class GmProgramGameTests {
 
     /** {@code then} once {@code holds} passes: calls run on threads of their own, so a tick that still waits takes a millisecond. */
     private static void when(GameTestHelper h, Runnable holds, Runnable then) {
+        when(h, holds, then, () -> { });
+    }
+
+    /** And {@code last} holds in the end. */
+    private static void when(GameTestHelper h, Runnable holds, Runnable then, Runnable last) {
         h.startSequence().thenWaitUntil(() -> {
             try {
                 holds.run();
@@ -89,7 +94,7 @@ public final class GmProgramGameTests {
                 GmGameTests.pace(1);
                 throw notYet;
             }
-        }).thenExecute(then).thenSucceed();
+        }).thenExecute(then).thenWaitUntil(last).thenSucceed();
     }
 
     private static JsonObject described(GmServer gm, String name) {
@@ -122,11 +127,12 @@ public final class GmProgramGameTests {
             long change = -1;
             for (JsonElement c : gm.journal().list(20)) if (c.getAsJsonObject().get("method").getAsString().equals("rule pg-guard")) change = c.getAsJsonObject().get("id").getAsLong();
             gm.ruleChanges().close();
-            call(gm, "undo", "{\"change\":%d}", change);
             remove(gm, "pg-guard");
             h.getLevel().getServer().getPlayerList().remove(p);
-            check(!h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "undone with it");
-        });
+            check(change > 0, "a change of the rule's own");
+            long id = change;
+            quiet(() -> gm.dispatch().invoke(Caller.INTERNAL, "undo", params("{\"change\":%d}", id)));
+        }, () -> check(!h.getLevel().getBlockState(at).is(Blocks.GOLD_BLOCK), "undone with it"));
     }
 
     /** One round of a loop a tick; a pause of its scope holds it, a stop ends it, also one whose limit has removed it; a program outlives neither. */
@@ -172,8 +178,9 @@ public final class GmProgramGameTests {
         Gt.answered(owner);
         var annThere = GmGameTests.player(h, "pg-ann", ann);
         var ownerThere = GmGameTests.player(h, "pg-owner", owner);
+        GmGameTests.call(h, "role", params("{\"player\":\"pg-ann\",\"role\":\"builder\"}")).join();
         String[][] calls = {
-                {"ann-time", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
+                {"ann-op", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
                 {"ann-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
                 {"ann-rule", "\"tool\":\"rule\",\"args\":{\"action\":\"add\",\"on\":\"game/x\",\"then\":[{\"command\":\"list\"}]}"},
                 {"owner-table", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":\"x\"}"},
@@ -189,6 +196,7 @@ public final class GmProgramGameTests {
         event(gm, "pg_rights", "{}");
         Runnable end = () -> {
             for (String[] c : calls) remove(gm, "pg-" + c[0]);
+            GmGameTests.call(h, "role", params("{\"player\":\"pg-ann\",\"role\":\"none\"}")).handle((v, e) -> null).join();
             gm.policies().set(before);
             h.getLevel().getServer().getPlayerList().remove(annThere);
             h.getLevel().getServer().getPlayerList().remove(ownerThere);

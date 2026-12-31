@@ -126,6 +126,15 @@ class ResultBudgetTest {
         assertTrue(content.get(2).getAsJsonObject().get("text").getAsString().startsWith("Truncated"));
     }
 
+    /** A program is told of a cut without reading the note: that it is one, and where the whole is, if anywhere. */
+    @Test
+    void aCutIsMarkedForPrograms() {
+        assertFalse(McpProtocol.content("events", page(2, 10), true).has("_meta"));
+        assertEquals("{\"almighty/cut\":{}}", McpProtocol.content("events", page(400, 200), true).get("_meta").toString());
+        assertEquals("{\"almighty/cut\":{\"whole\":\"answers/0a1b2c3d.json\"}}",
+                McpProtocol.content("events", page(400, 200), true, json -> "answers/0a1b2c3d.json").get("_meta").toString());
+    }
+
     /** A list's summary counts all of it, whatever the cut left. */
     @Test
     void theSummaryOfAListCountsTheWholeList() {

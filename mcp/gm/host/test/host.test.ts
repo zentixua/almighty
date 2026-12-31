@@ -1236,8 +1236,7 @@ test('with a box: workspace gives the full toolset inside it, the relay as its d
   assert.equal(full.env!.ALMIGHTY_TOKEN, undefined);
   assert.equal(full.env!.ANTHROPIC_API_KEY, undefined, 'the host passes no credential; the box gets a dummy');
   assert.match((full.systemPrompt as { append: string }).append, /full toolset in a box of your own/);
-  assert.match((full.systemPrompt as { append: string }).append, /authorization: Bearer \$ALMIGHTY_TOKEN/, 'the shell call sends the box\'s stand-in, which the relay requires');
-  assert.match((full.systemPrompt as { append: string }).append, /\$ALMIGHTY_URL\/mcp".*"method":"tools\/call"/, 'the shell speaks the tools\' own names and arguments, never raw /rpc methods');
+  assert.match((full.systemPrompt as { append: string }).append, /`gm <tool> '<json>'` calls the same tools/, 'the shell speaks the tools\' own names and arguments, never raw /rpc methods');
   assert.equal(full.cwd, s.dirs.work);
   const quiet = claude.last('quiet').options;
   assert.deepEqual(quiet.tools, { type: 'preset', preset: 'claude_code' });
@@ -1522,7 +1521,7 @@ test('each subagent\'s bridge calls act in a scope of its own; stopping the suba
   const hooks = claude.last('judge').options.hooks!;
   const base = { session_id: 's', transcript_path: '/t', cwd: '/w' };
   const run = async (event: 'SubagentStart' | 'PreToolUse' | 'PostToolUse', input: Record<string, unknown>) =>
-    (await hooks[event]![input.tool_name === 'SendMessage' ? 1 : 0].hooks[0]({ ...base, hook_event_name: event, ...input } as never, undefined, { signal: new AbortController().signal })) as any;
+    (await hooks[event]![input.tool_name === 'SendMessage' ? 1 : input.tool_name === 'Bash' ? 3 : 0].hooks[0]({ ...base, hook_event_name: event, ...input } as never, undefined, { signal: new AbortController().signal })) as any;
   await run('SubagentStart', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker' });
   await run('SubagentStart', { agent_id: 'af70f3e7087a95750', agent_type: 'almighty:worker' });
   const first = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker',
@@ -1536,6 +1535,10 @@ test('each subagent\'s bridge calls act in a scope of its own; stopping the suba
     'the main thread\'s calls are untouched');
   assert.deepEqual(await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', tool_name: 'Read', tool_input: {}, tool_use_id: 'u4' }), {},
     'only the bridge\'s tools');
+  const shell = { command: 'gm status', run_in_background: true };
+  assert.deepEqual((await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker', tool_name: 'Bash', tool_input: shell, tool_use_id: 'u5' }))
+    .hookSpecificOutput.updatedInput, { command: "export ALMIGHTY_SCOPE=mind:judge/game/worker-ac857e89\ngm status", run_in_background: true }, 'its shell knows the scope');
+  assert.deepEqual(await run('PreToolUse', { tool_name: 'Bash', tool_input: shell, tool_use_id: 'u5b' }), {}, 'the mind\'s own shell is untouched');
   assert.ok(bridge.calls.filter(c => c.method === 'scopes').every(c => c.token === 'tok-judge'), 'the scope is read as the mind');
   // The first worker is stopped: exactly its scope stops, with the mind's token; the second's is left alone.
   const q = claude.last('judge');

@@ -181,11 +181,10 @@ function toolsText(s: Shape, work: string): string {
     return `Your tools: Claude Code's full toolset in a box of your own, beside Almighty's. Your workspace is ${work}: ` +
       'scratch space kept while you live and deleted when you close; what must last goes into the world or the `file` ' +
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
-      'the shell, call the same tools with the same names and arguments: curl -s "$ALMIGHTY_URL/mcp" ' +
-      '-H "authorization: Bearer $ALMIGHTY_TOKEN" -H "content-type: application/json" -d \'{"jsonrpc":"2.0","id":1,' +
-      '"method":"tools/call","params":{"name":"status","arguments":{}}}\' (the texts in `result.content` are what the ' +
-      'tool shows you; the token in your box is a stand-in that the door swaps for your own). What is too long to write out, a ' +
-      'picture of yours as `base64` say, goes that way: write the body to a file and send it with `-d @body.json`. ' + `${web} ${lacks}`;
+      'the shell, `gm <tool> \'<json>\'` calls the same tools with the same names and arguments (`gm view \'{"kind": "at", ' +
+      '"player": "Ann"}\' | jq .`), as you, or in the scope of the subagent whose shell it is. It prints the whole JSON, a long ' +
+      'answer too, and the rest on stderr; exit code 1: refused, 3: only a part, 4: it waits for a yes. What is too long to ' +
+      'write out goes from a file: `gm script code=@fight.groovy`, `gm file @arguments.json`. ' + `${web} ${lacks}`;
   }
   if (s.full) {
     return `Your tools: Claude Code's full toolset without a box (the owner chose this host's isolation = "none"), ` +

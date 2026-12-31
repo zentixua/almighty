@@ -34,6 +34,9 @@ public final class McpProtocol {
     /** Legacy versions served, newest first. */
     public static final List<String> LEGACY = List.of("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
     public static final List<String> SUPPORTED = List.of(MODERN, "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05");
+    /** On a result that went out cut, for a program that must not take a part for the whole ({@code gm} in a mind's shell):
+     * {@code whole}, the file it is read at, when it is kept. The last text beside it is the note for the model. */
+    static final String CUT = "almighty/cut";
     static final String META_VERSION = "io.modelcontextprotocol/protocolVersion";
     static final String META_SERVER = "io.modelcontextprotocol/serverInfo";
     static final int PARSE_ERROR = -32700, INVALID_REQUEST = -32600, METHOD_NOT_FOUND = -32601, INVALID_PARAMS = -32602,
@@ -250,7 +253,8 @@ public final class McpProtocol {
             rest = copy;
         }
         if (rest == null) rest = com.google.gson.JsonNull.INSTANCE;
-        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest, keep);
+        String[] whole = {null};
+        ResultBudget.Fitted fitted = ResultBudget.fit(method, rest, json -> whole[0] = keep.apply(json));
         // After a cut a page's summary names the kept cursor and counts; a list's counts the whole list.
         String brief = rest.isJsonNull() ? null : Brief.of(method, rest.isJsonArray() ? rest : fitted.result());
         if (brief != null) content.add(text(brief));
@@ -258,6 +262,13 @@ public final class McpProtocol {
         if (fitted.note() != null) content.add(text(fitted.note()));
         JsonObject out = new JsonObject();
         out.add("content", content);
+        if (fitted.note() != null) {
+            JsonObject cut = new JsonObject();
+            if (whole[0] != null) cut.addProperty("whole", whole[0]);
+            JsonObject meta = new JsonObject();
+            meta.add(CUT, cut);
+            out.add("_meta", meta);
+        }
         return out;
     }
 

@@ -402,6 +402,21 @@ def remove_rules(rpc, prefix):
             rpc.call("rule.remove", {"id": x["rule"]})
 
 
+def transcript_dirs(state_dir):
+    """Claude Code's transcript folders of the run's minds: a boxed mind keeps them in its own config folder
+    (minds/<mind>.<id>/claude), an unboxed one in the host user's, keyed by its working directory."""
+    minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
+    projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")
+    key = records.project_key(minds_dir)
+    return glob.glob(os.path.join(projects, key + "*")) + glob.glob(os.path.join(minds_dir, "*", "claude", "projects", key + "*"))
+
+
+def contexts(state_dir):
+    """records.contexts of the run's minds as they are now."""
+    files = [f for d in transcript_dirs(state_dir) for f in glob.glob(os.path.join(d, "*.jsonl"))]
+    return records.contexts(e for f in files for e in records.jl(f))
+
+
 def collect(run_dir, state_dir, t_start, bots, rpc):
     """What the run leaves beside the tap's events.jsonl and the host's own files: what each client showed
     (botlog.json), the mod's audit since the start (audit.jsonl: every call with effects, its mind and delivery),
@@ -421,12 +436,6 @@ def collect(run_dir, state_dir, t_start, bots, rpc):
         json.dump(rpc.call("minds", {}), open(os.path.join(run_dir, "minds.json"), "w"), ensure_ascii=False, indent=1)
     except RuntimeError as e:
         write_jsonl(os.path.join(run_dir, "steps.jsonl"), {"type": "error", "t": now_ms(), "err": str(e)[:300]})
-    # A boxed mind keeps its transcripts in its own config folder (minds/<mind>.<id>/claude); an unboxed one in the host
-    # user's, keyed by its working directory.
-    minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
-    projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")
-    key = records.project_key(minds_dir)
     dst = os.path.join(run_dir, "transcripts")
-    found = glob.glob(os.path.join(projects, key + "*")) + glob.glob(os.path.join(minds_dir, "*", "claude", "projects", key + "*"))
-    for d in found:
+    for d in transcript_dirs(state_dir):
         shutil.copytree(d, os.path.join(dst, os.path.basename(d)), dirs_exist_ok=True)

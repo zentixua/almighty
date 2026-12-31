@@ -19,9 +19,10 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (Bots, HostLog, HostProc, Rpc, Sampler, Tap, clear_world_files, close_minds, collect,  # noqa: E402
+from common import (Bots, HostLog, HostProc, Rpc, Sampler, Tap, clear_world_files, close_minds, collect, contexts,  # noqa: E402
                     now_ms, processes_in, setup_players, write_jsonl)
 import scripts as S  # noqa: E402
+from records import compact_pct  # noqa: E402
 
 
 class Run:
@@ -134,14 +135,17 @@ def ctx_before(run, p, t0):
 
 
 def ctx_compact(run, ctx):
-    """Every conversation is shortened by Claude Code itself: the host, restarted with a tenth of the window, resumes each
-    at its player's next line, which waits for the summary; then it goes on with the window an owner has."""
+    """Every conversation is shortened by Claude Code itself: the host, restarted with a window just under the shortest one,
+    resumes each at its player's next line, which waits for the summary; then it goes on with the window an owner has."""
     def restart(**kw):
         run.host.stop()
         write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start(**kw)})
-    for p in ctx:
-        write_jsonl(run.steps, {"type": "compact", "player": p, "t": now_ms()})
-    restart(compact_at_pct=10)
+    now = contexts(run.state)
+    spans = {p: now[f"companion-{p.lower()}"] for p in ctx}
+    pct = compact_pct(spans.values())
+    for p, (fresh, last) in spans.items():
+        write_jsonl(run.steps, {"type": "compact", "player": p, "t": now_ms(), "pct": pct, "fresh_tokens": fresh, "tokens": last})
+    restart(compact_at_pct=pct)
     together(lambda p: run.exchange(p, S.ROLE, timeout=600, phase="after"), ctx)
     time.sleep(10)
     restart()

@@ -105,6 +105,9 @@ const GONE: Record<string, string> = {
   control_socket: 'it is gone, Claude Code shortens a long conversation itself',
 };
 
+/** Variables of earlier versions, by the setting they stood for. */
+const GONE_ENV: Record<string, string> = { ALMIGHTY_HOST_CONTROL_SOCKET: 'control_socket' };
+
 /** `file:line` of a TOML key at the top of the file or in `table`: for the owner's eye alone. The parser tells no lines, so
  * where the plain `key = value` stands not exactly once, it is the file alone. */
 function lineOf(file: string, text: string): (key: string, table?: string) => string {
@@ -181,6 +184,7 @@ export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = pr
   const fromEnv: Record<string, unknown> = {};
   for (const [name, key] of Object.entries(ENV)) if (env[name]) fromEnv[key] = env[name];
   apply(cfg, fromEnv, () => 'environment', notes);
+  for (const [name, key] of Object.entries(GONE_ENV)) if (env[name]) notes.push(`environment: ${name} is not used: ${GONE[key]}`);
   cfg.url = cfg.url.replace(/\/+$/, '');
   if (cfg.time_zone) {
     try {

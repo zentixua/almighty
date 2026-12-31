@@ -6,6 +6,7 @@ import it.unimi.dsi.fastutil.objects.Reference2IntLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.IntTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtIo;
@@ -13,6 +14,7 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.decoration.HangingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -25,6 +27,8 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * A box read into a vanilla structure template (build op {@code save}): the file a structure block's save writes, in the
@@ -33,7 +37,8 @@ import java.nio.file.Path;
  * <p>Vanilla's own way ({@code StructureTemplate.fillFromWorld}, then {@code save}) reads the whole box and writes the
  * file on the server thread in one tick; here {@link BuildJob} reads it in portions ({@link #read}) and the file is made
  * off the thread ({@link #write}), in the same format: positions and block states, block entities as
- * {@code saveWithId}, structure voids left out. Entities are not saved, since a build writes none; they are counted.
+ * {@code saveWithId}, structure voids left out, and where it was asked for them the entities ({@link TemplateEntity}), a few in
+ * each portion after the last block; else they are counted.
  *
  * <p>The format is a tree of tags, measured at 318 bytes a position (1.21.1), on the heap while the file is written and
  * whenever vanilla reads it. How large a box may be is the owner's {@code work.build_max_blocks}, as for any build.
@@ -46,13 +51,18 @@ public final class TemplateSave {
     private int[] states;
     private Reference2IntLinkedOpenHashMap<BlockState> palette = new Reference2IntLinkedOpenHashMap<>();
     private Int2ObjectOpenHashMap<CompoundTag> data = new Int2ObjectOpenHashMap<>();
-    private int entities;
+    private final boolean withEntities;
+    /** Those in the box as its last block was read, still to be saved, and those saved. */
+    private List<Entity> waiting = List.of();
+    private ListTag saved = new ListTag();
+    private int left, kept;
     /** Its build ended without it (cancelled, failed): a file not begun is not written; one being written is finished. */
     volatile boolean dropped;
     private volatile boolean written;
 
     /** {@code lo} and {@code hi}: the box's lowest and highest corner. */
-    TemplateSave(ResourceLocation id, Path file, int[] lo, int[] hi) {
+    TemplateSave(ResourceLocation id, Path file, int[] lo, int[] hi, boolean withEntities) {
+        this.withEntities = withEntities;
         this.id = id;
         this.file = file;
         this.lo = lo.clone();
@@ -61,20 +71,48 @@ public final class TemplateSave {
     }
 
     /**
-     * Read one position of the box; with its last one (they come in this order) also count the loaded entities in it,
-     * which are not saved: each box's in the portion that ends it, not all boxes' in one tick. Server thread.
+     * Read one position of the box; with its last one (they come in this order) also list the loaded entities in it:
+     * each box's in the portion that ends it, not all boxes' in one tick. Server thread.
      */
     void read(ServerLevel level, BlockPos pos, BlockState state, BlockEntity be) {
         int at = ((pos.getY() - lo[1]) * size[2] + pos.getZ() - lo[2]) * size[0] + pos.getX() - lo[0];
         if (at == states.length - 1) {
-            entities = level.getEntities((Entity) null, new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]),
-                    e -> !(e instanceof Player)).size();
+            AABB box = new AABB(lo[0], lo[1], lo[2], lo[0] + size[0], lo[1] + size[1], lo[2] + size[2]);
+            // A rider is saved with what it rides; what only reaches into the box belongs beside it.
+            List<Entity> there = level.getEntities((Entity) null, box, e -> !(e instanceof Player) && (!withEntities || !e.isPassenger() && box.contains(e.position())));
+            if (withEntities) waiting = new ArrayList<>(there);
+            else left = there.size();
         }
         if (state.is(Blocks.STRUCTURE_VOID)) return;
         int known = palette.getInt(state);
         if (known == 0) palette.put(state, known = palette.size() + 1);
         states[at] = known;
         if (be != null) data.put(at, data(be, level.registryAccess()));
+    }
+
+    /** Saves the next entity of the box; false: there is none. Server thread. */
+    boolean readEntity() {
+        if (waiting.isEmpty()) return false;
+        Entity e = waiting.removeLast();
+        if (e.isRemoved()) return true;
+        CompoundTag nbt;
+        try {
+            nbt = TemplateEntity.save(e);
+        } catch (RuntimeException broken) {
+            // A mod's entity that cannot be saved: said as left out.
+            left++;
+            return true;
+        }
+        BlockPos block = e instanceof HangingEntity h ? h.getPos() : BlockPos.containing(e.position());
+        CompoundTag entity = new CompoundTag();
+        ListTag pos = new ListTag();
+        for (double d : new double[] {e.getX() - lo[0], e.getY() - lo[1], e.getZ() - lo[2]}) pos.add(DoubleTag.valueOf(d));
+        entity.put("pos", pos);
+        entity.put("blockPos", ints(block.getX() - lo[0], block.getY() - lo[1], block.getZ() - lo[2]));
+        entity.put("nbt", nbt);
+        saved.add(entity);
+        kept++;
+        return true;
     }
 
     /** A block entity's data as a template holds it: vanilla's {@code saveWithId}, everything but where it stands. */
@@ -103,6 +141,8 @@ public final class TemplateSave {
         states = null;
         palette = null;
         data = null;
+        saved = null;
+        waiting = List.of();
     }
 
     private CompoundTag tag() {
@@ -122,7 +162,7 @@ public final class TemplateSave {
         tag.put("size", ints(size));
         tag.put("palette", states);
         tag.put("blocks", blocks);
-        tag.put("entities", new ListTag());
+        tag.put("entities", saved);
         return NbtUtils.addCurrentDataVersion(tag);
     }
 
@@ -137,7 +177,8 @@ public final class TemplateSave {
         JsonObject o = new JsonObject();
         o.addProperty("template", id.toString());
         o.add("origin", Observe.ints(lo));
-        if (entities > 0) o.addProperty("entities_left_out", entities);
+        if (kept > 0) o.addProperty("entities", kept);
+        if (left > 0) o.addProperty("entities_left_out", left);
         return o;
     }
 }

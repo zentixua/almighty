@@ -62,7 +62,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   themselves, only where the world differs (`GmTemplateGameTests`). `save` reads a box in the job's portions and writes
   vanilla's template file off the server thread (`TemplateSave`): vanilla's own `fillFromWorld` and `/place template` do
   the whole box in one tick, and `/place template` also spawns the template's entities again and is not recorded whole
-  (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
+  (#563). Its entities (`TemplateEntity`) are saved and laid only where the op says `entities`, after the last block, a few a portion: decided and
+  charged before anything is written as the `summon` commands they are (`EffectDecisions.decide`), recorded as summoned, so the
+  undo takes them away (`entitiesComeBackWithTheirPlace`, `aTemplatesEntitiesAreSummonsToTheRights`). Below the owner a template's block data is left
   out (`data_left_out`), or a saved chest would copy its items.
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text

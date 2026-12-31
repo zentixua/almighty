@@ -30,7 +30,10 @@ change, so it can be undone.
 
 - It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the other
   side, facing ours".
-- Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
+- Item frames, paintings, armor stands and mobs are saved and laid down when you ask for them ("with the pictures and
+  stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those laid.
+  Laying them down counts as summoning them, with its limits and rights: below the owner nothing that wears or holds
+  items comes back this way, or the items would exist twice. Without asking they are left out, and the answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
   still standing are left as they are.
 - A save never replaces an earlier one: each has its own name. The files are in the world folder

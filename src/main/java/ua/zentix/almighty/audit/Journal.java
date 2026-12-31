@@ -659,7 +659,7 @@ public final class Journal {
     }
 
     /** How {@link #summonTag} begins. */
-    static final String SUMMON_TAG = "almighty.c";
+    public static final String SUMMON_TAG = "almighty.c";
 
     /** The scoreboard tag of entities summoned by change {@code id}. */
     public static String summonTag(long id) {

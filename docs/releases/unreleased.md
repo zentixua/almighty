@@ -15,3 +15,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
+- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
+  away again.

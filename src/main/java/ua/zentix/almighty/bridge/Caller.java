@@ -5,9 +5,8 @@ import ua.zentix.almighty.policy.Gate.Actor;
 import java.util.UUID;
 
 /**
- * Who is making a call: the authenticated agent, the network address it came from, when the call carries a valid
- * ticket ({@code for}), the player who asked, and the worker the client named ({@link Bridge#WORKER_HEADER}; null:
- * none), which only keys the call rate. The bridge builds it from the request and the server's own ticket table,
+ * Who is making a call: the authenticated agent, the network address it came from, and, when the call carries
+ * a valid ticket ({@code for}), the player who asked. The bridge builds it from the request and the server's own ticket table,
  * never from parameters. {@link #INTERNAL} is an in-process call (GameTest, the server itself), not reachable over
  * the network. {@code mind} is the mind whose own token made the call (null: not a mind); the bridge resolves it from
  * the token, never from parameters. {@code scope} is where the call acts (null: its principal's current scope): a
@@ -17,25 +16,17 @@ import java.util.UUID;
  * mind's call, {@code Api.script} for an agent's script) and carried by whatever the call makes, so nothing that arrives
  * later changes it; what they may do is read live at each check. Null: not worked out (an agent's call goes by its ticket).
  */
-public record Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope, java.util.List<Actor> acts) {
+public record Caller(Agent agent, String address, UUID requester, String mind, String scope, java.util.List<Actor> acts) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
     /** The address of a call a rule makes, before its name: {@link #standing}. No network address looks so. */
     private static final String RULE = "rule:";
 
-    public Caller(Agent agent, String address, UUID requester, String worker, String mind, String scope) {
-        this(agent, address, requester, worker, mind, scope, null);
-    }
-
-    public Caller(Agent agent, String address, UUID requester, String worker, String mind) {
-        this(agent, address, requester, worker, mind, null);
-    }
-
-    public Caller(Agent agent, String address, UUID requester, String worker) {
-        this(agent, address, requester, worker, null);
+    public Caller(Agent agent, String address, UUID requester, String mind) {
+        this(agent, address, requester, mind, null, null);
     }
 
     public Caller(Agent agent, String address) {
-        this(agent, address, null, null);
+        this(agent, address, null);
     }
 
     public Caller(Agent agent, String address, UUID requester) {
@@ -57,7 +48,7 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
 
     /** The same caller for a call rule {@code name} makes by itself. */
     public Caller standing(String name) {
-        return new Caller(agent, RULE + name, requester, worker, mind, scope, acts);
+        return new Caller(agent, RULE + name, requester, mind, scope, acts);
     }
 
     /** The agent's name, or {@code internal}. */
@@ -73,24 +64,29 @@ public record Caller(Agent agent, String address, UUID requester, String worker,
         return mind != null ? "mind:" + mind : "agent:" + name();
     }
 
-    public Caller withRequester(UUID player) {
-        return new Caller(agent, address, player, worker, mind, scope, acts);
+    /**
+     * Whose share of the agent's calls and jobs this one counts in ({@link CallRate}, {@code work/Jobs}): the scope it acts
+     * in, a mind that names none its own; "" for an agent that names none. It says where, never who, so it is a matter of
+     * fairness alone: a caller naming many scopes still meets the agent's own ceiling.
+     */
+    public String share() {
+        return scope != null ? scope : mind != null ? principal() : "";
     }
 
-    public Caller withWorker(String name) {
-        return new Caller(agent, address, requester, name, mind, scope, acts);
+    public Caller withRequester(UUID player) {
+        return new Caller(agent, address, player, mind, scope, acts);
     }
 
     public Caller withMind(String name) {
-        return new Caller(agent, address, requester, worker, name, scope, acts);
+        return new Caller(agent, address, requester, name, scope, acts);
     }
 
     public Caller withScope(String path) {
-        return new Caller(agent, address, requester, worker, mind, path, acts);
+        return new Caller(agent, address, requester, mind, path, acts);
     }
 
     /** This caller, serving this request ({@code acts}), recorded as {@code player}'s. */
     public Caller withActs(java.util.List<Actor> by, UUID player) {
-        return new Caller(agent, address, player, worker, mind, scope, by == null ? null : java.util.List.copyOf(by));
+        return new Caller(agent, address, player, mind, scope, by == null ? null : java.util.List.copyOf(by));
     }
 }

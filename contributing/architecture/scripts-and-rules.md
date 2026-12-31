@@ -69,7 +69,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   left to it. One it cannot read (a signature names a client-only class: Java's `getDeclaredMethods` fails whole; or
   Mixin refuses the lookup of `<Interface>BeanInfo`) gets `Partial`: the methods of every superclass and interface Java
   lists, their properties, public fields; a missing member names the class, the cause and the call by exact types.
-- A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per worker and agent, it joins the
+- A script is a job (`ScriptJob`, kind `script`, `effects`): `Jobs.admit` bounds it per scope and agent, it joins the
   call's scope, and `job {id}` shows `calls` and `output` so far. It waits (`waiting`) to start while `scripts.threads`
   (default 2) others compute (`ScriptWorkers.start`); one in `gm.sleep`, waiting for a call's answer or held by a pause
   does not count (`ScriptWorkers.idle`), and a started script never waits for a slot again (taking it back after each sleep

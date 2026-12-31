@@ -43,20 +43,17 @@ public final class CallChecks {
     }
 
     /**
-     * Per worker (else per scope), under the agent's ceiling. The scope says where, never who: here it is only a
-     * fairness key, and a caller naming many scopes still meets the agent's ceiling. A standing feed poll (it parks) is
+     * Per share ({@link Caller#share}), under the agent's ceiling. A standing feed poll (it parks) is
      * not counted; cleaning up (as a pause allows it) counts only under the ceiling, never in its own window, so a
-     * looping worker can be cancelled. So does the host's protocol: one GM host speaks for every mind, a few calls a
-     * line, and its poll refused for the rest of a minute left 50 talking players unheard for 25 s (the load gate). A
-     * mind that names no scope acts in its own, so one busy mind never uses up the others' minute.
+     * looping caller can be cancelled. So does the host's protocol: one GM host speaks for every mind, a few calls a
+     * line, and its poll refused for the rest of a minute left 50 talking players unheard for 25 s (the load gate).
      */
     private void rate(Caller caller, String method, JsonObject params) throws RpcException {
         if (caller.agent() == null || Api.standingPoll(streams, method, params)) return;
         var limits = policies.current().numbers();
         boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
         long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.get(PolicyNumbers.Key.CALLS_PER_MINUTE);
-        String scope = caller.scope() == null && caller.mind() != null ? "mind:" + caller.mind() : caller.scope();
-        rate.charge(caller.name(), caller.worker(), scope, own, limits.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
+        rate.charge(caller.name(), caller.share(), own, limits.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
     }
 
     /** What no rule's call does, whoever made the rule ({@code rules/RuleCalls#allowed}); the gate decides the rest. */

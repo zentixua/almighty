@@ -86,7 +86,7 @@ public final class RuleCalls {
         Tools.Call call = route(tool, args);
         // The person who asked for the rule, or its agent unasked; a mind's own bounds come from the mind.
         Caller caller = (c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
-                : new Caller(Agents.named(c.agent()), Caller.INTERNAL.address(), c.player(), null, c.mind(), c.scope(),
+                : new Caller(Agents.named(c.agent()), Caller.INTERNAL.address(), c.player(), c.mind(), c.scope(),
                 List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())))).standing(rule);
         // Held open until the call ends, so its writes and its jobs are the rule's however long it takes.
         Journal.Change change = Journal.current();

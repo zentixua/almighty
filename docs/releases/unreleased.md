@@ -14,3 +14,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
+  (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
+  no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
+  checks as before.

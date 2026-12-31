@@ -67,7 +67,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
+`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|edit|list|search|history|undo|purge, path?, text?, set?, old?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
@@ -85,7 +85,7 @@ the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, ro
 all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
 `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
-(read/write/append/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+(read/write/append/edit/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
 JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and

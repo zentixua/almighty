@@ -20,6 +20,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
   looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.

@@ -15,6 +15,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.knowledge` | guest | Read notes, the server catalog and the event streams |
 | `almighty.observe.world` | guest | Look at the world: status, maps, views, blocks, entities, jobs |
 | `almighty.observe.self` | guest | Look at the requester themself, or a mind at the player it works for: status, position, inventory, view, their history and that of their claim |
+| `almighty.rules.timer` | guest | Have the game master wake itself at one moment ("look at me again in a minute") |
 | `almighty.speak.reply` | guest | Answer players privately |
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
 | `almighty.policy` | guest | Read and propose changes to Almighty's own files |

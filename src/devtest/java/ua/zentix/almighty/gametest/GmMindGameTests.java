@@ -642,6 +642,51 @@ public final class GmMindGameTests {
     }
 
     /**
+     * almighty.rules.timer (a guest's): whoever may make no rules has their game master wake itself at a moment, and nothing
+     * more; how many wait at once is the owner's number, and they take no place among the server's rules.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_timer", timeoutTicks = 400)
+    public static void aGuestsMindSetsItselfATimer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer guest = player(h, "mt-timer", UUID.randomUUID());
+        String name = Minds.companionName("mt-timer");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            gm.rules().guard(gm.ruleActions(), System::currentTimeMillis);
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(guest);
+        };
+        long after = gm.streams().last();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[defaults]\nmax_rules = 1\nmax_timers_per_mind = 2"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            Caller mind = GM.withMind(gm.minds().companion(guest.getUUID(), "mt-timer"));
+            gm.minds().line(name, guest.getUUID(), "mt-timer", 0, null, "look at me again in a minute", null, null);
+            hand(gm, name, "line");
+            String timer = "{\"on\":\"%s\",\"name\":\"%s\",\"then\":[{\"deliver\":\"mind/" + name + "\",\"note\":\"look again\"}%s]}";
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +1m", "mt-t1", ""));
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +50m", "mt-t2", ""));
+            RpcException more = refused(as(gm, mind, "rule.add", timer, "clock:at +50m", "mt-t3", ""), "a third");
+            check(more.status() == 429 && more.getMessage().contains("max_timers_per_mind"), "the owner's number: " + more.getMessage());
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +40m", "mt-t2", ""));
+            for (String[] no : new String[][] {{"clock:every 1m", ""}, {"clock:at +1m", ",{\"command\":\"say hi\"}"}, {"game/join", ""}}) {
+                RpcException e = refused(as(gm, mind, "rule.add", timer, no[0], "mt-t4", no[1]), no[0]);
+                check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.rules"), "still a rule, a builder's: " + e.getMessage());
+            }
+            GmGameTests.now(as(gm, mind, "rule.remove", "{\"name\":\"mt-t2\"}"));
+            gm.rules().guard(gm.ruleActions(), () -> System.currentTimeMillis() + 120_000);
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.streams().stream("mind/" + name, after).stream().anyMatch(e -> e.toString().contains("look again")), "not woken yet"))
+                .thenExecute(cleanup)
+                .thenSucceed();
+    }
+
+    /**
      * An owner gives an order in a mind; while it works, a newcomer's own mind sends it a note "for
      * your information". The owner's script that runs goes on touching game objects to its end, the role the owner ordered
      * is given though the call names nobody, and the newcomer's words alone still lend them nothing. Owner is no role: the

@@ -330,6 +330,8 @@ public final class MindMethods {
                         + ") or file:<path>");
             }
             out.add(id);
+            // Whoever may arm no rule arms none for itself either.
+            if (id.equals(Node.RULES.id())) out.add(Node.RULES_TIMER.id());
         }
         return new ArrayList<>(out);
     }

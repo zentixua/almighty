@@ -15,6 +15,7 @@ import ua.zentix.almighty.policy.rights.LiveTable;
 import ua.zentix.almighty.policy.rights.RightsCompiler;
 import ua.zentix.almighty.policy.rights.RightsTable;
 import ua.zentix.almighty.policy.rights.RightsView;
+import ua.zentix.almighty.rules.RuleSpec;
 import ua.zentix.almighty.scope.ScopePaths;
 
 import java.util.ArrayList;
@@ -459,6 +460,8 @@ public final class Gate implements Dispatch.Check {
         Rights r = rights(caller, params);
         if (method.equals("say") && MethodNodes.replyToRequester(params, r.ticket)) node = Node.SPEAK_REPLY;
         node = MethodNodes.selfScoped(method, params, r.ticket, node);
+        // Waking oneself needs less than any other rule, never more: whoever may make rules needs no second right for it.
+        if (node == Node.RULES && caller.mind() != null && RuleSpec.timer(params, caller.mind()) && !holds(r, node, null)) node = Node.RULES_TIMER;
         boolean decided = Confirmations.running() != null;
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
         if (holds(r, node, null)) {

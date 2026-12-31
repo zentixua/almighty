@@ -15,6 +15,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
 - An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
   `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
+- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
+  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
+  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
+  rules](../features/scripts-and-rules.md#who-may-use-it)).
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy

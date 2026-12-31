@@ -56,6 +56,8 @@ public record PolicyNumbers(Map<Key, Double> values, Map<String, Long> kinds) {
         RULE_TTL_DAYS_BELOW_OWNER(7, 1, 365, Wider.MORE),
         /** Rules on the server at once. */
         MAX_RULES(100, 1, 1000, Wider.MORE),
+        /** Timers one mind may have waiting for someone without the right to rules (each wakes it once: a turn of the model). */
+        MAX_TIMERS_PER_MIND(5, 0, 100, Wider.MORE),
         /** Prepared areas one agent may hold at once. */
         MAX_AREAS_PER_AGENT(16, 1, 256, Wider.MORE),
         /** How long a player's chat stays addressed after the GM addressed or answered them. */

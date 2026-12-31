@@ -78,7 +78,8 @@ game master proposes the change, so it waits for you.
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of a script you approved may hold the server thread when someone below the owner runs it, in ms. Your own blocks may take up to 1 s. |
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when it was made below the owner. |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days. |
-| `max_rules` | `100` | Rules on the server at once. |
+| `max_rules` | `100` | Rules on the server at once, without the timers below. |
+| `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without `almighty.rules`. Each wakes it once, which costs a turn of the model. |
 | `max_areas_per_agent` | `16` | Areas one agent may keep loaded at once. |
 | `conversation_seconds` | `180` | After a player addressed the game master or it spoke to them, how long that player's chat is meant for it without its name. |
 | `admin_asks_per_hour` | `20` | Requests above a player's rights put to the admins per hour, all players together. |

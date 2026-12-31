@@ -81,7 +81,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
-| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
+| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, and `kept`: how long it lasts | `rule {action: "add"}` | `rules` (`rules.timer` for a mind's own timer, `engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
 | `event.types` | `query`, `limit?` (50, up to 500) | Loader event names for `on` | `rule {action: "types"}` | `knowledge` |

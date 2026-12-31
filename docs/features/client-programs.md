@@ -110,7 +110,7 @@ saved and run again when you switch it back on.
 ## Limits
 
 - On one client run up to 6 programs that the player asked for themself and 6 others. The server keeps 256 of each kind.
-- A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
+- A program's code and its data are at most 256 KB each, and it has 32 MB of memory of its own.
 - Pages show PNG, JPEG, WebP, GIF, BMP and SVG pictures of up to 8 million pixels, such as 3840 × 2160. The game
   master is told which picture a player does not see and why.
 - One program shows up to 64 pages at once, such as a window over a panel or several boards in the world. What they hold

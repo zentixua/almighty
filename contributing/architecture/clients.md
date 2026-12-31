@@ -8,11 +8,13 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **The box** (`client/program/Box`): QuickJS as WebAssembly, translated to Java classes by QuickJs4J, on the WebAssembly
   runtime Endive (Apache-2.0, 1.3 MB, nested jars; `client_programs` in `gradle.properties`). Chosen over Rhino, which fills
   the heap with one line, and over a sandbox of Java objects, which reflection escapes. A program has memory of its own (a Java
-  byte array of at most 16 MiB) and one way out: a question in JSON. The engine asks Java for 13 functions, none of them
+  byte array of at most 32 MiB) and one way out: a question in JSON. The engine asks Java for 13 functions, none of them
   for files or the network; `BoxTest` holds that list at every update of the library.
 - **Its words** are `src/main/resources/almighty/program.js`: `data`, `on`, `emit`, timers, `console`. Everything else is a
   part (`BoxPart`, its comment is the contract), listed in `BoxParts`. A part's JavaScript shares the box with the program,
   so what must hold is checked in Java.
+- **Bytes are a value** between the box and Java, both ways and for every part: `byte[]` here, `Uint8Array` there (`{b: base64}` in the question; the engine has it built in: 256 KB in
+  9 ms, letter by letter 224). A question's bytes are not counted among its 1M characters.
 - **Two threads, one at a time.** A program computes on a thread of its own and asks the client thread, which answers in
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
@@ -20,7 +22,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
 - **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
   10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
-- **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and 16 MiB were full after 8,700 to
+- **One run for life.** A run of the engine for each turn leaves about 1.8 KB behind, and a box of 16 MiB was full after 8,700 to
   14,388 turns. So a program is one run that asks for its turns. What crosses between Java and the box is let go as well: an
   object once 8192 others were used since, a function once Java's garbage collector took it. The engine has neither
   `FinalizationRegistry` nor `WeakRef`, hence the count: a listener that gets an object with every frame fills it within seconds, so all of them
@@ -66,8 +68,15 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   player's clicks in a window a program opened.
 - **Left for later**: the game goes by itself to an address in its server list. `Words` remembers the words programs brought, and a
   host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports. A datagram is refused only to a place a program's word names, and never to one the socket has heard from: a voice mod reaches players at home.
-- **Memory**: a class that works on raw addresses is closed, and so is a method that passes a `long` on to one (`Addresses`, read from
-  the bytecode): such a number would write past every check in Java.
+- **Memory**: a method that passes a `long` on to a class that works on raw addresses is closed (`Addresses`, read from
+  the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
+  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
+  and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
+- **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
+  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it
+  says so. An image's memory is given back by `close` only if a program's call made it (`Guard.marked`): another may be in use on another thread. Reading and
+  giving back take one lock (`NativeImage.close` is made synchronized): it frees first and forgets the place after. Where the game itself trusts numbers that a program can have set, `Rewriter`
+  asks before the native call (`Guard.whole`, `part`): a frame larger than its image, the card's row settings, a part outside an image.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
 - **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field a program typed into

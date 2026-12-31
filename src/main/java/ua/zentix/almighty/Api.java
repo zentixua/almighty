@@ -318,10 +318,19 @@ public final class Api {
             if (!owner || creator.player() == null && creator.agent() != null) {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             }
+            String note;
+            try {
+                note = ua.zentix.almighty.rules.NeverFires.note(gm.streams(), spec, ApiStreams.reader(gm, a));
+            } catch (RpcException | RuntimeException e) {
+                spec.close();
+                throw e;
+            }
             return gm.<JsonElement>onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+                JsonObject out = gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+                if (note != null) out.addProperty("note", note);
+                return out;
             }).whenComplete((added, refused) -> {
                 if (refused != null) spec.close();
             });

@@ -86,6 +86,11 @@ public final class Pictures {
         return pictures > 256 || held > ALL / 2;
     }
 
+    /** The name its texture gets: the address, or in place of a long one ({@code data:}) its hash. */
+    static String name(String address) {
+        return address.length() <= 200 ? address : "picture-" + com.google.common.hash.Hashing.sha256().hashUnencodedChars(address);
+    }
+
     public static long size(DecodedImage image) {
         if (!image.isAnimated()) return (long) image.getWidth() * image.getHeight();
         long all = 0;

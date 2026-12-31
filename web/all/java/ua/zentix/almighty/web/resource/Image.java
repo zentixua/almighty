@@ -57,7 +57,8 @@ public class Image {
         return decoded;
     }
 
-    public static ITexture uploadDecoded(String cacheKey, DecodedImage decodedImage) {
+    public static ITexture uploadDecoded(String address, DecodedImage decodedImage) {
+        String cacheKey = Pictures.name(address);
         if (decodedImage == null) {
             ApricityUI.LOGGER.warn("[AUI Image] cannot upload an undecoded image path={}", cacheKey);
             return null;

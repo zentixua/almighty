@@ -261,6 +261,11 @@ public final class Rules {
         return s.keep() == RuleSpec.Keep.SERVER ? serverState : worldState;
     }
 
+    /** Where it is kept that the server turned the rule off: an owner's file is read on every map. */
+    RuleState offState(RuleSpec s) {
+        return s.file() != null && serverStore != null ? serverState : state(s);
+    }
+
     /**
      * Who took their lines back from the rule of this name, wherever it was kept then: a rule that moves between the world
      * and the server, or back by an undo, never takes them again by that.
@@ -318,7 +323,9 @@ public final class Rules {
         Rule rule = new Rule(this, next, spec);
         try {
             admit(spec, old, savedBefore, may);
-            rule.listen();
+            // What the server turned off stays off when it is read back unchanged; somebody who makes it anew turns it on.
+            if (loading) rule.off = offState(spec).off(rule.label(), spec);
+            if (rule.off == null) rule.listen();
         } catch (RpcException e) {
             spec.close();
             throw e;
@@ -338,6 +345,7 @@ public final class Rules {
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
             state(spec).next(rule.label(), rule.nextFire);
         }
+        if (!loading) offState(spec).on(rule.label(), spec);
         // A rule read back goes on counting towards its limit; a new one, also one that replaces another of the name, starts at none.
         if (loading && spec.persist()) rule.fired = state(spec).fired(rule.label());
         else if (spec.persist()) state(spec).fired(rule.label(), 0);
@@ -347,7 +355,7 @@ public final class Rules {
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
         if (!loading && spec.file() == null) {
             RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null && old.ending == null ? old.spec.params() : null, savedBefore,
-                    old == null ? 0 : old.fired);
+                    old == null ? 0 : old.fired, old == null ? null : old.off);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -405,7 +413,7 @@ public final class Rules {
         }
         if (saved != null) {
             unloaded.remove(saved);
-            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0, null);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -415,6 +423,7 @@ public final class Rules {
         takenOut(rule);
         // An owner's file rule comes back at the next read: people's releases of it stay.
         if (rule.spec.file() == null) state(rule.spec).forget(rule.label());
+        else offState(rule.spec).on(rule.label(), rule.spec);
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
         if (rule.spec.keep() == RuleSpec.Keep.WORLD && unloaded(rule.spec.name(), true) != null) {
@@ -446,7 +455,7 @@ public final class Rules {
         drop(rule);
         // One that is over was not taken out by this: an undo does not begin it anew.
         if (rule.ending != null) return;
-        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired);
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired, rule.off);
         if (rule.spec.persist()) save();
     }
 
@@ -455,7 +464,7 @@ public final class Rules {
      * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
      * parses here (scripts off, an event gone).
      */
-    String putBack(JsonObject spec, long fired) {
+    String putBack(JsonObject spec, long fired, String off) {
         String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
         Rule live = name == null ? null : byName(name);
         if (servers(spec) && live != null && live.spec.keep() == RuleSpec.Keep.WORLD && unloaded(name, true) == null) {
@@ -469,6 +478,7 @@ public final class Rules {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(RuleSpec.saved(spec.deepCopy(), now));
             Rule back = byName(name);
+            if (back != null && off != null) back.backOff(off);
             // It goes on counting towards its limit, as it would have.
             if (back != null && back.spec.limit() > 0) {
                 back.fired = fired;
@@ -808,7 +818,7 @@ public final class Rules {
         if (servers && list.isEmpty() && !Files.exists(store)) return;
         JsonObject root = new JsonObject();
         root.add("rules", list);
-        String text = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+        String text = new GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
         // Through the folder's document store (atomic, history kept), but without a file pointer: rules are lever state,
         // undone by the action's inverse (RuleUndo), so restoring the file too would undo twice.
         ua.zentix.almighty.documents.DocumentStore.unrecorded(() -> {

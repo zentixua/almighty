@@ -10,6 +10,7 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.ScoreHolderArgument;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
+import net.minecraft.commands.arguments.coordinates.WorldCoordinates;
 import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
@@ -42,6 +43,8 @@ public final class Asks {
     static final String UNKNOWN = "unknown";
     /** The code of a refusal of text that is no command: once its fields are filled, whoever caused the event may have done that. */
     static final String UNREAD = "unread";
+    /** The code of a refusal of a search or an area that is too large, which a field may have made so too. */
+    static final String WIDE = "wide";
     /** The errors that say there is nothing to look at: nobody matches, no container, no block entity. */
     private static final List<String> NOTHING = List.of("argument.entity.notfound", "commands.item.source.", "commands.data.block.invalid");
     /** What a field may become, tried in its place as a rule is made. */
@@ -102,9 +105,15 @@ public final class Asks {
      * Finds nobody and reads no place. Server thread.
      */
     static List<One> conditions(CommandSourceStack source, String question) throws RpcException {
+        List<One> out = new ArrayList<>();
+        conditions(source, question, out);
+        return out;
+    }
+
+    /** {@code out}: told each that was read, also when the whole is no command. */
+    private static void conditions(CommandSourceStack source, String question, List<One> out) throws RpcException {
         String whole = "execute " + question;
         ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(whole, CommandWalk.full(source));
-        List<One> out = new ArrayList<>();
         for (CommandContextBuilder<CommandSourceStack> c = p.getContext(); c != null; c = c.getChild()) {
             var nodes = c.getNodes();
             // The first holds the word execute too.
@@ -123,40 +132,85 @@ public final class Asks {
                 others = true;
                 if (PREDICATE.matcher(a.getRange().get(whole)).find()) throw RpcException.badRequest(question + ": no predicate within an event: it may look at a place that is not loaded");
                 if (wide(s)) {
-                    throw RpcException.badRequest(question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
+                    throw new RpcException(400, WIDE, question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
                 }
+            }
+            if (kind.equals("blocks") && c.getArguments().get("start") != null && c.getArguments().get("end") != null
+                    && c.getArguments().get("start").getResult() instanceof WorldCoordinates begin && c.getArguments().get("end").getResult() instanceof WorldCoordinates last
+                    && begin.isXRelative() == last.isXRelative() && begin.isYRelative() == last.isYRelative() && begin.isZRelative() == last.isZRelative()
+                    && !small(begin.getBlockPos(source), last.getBlockPos(source))) {
+                throw new RpcException(400, WIDE, question + ": an area of at most 32768 blocks");
             }
             out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others));
         }
         whole(p, question + ": ");
+    }
+
+    private static final java.util.regex.Pattern PREDICATE = java.util.regex.Pattern.compile("[\\[,]\\s*[\"']?predicate[\"']?\\s*=");
+
+    /**
+     * As {@link #conditions} of a question with fields, before any is known. Each field in turn takes the sample with which the text
+     * is read furthest; where that ends at a field, what it may become is not known here and the rest is read as it is asked.
+     */
+    static List<One> shape(CommandSourceStack source, String question) throws RpcException {
+        java.util.Map<String, String> given = new java.util.LinkedHashMap<>();
+        Declarative.named(question).forEach(f -> given.put(f, SAMPLES.getFirst()));
+        for (String f : given.keySet()) {
+            int best = -1;
+            String sample = null;
+            for (String s : SAMPLES) {
+                given.put(f, s);
+                int end = end(source, filled(question, given, null));
+                if (end > best) {
+                    best = end;
+                    sample = s;
+                }
+            }
+            given.put(f, sample);
+        }
+        List<int[]> values = new ArrayList<>();
+        String filled = filled(question, given, values);
+        int end = end(source, filled);
+        List<One> out = new ArrayList<>();
+        try {
+            conditions(source, filled, out);
+        } catch (RpcException e) {
+            if (!e.code().equals(UNREAD)) throw e;
+            if (values.stream().noneMatch(v -> v[0] <= end && end <= v[1])) throw RpcException.badRequest(question + ": no command, whatever its fields are: " + e.getMessage());
+        }
         return out;
     }
 
-    private static final java.util.regex.Pattern PREDICATE = java.util.regex.Pattern.compile("[\\[,]\\s*predicate\\s*=");
-
-    /** As {@link #conditions} of a question with fields, before any is known: refused when it is no such chain whatever they become. */
-    static List<One> shape(CommandSourceStack source, String question) throws RpcException {
-        List<String> fields = Declarative.named(question).distinct().toList();
-        // Every combination of a few; of more, one sample for all.
-        int tries = fields.size() <= 3 ? (int) Math.pow(SAMPLES.size(), fields.size()) : SAMPLES.size();
-        RpcException last = null;
-        for (int i = 0; i < tries; i++) {
-            JsonObject given = new JsonObject();
-            int n = i;
-            for (String f : fields) {
-                given.addProperty(f, SAMPLES.get(n % SAMPLES.size()));
-                if (fields.size() <= 3) n /= SAMPLES.size();
-            }
-            String filled = question;
-            for (String f : fields) filled = filled.replace("{" + f + "}", given.get(f).getAsString());
-            try {
-                return conditions(source, filled);
-            } catch (RpcException e) {
-                if (!e.code().equals(UNREAD)) throw e;
-                last = e;
+    /** {@code question} with its fields given; {@code values}: told where the word each stands in is. */
+    private static String filled(String question, java.util.Map<String, String> given, List<int[]> values) {
+        var m = java.util.regex.Pattern.compile("\\{([A-Za-z0-9_.]+)}").matcher(question);
+        StringBuilder out = new StringBuilder();
+        List<int[]> at = new ArrayList<>();
+        while (m.find()) {
+            if (!given.containsKey(m.group(1))) continue;
+            m.appendReplacement(out, "");
+            int from = out.length();
+            out.append(given.get(m.group(1)));
+            at.add(new int[] {from, out.length()});
+        }
+        String text = m.appendTail(out).toString();
+        if (values != null) {
+            for (int[] v : at) {
+                while (v[0] > 0 && " [,={".indexOf(text.charAt(v[0] - 1)) < 0) v[0]--;
+                while (v[1] < text.length() && " ],}".indexOf(text.charAt(v[1])) < 0) v[1]++;
+                values.add(v);
             }
         }
-        throw RpcException.badRequest(question + ": no command, whatever its fields are: " + last.getMessage());
+        return text;
+    }
+
+    /** How far {@code question} is read as a command: its length when it is one. */
+    private static int end(CommandSourceStack source, String question) {
+        String whole = "execute " + question;
+        ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(whole, CommandWalk.full(source));
+        if (CommandWalk.complete(p)) return question.length();
+        int at = p.getExceptions().values().stream().mapToInt(CommandSyntaxException::getCursor).max().orElse(p.getReader().getCursor());
+        return Math.max(at, 8) - 8;
     }
 
     private static void whole(ParseResults<CommandSourceStack> p, String asked) throws RpcException {
@@ -234,15 +288,17 @@ public final class Asks {
         }
         if (one.kind().equals("blocks") && places.size() == 3) {
             BlockPos from = places.get(0), to = places.get(1), size = to.subtract(from);
-            // The game's own limit (about 2 ms), asked here: 1.21.1 counts in an int, which a vast area turns negative.
-            if ((Math.abs((long) size.getX()) + 1) * (Math.abs((long) size.getY()) + 1) * (Math.abs((long) size.getZ()) + 1) > 32_768) {
-                throw RpcException.badRequest(one.asked() + "an area of at most 32768 blocks");
-            }
+            if (!small(from, to)) throw new RpcException(400, WIDE, one.asked() + "an area of at most 32768 blocks");
             ready(level, from, to, one);
             ready(level, places.get(2), places.get(2).offset(Math.abs(size.getX()), 0, Math.abs(size.getZ())), one);
             return;
         }
         for (BlockPos at : places) ready(level, at, at, one);
+    }
+
+    /** The game's own limit (about 2 ms), asked here: 1.21.1 counts in an int, which a vast area turns negative. */
+    private static boolean small(BlockPos a, BlockPos b) {
+        return (Math.abs((long) a.getX() - b.getX()) + 1) * (Math.abs((long) a.getY() - b.getY()) + 1) * (Math.abs((long) a.getZ() - b.getZ()) + 1) <= 32_768;
     }
 
     /** The blocks between {@code a} and {@code b}. */

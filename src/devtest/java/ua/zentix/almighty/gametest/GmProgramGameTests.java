@@ -410,8 +410,13 @@ public final class GmProgramGameTests {
                 check(!breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 0, "unless is yes: " + nothing + ": " + described(gm, "pg-asks"));
             }
             // Larger than an int counts: refused, not walked.
-            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""));
+            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ 90000000 323 ~2399 ~ -60 ~ all", "\"cancel\""));
             check(breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 1, "too large: " + described(gm, "pg-asks"));
+            // Fields stand for what a question takes anywhere, however many there are.
+            for (String fields : new String[] {"if entity @e[type={player.type},x={pos.0},y={pos.1},z={pos.2},distance=..5]", "if block {pos.0} {pos.1} {pos.2} {state}",
+                    "if block ~ ~ ~ piston[facing={player.name}]", "if items entity @s weapon.{player.name} *", "if entity @a[gamemode={player.name}]"}) {
+                add(gm, "pg-asks", Gt.BREAK_EVENT, asks(fields, "\"cancel\""));
+            }
             // What cannot be judged is no "no", first in a chain or last, asked with if or unless.
             for (String unknown : new String[] {"if block 20000000 0 20000000 stone if score state pg_duel matches 1", "if score state pg_duel matches 1 unless block 20000000 0 20000000 stone",
                     "unless score state pg_gone matches 1", "if blocks ~ ~ ~ ~20 ~ ~ 900000 0 900000 all", "if entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]", "unless entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]",
@@ -452,6 +457,9 @@ public final class GmProgramGameTests {
                 {Gt.BREAK_EVENT, asks("if score {player.name} pg_duel match 1", "\"cancel\""), "whatever its fields are"},
                 {Gt.BREAK_EVENT, asks("if predicate x:y if score {player.name} pg_duel matches 1", "\"cancel\""), "not asked within"},
                 {Gt.BREAK_EVENT, asks("if entity @e[type=pig] unless score {player.name} pg_duel matches 1", "\"cancel\""), "give it an end"},
+                {Gt.BREAK_EVENT, asks("if block {pos.0} {pos.1} {pos.2} stone if skore {player.name} pg_duel matches 1", "\"cancel\""), "whatever its fields are"},
+                {Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""), "32768"},
+                {Gt.BREAK_EVENT, asks("if entity @s[\\\"predicate\\\"=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if score {playr.name} pg_duel matches 1", "\"cancel\""), "has no field playr"},
                 {Gt.BREAK_EVENT, asks("if entity @s[tag=a,predicate=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if wind blows", "\"cancel\""), "wind"},

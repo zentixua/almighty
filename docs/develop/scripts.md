@@ -157,8 +157,9 @@ Events on `client/<program>` come from a [program on players' clients](../featur
 `player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
 data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
 
-Events on `seen/<p>` tell once a minute how a player's game ran (`fps`, `fps_low`, `longest_ms`, and `rows` of five seconds)
-and what in it hid something the server sent (`hidden`): `{"on": "seen/*", "when": {"fps_low": {"lt": 20}}}`. The rule's maker needs `almighty.observe.players`. The note `diagnose` explains them.
+Events on `seen/<p>` tell once a minute how a player's game ran (`fps`, `fps_low`, `longest_ms`, and `rows` of five
+seconds) and what in it hid something the server sent (`hidden`): `{"on": "seen/*", "when": {"fps_low": {"lt": 20}}}`.
+The rule's maker needs `almighty.observe.players`. The note `diagnose` explains them.
 
 Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
 NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x

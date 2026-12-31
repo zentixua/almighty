@@ -13,7 +13,8 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
 - A program has at most 256 steps, those inside `if` and `repeat` counted once each; a longer list is refused whole. An `act`
   given while a program runs waits behind it, as many as you send, in order, and begins as the one before ends, in the same tick.
   So send long work in pieces, the next while the last still runs, and the bot never stands waiting for you or your script:
-  `programs_queued` in `state` and `list` says how many wait, the running one not among them (`program` in `state`, `running` in `list`).
+  `programs_queued` in `state` says how many wait, the running one (`program`) not among them; in `list` it counts the running one too,
+  and `running` says that there is one.
   With `wait: 0` the call answers at once and `bot_done` tells of the end, unless that answer already gave it (`state` is `done`, `failed` or
   `cancelled`); a longer `wait` also counts while it waits its turn.
   - A bot that dies and comes back by itself (`auto_respawn`) begins what waits once it is back, at its respawn point; the program it died in

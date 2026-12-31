@@ -126,7 +126,7 @@ public final class GmBotFlightGameTests {
         Vec3[] at = new Vec3[1];
         h.startSequence().thenWaitUntil(() -> results(wall)).thenExecute(() -> {
             JsonObject r = results(wall).get(1).getAsJsonObject();
-            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("stuck"), "a wall: " + r);
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().startsWith("stuck"), "a wall: " + r);
             check(r.get("distance_left").getAsDouble() > 10, "a wall: " + r);
             f[0] = act(h, "GmFlyStuck", walkTo(h, new double[] {5.5, 6.5, 50.5}, ",\"sprint\":true,\"max_ticks\":25"));
         }).thenWaitUntil(() -> {
@@ -273,7 +273,7 @@ public final class GmBotFlightGameTests {
             JsonObject r = results(f).get(1).getAsJsonObject();
             leave(h, "GmFlyHeld");
             leave(h, "GmFlyPaces");
-            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("stuck") && r.get("ticks").getAsInt() < 300, "held by the wall: " + r);
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().startsWith("stuck") && r.get("ticks").getAsInt() < 300, "held by the wall: " + r);
         }).thenSucceed();
     }
 

@@ -18,6 +18,8 @@ import java.util.UUID;
  */
 public record Caller(Agent agent, String address, UUID requester, String mind, String scope, java.util.List<Actor> acts) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
+    /** The address of a call the server makes for a program's maker as a player's client asks for it ({@code clients/MediaPuts}). */
+    public static final String CLIENT = "client";
     /** The address of a call a rule makes, before its name: {@link #standing}. No network address looks so. */
     private static final String RULE = "rule:";
 

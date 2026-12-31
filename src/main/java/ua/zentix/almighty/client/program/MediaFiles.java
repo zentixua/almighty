@@ -102,6 +102,11 @@ public final class MediaFiles {
         };
     }
 
+    /** To the server. */
+    static void say(String message) {
+        send.accept(message);
+    }
+
     /** The bytes of this file; they fail with the server's reason. */
     static synchronized CompletableFuture<byte[]> get(String path) {
         byte[] held = HELD.get(SHAS.get(path));

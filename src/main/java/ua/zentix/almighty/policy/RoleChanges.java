@@ -129,6 +129,10 @@ public final class RoleChanges {
             out.addProperty("previous_until", at(before.until()).toOffsetDateTime().toString());
         }
         out.addProperty("previous", before == null ? "none" : before.role().id());
+        Role holds = Nodes.role(id);
+        out.addProperty("holds", holds.id());
+        String note = RoleCalls.noEffect(role, holds, Identity.verified(id));
+        if (note != null) out.addProperty("note", note);
         out.add("undo", undo);
         return out;
     }

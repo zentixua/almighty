@@ -122,6 +122,12 @@ public final class GmLadderGameTests {
             check(gm.decisions().confirmations().decide(asked, owner.getUUID(), "role-owner", false, n -> true) == null, "the owner says no");
             gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"clear\"}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
             check(Nodes.role(bob.getUUID()) == Role.MEMBER, "cleared: back to the friends role: " + Nodes.role(bob.getUUID()));
+            check(!done.has("note"), "a role that took effect says no more: " + done);
+            // A role given below what the preset gives anyway changes nothing, and the answer says so.
+            JsonObject lower = gm.dispatch().invoke(GM, "role", params("{\"player\":\"role-bob\",\"role\":\"guest\",\"for\":\"%s\"}", t))
+                    .get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            check(Nodes.role(bob.getUUID()) == Role.MEMBER && lower.get("holds").getAsString().equals("member")
+                    && lower.get("note").getAsString().contains("never lowers"), "still a member, and told: " + lower);
             // A member's request cannot give roles.
             String bt = ticket(h, gm, bob);
             check(refused(gm, "role", params("{\"player\":\"role-owner\",\"role\":\"builder\",\"for\":\"%s\"}", bt)).status() == 403,

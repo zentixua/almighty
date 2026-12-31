@@ -54,6 +54,19 @@ public final class RoleCalls {
     }
 
     /**
+     * Why the role just given is not the one the player acts with ({@code holds}: {@link Nodes#role}), or null when it is or
+     * was only cleared: the ladder takes the highest of what they have, a plugin's role stands above it, and an
+     * unverified name is a guest whatever it is given. Without this a role that changed nothing reads as done.
+     */
+    public static String noEffect(Role given, Role holds, boolean verified) {
+        if (given == null || given == holds) return null;
+        String now = "they are " + holds.id() + " all the same: ";
+        if (!verified) return now + "their UUID is not verified on this server, and only a verified player holds a role";
+        return now + (holds.compareTo(given) > 0 ? "a given role never lowers what the preset, their operator level, a permission plugin or the owners' list gives"
+                : "a permission plugin says their role (almighty.role)");
+    }
+
+    /**
      * Whether the agent, acting on its own, would grant something by setting {@code neu} (null clears) ending at
      * {@code until} (0: never) over the stored grant {@code granted} (null: none). A stored grant outlives op levels,
      * the preset and the old grant's end (the ladder takes the highest), so only clearing, or narrowing an existing

@@ -177,8 +177,12 @@ final class PolicyCommands {
         String text = role == null ? who(profile) + " no longer has a granted role"
                 : who(profile) + " is " + role.id() + (d == null ? "" : " for " + durationText + ", until "
                         + AlmightyCommand.until(Instant.now().plus(d), gm.policies().current().timezone()));
-        gm.audit().owner(by, "role", text);
-        source.sendSuccess(() -> Prompts.line(text), true);
+        UUID id = Mc.id(profile);
+        String note = RoleCalls.noEffect(role, Nodes.role(id), Identity.verified(id));
+        if (note != null) text = who(profile) + " was given " + role.id() + ", but " + note;
+        String said = text;
+        gm.audit().owner(by, "role", said);
+        source.sendSuccess(() -> Prompts.line(said), true);
         return 1;
     }
 

@@ -673,6 +673,19 @@ public final class EffectDecisions {
         try {
             CommandContent.check(server, CommandWalk.parse(CommandTree.of(server), source, command), gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
+            // How often, as a command of the game master's own; what it takes besides is the bot's own permission's to bound.
+            gm.charges().chargeCounters(agent, requester, Taken.of(gm.effects().read(source, List.of(command), requester)).times());
+            return null;
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** What a bot says in chat, which everyone reads: counted as the game master's own speech to everyone. The refusal, or null. */
+    public String botSpeech(String agent, UUID requester) {
+        if (agent == null || Agents.RESERVED.equals(agent) || gm.gate().subject(agent, requester).role() == Role.OWNER) return null;
+        try {
+            gm.charges().chargeCounters(agent, requester, java.util.Map.of("chat.all", 1L));
             return null;
         } catch (RpcException e) {
             return e.getMessage();

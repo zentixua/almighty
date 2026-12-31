@@ -34,9 +34,10 @@ public record Taken(ContentLimits.Amounts amounts, long explosions, double size,
             amounts = amounts.plus(e.amounts());
             explosions += e.explosions();
             size += e.size();
-            // Each run of it, or each player it acts on where they are more ("tp @a" is as many moves as "execute as @a run tp @s").
-            long each = Math.max(1, Math.max(e.forks(), e.others().size()));
-            for (String k : e.kinds()) if (k != null && COUNTED.contains(k)) times.merge(k, k.equals("world.explosive") ? e.explosions() : each, Long::sum);
+            // Each run of it, or each player it acts on where they are more ("tp @a" is as many moves as "execute as @a run tp @s");
+            // words are said once, however many hear them.
+            long runs = Math.max(1, e.forks()), each = Math.max(runs, e.others().size());
+            for (String k : e.kinds()) if (k != null && COUNTED.contains(k)) times.merge(k, k.equals("world.explosive") ? e.explosions() : k.equals("chat.all") ? runs : each, Long::sum);
         }
         return new Taken(amounts, explosions, size, times);
     }

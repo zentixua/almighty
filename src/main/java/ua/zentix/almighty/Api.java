@@ -507,10 +507,7 @@ public final class Api {
                     + " the world through gm.call('<tool>', [...]) and gm.command('...'), or ask the owner to approve the script"
                     + " (/almighty script approve <name>) and run it by name");
         }
-        if (!ownerCall) {
-            liveScripts(gm, a);
-            gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
-        }
+        if (!ownerCall) liveScripts(gm, a);
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
         try {
@@ -541,7 +538,10 @@ public final class Api {
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> {
+                if (!ownerCall) gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
+                return new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS);
+            }, wait);
         } catch (RuntimeException e) {
             compiled.close();
             throw e;

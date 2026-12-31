@@ -45,7 +45,7 @@ public final class MethodNodes {
      * below {@code speak.all}; any other audience (another player, a selector, everyone, a connector) needs it. A
      * rule's say is classified apart and more narrowly ({@code Declarative.speaksToAll}: chat only), on purpose.
      */
-    public static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
+    static boolean replyToRequester(JsonObject p, Tickets.Ticket t) {
         if (t == null || !(p.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
         for (JsonElement e : list) {
             if (!(e instanceof JsonObject d) || !(d.get("to") instanceof JsonPrimitive to) || !to.isString()) return false;

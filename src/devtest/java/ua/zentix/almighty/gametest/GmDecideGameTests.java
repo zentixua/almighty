@@ -833,8 +833,13 @@ public final class GmDecideGameTests {
             check(allOk(run(gm, commands(t, "give @s minecraft:bread 1"))), "another kind is free");
             JsonObject all = params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hear\"}],\"for\":\"%s\"}", t);
             JsonObject answer = params("{\"deliveries\":[{\"to\":\"to/dc-often\",\"text\":\"done\"}],\"for\":\"%s\"}", t);
+            JsonObject bad = all.deepCopy();
+            bad.getAsJsonArray("deliveries").get(0).getAsJsonObject().addProperty("as", "dc-often-b");
+            check(refused(gm, "say", bad).status() == 403, "a refused line counts nothing");
             gm.dispatch().invoke(GM, "say", all.deepCopy()).join();
             check(refused(gm, "say", all.deepCopy()).details().get("counter").getAsString().equals("chat.all"), "said once");
+            gm.dispatch().invoke(GM, "say", answer).join();
+            answer.getAsJsonArray("deliveries").get(0).getAsJsonObject().addProperty("style", "title");
             gm.dispatch().invoke(GM, "say", answer).join();
             String b = ticket(h, gm, bea, "me too");
             check(allOk(run(gm, commands(b, "effect give @s minecraft:speed 10"))), "each player has their own");

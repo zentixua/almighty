@@ -349,10 +349,7 @@ public final class RuleActions implements Guard {
                 }
             }
         }
-        if (!owner && parsed.stream().anyMatch(d -> Declarative.speaksToAll(d.to(), d.style(), c))) {
-            gm.charges().chargeCounters(c.agent(), c.player(), java.util.Map.of("chat.all", 1L));
-        }
-        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields));
+        ua.zentix.almighty.act.Deliveries.deliverAsRule(gm, p, parsed, Streams.Source.rule(rule), owner, noteBy(c, fields), c);
     }
 
     @Override

@@ -94,7 +94,7 @@ public final class EntityList extends Job {
     private final List<Found> found = new ArrayList<>();
     /** Other players are among what was asked for, and not for whoever asks. */
     private final boolean leavesPlayersOut;
-    private int next;
+    private int next, total = -1;
     private final JsonArray list = new JsonArray();
     private JsonObject result;
 
@@ -200,7 +200,8 @@ public final class EntityList extends Job {
         for (Found f : found) types.merge(f.type(), 1, Integer::sum);
         found.sort(Comparator.comparingDouble(Found::distance));
         result = new JsonObject();
-        result.addProperty("total", found.size());
+        total = found.size();
+        result.addProperty("total", total);
         result.add("by_type", Observe.top(types, 30));
         // Never silently: an answer without them would read as "nobody there". Said whether or not one was, which would tell where they are.
         if (leavesPlayersOut) result.addProperty("players_left_out", "other players are left out: seeing them needs almighty.observe.players");
@@ -217,7 +218,7 @@ public final class EntityList extends Job {
     /** Counts alone: anybody may look at the jobs, and what is listed is for who asked. */
     @Override
     protected void details(JsonObject out) {
-        if (state() == State.DONE) out.addProperty("total", result.get("total").getAsInt());
+        if (total >= 0) out.addProperty("total", total);
     }
 
     @Override

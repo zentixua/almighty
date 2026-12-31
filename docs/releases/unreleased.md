@@ -11,6 +11,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
+- Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
+  food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
+  Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
+  first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
@@ -65,6 +69,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
+  it carried, and hands it its work ([Bots](../features/bots.md)).
+- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
+  places closed to the mind are closed to its bots.
 - Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
@@ -78,9 +86,3 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
-- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
-  places closed to the mind are closed to its bots.
-- Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
-  food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
-  Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
-  first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.

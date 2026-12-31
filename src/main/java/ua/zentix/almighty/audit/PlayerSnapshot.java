@@ -11,7 +11,7 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.ItemStack;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.platform.Mc;
@@ -23,26 +23,22 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * What an undo keeps of players: a command the GM runs that acts on players ({@code EffectTable.Recorded.PLAYERS}) has the
- * players it targets copied before and after it ({@code CommandRecord}), their slots (inventory and ender chest) and the
- * rest of their state ({@link PlayerState}: place, game mode, effects, experience, health, food); what differs is written
- * into its journal change as one delta per player, and an undo's own changes likewise. Undo restores each slot and value
- * only where it still holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since
- * keeps the later items.
- * Cost: one copy of each targeted player's slots and values before and after ({@code GmUndoGameTests.snapshotCostPerPlayer}).
+ * Player inventory slots for undo: an item command the GM runs ({@code give}, {@code clear},
+ * {@code item … entity}, {@code loot give}, {@code enchant}: kind {@code ITEMS} in the effect tables) has the slots of
+ * the players it targets copied before and after it ({@code CommandRecord}); what it changed is written into its journal
+ * change as one delta per player, and an undo's own slot changes likewise. Undo restores each slot only where it still
+ * holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since keeps the later
+ * items. Only items are recorded: the GM gives and takes them, and nothing else about a player is the GM's to put back.
+ * Cost: one copy of each targeted player's slots before and after ({@code GmUndoGameTests.snapshotCostPerPlayer}).
  * Bots (the agents' own players) are left out.
  *
- * <p>Not covered: a player who died of it, what {@link PlayerState} names, a script's own Java edits of a player, and what
- * bot programs do.
+ * <p>Not covered: the ender chest, effects, experience, game mode, place, attributes, advancements, a script's own Java
+ * edits of a player, and what bot programs do.
  */
 public final class PlayerSnapshot {
     private PlayerSnapshot() {}
 
-    /** The first slot of the ender chest, as vanilla's own slot numbers have it ({@code enderchest.0}). */
-    public static final int ENDER = 200;
-    public static final int ENDER_SLOTS = 27;
-
-    /** One slot the call changed (the inventory's own numbers: 0–35 main, 36–39 armour, 40 off hand; from {@link #ENDER} the ender chest). */
+    /** One inventory slot the call changed (vanilla slot numbers: 0–35 main, 36–39 armour, 40 off hand). */
     public record Slot(int slot, ItemStack before, ItemStack after) {
         static final Codec<Slot> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("slot").forGetter(Slot::slot),
@@ -50,55 +46,36 @@ public final class PlayerSnapshot {
                 ItemStack.OPTIONAL_CODEC.fieldOf("after").forGetter(Slot::after)).apply(i, Slot::new));
     }
 
-    /** What one call changed of one player. */
-    public record Delta(UUID player, String name, List<Slot> slots, List<PlayerState.Part<?>> state) {
+    /** What one call changed in one player's inventory. */
+    public record Delta(UUID player, String name, List<Slot> slots) {
         public static final Codec<Delta> CODEC = RecordCodecBuilder.create(i -> i.group(
                 UUIDUtil.STRING_CODEC.fieldOf("player").forGetter(Delta::player),
                 Codec.STRING.fieldOf("name").forGetter(Delta::name),
-                Slot.CODEC.listOf().optionalFieldOf("slots", List.of()).forGetter(Delta::slots),
-                PlayerState.Part.CODEC.listOf().optionalFieldOf("state", List.of()).forGetter(Delta::state)).apply(i, Delta::new));
-
-        public Delta(UUID player, String name, List<Slot> slots) {
-            this(player, name, slots, List.of());
-        }
+                Slot.CODEC.listOf().optionalFieldOf("slots", List.of()).forGetter(Delta::slots)).apply(i, Delta::new));
     }
 
     /** A player as they are now: copies, so later changes to the live stacks do not show here. */
-    record Live(ServerPlayer player, Map<Integer, ItemStack> slots, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
+    record Live(ServerPlayer player, ItemStack[] slots) {}
 
     static Live capture(ServerPlayer p) {
-        Map<Integer, ItemStack> slots = new java.util.LinkedHashMap<>();
-        for (int i = 0; i < p.getInventory().getContainerSize(); i++) slots.put(i, item(p, i).copy());
-        for (int i = ENDER; i < ENDER + ENDER_SLOTS; i++) slots.put(i, item(p, i).copy());
-        return new Live(p, slots, PlayerState.read(p));
-    }
-
-    private static Container box(ServerPlayer p, int slot) {
-        return slot >= ENDER ? p.getEnderChestInventory() : p.getInventory();
-    }
-
-    private static int index(int slot) {
-        return slot >= ENDER ? slot - ENDER : slot;
-    }
-
-    /** What a player holds in a slot by its number here; empty for a number they have no slot for. */
-    private static ItemStack item(ServerPlayer p, int slot) {
-        return has(p, slot) ? box(p, slot).getItem(index(slot)) : ItemStack.EMPTY;
-    }
-
-    private static boolean has(ServerPlayer p, int slot) {
-        return slot >= 0 && index(slot) < box(p, slot).getContainerSize();
+        Inventory inv = p.getInventory();
+        ItemStack[] slots = new ItemStack[inv.getContainerSize()];
+        for (int i = 0; i < slots.length; i++) {
+            ItemStack s = inv.getItem(i);
+            slots[i] = s.isEmpty() ? ItemStack.EMPTY : s.copy();
+        }
+        return new Live(p, slots);
     }
 
     /** What changed between two captures of one player, or null if nothing did. */
     static Delta diff(Live a, Live b) {
         List<Slot> slots = new ArrayList<>();
-        a.slots.forEach((i, was) -> {
-            if (!ItemStack.matches(was, b.slots.get(i))) slots.add(new Slot(i, was, b.slots.get(i)));
-        });
-        List<PlayerState.Part<?>> state = PlayerState.diff(a.state, b.state);
-        if (slots.isEmpty() && state.isEmpty()) return null;
-        return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots, state);
+        int n = Math.min(a.slots.length, b.slots.length);
+        for (int i = 0; i < n; i++) {
+            if (!ItemStack.matches(a.slots[i], b.slots[i])) slots.add(new Slot(i, a.slots[i], b.slots[i]));
+        }
+        if (slots.isEmpty()) return null;
+        return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots);
     }
 
     /** The online players among {@code players} as they are now (bots left out: the agents' own players). */
@@ -122,7 +99,7 @@ public final class PlayerSnapshot {
                 Delta d = diff(b, capture(b.player));
                 if (d != null) change.player(d, (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow());
             } catch (RuntimeException e) {
-                com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}: {}",
+                com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}'s inventory: {}",
                         Mc.name(b.player.getGameProfile()), e.toString());
             }
         }
@@ -140,23 +117,13 @@ public final class PlayerSnapshot {
         }
     }
 
-    /** Read one recorded delta back; state that cannot be read any more (an effect whose mod is gone) does not take the items with it. */
+    /** Read one recorded delta back. */
     public static Delta read(MinecraftServer server, CompoundTag tag) {
-        RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
-        return Delta.CODEC.parse(ops, tag).result().orElseGet(() -> {
-            CompoundTag items = tag.copy();
-            items.remove("state");
-            Delta d = Delta.CODEC.parse(ops, items).getOrThrow();
-            com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: {}'s state in a change cannot be read; their items can", d.name());
-            return d;
-        });
+        return Delta.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), tag).getOrThrow();
     }
 
-    /**
-     * What one restore did for one player: slots and values put back, and those left because they changed since; which
-     * values ({@link PlayerState}) are named.
-     */
-    public record Restored(UUID player, String name, boolean online, int restored, int conflicts, int held, List<String> back, List<String> kept) {
+    /** What one restore did for one player: slots put back and slots left because they changed since. */
+    public record Restored(UUID player, String name, boolean online, int restored, int conflicts, int held) {
         public JsonObject json() {
             JsonObject o = new JsonObject();
             o.addProperty("player", name);
@@ -165,16 +132,8 @@ public final class PlayerSnapshot {
             if (conflicts > 0) o.addProperty("conflicts", conflicts);
             // Items not given back because what the change gave cannot be taken back (part of the conflicts).
             if (held > 0) o.addProperty("held", held);
-            if (!back.isEmpty()) o.add("back", names(back));
-            if (!kept.isEmpty()) o.add("kept", names(kept));
             return o;
         }
-    }
-
-    static com.google.gson.JsonArray names(List<String> of) {
-        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
-        of.forEach(out::add);
-        return out;
     }
 
     /**
@@ -196,8 +155,7 @@ public final class PlayerSnapshot {
         }
         List<Slot> ss = new ArrayList<>();
         for (Slot sl : slots.values()) if (!ItemStack.matches(sl.before(), sl.after())) ss.add(sl);
-        return new Delta(first.player(), ds.get(ds.size() - 1).name(), ss,
-                PlayerState.merge(ds.stream().<PlayerState.Part<?>>flatMap(d -> d.state().stream()).toList()));
+        return new Delta(first.player(), ds.get(ds.size() - 1).name(), ss);
     }
 
     /** Whether undoing this slot takes items away from the player (the change gave them something). */
@@ -212,31 +170,21 @@ public final class PlayerSnapshot {
                 || s.before().getCount() > s.after().getCount());
     }
 
-    /**
-     * What a restore did: per player, the slots ({@code "<player>:<slot>"}) it took back from others than the victim, and by
-     * player the state that goes back once their place is ready ({@link PlacesBack}).
-     */
-    public record Outcome(List<Restored> players, List<String> taken, Map<UUID, List<PlayerState.Part<?>>> later) {}
-
-    /** Beside the slots a change's undo took back ({@code Journal.takenSlots}): this player's state is back, whatever their items wait for. */
-    static String stateOf(UUID player) {
-        return player + ":state";
-    }
+    /** What a restore did: per player, and the slots ({@code "<player>:<slot>"}) it took back from others than the victim. */
+    public record Outcome(List<Restored> players, List<String> taken) {}
 
     /**
-     * Put back what one change did to players (server thread), each slot and value only where it still holds what
+     * Put back what one change did to players' inventories (server thread), each slot only where it still holds what
      * the change left. {@code deltas}: the change's deltas in record order. {@code victim} null: every player wholly (an undo);
-     * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, and nobody's state, so
-     * what was taken from the victim comes back only if it is taken back where it went. {@code blocksDone}: no block of the
-     * change is still being put back, so a player may go back to where they were at once. {@code creative}: see {@link PlayerState#restore}.
+     * otherwise that player wholly (their restore) and, from the others, only the items the change gave them, so
+     * what was taken from the victim comes back only if it is taken back where it went.
      *
      * <p>Items are one plan for the whole change: an item the change took from someone comes back only if every item
      * it gave (to anyone involved) can be taken back, so undoing half a trade never duplicates (the elytra stashed in
      * a chest keeps the diamonds away too). An offline or dead player is left as is and reported; their items count as
      * not taken back.
      */
-    public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, Set<String> skip, boolean blocksDone,
-                                  java.util.function.Predicate<UUID> creative) {
+    public static Outcome restore(MinecraftServer server, List<Delta> deltas, UUID victim, Set<String> skip) {
         Map<UUID, List<Delta>> by = new java.util.LinkedHashMap<>();
         for (Delta d : deltas) by.computeIfAbsent(d.player(), k -> new ArrayList<>()).add(d);
         // What the change took from the victim: from others, only items of those kinds are taken back with it.
@@ -250,8 +198,6 @@ public final class PlayerSnapshot {
         Map<UUID, int[]> counts = new java.util.LinkedHashMap<>();
         List<Restored> offline = new ArrayList<>();
         boolean takesOk = true;
-        Map<UUID, List<String>> back = new java.util.HashMap<>(), kept = new java.util.HashMap<>();
-        Map<UUID, List<PlayerState.Part<?>>> later = new java.util.LinkedHashMap<>();
         for (var en : by.entrySet()) {
             Delta d = merge(en.getValue());
             boolean full = victim == null || victim.equals(en.getKey());
@@ -261,31 +207,22 @@ public final class PlayerSnapshot {
                 for (Slot sl : d.slots()) {
                     if (takes(sl) && (full || lost.stream().anyMatch(l -> ItemStack.isSameItemSameComponents(l, sl.after())))) takesOk = false;
                 }
-                if (full) offline.add(new Restored(d.player(), d.name(), false, 0, 0, 0, List.of(), List.of()));
+                if (full) offline.add(new Restored(d.player(), d.name(), false, 0, 0, 0));
                 continue;
             }
+            Inventory inv = p.getInventory();
             for (Slot sl : d.slots()) {
                 if (!full && (!takes(sl) || lost.stream().noneMatch(l -> ItemStack.isSameItemSameComponents(l, sl.after())))) continue;
-                if (!has(p, sl.slot())) continue;
+                if (sl.slot() < 0 || sl.slot() >= inv.getContainerSize()) continue;
                 // Already taken back by a victim's restore.
                 if (skip.contains(d.player() + ":" + sl.slot())) continue;
-                ItemStack stack = slotBack(item(p, sl.slot()), sl.before(), sl.after());
-                if (stack == null && takes(sl)) takesOk = false;
-                plans.add(new Plan(p, sl, stack, full));
+                ItemStack back = slotBack(inv.getItem(sl.slot()), sl.before(), sl.after());
+                if (back == null && takes(sl)) takesOk = false;
+                plans.add(new Plan(p, sl, back, full));
             }
-            int[] c = new int[3];
-            counts.put(d.player(), c);
-            // A victim's own restore gives back things, never a state: that could undo what an owner decided about them.
-            if (victim != null || d.state().isEmpty() || skip.contains(stateOf(d.player()))) continue;
-            Map<PlayerState.Part<?>, PlayerState.Back> state = PlayerState.restore(p, d.state(), blocksDone, creative);
-            if (state.isEmpty()) later.put(d.player(), d.state());
-            state.forEach((part, how) -> {
-                boolean done = how == PlayerState.Back.DONE;
-                c[done ? 0 : 1]++;
-                (done ? back : kept).computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());
-            });
+            counts.put(d.player(), new int[3]);
         }
-        java.util.Set<Container> touched = new java.util.HashSet<>();
+        java.util.Set<Inventory> touched = new java.util.HashSet<>();
         List<String> taken = new ArrayList<>();
         for (Plan pl : plans) {
             int[] c = counts.get(pl.player().getUUID());
@@ -295,21 +232,19 @@ public final class PlayerSnapshot {
                 if (pl.back() != null) c[2]++;
                 continue;
             }
-            Container box = box(pl.player(), pl.slot().slot());
-            box.setItem(index(pl.slot().slot()), pl.back());
-            touched.add(box);
+            pl.player().getInventory().setItem(pl.slot().slot(), pl.back());
+            touched.add(pl.player().getInventory());
             if (!pl.full()) taken.add(pl.player().getUUID() + ":" + pl.slot().slot());
             c[0]++;
         }
-        touched.forEach(Container::setChanged);
+        touched.forEach(Inventory::setChanged);
         List<Restored> out = new ArrayList<>(offline);
         for (var en : counts.entrySet()) {
             ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
             int[] c = en.getValue();
-            out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1], c[2],
-                    back.getOrDefault(en.getKey(), List.of()), kept.getOrDefault(en.getKey(), List.of())));
+            out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1], c[2]));
         }
-        return new Outcome(out, taken, later);
+        return new Outcome(out, taken);
     }
 
     /**

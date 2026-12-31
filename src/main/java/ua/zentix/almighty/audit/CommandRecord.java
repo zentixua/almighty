@@ -68,8 +68,8 @@ import java.util.function.Supplier;
  * write (record types 2/3), one whose state stayed but whose block entity changed an edit (type 10).</li>
  * <li>{@code AT}: the entities around where it spawns ({@code summon}'s {@code pos}) are listed before; the ones new
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
- * <li>{@code PLAYERS}: the online players its selectors match (every online player for a random selector) and those who
- * run it are copied before and after, slots and state (type 5, {@link PlayerSnapshot}).</li>
+ * <li>{@code ITEMS}: the slots of the online players its selectors match (every online player for a random selector)
+ * are copied before and after (type 5).</li>
  * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
  * difficulty, the border: {@link Globals}) is read before and after it (type 9), and the objectives and teams there are, as are the
  * boss bars around {@code bossbar add}: what is new after it is recorded with what removes it. Cost: a game rule is read by vanilla's own query, twice; an
@@ -354,14 +354,14 @@ public final class CommandRecord {
             }
             case PARTIAL -> plan.unrestorable = true;
             case UNRECORDED -> plan.unrecorded = true;
-            case BOX, AT, PLAYERS -> {
+            case BOX, AT, ITEMS -> {
                 if (inFunction && moved || plan.unrecorded) {
                     plan.unrecorded = true;
                     break;
                 }
                 // The command changes what the entry calls journal only partly (clone: what flows out of it).
                 EffectTable.Entry e = match.entry();
-                if (how != EffectTable.Recorded.PLAYERS
+                if (how != EffectTable.Recorded.ITEMS
                         && t.undoable(match, EffectTable.Target.NONE, e.kind(EffectTable.Target.NONE)) == EffectTable.Undoable.PARTIAL) {
                     plan.unrestorable = true;
                 }
@@ -566,13 +566,8 @@ public final class CommandRecord {
 
     private static void players(Plan plan, CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
                                 EffectTable.Match match) {
-        for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
-            // Only some of it comes back (a move once they have walked on, a mode with what was done in it).
-            if (t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
-        }
         boolean named = false;
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
-            if (PlayerState.acts(a.getResult())) plan.unrestorable = true;
             if (!(a.getResult() instanceof EntitySelector s)) continue;
             named = true;
             if (random(s)) {
@@ -596,10 +591,12 @@ public final class CommandRecord {
                 }
             }
         }
-        // Whoever runs it too: a bare clear acts on them, and in tp Bob the player named is only where they go.
-        for (CommandSourceStack src : sources) {
-            if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
-            else if (!named && src.getEntity() != null) plan.unrestorable = true;
+        // No player named (a bare clear): the command acts on whoever runs it.
+        if (!named) {
+            for (CommandSourceStack src : sources) {
+                if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
+                else if (src.getEntity() != null) plan.unrestorable = true;
+            }
         }
     }
 

@@ -226,13 +226,9 @@ public final class Undo {
         return result.getAsJsonObject("report");
     }
 
-    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities and a player's way back are a job's work). */
+    /** Says in a revert's result what it did, by its jobs' descriptions (a rollback's block entities are a job's work). */
     private static void report(JsonObject result, List<JsonObject> jobs, String partial) {
-        for (JsonObject d : jobs) {
-            if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
-            // Whoever went back to their place by a job (PlacesBack).
-            if (d.has("players")) result.add("places", d.get("players"));
-        }
+        for (JsonObject d : jobs) if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
         result.add("report", RevertReport.of(result, jobs, partial));
     }
 
@@ -269,20 +265,6 @@ public final class Undo {
      */
     public CompletableFuture<JsonElement> revert(long id, Caller caller, JsonObject params, int waitSeconds, Journal.Part given)
             throws RpcException {
-        return revert(id, caller, params, waitSeconds, given, caller == null || caller.agent() == null || gate.rights(caller, params).owner());
-    }
-
-    /**
-     * What a person undoes by their own typing or click ({@code /gm undo}, a receipt's [Undo]); that it is theirs to undo was
-     * seen to before. {@code owners}: an owner, an operator of level 4 or the console.
-     */
-    public CompletableFuture<JsonElement> typed(long id, boolean owners) throws RpcException {
-        return revert(id, null, new JsonObject(), 0, null, owners);
-    }
-
-    /** {@code owners}: below them nobody comes back to creative or spectator mode without the right to it (any more). */
-    private CompletableFuture<JsonElement> revert(long id, Caller caller, JsonObject params, int waitSeconds, Journal.Part given, boolean owners)
-            throws RpcException {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
@@ -305,8 +287,7 @@ public final class Undo {
         }
         // Claimed before the file is read (final audit: parallel undos of one large change each read it whole).
         if (!reverting.add(id)) throw RpcException.conflict("Change " + id + " is being undone already");
-        Revert revert = new Revert(gm, documents, id, meta, part,
-                p -> owners || gate.allows(meta.get("agent").getAsString(), p, "self.creative"));
+        Revert revert = new Revert(gm, documents, id, meta, part);
         try {
             revert.read(caller == null && params != null && params.has("force") && params.get("force").getAsBoolean());
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);

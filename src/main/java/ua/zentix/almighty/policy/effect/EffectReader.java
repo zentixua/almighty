@@ -34,8 +34,6 @@ import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
-import ua.zentix.almighty.audit.PlayerSnapshot;
-import ua.zentix.almighty.audit.PlayerState;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandContent;
 import ua.zentix.almighty.policy.CommandWalk;
@@ -484,9 +482,6 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
-        if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
-            undo = EffectTable.Undoable.min(undo, target == Target.OTHERS ? EffectTable.Undoable.NONE : EffectTable.Undoable.PARTIAL);
-        }
         also.remove(kind);
         double size = Math.max(nbtSize, match == null || match.entry().size() == null ? 0 : number(w, match.entry().size()));
         // #574: what a clone's sources hold (every fork's, CommandContent.cloneSource) is copied as it is: fire, a fluid
@@ -766,11 +761,10 @@ public final class EffectReader implements CommandWalk.Visitor {
 
     /**
      * Whether an {@code item}/{@code loot} slot argument names a slot of a player's own inventory, which the journal's
-     * player snapshot records: container, hotbar and inventory slots, the hands, the armour and the ender chest.
+     * player snapshot records: container, hotbar and inventory slots, the hands and the armour.
      */
     static boolean snapshotSlot(int slot) {
-        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103
-                || slot >= PlayerSnapshot.ENDER && slot < PlayerSnapshot.ENDER + PlayerSnapshot.ENDER_SLOTS;
+        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103;
     }
 
     /**

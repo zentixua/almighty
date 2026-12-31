@@ -400,13 +400,14 @@ Its return value is ignored.
 {"method": "rule.set", "params": {"name": "raid", "limit": 5, "when": null}}
 ```
 
-`rule.set` changes the fields given and leaves the rest; `null` takes a field away. How often it has fired, its lifetime
-and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. A program under way ends,
-and a rule that had turned itself off is on. Only whoever the rule was made for changes it; it is checked as a new one is.
+`rule.set` changes the fields given and leaves the rest; `null` takes a field away. How often it has fired, its
+lifetime and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. A program under
+way ends, and a rule that had turned itself off is on. Only whoever the rule was made for changes it; it is checked as
+a new one is.
 
 `paused: true` alone lets the rule rest, with its programs where they are; `paused: false` lets it go on. It is kept
-over a restart. Times that come meanwhile count as missed (`missed`). Whoever may remove a rule may pause it. An `undo` of
-the change brings back what it was.
+over a restart. Times that come meanwhile count as missed (`missed`). Whoever may remove a rule may pause it. An
+`undo` of the change brings back what it was.
 
 ### When a rule turns itself off
 

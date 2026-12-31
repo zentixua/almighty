@@ -282,7 +282,7 @@ public final class GmTemplateGameTests {
         var frame = new net.minecraft.world.entity.decoration.ItemFrame(h.getLevel(), h.absolutePos(wall.west()), net.minecraft.core.Direction.WEST);
         frame.setItem(new ItemStack(Items.DIAMOND));
         h.getLevel().addFreshEntity(frame);
-        var stand = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, lo.offset(0, 0, 2));
+        var stand = h.spawn(Gt.ARMOR_STAND, lo.offset(0, 0, 2));
         stand.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
         stand.addTag("almighty.c1");
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, withEntities(save(h, lo, lo.offset(2, 1, 2), name))));
@@ -337,8 +337,8 @@ public final class GmTemplateGameTests {
         Policy before = gm.policies().current();
         String armed = name("armed"), plain = name("plain");
         BlockPos one = new BlockPos(3, 2, 3), two = new BlockPos(6, 2, 3), to = new BlockPos(10, 2, 10);
-        h.spawn(net.minecraft.world.entity.EntityType.COMMAND_BLOCK_MINECART, one);
-        h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, two);
+        h.spawn(Gt.COMMAND_MINECART, one);
+        h.spawn(Gt.ARMOR_STAND, two);
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(
                 build(h, Caller.INTERNAL, withEntities(save(h, one, one, armed)) + "," + withEntities(save(h, two, two, plain))));
         h.startSequence()
@@ -373,9 +373,9 @@ public final class GmTemplateGameTests {
         load(h);
         String name = name("riders");
         BlockPos one = new BlockPos(3, 2, 3), far = new BlockPos(6003, 2, 6003);
-        var cart = h.spawn(net.minecraft.world.entity.EntityType.MINECART, one);
-        var stand = h.spawn(net.minecraft.world.entity.EntityType.ARMOR_STAND, one);
-        check(stand.startRiding(cart, true), "it rides");
+        var cart = h.spawn(Gt.MINECART, one);
+        var stand = h.spawn(Gt.ARMOR_STAND, one);
+        check(stand.startRiding(cart), "it rides");
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, withEntities(save(h, one, one, name))));
         long[] change = {0};
         h.startSequence()

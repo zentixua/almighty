@@ -84,7 +84,7 @@ final class ApiBuild {
     private static boolean explodes(ua.zentix.almighty.building.TemplateEntity e) {
         var id = net.minecraft.resources.ResourceLocation.tryParse(Mc.text(e.data().get("id")));
         return id != null && net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(id)
-                .filter(t -> t.is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE)).isPresent();
+                .filter(t -> net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.wrapAsHolder(t).is(ua.zentix.almighty.policy.effect.Hazards.EXPLOSIVE)).isPresent();
     }
 
     /**

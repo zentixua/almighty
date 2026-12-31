@@ -181,6 +181,15 @@ again (a new click for `attack`/`use`).
   unlisted players and the server list's number and names (`MinecraftServerMixin`). Elsewhere a bot stays a player:
   `/list`, the query protocol and `PlayerList.getPlayerCount`, which also keeps a server with only bots from pausing as
   empty (26.x).
+- Saves (`BotAdvancementsMixin`): vanilla writes every player's advancements at each save and goes over all of the
+  server's to do it, so with thousands of them bots made up most of an autosave's pause. A bot's are written only when it earned
+  or lost one since the last write (a failed write counts as none), or when the file is missing; one changed by hand while
+  its bot is online stays so until the bot's next change. They are not left out altogether: `/reload` saves
+  everybody and reads the files again, and a bot that comes back would earn, and be rewarded for, everything anew. Its
+  data and statistics change every tick and are written each time, as a player's. Measured on 1.21.1 (31.12.2026, 4 cores,
+  5,301 advancements, `PlayerList.saveAll`, median ms, two runs each): 50 bots 131 and 134 before, 80 and 63 after; 100 bots 280 and
+  253 before, 131 and 123 after. When every bot has earned something since, a save costs what it did. What is left is
+  mostly the files themselves.
 - Connection: `BotConnection` (a `Connection(SERVERBOUND)`) + `EmbeddedChannel(BotSink, connection)` (active in the constructor),
   then `NetworkRegistry.configureMockConnection`: NEOFORGE connection type with every mod channel (otherwise mod
   packets to bots would fail). Login: `placeNewPlayer` with `CommonListenerCookie(…, ConnectionType.NEOFORGE)`.

@@ -57,7 +57,7 @@ final class Values {
 
     /** "This value does not fit there." */
     static final Object NO = new Object();
-    private static final int MAX_TEXT = 200_000;
+    private static final int MAX_TEXT = 1 << 20;
     /** Past it a number is not exact any more. */
     private static final double EXACT = 1L << 53;
 
@@ -66,8 +66,8 @@ final class Values {
      * the program is gone. The game needs none from a program, which names its things by ids.
      */
     private static final Pattern PLACE = Pattern.compile("(?i)(^|[/\\\\])\\.\\.([/\\\\]|$)|^~?/[^/\\s]+/|^[a-z]:[/\\\\]|^\\\\\\\\|^(file|jar|ftp|smb):");
-    /** The shape of a sign-in token, for those of other mods. */
-    private static final Pattern TOKEN = Pattern.compile("eyJ[\\w-]{10,}\\.[\\w-]{4,}(\\.[\\w-]*){0,3}");
+    /** The shape of a sign-in token, for those of other mods. The letters before the dot are taken once, dot or none: a long run of them costs no more. */
+    private static final Pattern TOKEN = Pattern.compile("eyJ[\\w-]{10,}+(\\.[\\w-]{4,}+(\\.[\\w-]*+){0,3}+)?+");
     private static final String HIDDEN = "(hidden)";
 
     private final BooleanSupplier clientThread;
@@ -133,9 +133,10 @@ final class Values {
     String hide(String s) {
         if (s == null) return null;
         for (String secret : secrets) if (s.contains(secret)) return HIDDEN;
-        String shown = s.length() > MAX_TEXT ? s.substring(0, MAX_TEXT) : s;
+        if (s.length() > MAX_TEXT) throw new IllegalArgumentException("a text of " + s.length() + " letters; at most " + MAX_TEXT + " at once: take it in parts");
+        String shown = s;
         if (shown.contains("PRIVATE KEY") || shown.contains("private exponent")) return HIDDEN;
-        return shown.contains("eyJ") ? TOKEN.matcher(shown).replaceAll(HIDDEN) : shown;
+        return shown.contains("eyJ") ? TOKEN.matcher(shown).replaceAll(t -> t.group(1) == null ? "$0" : HIDDEN) : shown;
     }
 
     // ---- from the program ----
@@ -162,6 +163,7 @@ final class Values {
             case Boolean b -> as == boolean.class || as.isAssignableFrom(Boolean.class) ? b : NO;
             case Long l -> as == long.class || as.isAssignableFrom(Long.class) ? l : NO;
             case BigInteger i -> as.isInstance(i) ? i : NO;
+            case byte[] b -> Bytes.as(b, as);
             case Double d -> number(d, as);
             case String s -> text(s, as);
             case BoxFunction f -> function(as, f);
@@ -275,7 +277,7 @@ final class Values {
     }
 
     private static boolean closed(Class<?> as) {
-        return !as.isInterface() || as.isSealed() || !Reach.open(as);
+        return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(org.objectweb.asm.Type.getInternalName(as));
     }
 
     private Object stand(Class<?> as, Map<?, ?> named) {

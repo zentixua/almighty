@@ -39,7 +39,7 @@ import ua.zentix.almighty.ui.UiPayload;
 @Mod(value = Almighty.ID, dist = Dist.CLIENT)
 public final class AlmightyNeoForgeClient {
     public AlmightyNeoForgeClient(IEventBus modBus, ModContainer container) {
-        ModConfigSpec spec = NeoForgeConfig.build(ClientConfig.ALL);
+        ModConfigSpec spec = NeoForgeConfig.build(ClientConfig.ALL, "client");
         container.registerConfig(ModConfig.Type.CLIENT, spec, Almighty.ID + "-client.toml");
         ClientConfig.save = () -> {
             if (spec.isLoaded()) spec.save();

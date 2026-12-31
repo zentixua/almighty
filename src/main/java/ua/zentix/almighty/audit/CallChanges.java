@@ -41,10 +41,20 @@ public final class CallChanges implements Dispatch.Around {
         Journal.Change c = gm.journal().begin(caller.name(), method, caller.requester(), gm.scopes().acting(caller), caller.mind(),
                 gm.dispatch().deliveryOf(caller, params));
         c.scopeSeq = seq;
+        if (caller.mind() != null) gm.journal().dropped(c, kept(caller, params));
         // A script declares no box first, so its commands meet other requests' holds one by one; the owner's
         // and in-process work pass (as a build's override does).
         c.guarded = script && caller.agent() != null && !owners(caller, params);
         return c;
+    }
+
+    /** The kinds of effect its mind is kept from: what the change summons is, for as long as it lives. */
+    private java.util.Set<String> kept(Caller caller, JsonObject params) {
+        try {
+            return gm.gate().rights(caller, params).dropped();
+        } catch (RpcException | RuntimeException e) {
+            return gm.gate().dropped(caller.mind());
+        }
     }
 
     /** Whether a call is the owner's own work (its rights are the owner's), so holds never stop it. */

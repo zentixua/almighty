@@ -31,9 +31,10 @@ final class FabricConfig {
     @SuppressWarnings({"unchecked", "rawtypes"})
     FabricConfig(Path path, List<Setting<?>> settings) {
         name = "config/" + path.getFileName();
+        ua.zentix.almighty.documents.Settings.tellUnknown(path, settings);
         file = CommentedFileConfig.builder(path).sync().preserveInsertionOrder().build();
         file.load();
-        for (String unused : Setting.unused(file, settings)) LOG.warn("{}: {} is not used: this version has no such setting", name, unused);
+        ua.zentix.almighty.documents.Settings.makeRoom(file, settings);
         boolean changed = false;
         for (Setting<?> s : settings) {
             List<String> key = path(s);
@@ -106,6 +107,7 @@ final class FabricConfig {
                 b.cell().set(value instanceof List<?> l ? List.copyOf(l) : value);
             }
         }
+        ua.zentix.almighty.documents.Settings.tellUnknown(file.getNioPath(), bound.stream().<Setting<?>>map(Bound::setting).toList());
         LOG.info("{} reloaded", name);
     }
 

@@ -405,8 +405,13 @@ public final class Bridge {
 
     /** Invoke and wait for a method's result, mapping failures to bridge errors. */
     public JsonElement call(Caller caller, String method, JsonObject params) throws RpcException {
+        return call(caller, method, params, acting -> { });
+    }
+
+    /** As {@link #call(Caller, String, JsonObject)}; {@code acting} as {@link Dispatch#invoke} tells it. */
+    public JsonElement call(Caller caller, String method, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         try {
-            return invoke(caller, method, params);
+            return invoke(caller, method, params, acting);
         } catch (RpcException e) {
             Pool pool = CURRENT.get();
             if (pool != null) pool.count(e.status());
@@ -414,9 +419,9 @@ public final class Bridge {
         }
     }
 
-    private JsonElement invoke(Caller caller, String method, JsonObject params) throws RpcException {
+    private JsonElement invoke(Caller caller, String method, JsonObject params, java.util.function.Consumer<Caller> acting) throws RpcException {
         try {
-            return dispatch.invoke(caller, method, params).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            return dispatch.invoke(caller, method, params, acting).get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RpcException rpc) throw rpc;

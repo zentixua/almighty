@@ -104,6 +104,10 @@ public final class Consistency {
      * nor hold. {@code override: true} lets the owner's work through (anyone else's: 403).
      */
     public void claim(Caller caller, JsonObject params, boolean owner, List<Box> boxes) throws RpcException {
+        for (Box b : boxes) {
+            net.minecraft.server.level.ServerLevel level = Dims.level(gm.server(), b.dim());
+            if (gm.areas() != null) gm.areas().used(level, b.lo()[0], b.lo()[2], b.hi()[0], b.hi()[2]);
+        }
         if (caller.agent() == null || boxes.isEmpty()) return;
         boolean override = params.get("override") instanceof JsonPrimitive o && o.isBoolean() && o.getAsBoolean();
         if (override && !owner) {

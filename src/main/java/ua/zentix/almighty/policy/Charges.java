@@ -24,34 +24,20 @@ public final class Charges {
     }
 
     /**
-     * Charge what a call below owner takes (on every path, the methods {@code give} and {@code build},
-     * commands, function lines and rules' commands) to the requester's hourly quotas, or, unasked, to the agent's
-     * (dropping the ticket must not lift a quota). A permission handler's {@code almighty.quota.<counter>} sets a
-     * verified player's own limit. All or nothing; 429 {@code quota} when one counter would run over.
+     * Charge what a call below owner takes on every path (builds, commands, function lines, rules' commands, a bot's acts,
+     * speech to everyone, scripts) to the requester's amounts, or, unasked, to the agent's (dropping the ticket must not lift
+     * one): the policy's hourly quotas and the profile's limits over a sliding 10 minutes, each on items, blocks, entities,
+     * explosions or any effect kind ({@link Taken}). A permission handler's {@code almighty.quota.<counter>} sets a verified
+     * player's own. All or nothing. Over one: 429 {@code quota} or {@code limit} with the number, the window and who can
+     * raise it (the owners); never a question.
      */
-    public void charge(String agent, UUID requester, ContentLimits.Amounts a) throws RpcException {
-        charge(agent, requester, a, 0, 0);
+    public void charge(String agent, UUID requester, Taken t) throws RpcException {
+        counters(agent, requester, t.counters(), true);
     }
 
-    /**
-     * As {@link #charge(String, UUID, ContentLimits.Amounts)}, and the profile's owner limits: {@code explosives}
-     * ({@code explosions} of the call), {@code explosive_size} ({@code size}, a mod strike's yield), {@code blocks} and
-     * {@code summons}, each summed per player over a sliding 10 minutes, all or nothing with the hourly quotas. Over a
-     * limit: 429 {@code limit} with the number, the window and who can raise it (the owners); never a question.
-     */
-    public void charge(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
-        if (a.none() && explosions <= 0 && size <= 0) return;
-        chargeCounters(agent, requester, counters(a, explosions, size));
-    }
-
-    /** The refusal {@link #charge(String, UUID, ContentLimits.Amounts, long, double)} would give now, charging nothing. */
-    public void affords(String agent, UUID requester, ContentLimits.Amounts a, long explosions, double size) throws RpcException {
-        counters(agent, requester, counters(a, explosions, size), false);
-    }
-
-    private static Map<String, Long> counters(ContentLimits.Amounts a, long explosions, double size) {
-        return Map.of("give.items", a.items(), "build.blocks", a.blocks(), "blocks", a.blocks(),
-                "summons", a.summons(), "explosives", explosions, "explosive_size", (long) Math.ceil(size));
+    /** The refusal {@link #charge} would give now, charging nothing. */
+    public void affords(String agent, UUID requester, Taken t) throws RpcException {
+        counters(agent, requester, t.counters(), false);
     }
 
     /**
@@ -87,7 +73,8 @@ public final class Charges {
             if (amount > 0) needs.add(new Usage.Need(lim, amount));
         }
         // The order a refusal names them in: the hourly quotas, then the owner's limits.
-        needs.sort(Comparator.comparingInt(n -> CHARGE_ORDER.indexOf((n.row().hourly() ? "" : "~") + n.row().counter())));
+        needs.sort(Comparator.comparing((Usage.Need n) -> !n.row().hourly()).thenComparing(n -> CHARGE_ORDER.contains(n.row().counter()) ? CHARGE_ORDER.indexOf(n.row().counter()) : CHARGE_ORDER.size())
+                .thenComparing(n -> n.row().counter()));
         var over = take ? usage.charge(who, needs) : usage.over(who, needs);
         if (over != null) throw overLimit(over, requester);
     }
@@ -127,6 +114,5 @@ public final class Charges {
         return e;
     }
 
-    private static final List<String> CHARGE_ORDER = List.of("give.items", "build.blocks", "summons", "bot_minutes",
-            "~explosives", "~explosive_size", "~blocks", "~summons");
+    private static final List<String> CHARGE_ORDER = List.of("give.items", "build.blocks", "explosives", "explosive_size", "blocks", "summons", "bot_minutes");
 }

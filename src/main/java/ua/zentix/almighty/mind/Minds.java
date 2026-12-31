@@ -680,8 +680,11 @@ public final class Minds {
         return line(mind, person, name, lineSeq, ticket, text, via, where, null);
     }
 
-    /** Where a person stands and what they look at ({@code PersonLines#place}): on their line's event and the host's item. */
-    static final String[] PLACE = {"dimension", "x", "y", "z", "looking_at"};
+    /**
+     * What was around a person as they spoke: where they stood and what they looked at ({@code PersonLines#place}), what others had just
+     * said ({@code PersonLines#chat}). On their line's event and the host's item.
+     */
+    static final String[] AROUND = {"dimension", "x", "y", "z", "looking_at", "chat"};
 
     /** As above, with what touches the person now ({@link Touching}; null or empty: nothing), shown in the line's envelope. */
     public String line(String mind, UUID person, String name, long lineSeq, String ticket, String text, String via, JsonObject where,
@@ -697,7 +700,7 @@ public final class Minds {
             if (via != null) e.addProperty("via", via);
             e.addProperty("text", text);
             e.addProperty("line", lineSeq);
-            if (where != null) for (String k : PLACE) if (where.has(k)) e.add(k, where.get(k));
+            if (where != null) for (String k : AROUND) if (where.has(k)) e.add(k, where.get(k));
             if (touching != null && !touching.isEmpty()) e.add("touching", touching);
             // #618: the box and the web serve everyone the mind serves; the mind treats a speaker who lacks one like for.
             // With each, who can give it to that person, so a refusal says who can allow it (principle 4).
@@ -717,6 +720,16 @@ public final class Minds {
             JsonArray untrusted = new JsonArray();
             untrusted.add("text");
             e.add("untrusted", untrusted);
+            if (e.get("chat") instanceof JsonArray chat) {
+                untrusted.add("chat");
+                List<Gate.Actor> authors = new ArrayList<>(List.of(new Gate.Actor(person, name)));
+                for (JsonElement c : chat) {
+                    JsonObject o = c.getAsJsonObject();
+                    Gate.Actor a = new Gate.Actor(UUID.fromString(o.get("uuid").getAsString()), o.get("player").getAsString());
+                    if (!authors.contains(a)) authors.add(a);
+                }
+                ua.zentix.almighty.stream.Words.by(e, authors);
+            }
             long seq = streams.append("mind/" + mind, Streams.Source.player(name), e);
             String id = "d" + seq;
             long now = clock.getAsLong();
@@ -831,6 +844,28 @@ public final class Minds {
             if (m == null) return;
             for (Mind.Delivery d : m.inbox.values())
                 if (d.line() && d.item > 0 && people.contains(d.person)) d.spokenTo = true;
+        }
+    }
+
+    /**
+     * The mind says lines it was handed were for somebody else ({@code say pass}, by their delivery ids): its turn may end without a word
+     * to their speaker, and what it writes for itself reaches nobody. By name, since another line may have come meanwhile that it has not
+     * read. Only a line that came without calling the game master ({@link PersonLines#uncalled}); one that called is owed an answer.
+     */
+    public void pass(String mind, List<String> deliveries) throws RpcException {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            List<Mind.Delivery> theirs = new ArrayList<>();
+            for (String id : deliveries) {
+                Mind.Delivery d = m == null ? null : m.inbox.get(id);
+                if (d == null || !d.line() || d.item == 0) throw RpcException.badRequest("pass: " + id + " is no line you have been handed and not answered (delivery d<n> in its envelope)");
+                JsonObject e = streams.get(d.seq);
+                if (e == null || !PersonLines.uncalled(ua.zentix.almighty.platform.JsonFields.string(e, "via"))) {
+                    throw RpcException.badRequest("pass: " + d.personName + " called you with " + id + ", so they are owed an answer");
+                }
+                theirs.add(d);
+            }
+            for (Mind.Delivery d : theirs) d.spokenTo = true;
         }
     }
 

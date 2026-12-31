@@ -30,6 +30,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule can wait for something to become so, without a script that keeps looking: a score reached, a player in a place,
+  low health (`becomes:`), or a time of day in the world (`time:night`).
+- A rule can ask the world before it stops something, in the words of the game's `execute if`: a score, a tag, a block,
+  an item. Nobody breaks blocks while the duel runs, except for its referee, without a script.
 - A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
   A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
   reading as "nobody is there".
@@ -70,6 +74,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
+- **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
+  it, whatever the tool, instead of asking again more narrowly or doing the work twice.
+- **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
+  helper's work stops with the helper there too.
+- Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
+  followed and stopped.
+- A search of event names says how many there are when it does not show them all.
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
@@ -94,6 +105,45 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+- A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
+  score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
+  and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
+- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
+  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
+  ([/almighty role](../reference/commands.md#almighty-role)).
+- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave
+  it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
+  right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
+  ([Asking the owner](../admin/permissions.md#asking-the-owner)).
+- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
+  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
+  such a mind runs nothing the server cannot read beforehand, such as scripts
+  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
+  owner about all. A question can be taken back by whoever asked it
+  ([Confirmations](../admin/permissions.md#confirmations)).
+- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
+  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
+- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
+  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
+- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
+  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
+  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
+  rules](../features/scripts-and-rules.md#who-may-use-it)).
+- A change of the time, the weather, a game rule, the difficulty or the world border answers the game master at once,
+  not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
+  another request changes it back within `consistency.global_window_seconds`. The setting
+  `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.
+- A function the game master sends runs the same way for the owner as for everybody: line by line, with each line's
+  own result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the
+  owner too, and the answer says what it returned (`returned`). A command that fails for its last target only now says
+  `partly`. The owner's is still checked whole before its first line and runs within one tick.
+- The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
+  only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
+  `almighty.logs`). `logs/` is no longer a folder the game masters write in.
+- `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
+  why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
+  long replies took is no longer counted.
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
 - A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
@@ -108,6 +158,25 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   it carried, and hands it its work ([Bots](../features/bots.md)).
 - What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
   places closed to the mind are closed to its bots.
+- **A box has one name for its corners, `from` and `to`,** in every tool, in `gm.call` and on `/rpc` (the tools said
+  `start` and `end`). On `/rpc`: `player {player}`, `see {who | eye}`, `look {direction}`, `client.run {on}`. Scripts
+  and rules you kept that use the old names need the new ones; a refusal now names what a call was given and what it
+  takes, for every tool and method, and a method refuses a parameter it does not know instead of ignoring it.
+- **Scripts and rules read and write JSON** with Groovy's own `JsonSlurper` and `JsonOutput`
+  ([Scripts and rules](../develop/scripts.md#game-objects)).
+- **The first press of a button after a start works.** The time limit of a script leaves out what it does for the
+  first time.
+- **`script {on}` takes `wait`, `args` and a file** (`path`, `version`), as a script on the server does; `command
+  {lines}` takes `wait`.
+- **The game master can tell when a line is for another player.** With a line that did not call it, it sees what
+  others had just said in chat, and stays silent when the line answers them ([Chat](../features/chat.md)).
+- **One wish is answered by one voice:** the helper that takes over the work no longer says once more that it has begun.
+- **Prepared areas nobody uses make room.** When `work.max_chunks` is reached, areas unused for 5 minutes give up
+  their chunks, and whoever prepared them is told
+  ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
+- A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
+  the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
+  there is one.
 - The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
   a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
   examples is run by the tests.

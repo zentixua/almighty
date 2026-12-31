@@ -270,6 +270,28 @@ public final class Roles {
         return null;
     }
 
+    /** The roles that ended after {@code from}, up to {@code to}: a row stays until the next write, so a restart finds it too. */
+    public Map<UUID, Grant> ended(long from, long to) {
+        Map<UUID, Grant> out = new java.util.LinkedHashMap<>();
+        grants.rows.forEach((id, g) -> {
+            if (g.until() > from && g.until() <= to) out.put(id, g);
+        });
+        return out;
+    }
+
+    /** The rights given to a role that ended then. */
+    public List<KindGrant> liftsEnded(long from, long to) {
+        return kinds.rows.values().stream().filter(g -> g.until() > from && g.until() <= to).toList();
+    }
+
+    /** The live roles given to players. */
+    public Map<UUID, Grant> given() {
+        long now = clockMillis.getAsLong();
+        Map<UUID, Grant> out = new java.util.LinkedHashMap<>();
+        grants.rows.entrySet().stream().filter(e -> e.getValue().live(now)).sorted(Comparator.comparing(e -> e.getValue().name())).forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
     /** The live granted role of a player, or null. */
     public Role of(UUID player) {
         Grant g = grant(player);

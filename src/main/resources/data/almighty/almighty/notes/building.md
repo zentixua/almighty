@@ -29,12 +29,13 @@ build {"ops": [{"op": "template", "origin": [4, 64, 0], "template": "arena_west"
 build {"ops": [{"op": "template", "origin": [0, 64, 8], "template": "arena_west", "rotation": "clockwise_90"}]}
 ```
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
-  `area {action: "prepare", start: [x,z], end: [x,z], wait: 30}`; release it when done.
-- Check your work: `view {kind: "blocks", start, end}` returns the blocks as text in the same layer format as
+  `area {action: "prepare", from: [x,z], to: [x,z], wait: 30}`; release it when done. One nobody has looked at or
+  worked in for 5 minutes may give its chunks to other work that finds too few left: a note tells you, prepare it again.
+- Check your work: `view {kind: "blocks", from, to}` returns the blocks as text in the same layer format as
   `build`, `times` included (fed back into `build`, `.` and `?` are not in the palette and leave blocks as they are: map
   air to `air` in the palette to clear); `look` and `map` return pictures.
 - Know the ground first: `view {kind: "map", center, size, image: false}` answers heights and top blocks as numbers. What is missing or
-  changed: `view {kind: "blocks", start, end, with: {start: [x, y, z]}}`, or `with: {template: "name"}` (no end), lists only the differences.
+  changed: `view {kind: "blocks", from, to, with: {from: [x, y, z]}}`, or `with: {template: "name"}` (no to), lists only the differences.
   `contents: true` on `view {kind: "blocks"}` adds what chests and signs hold.
 - What stands in a large place, and where: `view {kind: "blocks"}` with `find: ["fire", "#minecraft:logs", "oak_door[open=true]"]`, up to 1,024
   blocks each way, the first 64 places of each. A box too large for text, without `find`, is counted by block.

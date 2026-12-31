@@ -325,6 +325,7 @@ public final class Rules {
             admit(spec, old, savedBefore, may);
             // What the server turned off stays off when it is read back unchanged; somebody who makes it anew turns it on.
             if (loading) rule.off = offState(spec).off(rule.label(), spec);
+            if (loading) rule.so.addAll(offState(spec).so(rule.label(), spec));
             if (rule.off == null) rule.listen();
         } catch (RpcException e) {
             spec.close();
@@ -355,7 +356,7 @@ public final class Rules {
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
         if (!loading && spec.file() == null) {
             RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null && old.ending == null ? old.spec.params() : null, savedBefore,
-                    old == null ? 0 : old.fired, old == null ? null : old.off);
+                    old == null ? 0 : old.fired, old == null ? null : old.off, old == null ? java.util.Set.of() : old.so);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -382,13 +383,29 @@ public final class Rules {
             throw RpcException.conflict("Rule " + spec.name() + " is kept for the server and acts on every map: to change it there, add it with persist \"server\";"
                     + " for this map alone choose another name");
         }
+        // One's own timers have their own number, so nobody's fill the server's rules nor wait for a place among them.
+        if (onlyTimer(spec)) {
+            long most = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_TIMERS_PER_MIND);
+            long has = rules.values().stream().filter(r -> r != old && onlyTimer(r.spec) && r.spec.creator().mind().equals(spec.creator().mind())).count();
+            if (has < most || loading) return;
+            throw new RpcException(429, "limit", "Mind " + spec.creator().mind() + " has " + has + " timers waiting ([defaults] max_timers_per_mind): let one fire"
+                    + " or remove one; at each you may set the next")
+                    .detail("limit", new com.google.gson.JsonPrimitive(most))
+                    .detail("used", new com.google.gson.JsonPrimitive(has));
+        }
+        long used = rules.values().stream().filter(r -> !onlyTimer(r.spec)).count();
         long maxRules = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_RULES);
-        if (old == null && rules.size() >= maxRules) {
+        if ((old == null || onlyTimer(old.spec)) && used >= maxRules) {
             // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it.
             throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")
                     .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
-                    .detail("used", new com.google.gson.JsonPrimitive(rules.size()));
+                    .detail("used", new com.google.gson.JsonPrimitive(used));
         }
+    }
+
+    /** A timer of somebody without the right to rules. */
+    private boolean onlyTimer(RuleSpec spec) {
+        return spec.timer() && !guard.owner(spec.creator()) && guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES) != null;
     }
 
     /** Whether a caller may remove a rule of that creator; it may refuse in its own words. */
@@ -413,7 +430,7 @@ public final class Rules {
         }
         if (saved != null) {
             unloaded.remove(saved);
-            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0, null);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0, null, java.util.Set.of());
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -455,7 +472,7 @@ public final class Rules {
         drop(rule);
         // One that is over was not taken out by this: an undo does not begin it anew.
         if (rule.ending != null) return;
-        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired, rule.off);
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired, rule.off, rule.so);
         if (rule.spec.persist()) save();
     }
 
@@ -464,7 +481,7 @@ public final class Rules {
      * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
      * parses here (scripts off, an event gone).
      */
-    String putBack(JsonObject spec, long fired, String off) {
+    String putBack(JsonObject spec, long fired, String off, java.util.Set<UUID> so) {
         String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
         Rule live = name == null ? null : byName(name);
         if (servers(spec) && live != null && live.spec.keep() == RuleSpec.Keep.WORLD && unloaded(name, true) == null) {
@@ -478,6 +495,10 @@ public final class Rules {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(RuleSpec.saved(spec.deepCopy(), now));
             Rule back = byName(name);
+            if (back != null && !so.isEmpty()) {
+                back.so.addAll(so);
+                if (back.spec.persist()) offState(back.spec).so(name, back.spec, so);
+            }
             if (back != null && off != null) back.backOff(off);
             // It goes on counting towards its limit, as it would have.
             if (back != null && back.spec.limit() > 0) {
@@ -486,6 +507,8 @@ public final class Rules {
             }
             return null;
         } catch (RpcException | RuntimeException e) {
+            // A timer too many is no rule that waits for the server to know it: set aside, the next start would take it all the same.
+            if (e instanceof RpcException r && r.status() == 429 && RuleSpec.timer(spec, Declarative.Creator.from(spec.get("creator")).mind())) return e.getMessage();
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
             if (servers(spec) || !spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
                 setAside(spec, e.getMessage());
@@ -596,7 +619,17 @@ public final class Rules {
             r.forgetStaleFiles();
             if (!rules.containsKey(r.id) || r.expired(now) || r.off != null) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
-            else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
+            else if (r.spec.trigger() instanceof Trigger.Becomes b) r.look(b, tick);
+            else if (r.spec.trigger() instanceof Trigger.DayTime d) {
+                long time = ua.zentix.almighty.platform.Mc.dayTime(server.overworld()), last = r.lastTime;
+                r.lastTime = time;
+                if (last < 0 || !d.passed(last, time)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("type", "time");
+                f.addProperty("time", d.at());
+                f.addProperty("day", Math.floorDiv(time, Trigger.DayTime.DAY));
+                r.fire(null, f, null);
+            } else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
                 JsonObject f = new JsonObject();
                 f.addProperty("type", "tick");
                 f.addProperty("tick", tick);

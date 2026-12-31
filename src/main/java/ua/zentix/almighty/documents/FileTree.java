@@ -38,6 +38,7 @@ import java.util.stream.Stream;
  * <li>the mod's manual, read-only: {@code notes/almighty/} (the jar's notes, the base, the role templates) and
  * {@code notes/<namespace>/} for notes other mods and datapacks ship ({@code data/<ns>/almighty/notes/});</li>
  * <li>the live catalog, read-only: {@code catalog/<kind>} (mods, blocks, items, tags, recipes ...), searched;</li>
+ * <li>the server's logs, read-only: {@code logs/} ({@link Logs});</li>
  * <li>everything else, the game masters' own files. A file is the server's ({@code config/almighty/files/}) and
  * outlives a world: {@code notes/}, {@code skills/<name>.md} (Agent Skills front matter: name, description, parameters),
  * {@code memory/<person>/}, any other folder; unless its path says it is about this world ({@link #ofWorld}:
@@ -97,6 +98,11 @@ public final class FileTree {
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
     public static final String CATALOG = "catalog/";
+    /** Answers that went out cut ({@code mcp/Answers}): no files of the tree, only read here. Any other name in the folder is an ordinary file. */
+    public static final String ANSWERS = "answers/";
+    private static final Pattern KEPT = Pattern.compile(ANSWERS + "cut-[0-9a-f]{8}\\.json");
+    /** The server's log files, read-only ({@link Logs}). */
+    public static final String LOGS = "logs/";
 
     /** Told of every change to a file of the tree (the {@code file/<path>} stream; its readers filter who hears it). */
     public interface Listener {
@@ -138,6 +144,8 @@ public final class FileTree {
     private volatile Tables tables;
     private volatile Supplier<List<Manual>> manual = List::of;
     private volatile Catalog catalog;
+    private volatile Kept answers;
+    private volatile Logs logs;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
     private volatile Media media;
@@ -238,9 +246,29 @@ public final class FileTree {
         return this;
     }
 
+    /** Answers that went out cut, read whole ({@code mcp/Answers}): who asks, and at which path. */
+    public interface Kept {
+        String read(ua.zentix.almighty.bridge.Caller caller, String path) throws RpcException;
+    }
+
+    public FileTree answers(Kept k) {
+        this.answers = k;
+        return this;
+    }
+
     public FileTree catalog(Catalog c) {
         this.catalog = c;
         return this;
+    }
+
+    public FileTree logs(Logs l) {
+        this.logs = l;
+        return this;
+    }
+
+    /** Whether {@code path} is what the server has now, not a file somebody wrote: the catalog, the logs. */
+    public static boolean live(String path) {
+        return path.startsWith(CATALOG) || path.startsWith(LOGS);
     }
 
     public FileTree listen(Listener l) {
@@ -344,10 +372,25 @@ public final class FileTree {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
                 if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
-                return done(FileTables.table(tables, a, action, path));
+                return done(FileTables.table(tables, a, action, path, p -> who.server() || !hide.hidden(who, p)));
+            }
+            if (KEPT.matcher(path).matches()) {
+                if (!action.equals("read")) throw RpcException.badRequest(path + ": the server's own name for a cut answer, only read; choose another name");
+                if (answers == null) throw RpcException.notFound("No " + path);
+                JsonObject kept = new JsonObject();
+                kept.addProperty("path", path);
+                kept.addProperty("text", answers.read(a.caller(), path));
+                // No version: it is no file to write back.
+                kept.addProperty("chars", kept.get("text").getAsString().length());
+                return done(a.has("offset") ? part(kept, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : kept);
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
+            if (logs != null && (path + "/").startsWith(LOGS)) {
+                Logs.Reading reading = logs.call(a, action, path, p -> !who.server() && hide.hidden(who, p));
+                return walking(reading::get);
+            }
             if (!folderAction) named(path);
+            if (!folderAction && !who.server() && hide.hidden(who, path) && inManual(path) != null) throw RpcException.notFound("No file " + path);
             return switch (action) {
                 case "read" -> {
                     Manual m = inManual(path);
@@ -382,7 +425,7 @@ public final class FileTree {
                     }));
                 }
                 case "list" -> {
-                    List<Manual> notes = manual.get();
+                    List<Manual> notes = manual.get().stream().filter(m -> who.server() || !hide.hidden(who, m.path())).toList();
                     yield walking(() -> list(path, who, notes));
                 }
                 case "search" -> {
@@ -391,7 +434,7 @@ public final class FileTree {
                     // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
                     FileTables.Found tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
                     if (table(path) && !path.endsWith("/")) yield done(found(query, tableHits.hits(), tableHits.more()));
-                    List<Manual> notes = manual.get();
+                    List<Manual> notes = manual.get().stream().filter(m -> who.server() || !hide.hidden(who, m.path())).toList();
                     yield walking(() -> search(path, query, who, notes, tableHits));
                 }
                 case "history" -> {
@@ -494,6 +537,22 @@ public final class FileTree {
 
     static String metaDoc(String path) {
         return META + "/" + path + ".json";
+    }
+
+    /** Who may hear of a file, as its events carry it; null: every game master, or a file whose metadata cannot be read. */
+    public JsonObject readers(String path) {
+        try {
+            FileAccess.Meta meta = meta(path);
+            // A consent copied in by hand has none: the owner's alone, never everyone's.
+            return meta != null ? meta.json() : ua.zentix.almighty.policy.Grants.isGrant(path) ? heardBy(FileAccess.OWNER, null) : null;
+        } catch (IOException e) {
+            return heardBy(FileAccess.OWNER, null);
+        }
+    }
+
+    /** The same for what is no file of the tree: one person and the owner. */
+    public static JsonObject heardBy(String name, java.util.UUID person) {
+        return FileAccess.Meta.of(name, person).json();
     }
 
     /** The file's metadata document, null when it has none; a decision asks {@link #standing}. */
@@ -673,6 +732,28 @@ public final class FileTree {
         }
     }
 
+    /**
+     * Puts back what change {@code id} wrote ({@link DocumentChanges#revert}), and announces each file of the tree it brought
+     * back as any other change of one: who listens to a file hears every way it changes.
+     */
+    public JsonObject revert(DocumentChanges changes, long id, FileAccess.Who who) throws IOException {
+        JsonObject out = this.<JsonObject, RuntimeException>whole(() -> changes.revert(id));
+        if (out == null) return null;
+        Set<String> back = new java.util.LinkedHashSet<>();
+        for (JsonElement e : out.getAsJsonArray("restored")) {
+            String label = e.getAsString(), file = fileOf(label.substring(label.indexOf(':') + 1));
+            if (file != null) back.add(file);
+        }
+        for (String path : back) landed(path, "undo", who);
+        return out;
+    }
+
+    /** Announces a file another writer landed ({@link #land}: an undo of its change, an import), as it is now. After {@link #whole}, never in it. */
+    void landed(String path, String action, FileAccess.Who who) throws IOException {
+        Held held = held(path);
+        announce(path, action, version(held.text()), who, held.meta());
+    }
+
     /** A file's text and metadata, of one moment. */
     private record Held(FileAccess.Meta meta, String text) {}
 
@@ -745,8 +826,10 @@ public final class FileTree {
             if (!now.isEmpty() && a.has("readers")) {
                 Set<String> want = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER), have = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
                 want.addAll(a.strings("readers"));
-                if (held.meta() != null && held.meta().readers() != null) held.meta().readers().forEach(n -> have.add(n.name()));
-                if (!want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (have.isEmpty() ? "everyone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
+                // No list is everyone, an empty one nobody but its maker.
+                boolean all = held.meta() == null || held.meta().readers() == null;
+                if (!all) held.meta().readers().forEach(n -> have.add(n.name()));
+                if (all || !want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (all ? "everyone" : have.isEmpty() ? "its maker alone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
                 a.raw().remove("readers");
             }
         }
@@ -773,10 +856,10 @@ public final class FileTree {
     /** A file's line for a client, and whether readers limit it. */
     public record Served(String line, boolean limited) {}
 
-    /** What a client is handed of a file under {@code media/} ({@link #serves}); null: nothing. */
+    /** What a client is handed of a file under {@code media/} ({@link #serves}, and no drop of a mind whose program runs there); null: nothing. */
     public Served served(String path, List<FileAccess.Who> all) throws IOException {
         Held held = held(path);
-        return held.text().isEmpty() || !serves(held.meta(), all) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
+        return held.text().isEmpty() || !serves(held.meta(), all) || all.stream().anyMatch(w -> hide.hidden(w, path)) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
     }
 
     /**
@@ -1158,7 +1241,6 @@ public final class FileTree {
     private JsonElement list(String folder, FileAccess.Who who, List<Manual> manual) throws IOException, RpcException {
         JsonArray out = new JsonArray();
         int more = 0;
-        if (!folder.isEmpty() && table(folder)) return FileTables.folder(tables, folder);
         // The owner's tables first at the root (one line each), then the manual, then the tree.
         if (folder.isEmpty() && tables != null) {
             for (JsonElement t : FileTables.list(tables, "")) {
@@ -1230,7 +1312,7 @@ public final class FileTree {
         if (unmoved) res.addProperty("note", unmoved());
         if (folder.isEmpty()) {
             res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, "
-                    + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
+                    + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); logs/ (the server's log and the audit: read-only, searched by name); the owner's tables, every setting of the mod: "
                     + String.join(", ", TABLE_FILES_SHOWN) + ", " + String.join(", ", TABLE_DIRS) + " (search finds a key in them)");
         }
         return res;
@@ -1283,7 +1365,7 @@ public final class FileTree {
         return found(query, hits, more);
     }
 
-    private static JsonObject found(String query, List<JsonObject> hits, int more) {
+    static JsonObject found(String query, List<JsonObject> hits, int more) {
         JsonArray found = new JsonArray();
         hits.forEach(found::add);
         JsonObject out = new JsonObject();

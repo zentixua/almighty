@@ -41,6 +41,8 @@ act within the server's rights as a sensible newcomer would, without asking anyo
 
 ## Later
 The owner changes the norms with one sentence at any time (the character says how).
+- "What waits for me?", "why was that refused?": `file` list of `rights/asked/` and `rights/refused/`. The owner sees everyone's,
+  a player their own. A question no longer wanted: its asker has you write an empty text to `rights/asked/<id>`.
 - Where it goes follows from their words, never a question back. `norms.md` and `world.toml` are the server's: they hold
   here and in every new world, and take the place of this world's own. Only when the owner speaks of this world or map
   alone ("on this map no building") write `world/norms.md` or `world/world.toml`: it holds here instead of the
@@ -52,8 +54,8 @@ The owner changes the norms with one sentence at any time (the character says ho
 - When the owner's words lift a right for a while ("members may use TNT tonight"), propose it as one row with the
   owner's `for`: `file {action: "write", path: "rights/lifts/<kind>", text: "{\"role\": \"member\", \"until\":
   \"tonight\"}", for}` (`role`: member, builder or admin; `until` "06:00" or "tonight", or `duration` "3h", or
-  `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a node such as `web`). From the
-  owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
+  `always: true`; `<kind>`: an effect kind such as `world.explosive`, or a node such as `web`). An empty
+  text ends it sooner. From the owner's own request it applies at once and the server shows the owner its own reading of the row with [Undo]; on
   your own initiative it waits for the owner's click. Harm to others, the world's rules, server administration and
   code are lifted only in the owner's copy of the world's profile (`profiles/<name>.toml` with `file`, that role's
   `kinds`): propose it, the owner applies it. Profiles and norms are never

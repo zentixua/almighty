@@ -438,7 +438,7 @@ final class Rule {
                 running = false;
                 time.charge(start, true);
             }
-        } else if (rests == null || ending != null) {
+        } else if (rests == null || ending != null && rules.has(id)) {
             // A rule that rests skips its fire, as ever; one that ended by itself is not there to show why.
             f.failure = rests != null ? rests : String.valueOf(e.getMessage());
             error(rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage(), null, 0, false, tick);

@@ -2,6 +2,7 @@
 paths:
   - "src/main/java/ua/zentix/almighty/script/**"
   - "src/main/java/ua/zentix/almighty/rules/**"
+  - "src/main/java/ua/zentix/almighty/query/**"
   - "src/main/java/ua/zentix/almighty/neoforge/EventTypes.java"
   - "src/main/java/ua/zentix/almighty/fabric/FabricEvents.java"
   - "src/main/resources/data/almighty/almighty/notes/scripts_and_rules.md"

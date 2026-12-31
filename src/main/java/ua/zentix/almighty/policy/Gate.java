@@ -143,11 +143,6 @@ public final class Gate implements Dispatch.Check {
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
-    /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
-    public boolean allows(String agent, UUID player, String kind) {
-        return table().allows(subject(agent, player), kind, null, now());
-    }
-
     /** As {@link #subject(String, UUID)} for what a {@code mind}'s program does (null: no mind's); null once that mind closed. */
     public RightsTable.Subject subject(String agent, UUID requester, String mind) {
         if (mind == null) return subject(agent, requester);
@@ -588,7 +583,7 @@ public final class Gate implements Dispatch.Check {
     /** Set by the gate when only a zone-scoped grant of the requester's allows the call (dropped from incoming parameters). */
     public static final String ZONE_GRANT = "\u0000zone_grant";
     /** Methods whose box is known to the method (and checked there): the only ones an agent_may zone can allow. */
-    static final Set<String> ZONED = Set.of("build", "picture", "area.prepare", "bot.spawn");
+    static final Set<String> ZONED = Set.of("build", "area.prepare", "bot.spawn");
 
     /**
      * Zones, checked by the method once it knows the call's box ({@code lo}..{@code hi} in {@code dim}):

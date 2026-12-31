@@ -25,18 +25,25 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   under water. `[x, y, z]`: `y` is where the feet stand; `[x, z]`: any height. Whole numbers mean the middle of that
   block, decimals that very point. It ends `within` blocks (0.6; 0.1 to 8). `sprint` is off unless you ask.
   `max_ticks` is 1200, enough for about 150 blocks: give a longer way more, at most 12000.
+- The way is planned for the body the bot has now, and again when that changes on the way: its size (`scale`), step height,
+  jump strength, gravity, safe fall distance, speed, effects. So a big bot goes round what it does not fit, a small one
+  takes low gaps, a high jumper jumps up walls. A door lets through at most 2 blocks of height and 0.8 of width (`scale` 1.1); one over a block wide needs a passage
+  of two. To get a big bot through, make it smaller and set the size back later. A jump strength well over the safe fall
+  distance hurts at each landing: raise both.
 - When it does not get there, `reached` is false and `reason` says why: `no way found` (walled in, or only by digging or
-  over a fence, a fire or a cauldron), `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
-  `under water with no way up`, `stuck: ...`, `did not arrive within N ticks`, `the bot is in another dimension`. Over
+  over a fence, a fire or a cauldron; `for a body 0.9 wide and 2.7 high` when the size decides), `the door at X Y Z stays closed: ...` (a claim, a zone or a right: it neither tries again nor looks for another way),
+  `under water with no way up`, `stuck: ...` (it got nowhere for some seconds; `against` names what it stands at), `the bot does not fit where it stands`,
+  `the bot cannot walk: ...` (speed or gravity 0, asleep), `does not come down to the ground` (levitation), `did not arrive within N ticks`, `the bot is in another dimension`. Over
   ground that is not loaded yet it walks towards the goal and searches again from there.
 - `{"walk_to": "Steve"}` (a player's name or an entity's UUID) walks to them wherever they go meanwhile and ends
   within 2 blocks (`within`: 1 to 8). `"follow": true` stays with them until `max_ticks`: `reached` is true if it is
   near them then, so send the step again to go on. Without `sprint` it falls behind a player who keeps walking. It
   ends early with the reason when they leave or change dimension, when a door stays shut, or when five tries, 2
-  seconds apart, find no way from one place. Someone in the air or under water is met on the ground or the surface: a
+  seconds apart, find no way from one place or get nowhere. Someone in the air or under water is met on the ground or the surface: a
   follower waits there, a plain `walk_to` ends with `right below them` or `right above them`. A bot that rides is
   refused; one in creative flight flies to them (see below).
-- Riding, `walk_to` goes straight and ends in `stuck` at something in the way: choose the points yourself.
+- On a horse, donkey, mule or camel the bot steers, `walk_to` finds the way for the mount's body; the mount does not jump. In a boat, on a pig or
+  a strider or in a mod's vehicle it goes straight and ends in `stuck` at something in the way: choose the points yourself.
 - `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
   `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the
   middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A

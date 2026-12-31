@@ -22,7 +22,7 @@ import java.util.Iterator;
  */
 public final class MapPicture {
     public static final int SIDE = 128;
-    /** As many as one {@code command} call may hang ({@code CommandRunner.MAX_COMMANDS}, one frame a line). */
+    /** As many as one {@code command} call may place ({@code CommandRunner.MAX_COMMANDS}, one map a line). */
     public static final int MAX_MAPS = 100;
     /** Decoded it takes 4 bytes a pixel: the size a page takes too. */
     static final int MAX_PIXELS = 8 << 20;
@@ -75,12 +75,13 @@ public final class MapPicture {
         long high = Math.max(1, ((long) wide * h + w - 1) / w);
         if (wide * high > MAX_MAPS) {
             throw RpcException.badRequest("wide: " + wide + " maps across make " + wide * high + " of this " + w + "x" + h
-                    + " picture; at most " + MAX_MAPS + " in one call: a smaller wide, or the file cut into parts, each hung beside the other");
+                    + " picture; at most " + MAX_MAPS + " in one call: a smaller wide, or the file cut into parts");
         }
         return new MapPicture(wide, (int) high, match(image, wide * SIDE, (int) high * SIDE));
     }
 
-    private static BufferedImage decode(byte[] file) throws RpcException {
+    /** A picture's pixels; refused by its head when they are too many. */
+    public static BufferedImage decode(byte[] file) throws RpcException {
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) throw RpcException.badRequest("picture: not a PNG, JPEG, GIF or BMP");
@@ -137,7 +138,7 @@ public final class MapPicture {
     }
 
     /** Mean red, green and blue of a box, each pixel by how opaque it is, and the mean opacity. */
-    private static void average(BufferedImage image, int x0, int y0, int x1, int y1, double[] sum) {
+    public static void average(BufferedImage image, int x0, int y0, int x1, int y1, double[] sum) {
         double r = 0, g = 0, b = 0, a = 0;
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
@@ -190,7 +191,7 @@ public final class MapPicture {
         }
     }
 
-    /** As it hangs there, for whoever hung it; empty places grey. */
+    /** As it looks on the maps, for whoever asked; empty places grey. */
     public Png shown() {
         int width = wide * SIDE, height = high * SIDE, step = Math.max(1, (Math.max(width, height) + SHOWN - 1) / SHOWN);
         Png out = new Png(width / step, height / step);

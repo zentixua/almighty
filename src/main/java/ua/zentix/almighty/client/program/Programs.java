@@ -85,6 +85,17 @@ public final class Programs {
             return id == null;
         }
 
+        @Override
+        public JsonObject whose() {
+            JsonObject o = new JsonObject();
+            if (id != null) o.add("run", id);
+            else {
+                o.addProperty("name", name);
+                o.add("rev", rev);
+            }
+            return o;
+        }
+
         /** A key is looked up once, as the program names it. */
         @Override
         public void hears(String event) {
@@ -124,7 +135,8 @@ public final class Programs {
             if (message.length() <= UiProtocol.MAX_TO_SERVER) send.accept(message);
             else {
                 lines.asList().clear();
-                answer("error", new JsonPrimitive("the answer is too long: " + message.length() + " characters, at most " + UiProtocol.MAX_TO_SERVER));
+                answer("error", new JsonPrimitive("the answer is too long: " + message.length() + " characters, at most " + UiProtocol.MAX_TO_SERVER
+                        + ": hand it up as a file, return await media.put('media/<name>', value)"));
             }
         }
     }

@@ -21,7 +21,6 @@ import ua.zentix.almighty.mixin.BlockItemAccess;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -42,7 +41,7 @@ final class Placing {
     private static final float STEEP = 45;
 
     /** A click asked about. */
-    private record Question(Sight.Spot spot, Sight.Look look, boolean sneak) {}
+    private record Question(Sight.Spot spot, Sight.Look look, boolean sneak, boolean imagined) {}
 
     private record Answer(Question asked, BlockState state) {}
 
@@ -53,7 +52,8 @@ final class Placing {
     private final ArrayDeque<Question> open = new ArrayDeque<>();
     private final List<Answer> answers = new ArrayList<>();
     private final List<Sight.Spot> spots;
-    private boolean upright, fine;
+    private final List<Answer> imagined = new ArrayList<>();
+    private boolean upright, fine, all;
 
     /** Named, but every click leaves it the same: the neighbours or the game decide it. */
     final Set<Property<?>> given = new HashSet<>();
@@ -98,21 +98,33 @@ final class Placing {
     }
 
     private void ask(int ways, boolean sneak) {
-        for (Sight.Spot spot : spots) {
-            for (int band = -1; band <= 1; band++) {
-                if (ways == FINE && band != 0) continue;
-                for (int i = 0; i < ways; i++) {
-                    float yaw = Mth.wrapDegrees(360F / ways * i), pitch = band * (STEEP + 20);
-                    // Looking the way the face looks, nobody sees it.
-                    if (along(Vec3.directionFromRotation(pitch, yaw), spot.face()) > 0.5) continue;
-                    open.add(new Question(spot, new Sight.Look(yaw, 180F / ways, ways == FINE ? -90 : band < 0 ? -90 : band == 0 ? -STEEP : STEEP, ways == FINE ? 90 : band < 0 ? -STEEP : band == 0 ? STEEP : 90), sneak));
-                }
-            }
+        for (Sight.Spot spot : spots) for (Sight.Look look : looks(ways)) if (sees(look, spot.face())) open.add(new Question(spot, look, sneak, false));
+    }
+
+    /** The same clicks as if every side of the cell had something to hold a block: they tell what is the placer's choice at all. */
+    private void imagine() {
+        for (Direction face : Direction.values()) for (double q : QUARTERS) {
+            Vec3 at = Vec3.atCenterOf(cell).add((q - 0.5) * (1 - Math.abs(face.getStepX())) + face.getStepX() / 2.0, (q - 0.5) * (1 - Math.abs(face.getStepY())) + face.getStepY() / 2.0,
+                    (q - 0.5) * (1 - Math.abs(face.getStepZ())) + face.getStepZ() / 2.0);
+            for (Sight.Look look : looks(WAYS)) if (sees(look, face)) open.add(new Question(new Sight.Spot(cell, face, at, null), look, true, true));
         }
     }
 
-    private static double along(Vec3 look, Direction face) {
-        return look.x * face.getStepX() + look.y * face.getStepY() + look.z * face.getStepZ();
+    private static List<Sight.Look> looks(int ways) {
+        List<Sight.Look> out = new ArrayList<>();
+        for (int i = 0; i < ways; i++) {
+            float yaw = Mth.wrapDegrees(360F / ways * i), half = 180F / ways;
+            if (ways == FINE) out.add(new Sight.Look(yaw, half, -90, 90));
+            else for (float from : new float[] {-90, -STEEP, STEEP}) out.add(new Sight.Look(yaw, half, from, from == -STEEP ? STEEP : from + STEEP));
+        }
+        return out;
+    }
+
+    /** Whether somebody who looks so can see this face at all. */
+    private static boolean sees(Sight.Look look, Direction face) {
+        if (face == Direction.UP) return look.to() > 0;
+        if (face == Direction.DOWN) return look.from() < 0;
+        return Math.abs(Mth.wrapDegrees(look.yaw() - face.toYRot())) + look.half() > 90;
     }
 
     /** The clicks that bring a block that stands there already nearer to what is wanted; empty: the game adds nothing to it. */
@@ -135,18 +147,23 @@ final class Placing {
                 continue;
             }
             Vec3 at = q.spot.at();
-            answers.add(new Answer(q, outcome(p, cell, new BlockHitResult(at, q.spot.face(), q.spot.on(), false), q.look.yaw(), (q.look.from() + q.look.to()) / 2, q.sneak)));
+            (q.imagined ? imagined : answers).add(new Answer(q, outcome(p, cell, new BlockHitResult(at, q.spot.face(), q.spot.on(), false), q.look.yaw(), (q.look.from() + q.look.to()) / 2, q.sneak)));
         }
         return false;
     }
 
-    /** Whether to ask on: not sneaking (a chest joins its neighbour only so), then for sixteen ways. */
+    /** Whether to ask on: not sneaking (a chest joins its neighbour only so), then what is a choice at all, then for sixteen ways. */
     private boolean more() {
         if (settle()) return false;
         if (!upright) {
             upright = true;
             ask(WAYS, false);
             return !open.isEmpty();
+        }
+        if (!all) {
+            all = true;
+            imagine();
+            return true;
         }
         if (!fine && !missed().isEmpty()) {
             fine = true;
@@ -177,35 +194,33 @@ final class Placing {
         }
     }
 
-    /** Every value of a named property that some click brings. */
-    private Map<Property<?>, Set<Object>> values() {
-        Map<Property<?>, Set<Object>> out = new HashMap<>();
-        for (Answer a : answers) {
-            if (a.state == null || !a.state.is(want.getBlock())) continue;
-            for (Property<?> n : named) out.computeIfAbsent(n, k -> new HashSet<>()).add(a.state.getValue(n));
-        }
-        return out;
+    private static boolean brings(List<Answer> of, BlockState want, Property<?> n) {
+        return of.stream().anyMatch(a -> a.state != null && a.state.is(want.getBlock()) && a.state.getValue(n).equals(want.getValue(n)));
     }
 
-    /** Named properties that clicks do decide and that none brings as wanted. */
+    /**
+     * Named properties no click brings as wanted, but that clicks do decide: they differ from click to click although all else is as wanted. The
+     * rest is not the placer's: a fence's sides, the shape of stairs, a lamp's light.
+     */
     private Set<Property<?>> missed() {
-        Set<Property<?>> out = new HashSet<>();
-        values().forEach((n, v) -> {
-            if (v.size() > 1 && !v.contains(want.getValue(n)) && !later.contains(n)) out.add(n);
-        });
+        Set<Property<?>> none = new HashSet<>(), out = new HashSet<>();
+        for (Property<?> n : named) if (!brings(answers, want, n)) none.add(n);
+        for (Property<?> n : none) {
+            Set<Object> values = new HashSet<>();
+            for (List<Answer> some : List.of(answers, imagined)) for (Answer a : some) {
+                if (a.state != null && a.state.is(want.getBlock()) && named.stream().allMatch(o -> none.contains(o) || a.state.getValue(o).equals(want.getValue(o)))) values.add(a.state.getValue(n));
+            }
+            if (values.size() > 1 && !later.contains(n)) out.add(n);
+        }
+        given.clear();
+        for (Property<?> n : none) if (!out.contains(n) && !later.contains(n)) given.add(n);
         return out;
     }
 
-    /** Sorts the named properties by the answers so far; true when some click brings all that a click can. */
+    /** Whether some click brings all that was named. */
     private boolean settle() {
         given.clear();
-        boolean all = true;
-        for (var e : values().entrySet()) {
-            if (e.getValue().contains(want.getValue(e.getKey()))) continue;
-            all = false;
-            if (e.getValue().size() == 1) given.add(e.getKey());
-        }
-        return all && answers.stream().anyMatch(this::does);
+        return answers.stream().anyMatch(this::does);
     }
 
     /** The further clicks bring what they can (a double slab): asked of the block that a first click would leave. */

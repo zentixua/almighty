@@ -154,8 +154,9 @@ final class Cell implements Steps.Walking {
             return go(bot, p, out, Aim.spots(p, target), false, null, aim.get("ignored").getAsString());
         }
         first = now;
-        bot.takeRefusal();
+        // Mined over many ticks, a block is refused at its last blow, after this step's turn.
         if (!breaking) {
+            bot.takeRefusal();
             breaking = true;
             bot.controls.steer(p, Set.of());
             bot.controls.press(p, Controls.Key.ATTACK, new JsonObject());

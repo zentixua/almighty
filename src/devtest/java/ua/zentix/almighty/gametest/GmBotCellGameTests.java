@@ -57,7 +57,7 @@ public final class GmBotCellGameTests {
         }
     }
 
-    private static final Set FLOOR = new Set(0, -1, 0, "stone"), NORTH = new Set(0, 0, -1, "stone"), EAST = new Set(1, 0, 0, "stone"), ABOVE = new Set(0, 1, 0, "stone");
+    private static final Set FLOOR = new Set(0, -1, 0, "stone"), NORTH = new Set(0, 0, -1, "stone"), EAST = new Set(1, 0, 0, "stone");
     private static final String DONE = "\"done\":true";
 
     private static List<Case> cases() {
@@ -65,7 +65,9 @@ public final class GmBotCellGameTests {
         all.add(new Case("stone", "stone", DONE));
         for (String facing : new String[] {"north", "east", "south", "west"}) {
             all.add(new Case("oak_stairs[facing=" + facing + "]", "oak_stairs[facing=" + facing + ",half=bottom]", DONE));
-            all.add(new Case("oak_stairs[facing=" + facing + ",half=top]", "oak_stairs[facing=" + facing + ",half=top]", DONE, NORTH));
+            // Nobody looks south at the south side of a block.
+            boolean south = facing.equals("south");
+            all.add(new Case("oak_stairs[facing=" + facing + ",half=top]", south ? "air" : "oak_stairs[facing=" + facing + ",half=top]", south ? "no click places it so" : DONE, NORTH));
         }
         all.add(new Case("stone_slab[type=top]", "stone_slab[type=top]", DONE, EAST));
         all.add(new Case("stone_slab[type=double]", "stone_slab[type=double]", DONE));
@@ -85,7 +87,8 @@ public final class GmBotCellGameTests {
         all.add(new Case("chest[facing=north,type=single]", "chest[facing=north,type=single]", DONE, new Set(1, 0, 0, "chest[facing=north]")));
         all.add(new Case("oak_sign[rotation=5]", "oak_sign[rotation=5]", DONE));
         all.add(new Case("skeleton_skull[rotation=13]", "skeleton_skull[rotation=13]", DONE));
-        all.add(new Case("lever[face=ceiling,facing=east]", "lever[face=ceiling,facing=east]", DONE, ABOVE));
+        all.add(new Case("oak_stairs[facing=east,half=top]", "air", "no click places it so"));
+        all.add(new Case("redstone_lamp[lit=true]", "redstone_lamp[lit=false]", "\"differs\":[\"lit\"]"));
         // Whole states as `blocks` gives them.
         all.add(new Case("oak_fence[east=true,north=true,south=false,waterlogged=false,west=false]", "oak_fence[east=true,north=false]", "\"differs\":[\"north\"]", EAST));
         all.add(new Case("oak_stairs[facing=east,half=bottom,shape=inner_left,waterlogged=false]", "oak_stairs[facing=east,shape=straight]", "\"differs\":[\"shape\"]"));
@@ -190,9 +193,10 @@ public final class GmBotCellGameTests {
                 new Try(true, new Vec3(14.5, 2, 10.5), new BlockPos(14, 2, 10), "stone", DONE),
                 new Try(false, new Vec3(24.5, 2, 16.5), new BlockPos(24, 2, 21), "oak_stairs[facing=west]", DONE),
                 new Try(true, new Vec3(24.5, 9, 24.5), new BlockPos(24, 5, 23), "stone_slab[type=top]", DONE),
+                new Try(false, new Vec3(24.5, 2, 16.5), new BlockPos(25, 5, 25), "lever[face=ceiling,facing=east]", DONE),
                 new Try(false, new Vec3(3.5, 2, 3.5), new BlockPos(58, 2, 58), "stone", DONE),
-                new Try(true, new Vec3(3.5, 2, 3.5), new BlockPos(50, 14, 11), "oak_stairs[facing=south,half=top]", DONE),
-                new Try(false, new Vec3(46.5, 2, 10.5), new BlockPos(50, 14, 11), "stone", "no way found to a place"),
+                new Try(true, new Vec3(3.5, 2, 3.5), new BlockPos(50, 14, 11), "oak_stairs[facing=north,half=top]", DONE),
+                new Try(false, new Vec3(46.5, 2, 10.5), new BlockPos(49, 14, 10), "stone", "no way found to a place"),
                 new Try(true, new Vec3(42.5, 9, 38.5), new BlockPos(42, 2, 42), "stone", "no way found to a place"),
                 new Try(false, new Vec3(42.5, 2, 38.5), new BlockPos(42, 2, 42), "stone", "no way found to a place"),
                 new Try(false, new Vec3(7.5, 2, 30.5), new BlockPos(10, 2, 30), "stone", "minecraft:villager"));

@@ -83,7 +83,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `execute store`, `execute summon` or a dimension argument of the command itself (`clone from|to`) mark the change
   `unrecorded` instead. Bounds and costs: at most `2 × 131 072` positions per command (beyond, `unrecorded`); copying
   `131 072` positions before and after costs a few ms (`GmUndoGameTests.boxCopyCost` logs it), about 0.5 MB of state
-  ids plus block entity tags, transient; a summon costs one entity query per fork; a player command about 20 µs per
+  ids plus block entity tags, transient; a summon costs one entity query per fork; a player command about 16 µs per
   targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. The
   owner's function in one go (vanilla runs its lines) records around the whole run from its lines' plans
   (`CommandRecord.around`); a line whose places depend on an `execute` is not placeable before earlier lines ran, so

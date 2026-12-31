@@ -69,9 +69,9 @@ ours), the line waits for its end; it cuts nothing, is not lost and is read once
 Code). Background work that ends with the process because the host ended it (a box stopped at its cap) is told to the
 conversation, which tells the people.
 
-**Long work can leave the conversation** (`HAND_OVER` in `mind.ts`): the mind is told that a line reaches it at its next
-step and that long work can go to a `fork` before it is planned, a subagent with the whole conversation, so starting one
-is a sentence. The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
+**Long work leaves the conversation** by the mod's base instruction (`gm/base.md`): people wait, their lines are read only
+between steps, so what is more than one or two quick calls goes at once to a `fork`, a subagent with the whole
+conversation, so starting one is a sentence. The host adds only when to take the `worker` (`WORKER` in `mind.ts`). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being

@@ -265,7 +265,7 @@ test('big work handed to a fork: it knows the conversation, acts in a scope of i
   });
   bridge.push(line('d1', 'a tower of birch'));
   await acked('d1');
-  assert.match(JSON.stringify(model.requests[0].system), /subagent_type: \\"fork\\"/, 'the mind is told of it');
+  assert.match(JSON.stringify(model.requests[0].system), /almighty:worker/, 'the mind is told of it');
   assert.ok(host.minds.get('alex')!.tasks.length, 'the fork works');
   bridge.push(line('d2', 'what time is it?'));
   await acked('d2');

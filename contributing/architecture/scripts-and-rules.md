@@ -310,7 +310,7 @@ as every call runs off the server thread, joined to the rule's change (`Change.j
 nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
 (`RuleCalls.allowed`, a check of `Dispatch` on every standing call, so a script a rule started meets it too; `Undo.standing`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
 adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
-values from any field (`Declarative.fillArgs`). `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
+values from any field (`Declarative.fillArgs`). An `if` may ask the world in place of the fields (`rules/Asks`, `Flow.If.question`, `Guard.ask`): vanilla's `execute if`, one condition at a time, since a chain leaves out in silence what could not be judged; it stands where a cancel may, so it and `call … as` never say the same; an error cancels what the rule could have cancelled; below the owner `EffectDecisions.decideQuestion` asks for `others.observe` whether or not a player matches, or the refusal would be the answer. `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
 `cancel` may, under `Guard.cancel`; below the owner it only takes elements out of lists: each is a part of the event that does not happen, while a smaller number may be more harm
 (where a teleport goes, how much air comes back).
 Text has no way in: it would forge words. A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

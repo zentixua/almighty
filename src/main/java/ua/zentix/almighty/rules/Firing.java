@@ -70,6 +70,22 @@ final class Firing implements Run.Host<Declarative.Action> {
         answers = true;
     }
 
+    /** An answer that cannot be had stops the act where the rule might have stopped it: what protects something never lets through what it could not judge. */
+    @Override
+    public boolean ask(Declarative.Action question) throws Exception {
+        current = question;
+        try {
+            return rule.rules.guard.ask(rule.spec.creator(), event, Declarative.fill(question.text(), fields, true));
+        } catch (Exception e) {
+            if (!canceled && rule.spec.decl().actions("cancel").stream().findAny().isPresent() && rule.rules.bus.cancellable(event)
+                    && rule.rules.guard.cancel(rule.spec.creator(), event) == null) {
+                rule.rules.bus.cancel(event);
+                canceled = true;
+            }
+            throw e;
+        }
+    }
+
     @Override
     public Run.Doing start(Declarative.Action a) throws Exception {
         current = a;

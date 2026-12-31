@@ -200,6 +200,7 @@ A program of up to 64 steps, run in order. These steps decide and wait:
 | Step | What it does |
 |---|---|
 | `{"if": condition, "then": [steps], "else": [steps]}` | Runs one of the two lists; conditions as in `when`, `else` may be left out |
+| `{"if": {"command": "if … unless …"}, …}` | The same, asked of the world as the event happens ([Asking the world](#asking-the-world)) |
 | `{"repeat": [steps], "until": condition, "times": n}` | Runs the steps, then asks `until`; at least one of the two. At most one round a tick |
 | `{"wait": ticks, "until": condition}` | Goes on after that many ticks (1 to 72,000), or as soon as the condition holds |
 
@@ -245,6 +246,28 @@ on after the program ends; its scope's stop reaches it.
     {"say": [{"to": "to/@all", "text": "The next wave is coming"}]}
   ], "times": 3}], "files": {"raid": "games/raid.json"}}}
 ```
+
+### Asking the world
+
+A `cancel` or `alter` has to be decided while the event happens, before any call could answer. An `if` can ask the world
+at that moment in the words of the game's own `execute`: score, entity, block, items, data, predicate, biome,
+dimension, loaded.
+
+```json
+{"if": {"command": "if score duel state matches 1 unless entity @s[tag=referee]"}, "then": ["cancel"]}
+```
+
+`@s` is the event's player and `~ ~ ~` its place; fields such as `{player.name}` are filled with plain names and
+numbers. All of its conditions have to hold; it answers yes or no and hands on no data.
+
+- It stands only where a `cancel` may: on a loader event, before the first `wait`, `call` or `repeat`. After them, a
+  `call` and an `if` on its answer say the same, with the data.
+- An answer nobody has (a place that is not loaded, an objective that does not exist) is not "no": it is an error of the
+  rule, and a rule that has a `cancel` then cancels. What protects something never lets through what it could not judge.
+- `function` and `blocks` are refused, and so is a search of entities without an end: give it `distance=..32`, or
+  `dx`, `dy` and `dz` of at most 64. Players online may be asked for anywhere. Its time counts toward `budget_ms`.
+- Below the owner it is decided as a command of the creator's (`almighty.command`). One that may tell of another player,
+  `@a` or a name, needs the right to look at others, whether or not somebody is there.
 
 ### Altering an event
 

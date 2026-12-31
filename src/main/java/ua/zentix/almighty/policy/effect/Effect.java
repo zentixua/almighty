@@ -124,6 +124,14 @@ public record Effect(String command, boolean parsed, List<String> path, String m
                 refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
     }
 
+    /** As read, and of this kind too. */
+    public Effect with(String more) {
+        Set<String> all = new java.util.LinkedHashSet<>(also);
+        all.add(more);
+        return new Effect(command, parsed, path, matched, kind, all, target, others, unknownTargets, dim, places, amounts, explosives, forks,
+                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
+    }
+
     /**
      * As read, but each selector told by its own text, not by whom it matched: for a command that runs after others which
      * may change that. {@code @s} stays whoever runs it.

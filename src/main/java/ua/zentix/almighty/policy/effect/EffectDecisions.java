@@ -172,8 +172,18 @@ public final class EffectDecisions {
     public RuleDecision decideRule(Declarative.Creator c, Role role,
                             ServerLevel level, Vec3 pos, String command,
                             CommandRunner.As who) throws RpcException {
-        who = who.at(0);
-        CommandSourceStack probe = CommandRunner.sourceFor(server, level, pos, who);
+        return decideRule(c, role, CommandRunner.sourceFor(server, level, pos, who.at(0)), command, who.at(0), false);
+    }
+
+    /**
+     * What an {@code if} of a rule asks of the world ({@code rules/Asks}), decided as its command is; {@code others}: it may tell of
+     * another player, which takes the right to look at them whether or not one matches now, or a refusal would be the answer.
+     */
+    public RuleDecision decideQuestion(Declarative.Creator c, Role role, CommandSourceStack asker, String question, boolean others) throws RpcException {
+        return decideRule(c, role, Mc.withLevel(asker, 0), question, who(c.player(), c.name(), List.of(question)), others);
+    }
+
+    private RuleDecision decideRule(Declarative.Creator c, Role role, CommandSourceStack probe, String command, CommandRunner.As who, boolean others) throws RpcException {
         var lines = gm.effects().parse(probe, List.of(command));
         // The filled command, not only the template: plain-name fills could still complete a forged prefix.
         String forged = forged(lines);
@@ -182,6 +192,7 @@ public final class EffectDecisions {
         // A rule's change never records players, so what it does to another player undo cannot bring back.
         read.replaceAll(e -> e.target() == EffectTable.Target.OTHERS && e.kind() != null
                 && e.kind().startsWith("others.") && !e.kind().equals("others.observe") ? e.withUndoable("none") : e);
+        if (others) read.replaceAll(e -> e.with("others.observe"));
         // What it does to people who granted it to the rule's mind or scope is decided as their own act (after the line above:
         // a consented act on someone keeps undoable none, since the rule's change does not record them).
         var list = new ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),

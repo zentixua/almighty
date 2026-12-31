@@ -50,6 +50,11 @@ public interface Guard {
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 
+    /** Whether what an {@code if} asks of the world ({@link Asks}) is so as {@code event} happens, for the creator; thrown when that cannot be known. */
+    default boolean ask(Declarative.Creator c, Object event, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
     /**
      * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done
      * once it does, failed when it cannot be known or the creator's scope was stopped meanwhile; null: nothing. The default: nothing.

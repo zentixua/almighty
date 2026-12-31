@@ -93,6 +93,10 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
     another scope, by an undo either; below the owner no new rules, no `mind open` or `set` (open it now, the rule wakes it), and `say` only as the step of that name.
   - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
+  - `{"if": {"command": "if score duel state matches 1 unless entity @s[tag=referee]"}, "then": ["cancel"]}` asks the world while a
+    loader event happens, in the words of `execute if` and `unless` (`@s` the event's player, `~ ~ ~` its place): only before the
+    first `wait`, `call` or `repeat`; later use a `call` and an `if` on its answer. What nobody can answer (not loaded, no such
+    objective) is an error, and a rule with a `cancel` then cancels. No `function`, no `blocks`; `@e` needs `distance=..32` or less.
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
     that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.

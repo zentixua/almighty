@@ -26,6 +26,11 @@ public final class Run<L> {
         /** Begins a leaf; {@link Doing#DONE} for one that is done already. */
         Doing start(L leaf) throws Exception;
 
+        /** Whether what an {@code if} asks ({@link Flow.Leaves#question}) is so now. */
+        default boolean ask(L question) throws Exception {
+            throw new IllegalStateException("nothing to ask here");
+        }
+
         /** A leaf ended whose result is kept as {@code name}. */
         default void keep(String name, JsonElement result) {
             fields().add(name, result);
@@ -130,7 +135,7 @@ public final class Run<L> {
                         doing = begun;
                     }
                     case Flow.If<L> i -> {
-                        List<Flow.Step<L>> way = i.when().holds(host.fields()) ? i.then() : i.otherwise();
+                        List<Flow.Step<L>> way = (i.question() != null ? host.ask(i.question()) : i.when().holds(host.fields())) ? i.then() : i.otherwise();
                         if (!way.isEmpty()) frames.push(new Frame<>(way, null));
                     }
                     case Flow.Repeat<L> r -> frames.push(new Frame<>(r.steps(), r));

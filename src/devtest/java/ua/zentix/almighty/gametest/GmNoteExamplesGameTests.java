@@ -299,6 +299,33 @@ public final class GmNoteExamplesGameTests {
         }).thenSucceed();
     }
 
+    /** What the saved raid counts by: the game's own count of each player's kills. */
+    @GameTest(template = "floor", batch = "gm_notes_raid", timeoutTicks = 4000)
+    public static void theRaidCountsItsKills(GameTestHelper h) {
+        String raid = example("compose_a_mode", "file", "skills/raid.md").args().toString();
+        Matcher add = Pattern.compile("(scoreboard objectives add raid \\S+<mob>)").matcher(raid);
+        check(add.find() && raid.contains("scoreboard objectives remove raid"), "its count is not told: " + raid);
+        ServerPlayer p = player(h, "notes-raider", UUID.randomUUID());
+        Mob zombie = h.spawn(Gt.ZOMBIE, new Vec3(8.5, 2, 8.5));
+        var server = h.getLevel().getServer();
+        for (String c : List.of(add.group(1).replace("<mob>", "zombie"), "damage " + zombie.getStringUUID() + " 1000 minecraft:player_attack by notes-raider")) {
+            JsonObject a = new JsonObject();
+            JsonArray lines = new JsonArray();
+            lines.add(c);
+            a.add("commands", lines);
+            JsonObject r = run(h, new Example("command", a)).join().getAsJsonArray().get(0).getAsJsonObject();
+            check(r.get("ok").getAsBoolean(), c + ": " + r);
+        }
+        var board = server.getScoreboard();
+        var kills = board.getObjective("raid");
+        int score = board.getOrCreatePlayerScore(p, kills).get();
+        board.removeObjective(kills);
+        server.getPlayerList().remove(p);
+        zombie.discard();
+        check(score == 1, "kills: " + score);
+        h.succeed();
+    }
+
     private static Bot spawn(GameTestHelper h, String name, double x, double z) {
         Vec3 v = h.absoluteVec(new Vec3(x, 2, z));
         call(h, "bot.spawn", GmGameTests.params("{\"name\":\"%s\",\"pos\":[%.3f,%.3f,%.3f],\"gamemode\":\"survival\"}", name, v.x, v.y, v.z)).join();

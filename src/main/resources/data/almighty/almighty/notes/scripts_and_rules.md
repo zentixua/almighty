@@ -63,7 +63,7 @@ where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(st
 interrupted past `sync_ms` (default 50) of computing, its value returned as data. A game class named outside it is refused before the script runs.
 Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
 
-Undo: everything a script's calls did is one change (`undo {change}`); what a `gm.sync` block changes directly is not
+Undo: everything a script's calls did is one change (`build {undo_change}`); what a `gm.sync` block changes directly is not
 recorded, so its undo is partial and says so.
 
 ## A rule's variables
@@ -87,7 +87,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - To stop the server: `gm.command('stop')`, with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
-  change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
+  change journal (`build {undo_change}` reverts them): block writes, container edits, what they did to online
   players (items, place, game mode, effects, tags, experience, health, food), entities spawned, global settings (time, weather,
   game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.
 
@@ -114,7 +114,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - `then`: up to 64 steps in order, and what no script is needed for:
   - `{"call": {"tool": "...", "args": {...}}, "as": "r"}`: any of your tools with the arguments you would give it, as whoever the rule
     acts for, decided when it runs. `as` keeps the answer: `{r.0.ok}` in later steps, `r` in their conditions. The next step waits
-    for the answer. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
+    for the answer. A `wait` in its `args` is seconds, as in the tool; the step `wait` is ticks. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
     Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
     another scope, by an undo either; below the owner no new rules, no `mind open` or `set` (open it now, the rule wakes it), and `say` only as the step of that name.
   - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
@@ -127,7 +127,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the
     elements a condition holds for (of a place, `"0"` is x). `ExplosionEvent.Detonate`: `affectedBlocks`, `affectedEntities`. A
     wrong name is refused with those the event takes. Text is never changed; below the owner only `remove` works.
-  - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}`, `{"script": "groovy"}`,
+  - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}` (short; a `call` of `command` where a later step needs its answer), `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever

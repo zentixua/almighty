@@ -18,7 +18,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   game mode, the tick rate, the border's settings, teams, objectives, boss bars and command storage, each value by
   itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
   such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
-  to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
+  to have most of them changed; the tick rate, a freeze and the default game mode still need it
+  ([Audit and undo](../admin/audit-and-undo.md)).
+- What an undo cannot bring back and that changes the world for everybody (the tick rate, the border's damage) now asks
+  the owner when a player wants it too; until now only the game master's own idea did.
 - An objective the game master added stays after an undo when others have scores in it by then.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another

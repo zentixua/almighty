@@ -72,7 +72,7 @@ import java.util.function.Supplier;
  * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
  * difficulty, the border: {@link Globals}), or whatever else one shares ({@link SharedSettings}: teams, objectives, boss bars,
  * storage and the like), is read before and after it (type 9). Cost: a game rule is read by vanilla's own query, twice; the others say theirs.</li>
- * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing is recorded and the change says its undo is partial.</li>
+ * <li>{@code PARTIAL}, {@code UNRECORDED}: nothing but what a server shares is recorded and the change says its undo is partial.</li>
  * </ul>
  * Beside these, the scores of whoever a journaled command's score holder arguments name (and those of an {@code execute store
  * … score}) are read before and after it (type 9, #576, {@code Journal.Change.setting}): only in the objectives it names, two map lookups

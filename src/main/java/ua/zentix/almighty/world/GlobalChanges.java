@@ -18,7 +18,6 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.CommandZones;
-import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Prompts;
 import ua.zentix.almighty.stream.Streams;
@@ -26,11 +25,9 @@ import ua.zentix.almighty.stream.Words;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * Calls that change what the whole server shares (the time, the weather, a game rule, the border, objectives, teams, boss
@@ -98,7 +95,6 @@ public final class GlobalChanges {
         String same = CommandWalk.signature(CommandTree.of(gm.server()).parse(command, gm.server().createCommandSourceStack()));
         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
         e.mind = caller.mind();
-        e.by = gm.lines().actors(caller);
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);
@@ -150,20 +146,17 @@ public final class GlobalChanges {
     private void note(String mind, List<GlobalLane.Entry> entries) {
         List<String> said = new ArrayList<>();
         JsonArray global = new JsonArray();
-        Set<Gate.Actor> by = new LinkedHashSet<>();
         for (GlobalLane.Entry e : entries) {
             GlobalLane.Entry later = e.overriddenBy;
-            said.add(String.format(Locale.ROOT, "%s: after your /%s %s ran /%s", e.kind, e.command,
-                    later.player != null ? later.player + "'s request" : later.agent, later.command));
+            said.add(e.kind + ", by " + (later.player != null ? later.player + "'s request" : later.agent));
             JsonObject o = new JsonObject();
             o.addProperty("kind", e.kind);
             o.addProperty("lane", e.seq);
             o.add("state", state(e.kind));
-            o.add("then", e.describeLater());
+            JsonObject then = e.describeLater();
+            then.remove("command");
+            o.add("then", then);
             global.add(o);
-            // It carries on the earlier call and quotes the later one: it acts for no more than the writers of both may.
-            by.addAll(e.by);
-            by.addAll(later.by);
         }
         JsonObject note = new JsonObject();
         note.addProperty("type", "note");
@@ -171,7 +164,9 @@ public final class GlobalChanges {
         note.addProperty("text", "Another request changed what you had set (" + String.join("; ", said)
                 + "). Look at what holds before you tell your player; do not set it back unasked.");
         note.add("global", global);
-        gm.minds().note(mind, Streams.Source.SERVER, note, List.copyOf(by));
+        // The server's own words, by nobody: no command is quoted, since a person's text may stand in it, and the other person is
+        // no author, or they would be somebody the mind acts for, though they asked it nothing.
+        gm.minds().note(mind, Streams.Source.SERVER, note, List.of());
     }
 
     /**

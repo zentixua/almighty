@@ -176,16 +176,16 @@ public final class GmGrantGameTests {
         gm.roles().grantKind(Node.AREA, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
         gm.roles().grantKind(Node.RULES, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
         gm.roles().clearKind(Node.RULES);
-        java.util.function.Supplier<List<JsonObject>> ended = () -> gm.streams().stream("system", after).stream().filter(e -> e.get("type").getAsString().equals("right.ended")).toList();
+        java.util.function.Supplier<List<JsonObject>> ended = () -> java.util.stream.Stream.of("file/rights/roles/ended-friend", "file/rights/lifts/area", "file/rights/lifts/rules")
+                .flatMap(name -> gm.streams().stream(name, after).stream()).filter(e -> e.get("type").getAsString().equals("end")).map(e -> e.getAsJsonObject("right")).toList();
         h.startSequence()
                 .thenWaitUntil(() -> check(ended.get().size() == 2 && heard.stream().anyMatch(l -> l.contains("builder")), "both ends said: " + ended.get() + " " + heard))
                 .thenIdle(40)
                 .thenExecute(() -> {
                     var all = ended.get();
                     check(all.size() == 2, "once each: " + all);
-                    check(all.stream().anyMatch(e -> e.get("form").getAsString().equals("role") && e.get("uuid").getAsString().equals(id.toString())
-                            && e.get("what").getAsString().equals("role builder")), "the role: " + all);
-                    check(all.stream().anyMatch(e -> e.get("form").getAsString().equals("lift") && e.get("what").getAsString().equals("area")), "the lift: " + all);
+                    check(all.stream().anyMatch(e -> e.get("who").getAsString().equals("ended-friend") && e.get("what").getAsString().equals("role builder")), "the role: " + all);
+                    check(all.stream().anyMatch(e -> e.get("what").getAsString().equals("area")), "the lift: " + all);
                     h.getLevel().getServer().getPlayerList().remove(friend);
                 })
                 .thenSucceed();

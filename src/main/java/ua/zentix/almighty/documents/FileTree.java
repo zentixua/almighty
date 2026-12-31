@@ -502,6 +502,22 @@ public final class FileTree {
         return META + "/" + path + ".json";
     }
 
+    /** Who may hear of a file, as its events carry it; null: every game master, or a file whose metadata cannot be read. */
+    public JsonObject readers(String path) {
+        try {
+            FileAccess.Meta meta = meta(path);
+            // A consent copied in by hand has none: the owner's alone, never everyone's.
+            return meta != null ? meta.json() : ua.zentix.almighty.policy.Grants.isGrant(path) ? heardBy(FileAccess.OWNER, null) : null;
+        } catch (IOException e) {
+            return heardBy(FileAccess.OWNER, null);
+        }
+    }
+
+    /** The same for what is no file of the tree: one person and the owner. */
+    public static JsonObject heardBy(String name, java.util.UUID person) {
+        return FileAccess.Meta.of(name, person).json();
+    }
+
     /** The file's metadata document, null when it has none; a decision asks {@link #standing}. */
     FileAccess.Meta meta(String path) throws IOException {
         return FileAccess.Meta.parse(store(path).read(metaDoc(path)));

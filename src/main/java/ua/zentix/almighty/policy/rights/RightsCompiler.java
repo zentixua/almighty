@@ -48,9 +48,9 @@ public final class RightsCompiler {
     /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner"). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
-    /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
     /** What the source of a right lifted for a role begins with; whoever gave it follows. */
     static final String GIVEN = "grant by ";
+    /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
     public static final String OWNER_COPY = " (owner's copy)";
 
     /** The counter of the {@code minds.open} rows: live minds one person (or an agent unasked) may have opened. */

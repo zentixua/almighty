@@ -385,15 +385,15 @@ public final class GmConsistencyGameTests {
             check(later.has("overrides"), "the later answer names what it overrides: " + later);
             var notes = notes(gm, name, from);
             check(notes.size() == 1 && notes.get(0).getAsJsonArray("global").get(0).getAsJsonObject().getAsJsonObject("state").get("day_time").getAsLong() == 3000
-                    && notes.get(0).get("text").getAsString().contains("/time set 3000"), "the earlier mind hears what holds now: " + notes);
+                    && notes.get(0).get("text").getAsString().contains("(time, by "), "the earlier mind hears what holds now: " + notes);
             var again = call(gm, "command", params("{\"commands\":[\"time set 4000\"],\"for\":\"%s\"}", ticket(h, gm, bob, "a bigger world")));
             check(!again.isCompletedExceptionally(), "the player's request: " + why(again));
             check(notes(gm, name, from).size() == 1, "one note for one change: " + notes(gm, name, from));
             var second = notes(gm, other, from);
             check(second.size() == 1 && second.get(0).get("text").getAsString().contains("cons-back's request"), "the second mind hears whose request it was: " + second);
-            // The owner's request lends the woken mind nothing: nobody stands behind it, so its turn is at the floor.
-            var by = ua.zentix.almighty.stream.Words.of(second.get(0));
-            check(by.stream().anyMatch(a -> a.person() == null) && by.stream().anyMatch(a -> bob.getUUID().equals(a.person())), "both writers bound it: " + by);
+            // Nobody is its author: bob asked that mind nothing, so it acts for them no more than before.
+            check(ua.zentix.almighty.stream.Words.of(second.get(0)).isEmpty(), "nobody's words: " + second);
+            check(!second.get(0).toString().contains("time set"), "no command is quoted: " + second);
         } finally {
             for (String mind : new String[] {name, other}) gm.minds().close(mind, "test");
             gm.policies().set(before);

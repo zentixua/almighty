@@ -93,6 +93,12 @@ public final class HeldRights {
         return owner || g.grantorId().equals(a.caller().requester()) || mind != null && ua.zentix.almighty.scope.ScopePaths.within("mind:" + mind, g.grantee());
     }
 
+    /** Whether they hold a kind of the table by another way still, whatever agent they ask. */
+    boolean holds(UUID player, Role role, String key) {
+        var s = new RightsTable.Subject(role, player, Identity.verified(player), ua.zentix.almighty.GmConfig.FEED_DEFAULT_AGENT.get(), Role.OWNER, 0);
+        return gm.rights().table().own(s, key, null, now());
+    }
+
     /** The table's rows for them, those that differ in nothing but the kind as one, then what a permission plugin says of them. */
     private void rows(JsonArray out, Args a, UUID player, Role role) {
         String agent = a.caller().name();

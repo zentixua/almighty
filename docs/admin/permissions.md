@@ -232,8 +232,9 @@ Public servers and single-player worlds never ask this way.
 Ask the game master what somebody may do ("what may Alex do here, and until when?"): it reads every right they have in
 one form, wherever it was written: who has it, for what, where, how much, until when, given by whom, and what ends it
 sooner. Players can ask about themselves, admins about others. Whoever could give a role or a right can also have it
-ended before its time. When a role, a right given to a role or a player's consent runs out, the player concerned is
-told, at once or as they come back, and the game master hears it as a `right.ended` event on `system`.
+ended before its time. When a role or a player's consent runs out, the player is told at once, or as they come back
+while the server stays up; when a right given to a role does, the players online who lose it are. The game masters who
+may read that right hear an `end` event on `file/` and its path.
 
 A world uses the profile you chose for the server. Without a choice it gets one when Almighty first starts on it (the
 template setup picks, `<world>/almighty/world.toml`). Another template is chosen by asking the game master (Rights by

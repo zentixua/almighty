@@ -2,7 +2,6 @@ package ua.zentix.almighty.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import ua.zentix.almighty.policy.Gate;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -44,9 +43,8 @@ public final class GlobalLane {
         public Entry overriddenBy;
         /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
-        /** The mind whose call made it and whose authority that call carried ({@code PersonLines.actors}); null: no mind. */
+        /** The mind whose call made it; null: no mind. */
         public String mind;
-        public List<Gate.Actor> by = List.of();
 
         Entry(long seq, String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;

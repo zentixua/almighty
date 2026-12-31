@@ -41,8 +41,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
   `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope).
-- Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first,
-  idempotency); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
+- Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
   world, sent by the real packet encoder and codec, a script's run-time `gm.command`, compile guard, queued
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.

@@ -125,61 +125,59 @@ public final class Jobs {
     }
 
     /**
-     * The most jobs one worker of an agent may have waiting or running (a map loop queued images
-     * unbounded). Counted per worker, as the call rate is ({@code bridge/CallRate}): many workers share one token
-     *, and each holds one job while it waits; at 32 per token, 50 workers building at once got 429.
-     * Calls that name no worker share one count.
+     * The most jobs one share of an agent ({@code Caller.share}: the scope a call acts in) may have waiting or running (a
+     * map loop queued images unbounded). Counted per share, as the call rate is ({@code bridge/CallRate}): many
+     * conversations share one token, and each holds one job while it waits; at 32 per token, 50 building at once got 429.
      */
-    public static final int MAX_PER_WORKER = 32;
-    /** The most jobs all of one agent's workers may have together: 8 × the per-worker bound, still bounded memory. */
+    public static final int MAX_PER_SCOPE = 32;
+    /** The most jobs all of one agent's shares may have together: 8 × the bound of one, still bounded memory. */
     public static final int MAX_PER_AGENT = 256;
-    /** The owner's bounds ({@code work.jobs_per_worker}, {@code work.jobs_per_agent}): the defaults above until set. */
-    private volatile int perWorker = MAX_PER_WORKER, perAgent = MAX_PER_AGENT;
+    /** The owner's bounds ({@code work.jobs_per_scope}, {@code work.jobs_per_agent}): the defaults above until set. */
+    private volatile int perScope = MAX_PER_SCOPE, perAgent = MAX_PER_AGENT;
 
-    public void bounds(int perWorker, int perAgent) {
-        this.perWorker = Math.max(1, perWorker);
+    public void bounds(int perScope, int perAgent) {
+        this.perScope = Math.max(1, perScope);
         this.perAgent = Math.max(1, perAgent);
     }
 
     /**
-     * Before making a job for the calling agent: 429 when its worker already has {@value #MAX_PER_WORKER} in the
+     * Before making a job for the calling agent: 429 when its share already has {@value #MAX_PER_SCOPE} in the
      * queue, or the agent {@value #MAX_PER_AGENT}.
      */
     public void admit() throws ua.zentix.almighty.bridge.RpcException {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
         if (by.agent() == null) return;
-        admit(by.name(), by.worker());
+        admit(by.name(), by.share());
     }
 
-    void admit(String agent, String worker) throws ua.zentix.almighty.bridge.RpcException {
+    void admit(String agent, String share) throws ua.zentix.almighty.bridge.RpcException {
         int own = 0, mine = 0;
         for (Job j : active) {
             if (!j.agent().equals(agent)) continue;
             own++;
-            if (java.util.Objects.equals(j.worker(), worker)) mine++;
+            if (j.share().equals(share)) mine++;
         }
-        if (mine >= perWorker) {
-            throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent
-                    + (worker == null ? "" : " worker " + worker) + " has " + mine
-                    + " jobs waiting or running: let some end or cancel some");
+        if (mine >= perScope) {
+            throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", (share.isEmpty() ? "" : "Scope " + share + " of ") + "agent " + agent
+                    + " has " + mine + " jobs waiting or running: let some end or cancel some");
         }
         if (own >= perAgent) {
             throw new ua.zentix.almighty.bridge.RpcException(429, "jobs", "Agent " + agent + " has " + own
-                    + " jobs waiting or running across all its workers: let some end or cancel some");
+                    + " jobs waiting or running across all its scopes: let some end or cancel some");
         }
     }
 
     public <J extends Job> J submit(J job) {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
-        return submit(job, by.name(), by.requester(), by.worker());
+        return submit(job, by.name(), by.requester(), by.share());
     }
 
     <J extends Job> J submit(J job, String agent, java.util.UUID requester) {
-        return submit(job, agent, requester, null);
+        return submit(job, agent, requester, "");
     }
 
-    <J extends Job> J submit(J job, String agent, java.util.UUID requester, String worker) {
-        job.assign(nextId++, agent, requester, worker);
+    <J extends Job> J submit(J job, String agent, java.util.UUID requester, String share) {
+        job.assign(nextId++, agent, requester, share);
         // A call an admin approved (ask_admin) runs on their rights: the build keeps asking for theirs.
         ua.zentix.almighty.policy.Confirmations.Pending approved = ua.zentix.almighty.policy.Confirmations.running();
         if (approved != null && approved.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN) job.approvedBy = approved.decider;

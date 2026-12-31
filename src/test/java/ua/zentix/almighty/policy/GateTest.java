@@ -123,7 +123,7 @@ public class GateTest {
         tickets.mint(other, admin, "Ada", "gm", 1, true);
         g.check(gm, "pack", json("{\"action\":\"add\",\"for\":\"" + other + "\"}"));
         assertEquals("for", assertThrows(RpcException.class, () -> g.designate(script, json("{\"for\":\"" + other + "\"}"))).code());
-        assertEquals(asker, script.withWorker("w").withScope("s").withMind(null).withRequester(null).acts().getFirst().person(), "kept by every copy");
+        assertEquals(asker, script.withScope("s").withMind(null).withRequester(null).acts().getFirst().person(), "kept by every copy");
     }
 
     @Test
@@ -192,7 +192,7 @@ public class GateTest {
         assertEquals(java.util.Collections.singletonList(null), pub.lacking(gm, new JsonObject(), Node.OBSERVE_PLAYERS), "nobody asked");
         pub.minds(m -> new Gate.MindCap(null, Gate.Actor.FLOOR, Set.of()));
         pub.work(m -> List.of(new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(admin, "Admin"))), new Gate.Request(Gate.Request.Kind.LINE, List.of(new Gate.Actor(guest, "Guest")))));
-        assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, null, "main", null), new JsonObject(),
+        assertEquals(List.of(guest), pub.lacking(new Caller(agents.get("gm"), "127.0.0.1", null, "main"), new JsonObject(),
                 Node.OBSERVE_PLAYERS), "an admin's words beside a guest's lend the guest nothing");
     }
 

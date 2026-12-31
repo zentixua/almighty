@@ -125,13 +125,17 @@ public final class ResultBudget {
         int budget = budget(method);
         if (json.length() <= budget) return new Fitted(result, json, null);
         // A file's text comes whole: a cut text written back with its version would lose its end.
-        if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json.length());
+        if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json, keep);
         String hint = newest(result) ? "name fewer streams, or read on from a cursor with events {after}" : REST.get(method);
         String path = keep.apply(json);
-        String whole = path == null ? null : "file {action: \"read\", path: \"" + path + "\"} reads the whole answer, for " + Answers.KEEP_MS / 60_000 + " minutes (with the for of this call)";
+        String whole = path == null ? null : wholeAt(path);
         String rest = whole != null ? hint == null ? whole : hint + "; or " + whole : hint != null ? hint
                 : ua.zentix.almighty.policy.Methods.readOnly(method, new JsonObject()) ? NARROW : DONE;
         return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), rest);
+    }
+
+    private static String wholeAt(String kept) {
+        return "file {action: \"read\", path: \"" + kept + "\"} reads the whole answer, for " + Answers.KEEP_MS / 60_000 + " minutes (with the for of this call)";
     }
 
     /**
@@ -139,12 +143,14 @@ public final class ResultBudget {
      * datapack as the list of its files, which are read one by one; any other owner's table as its start; every other
      * file as its first part, read on by {@code offset}.
      */
-    private static Fitted longFile(JsonObject result, int whole) {
+    private static Fitted longFile(JsonObject result, String json, UnaryOperator<String> keep) {
+        int whole = json.length();
         JsonObject r = result.deepCopy();
         String path = r.has("path") ? r.get("path").getAsString() : "";
         if (r.has("chars") || !FileTree.table(path)) return firstPart(r, path);
         r.remove("version");
-        String script = "a script reads it whole: gm.call('file', [action: 'read', path: '" + path + "'])";
+        String kept = keep.apply(json);
+        String script = "a script reads it whole: gm.call('file', [action: 'read', path: '" + path + "'])" + (kept == null ? "" : "; or " + wholeAt(kept));
         JsonArray files = path.startsWith(DataPacks.DIR) ? packFiles(r.get("text").getAsString()) : null;
         if (files == null) return cut("file", r, whole, budget("file"), new StringBuilder(), script);
         StringBuilder cut = new StringBuilder("text: left out, its files are listed");

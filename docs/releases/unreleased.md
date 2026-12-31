@@ -65,3 +65,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   changing their mode still does.
 - **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
   it, whatever the tool, instead of asking again more narrowly or doing the work twice.
+- **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
+  helper's work stops with the helper there too.

@@ -5,23 +5,26 @@
 // is read on to its end. What is said beside it (the summary, a refusal, where a picture went) goes to standard error.
 // The exit code tells what became of the call, so that a script never takes a part for the whole: see `EXIT`.
 //
-// It stands alone (Node's own modules only): `prepareDirs` puts a copy into each mind's box, which sees nothing of the host's folders.
+// It stands alone (Node's own modules only): `installCommands` (box.ts) puts a copy where every box reads it.
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 
-const EXIT = { refused: 1, usage: 2, cut: 3, waits: 4 };
+const EXIT = { failed: 1, usage: 2, cut: 3, waits: 4, runs: 5 };
 const USAGE = `gm <tool> [json | @file | -] [key=@file | key=- ...]
   gm view '{"kind": "blocks", "start": [0, 64, 0], "end": [9, 70, 9]}' | jq .palette
   gm script '{"args": {"round": 3}}' code=@fight.groovy     a file's text as an argument
-Prints the tool's whole JSON. Exit code: 1 refused or failed, 2 not called (the arguments), 3 only a part of the answer, 4 it waits for somebody's yes.
+Prints the tool's whole JSON. Exit code: 1 refused or failed, 2 not called (the arguments), 3 only a part of the answer,
+4 it waits for somebody's yes, 5 its job still runs (gm job '{"id": …}' follows it); 0 done.
 `;
 
 interface Item { type: string; text?: string; data?: string; mimeType?: string }
 interface Result { content: Item[]; isError?: boolean; _meta?: Record<string, { whole?: string } | undefined> }
 /** The bridge's own mark of a cut answer (`McpProtocol.CUT`): `whole`, where all of it is read, when it is kept. */
 const CUT = 'almighty/cut';
+/** Its mark of a call that is not done yet: somebody was asked for a yes. */
+const PENDING = 'almighty/pending';
 
 class Unusable extends Error {}
 
@@ -124,6 +127,16 @@ async function whole(tool: string, args: Record<string, unknown>, r: Result, jso
   return JSON.stringify({ ...first, text: first.text + rest.text });
 }
 
+/** Whether the work itself failed, or part of it: the bridge says so in the answer (`ok`, a job's `state`), not as a refusal. */
+function outcome(json: string): number {
+  const a = JSON.parse(json);
+  if (a === null || typeof a !== 'object') return 0;
+  const parts: unknown[] = Array.isArray(a) ? a : Object.values(a).filter(Array.isArray).flat();
+  if (a.ok === false || parts.some(p => (p as { ok?: unknown } | null)?.ok === false)) return EXIT.failed;
+  if (typeof a.id !== 'number' || typeof a.kind !== 'string' || typeof a.state !== 'string') return 0;   // no job
+  return a.state === 'done' ? 0 : a.state === 'failed' || a.state === 'cancelled' ? EXIT.failed : EXIT.runs;
+}
+
 /** Writes the pictures of an answer beside the work and says where. */
 function pictures(r: Result) {
   for (const c of r.content) {
@@ -134,6 +147,9 @@ function pictures(r: Result) {
     process.stderr.write(`picture: ${file}\n`);
   }
 }
+
+/** What became of the call, as far as it is known. */
+let code = 0;
 
 async function main(): Promise<number> {
   const [tool, ...given] = process.argv.slice(2);
@@ -150,11 +166,10 @@ async function main(): Promise<number> {
   const r = await call(tool, args);
   if (r.isError) {
     process.stderr.write(texts(r).join('\n') + '\n');
-    return EXIT.refused;
+    return EXIT.failed;
   }
   pictures(r);
   let { json, said } = split(r);
-  let code = 0;
   if (cutOf(r)) {
     const all = await whole(tool, args, r, json).catch(() => null);
     if (all === null) {
@@ -162,19 +177,20 @@ async function main(): Promise<number> {
       said.push('gm: ONLY A PART of the answer is above; the rest could not be read (exit code 3).');
     } else {
       json = all;
-      said = said.slice(0, -1);
+      said = [];   // the summary was of the part
     }
-  } else if (/"state":"pending"/.test(json) && JSON.parse(json)?.state === 'pending') {
-    code = EXIT.waits;
   }
+  if (r._meta?.[PENDING]) code = EXIT.waits;
+  // A part of an answer is no JSON one can be sure of.
+  else if (code === 0) code = outcome(json);
   process.stdout.write(json + '\n');
   if (said.length) process.stderr.write(said.join('\n') + '\n');
   return code;
 }
 
 // The exit code is set, not forced: a long answer into a pipe is written to its end first. A reader that has enough (`| head`) is no failure.
-process.stdout.on('error', e => process.exit((e as NodeJS.ErrnoException).code === 'EPIPE' ? 0 : EXIT.refused));
-main().then(code => { process.exitCode = code; }, e => {
+process.stdout.on('error', e => process.exit((e as NodeJS.ErrnoException).code === 'EPIPE' ? code : EXIT.failed));
+main().then(c => { process.exitCode = c; }, e => {
   process.stderr.write(`gm: ${(e as Error).message}\n${e instanceof Unusable ? USAGE : ''}`);
-  process.exitCode = e instanceof Unusable ? EXIT.usage : EXIT.refused;
+  process.exitCode = e instanceof Unusable ? EXIT.usage : EXIT.failed;
 });

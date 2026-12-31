@@ -183,7 +183,7 @@ function toolsText(s: Shape, work: string): string {
       'tree. The box holds only your workspace; the world is reached only through the bridge, with your rights. From ' +
       'the shell, `gm <tool> \'<json>\'` calls the same tools with the same names and arguments (`gm view \'{"kind": "at", ' +
       '"player": "Ann"}\' | jq .`), as you, or in the scope of the subagent whose shell it is. It prints the whole JSON, a long ' +
-      'answer too, and the rest on stderr; exit code 1: refused, 3: only a part, 4: it waits for a yes. What is too long to ' +
+      'answer too, and the rest on stderr; exit code 1: refused or failed, 3: only a part, 4: it waits for a yes, 5: its job still runs. What is too long to ' +
       'write out goes from a file: `gm script code=@fight.groovy`, `gm file @arguments.json`. ' + `${web} ${lacks}`;
   }
   if (s.full) {

@@ -1,4 +1,4 @@
-// `gm` (src/gm.ts), as a mind's start puts it into its home: the whole of an answer or an exit code that says it is not.
+// `gm` (src/gm.ts), as a mind's start puts it on its path: the whole of an answer or an exit code that says it is not.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -23,7 +23,8 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...answer(params.name, params.arguments) as object }));
 });
 let url = '';
-const dirs = mindDirs(tempDir('gm-cmd-'), 'alex');
+const state = tempDir('gm-cmd-');
+const dirs = mindDirs(state, 'alex');
 before(async () => {
   prepareDirs(dirs);
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));
@@ -35,7 +36,7 @@ const text = (...texts: string[]) => ({ content: texts.map(t => ({ type: 'text',
 
 async function gm(args: string[], input = '', env: Record<string, string> = {}) {
   calls = [];
-  const child = spawn('gm', args, { cwd: dirs.work, env: { PATH: `${path.join(dirs.home, '.local', 'bin')}:/usr/bin:/bin`, TMPDIR: dirs.tmp,
+  const child = spawn('gm', args, { cwd: dirs.work, env: { PATH: `${dirs.bin}:/usr/bin:/bin`, TMPDIR: dirs.tmp,
     ALMIGHTY_URL: url, ALMIGHTY_TOKEN: TOKEN, ...env } });
   let out = '', err = '';
   child.stdout.on('data', c => (out += c));
@@ -91,7 +92,7 @@ test('refused, not called and waiting for a yes each have an exit code', UNIX, a
   assert.deepEqual(await gm(['command', '{}']), { code: 1, out: '', err: 'policy: no\n' });
   answer = () => ({ error: { code: -32602, message: 'Unknown tool' } });
   assert.deepEqual(await gm(['nope']), { code: 1, out: '', err: 'gm: Unknown tool\n' });
-  answer = () => ({ result: text('Ann was asked.', '{"node":"x","state":"pending"}') });
+  answer = () => ({ result: { ...text('Ann was asked.', '{"node":"x","state":"pending"}'), _meta: { 'almighty/pending': {} } } });
   assert.equal((await gm(['command', '{}'])).code, 4);
   assert.equal((await gm(['status'], '', { ALMIGHTY_URL: 'http://127.0.0.1:1' })).code, 1);
   for (const bad of [[], ['status', '{'], ['status', '[1]'], ['status', '@none.json']]) {
@@ -99,6 +100,28 @@ test('refused, not called and waiting for a yes each have an exit code', UNIX, a
     assert.equal(calls.length, 0);
   }
   assert.equal((await gm(['status'], '', { ALMIGHTY_TOKEN: '' })).code, 2);
+});
+
+test('work that failed, in whole or in part, or still runs is no success', UNIX, async () => {
+  for (const [json, code] of [['{"ok":false,"error":"Script failed to compile"}', 1], ['[{"command":"a","ok":true},{"command":"b","ok":false}]', 1],
+    ['{"id":3,"kind":"build","state":"failed"}', 1], ['{"id":3,"kind":"build","state":"running"}', 5], ['{"id":3,"kind":"build","state":"done","ok":true}', 0],
+    ['{"state":"live"}', 0], ['null', 0], ['"x"', 0]] as const) {
+    answer = () => ({ result: text(json) });
+    const r = await gm(['script']);
+    assert.deepEqual([r.code, r.out], [code, json + '\n'], json);
+  }
+});
+
+test('its folder is the host\'s own: nothing a mind puts into its home leads the installation elsewhere', UNIX, () => {
+  const owners = path.join(state, 'owner');
+  fs.mkdirSync(owners);
+  fs.writeFileSync(path.join(owners, 'gm'), 'GraphicsMagick');
+  fs.rmSync(path.join(dirs.home, '.local'), { recursive: true, force: true });
+  fs.mkdirSync(path.join(dirs.home, '.local'));
+  fs.symlinkSync(owners, path.join(dirs.home, '.local', 'bin'));
+  prepareDirs(dirs);
+  assert.equal(fs.readFileSync(path.join(owners, 'gm'), 'utf8'), 'GraphicsMagick');
+  assert.ok(![dirs.work, dirs.home, dirs.claude, dirs.tmp].some(d => dirs.bin.startsWith(d)), 'a box writes only those');
 });
 
 /** The file tool over `files`: a text in parts of 1000 from `offset`. */
@@ -114,7 +137,7 @@ test('an answer the bridge cut is read whole; one that cannot be is said to be a
   const files: Record<string, string> = { 'answers/0a1b2c3d.json': whole };
   const cut = (kept?: string) => ({ ...text('9 found.', '{"found":"xx…"}', 'Truncated to 9 of 5000'), _meta: { 'almighty/cut': kept ? { whole: kept } : {} } });
   answer = (name, args) => ({ result: name === 'file' ? read(files, args) : cut('answers/0a1b2c3d.json') });
-  assert.deepEqual(await gm(['entities', '{"for": "Ann"}']), { code: 0, out: whole + '\n', err: '9 found.\n' });
+  assert.deepEqual(await gm(['entities', '{"for": "Ann"}']), { code: 0, out: whole + '\n', err: '' });
   assert.equal(calls.length, 7);
   assert.ok(calls.every(c => c.args.for === 'Ann'), 'for the same person');
   for (const kept of [undefined, 'answers/ffffffff.json']) {

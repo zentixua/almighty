@@ -37,6 +37,8 @@ public final class McpProtocol {
     /** On a result that went out cut, for a program that must not take a part for the whole ({@code gm} in a mind's shell):
      * {@code whole}, the file it is read at, when it is kept. The last text beside it is the note for the model. */
     static final String CUT = "almighty/cut";
+    /** The same for a call that is not done: it waits for a person's yes ({@link #waiting}). */
+    static final String PENDING = "almighty/pending";
     static final String META_VERSION = "io.modelcontextprotocol/protocolVersion";
     static final String META_SERVER = "io.modelcontextprotocol/serverInfo";
     static final int PARSE_ERROR = -32700, INVALID_REQUEST = -32600, METHOD_NOT_FOUND = -32601, INVALID_PARAMS = -32602,
@@ -295,6 +297,9 @@ public final class McpProtocol {
         JsonObject r = new JsonObject();
         r.add("content", content);
         r.addProperty("isError", false);
+        JsonObject meta = new JsonObject();
+        meta.add(PENDING, new JsonObject());
+        r.add("_meta", meta);
         return r;
     }
 

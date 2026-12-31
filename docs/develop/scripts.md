@@ -252,9 +252,9 @@ This blast on NeoForge leaves everything between x 100 and 140 standing:
 ```
 
 A rule needs the same rights and places for it as for `cancel`. Below the owner only `remove` works; giving a property a
-value is the owner's. All changes of a step are checked before the first is made, and the steps after it see the event as
-it is then. Fabric's events mostly have nothing to change: their fields are the arguments of a callback, and only a list
-among them that can be shortened is.
+value is the owner's. All changes of a step are checked before the first is made, and the steps after it see the event
+as it is then. Fabric's events mostly have nothing to change: their fields are the arguments of a callback, and only a
+list among them that can be shortened is.
 
 ### Other keys
 

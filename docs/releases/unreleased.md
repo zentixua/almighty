@@ -26,5 +26,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   not use it up. A rule whose time comes while it is paused catches up as its `missed` says instead of ending without
   having acted. A rule ends at its `ttl_hours`, not at the next event after them. A rule made without a name gets one,
   by which it can be removed.
-- A rule can change an event, not only stop it: a blast that spares one house or, by the
-  owner, a blow of a set strength (`alter`).
+- A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
+  (`alter`).

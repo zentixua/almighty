@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -42,6 +43,7 @@ final class Door {
 
     private final Values values;
     private final Bytes.Waiting waiting = new Bytes.Waiting();
+    private final AtomicInteger reads = new AtomicInteger();
     private final BooleanSupplier clientThread;
     private final Deque<Change> changes = new ArrayDeque<>();
     private final Set<Kept.Value> kept = new HashSet<>();
@@ -92,7 +94,7 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
-                case "bytes" -> waiting.whole(Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1)));
+                case "bytes" -> waiting.whole(Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1), reads));
                 case "png" -> Bytes.png(Values.thing(args.get(0)), ((Number) args.get(1)).intValue()).thenApply(waiting::whole);
                 case "piece" -> waiting.piece(((Number) args.get(0)).intValue(), ((Number) args.get(1)).intValue());
                 case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));

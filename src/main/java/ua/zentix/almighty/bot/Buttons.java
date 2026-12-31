@@ -5,11 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.Style;
+import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 /** What a player can click in a line of text: each stretch of it that has a click of its own, as its reader sees it. */
 final class Buttons {
@@ -19,17 +18,17 @@ final class Buttons {
 
     static List<Button> of(Component text) {
         List<Button> out = new ArrayList<>();
-        ClickEvent[] before = {null};
-        text.visit((style, part) -> {
-            ClickEvent click = style.getClickEvent();
-            if (click != null && !part.isEmpty() && !name(click)) {
-                // One button may be written in several parts, each in its own colour.
-                if (click.equals(before[0])) out.set(out.size() - 1, new Button(out.getLast().label + part, click));
-                else out.add(new Button(part, click));
-                before[0] = click;
-            } else if (!part.isEmpty()) before[0] = null;
-            return Optional.empty();
-        }, Style.EMPTY);
+        ClickEvent before = null;
+        for (Component run : Mc.runs(text)) {
+            String part = run.getString();
+            if (part.isEmpty()) continue;
+            ClickEvent click = run.getStyle().getClickEvent();
+            if (click != null && name(click)) click = null;
+            // One button may be written in several parts, each in its own colour.
+            if (click != null && click.equals(before)) out.set(out.size() - 1, new Button(out.getLast().label + part, click));
+            else if (click != null) out.add(new Button(part, click));
+            before = click;
+        }
         return out;
     }
 

@@ -41,10 +41,9 @@ def c2(runs):
             last_fact = max((s["t"] for s in mine if s.get("type") in ("facts", "agree")), default=None)
             comp = [s for s in mine if s.get("type") == "compact"]
             t_comp = comp[0]["t"] if comp else None
-            # the forced compaction: a manual boundary after the driver's request (an automatic one is not it)
+            # the compaction the driver brought about: the first after its step
             boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p.lower()}" and t_comp
-                        and e["t"] > t_comp and e.get("trigger") == "manual"]
-            res["compact_control"] = comp[0].get("control") if comp else None
+                        and e["t"] > t_comp]
             res["compacted"] = bool(boundary)
             res["compact_s"] = round((boundary[0]["t"] - t_comp) / 1000, 1) if boundary else None
             misses = {"before": [], "after": []}

@@ -114,7 +114,7 @@ function fireReason(kind: string): string {
 }
 
 /** What every message the host builds from others' words carries: Claude Code delivers the text as written and reads no
- * syntax of its own in it. The host's `/compact` is the one message without it: that one is Claude Code's syntax. */
+ * syntax of its own in it. */
 const AS_WRITTEN = { client_composed: true } as const;
 
 /** A person's words (their line, their stop): human input. */
@@ -131,15 +131,6 @@ export function noteMessage(text: string, reason: string): Msg {
     type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null,
     priority: 'next', origin: { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: fireReason(reason) },
     ...AS_WRITTEN, uuid: randomUUID(), session_id: '',
-  };
-}
-
-/** Claude Code's own `/compact`, asked for on the host's local control socket (`control.ts`). The origin is the
- * one the measurement prototype used for it: a channel, read at the next free turn, never a person's words. */
-export function compactMessage(): Msg {
-  return {
-    type: 'user', message: { role: 'user', content: '/compact' }, parent_tool_use_id: null,
-    priority: 'later', origin: { kind: 'channel', server: 'almighty-host' }, uuid: randomUUID(), session_id: '',
   };
 }
 

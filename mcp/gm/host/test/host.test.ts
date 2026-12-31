@@ -5,10 +5,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
-import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host, type Boxes } from '../src/host.js';
 import { timing } from '../src/mind.js';
@@ -32,7 +30,6 @@ const stop = (mind: string, id: string): Stop =>
 const acks = (b: FakeBridge) => b.of('host.ack').sort((x, y) => x.delivery.localeCompare(y.delivery));
 
 /** The control socket is a Unix socket file with a mode of its own; Windows has neither (off by default there too). */
-const UNIX = { skip: process.platform === 'win32' && 'no Unix sockets on Windows' };
 
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
@@ -171,7 +168,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
-  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], crossSessionInbound: 'refuse' });
+  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], autoCompactWindow: 200_000, crossSessionInbound: 'refuse' });
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -861,50 +858,6 @@ test('a stopped turn is no answer of the provider: the pause goes on', async () 
   await stopAll();
 });
 
-test('a mind past compact_at_tokens is compacted once after that turn; a subagent\'s context does not count (B6)', async () => {
-  const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
-  claude.manual = true;
-  bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
-  const q = claude.last('alex');
-  q.request(900);
-  q.request(50_000, 'toolu_sub');
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.length, 1, 'under the threshold (a subagent\'s request is its own context): no /compact');
-  bridge.push(line('alex', 'd2', 'and more'));
-  await waitFor(() => q.seen.length === 2, 'second line');
-  q.request(1200);
-  q.finish();
-  await waitFor(() => q.seen.length === 3, '/compact handed over after the turn');
-  assert.equal(q.seen[2].text, '/compact');
-  assert.deepEqual(q.seen[2].origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
-  bridge.push(line('alex', 'd3', 'again'));
-  await waitFor(() => q.seen.length === 4, 'third line');
-  q.request(1210);
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 3, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.filter(s => s.text === '/compact').length, 1, 'asked once while it has not compacted');
-  q.compacted(1210, 200);
-  bridge.push(line('alex', 'd4', 'after'));
-  await waitFor(() => q.seen.length === 5, 'fourth line');
-  q.request(1100);
-  q.finish();
-  await waitFor(() => q.seen.filter(s => s.text === '/compact').length === 2, 'past it again after a compaction: asked again');
-  // A compaction that leaves the session over the threshold (summary, system prompt, tools) is not repeated every turn.
-  q.compacted(1100, 1050);
-  bridge.push(line('alex', 'd5', 'big base'));
-  await waitFor(() => q.seen.length === 7, 'fifth line');
-  q.request(1100);
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 5, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.filter(s => s.text === '/compact').length, 2, 'within a quarter of what the compaction left: no new /compact');
-  await stopAll();
-});
-
 /** A mind in a turn on its first line, driven by hand. */
 async function working() {
   const t = await setup();
@@ -967,48 +920,6 @@ test('more messages in one turn than its result can name are all acked, and the 
   q.finish();
   await waitFor(() => host.minds.get('alex')!.idle, 'nothing left behind');
   await stopAll();
-});
-
-test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', UNIX, async () => {
-  const { bridge, claude, host, dir, stopAll } = await setup();
-  bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
-  await waitFor(() => bridge.of('host.ack').length === 1, 'first line answered');
-  const file = path.join(dir, 'control', 'host.sock');
-  const server = await serveControl(file, host);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'the socket is the host user\'s alone');
-  const ask = (cmd: string) => new Promise<any>((res, rej) => {
-    const s = net.createConnection(file, () => s.write(cmd + '\n'));
-    s.setEncoding('utf8');
-    s.once('data', d => { res(JSON.parse(String(d))); s.end(); });
-    s.once('error', rej);
-  });
-  assert.deepEqual(await ask('{"compact": "alex"}'), { ok: true });
-  await waitFor(() => claude.last('alex').seen.length === 2, '/compact handed over');
-  const seen = claude.last('alex').seen[1];
-  assert.equal(seen.text, '/compact');
-  assert.deepEqual(seen.origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
-  assert.equal(seen.priority, 'later');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(bridge.of('host.ack').length, 1, 'a control command acks no delivery');
-  assert.deepEqual(await ask('{"compact": "nobody"}'), { ok: false, error: 'no live mind nobody' });
-  assert.equal((await ask('{"close": "alex"}')).ok, false, 'the socket closes nothing: minds are the mod\'s');
-  server.close();
-  await stopAll();
-});
-
-test('the control socket replaces only an old socket and refuses a path Linux would cut', UNIX, async () => {
-  const dir = tempDir('alm-ctl-');
-  const host = { compact: () => true };
-  const file = path.join(dir, 'state.json');
-  fs.writeFileSync(file, '{}');
-  await assert.rejects(serveControl(file, host), /not a socket/);
-  assert.equal(fs.readFileSync(file, 'utf8'), '{}', 'a mistyped setting deletes nothing');
-  const sock = path.join(dir, 'c.sock');
-  (await serveControl(sock, host)).close();
-  const again = await serveControl(sock, host);
-  again.close();
-  await assert.rejects(serveControl(path.join(dir, 'y'.repeat(120)), host), /longer than 107 bytes/);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // ---- boxes ----------------------------------------------------------------------------------------------------------

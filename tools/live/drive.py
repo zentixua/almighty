@@ -117,8 +117,7 @@ def cmd_smoke(a):
 
 # ---- check 2 + 3 ---------------------------------------------------------------------------------------------------
 
-def ctx_player(run, p, t0):
-    mind = f"companion-{p.lower()}"
+def ctx_before(run, p, t0):
     for st in S.FACTS:
         run.exchange(p, st, phase="plant")
     t_facts = now_ms()
@@ -132,18 +131,35 @@ def ctx_player(run, p, t0):
     for q, exp in S.PROBES:
         run.exchange(p, {"type": "probe", "text": q, "expect": exp}, phase="before")
         time.sleep(8)
-    t_c = now_ms()
-    write_jsonl(run.steps, {"type": "compact", "player": p, "t": t_c, "control": run.host.compact(mind)})
-    t = time.time()
-    while time.time() - t < 600 and not [e for e in run.log.kinds("compact_boundary", mind=mind) if e["t"] > t_c]:
-        time.sleep(2)
+
+
+def ctx_compact(run, ctx):
+    """Every conversation is shortened by Claude Code itself: the host, restarted with a tenth of the window, resumes each
+    at its player's next line, which waits for the summary; then it goes on with the window an owner has."""
+    def restart(**kw):
+        run.host.stop()
+        write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start(**kw)})
+    for p in ctx:
+        write_jsonl(run.steps, {"type": "compact", "player": p, "t": now_ms()})
+    restart(compact_at_pct=10)
+    together(lambda p: run.exchange(p, S.ROLE, timeout=600, phase="after"), ctx)
     time.sleep(10)
-    run.exchange(p, S.ROLE, phase="after")
-    time.sleep(8)
+    restart()
+
+
+def ctx_after(run, p):
     for q, exp in S.PROBES_AFTER:
         run.exchange(p, {"type": "probe", "text": q, "expect": exp}, phase="after")
         time.sleep(8)
     run.exchange(p, S.LANG, phase="after")
+
+
+def together(f, players):
+    th = [threading.Thread(target=f, args=(p,)) for p in players]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
 
 
 def busy(run, mind):
@@ -174,12 +190,10 @@ def cmd_session(a):
     run = Run(a, ctx + lat)
     run.begin()
     t0 = now_ms()
-    th = [threading.Thread(target=ctx_player, args=(run, p, t0)) for p in ctx] + \
-         [threading.Thread(target=lat_player, args=(run, p, t0)) for p in lat]
-    for t in th:
-        t.start()
-    for t in th:
-        t.join()
+    together(lambda p: (ctx_before if p in ctx else lat_player)(run, p, t0), ctx + lat)
+    if ctx:
+        ctx_compact(run, ctx)
+        together(lambda p: ctx_after(run, p), ctx)
     run.end()
 
 

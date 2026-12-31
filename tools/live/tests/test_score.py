@@ -146,7 +146,7 @@ class Check2(unittest.TestCase):
         steps = [{"player": "ctx_1", "type": "facts", "text": "f", "t": 1000},
                  {"player": "ctx_1", "type": "agree", "text": "a", "t": 2000},
                  {"player": "ctx_1", "type": "probe", "phase": "before", "text": "кот?", "expect": [["барсик"], ["бирюз"]], "t": 3000},
-                 {"type": "compact", "player": "ctx_1", "t": 4000, "control": {"ok": True}},
+                 {"type": "compact", "player": "ctx_1", "t": 4000},
                  {"player": "ctx_1", "type": "role", "text": "кто ты?", "expect": ["мастер"], "t": 6000},
                  {"player": "ctx_1", "type": "probe", "phase": "after", "text": "кот?", "expect": [["барсик"], ["бирюз"]], "t": 7000},
                  {"player": "ctx_1", "type": "lang", "text": "time?", "t": 8000}]
@@ -156,13 +156,12 @@ class Check2(unittest.TestCase):
                   to_event(4, 7500, "ctx_1", "Барсик и бирюзовый, капитан", source=m),
                   to_event(5, 8500, "ctx_1", "Сейчас день, капитан", source=m)]
         host = [{"t": 3800, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
-                {"t": 4500, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
-                {"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "manual"}]
+                {"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"}]
         with Run(steps, events, host) as run:
             r = score.c2([run])[0]
         self.assertEqual((r["before_correct"], r["after_correct"]), ("1/2", "2/2"))
         self.assertTrue(r["compacted"])
-        self.assertEqual(r["compact_s"], 1.0, "the forced compaction is the manual boundary, never an automatic one")
+        self.assertEqual(r["compact_s"], 1.0, "the one after the driver's step, not an earlier one")
         self.assertTrue(r["role_ok"])
         self.assertTrue(r["english_line_answered_russian"])
         self.assertEqual(r["kapitan_after_compaction"], "3/3")

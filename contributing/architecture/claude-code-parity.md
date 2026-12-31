@@ -27,7 +27,6 @@ should do and does not do yet; the row is rewritten when the change lands.
 | Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
 | Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
 | The plugin's own MCP server (`skipMcpDiscovery`) | every mind | The host connects the bridge itself, with the mind's token | `sdk.d.ts`, `SdkPluginConfig` |
-| Automatic compaction as the first to run (it stays as the last resort) | every mind | It runs inside a turn, whose people wait for all of it; the host's `/compact` runs between turns | seen: a line sent 1 s into a 5 s compaction was read when it ended |
 | Permission checks (`bypassPermissions`), Claude Code's command sandbox (`sandbox`) | a mind with the full toolset | The box holds the whole process, not only its shell commands. Unboxed, `isolation = "none"` is the owner's choice for minds with `engine` | [Secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment) |
 | File checkpoints (`enableFileCheckpointing`) | every mind | They cover files in a scratch folder; the world has the mod's undo | `sdk.d.ts` |
 | `maxBudgetUsd`, `taskBudget`, `maxTurns` | every mind | They cap one session; the owner's cap is per hour over all minds, and a mind's own is the mod's | `sdk.d.ts` |
@@ -38,7 +37,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `perTaskStopAffordance` | every mind | With it an interrupt spares subagents; `/gm stop` must end them | seen |
 | Agent teams, Code Mode, MCP events, advisor | every mind | Experimental or deprecated, and off in Claude Code too | [Environment variables](https://code.claude.com/docs/en/env-vars) |
 | `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
-| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
+| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`) | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
 | Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
 | Progress summaries of subagents (`agentProgressSummaries`) | every mind | Every 30 s of a working subagent they send one more request with its whole context, on its own model: about 11% to 44% more for a `worker` ($0.30 to $0.98 per 10 minutes at 30k to 200k tokens of context). `/gm who` shows what each task was started for, which costs nothing | requests seen; costs calculated at Opus 5.6 prices (12.2026) for a step every 5 to 15 s, 1,200 tokens of tool result and 400 of output a step |
 
@@ -65,7 +64,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | yes |
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
-| Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
+| Compact at a chosen size | yes, Claude Code itself (`autoCompactWindow`): a mind at 200,000 tokens, the `worker` at 120,000. Before the next request, so in the middle of a turn too, and whoever waits for that turn waits for it; background and idle compaction are for sessions with a screen |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
@@ -83,7 +82,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A mind's effort where the server names none | low | `effort` |
 | Model of the `worker` and other subagents (a fork keeps its mind's) | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
 | The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
-| Size at which a mind compacts | 120,000 tokens | `compact_at_tokens`; Claude Code's own last resort: `[claude_code] autoCompactWindow` |
+| Size at which a mind compacts | 200,000 tokens (Claude Code compacts about 33,000 before it) | `[claude_code] autoCompactWindow`. Claude Code's own would be about 967,000 in a box: its smaller one for models of a million comes by a feature flag, which a box does not fetch (seen, 2.1.358). In three recorded games that would have doubled the cost; 200,000 cost what compacting at 120,000 between turns did, with a quarter fewer compactions (calculated from their token counts) |
 | Turns, output, retries, subagents at once, web searches | Claude Code's | `CLAUDE_CODE_MAX_…` |
 | Time limits of shell commands | Claude Code's | `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS` |
 | Task list | off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS` |
@@ -99,7 +98,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
 | A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
-| `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
+| A full folder's box stopped again | after a tenth of `disk_mb` | It follows the owner's number |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
 | Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |

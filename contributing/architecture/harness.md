@@ -64,8 +64,8 @@ goes into its instruction where it lacks a power. The plugin is loaded by path w
 (`skipMcpDiscovery`), its skills and Claude Code's own, and its
 `worker` subagent (Opus at medium effort by default, background; the mind may pass `model` and `effort` per task).
 **A person's line goes into Claude Code's own queue** and is read when Claude Code reads it: at the next step of the running
-turn. Whatever a step is (a long answer, a bridge call, a shell command, several calls in a row, a compaction, its own or
-ours), the line waits for its end; it cuts nothing, is not lost and is read once (`engine.test.ts`, with the real Claude
+turn. Whatever a step is (a long answer, a bridge call, a shell command, several calls in a row, a
+compaction), the line waits for its end; it cuts nothing, is not lost and is read once (`engine.test.ts`, with the real Claude
 Code). Background work that ends with the process because the host ended it (a box stopped at its cap) is told to the
 conversation, which tells the people.
 
@@ -74,8 +74,8 @@ between steps, so what is more than one or two quick calls goes at once to a `fo
 conversation, so starting one is a sentence. The host adds only when to take the `worker` (`WORKER` in `mind.ts`). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
-`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text (the host's `/compact` is not, being
-that syntax). Both go in with `priority: next`: Claude Code hands them to the model at the next
+`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text.
+Both go in with `priority: next`: Claude Code hands them to the model at the next
 tool boundary of the running turn. Both in the base's envelope (`[player Alex · via chat ·
 10:02:15 · delivery d7] text`). One person's adjacent lines in one poll (the mod's quiet window) go as one message, their envelopes one per line (`gathered` in `host.ts`), acked together (`also`). A person's `in:` part is sent when it changes since that
 person's last line in this session (`speaker lacks`, a warning, on every line that has it) (`envelope.onlyChanges`; a change to nothing reads `nothing now`; said again after a
@@ -105,16 +105,11 @@ new connection once it is idle (`Mind.reconnect`: Claude Code's calls reach a re
 reads the list of tools only when it connects); only a new brief, base or powers, or a cleared model, restart it. Auth is Claude Code's own (API key, `setup-token`, `claude auth login`); boxes need a
 credential in the host's environment for the relays to add (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN` from `setup-token`): a bare `claude auth login` or a cloud provider cannot be relayed, and boxes
-are then off. An optional local
-control socket (`control_socket`, a Unix socket of mode 600; `src/control.ts`) takes `{"compact": "<mind>"}` and hands
-that session Claude Code's `/compact` (a channel message, never a person's words); the live measurement's context
-check forces compaction with it, since compaction is the session's own and the mod has no lever for it. `host.jsonl`
-records `compact_request` and each `compact_boundary`. The same `/compact` goes by itself after a turn whose last
-main-thread model request read more than `compact_at_tokens` (120 000; `compact_auto`; subagents' requests do not count),
-once until a compaction, again only after another quarter of growth. It is the host's own, not Claude Code's smaller
-`autoCompactWindow`, because that one runs inside a turn, whose people wait for all of it, while this one runs
-between turns. Each request re-reads the whole context, so an
-evening-long companion grew slower and dearer per line (06.12 B6; host test "a mind past compact_at_tokens…"). Stub minds (`stub_claude` > 0, test runs only): every mind
+are then off. A long
+conversation is compacted by Claude Code itself at `[claude_code] autoCompactWindow` (200 000, so at about 167 000), before
+the next request, in the middle of a turn too; the host only logs it (`compact_boundary` in `host.jsonl`) and tells each
+person's `in:` again after it. The live measurement's context check brings one about by restarting the host with
+`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE`. Stub minds (`stub_claude` > 0, test runs only): every mind
 is the host's stub (`src/stub.ts`; the tests' fake Claude Code is the same class) instead of Claude Code; each turn
 waits the set milliseconds, says one line to each person it read through the mind's own `/mcp` (`say`, text
 `stub {"read": [...], "redelivered": [...]}` from the envelope heads, `envelope.readHead`), then ends in the same tick

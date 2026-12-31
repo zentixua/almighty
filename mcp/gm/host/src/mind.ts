@@ -17,9 +17,8 @@ export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options:
 
 /** A message the host gave this mind, until the result of the turn that read it. */
 export interface Pending {
-  /** `control`: a command the owner asked for on the local control socket (`/compact`), not a delivery. */
-  kind: 'delivery' | 'stop' | 'notice' | 'control';
-  /** The delivery id, the stop id, the notice's own name, or the control command. */
+  kind: 'delivery' | 'stop' | 'notice';
+  /** The delivery id, the stop id, or the notice's own name. */
   id: string;
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
@@ -78,7 +77,7 @@ export interface MindEvents {
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
-   * host's note that starts the turn again, when it read anything but a control command. */
+   * host's note that starts the turn again, when it read anything. */
   failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
@@ -226,12 +225,6 @@ export class Mind {
   /** Handed to Claude Code, no result yet (in order). */
   readonly outstanding = new Map<string, Pending>();
   failures = 0;
-  /** The context of the session's last main-thread model request, in tokens (input, cache reads and writes). */
-  context = 0;
-  /** The context at which the host last asked for `/compact` (0: not asked since the last compaction). */
-  compactAskedAt = 0;
-  /** The context the last compaction left (its summary, the system prompt, the tools): no compaction goes below it. */
-  compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
   /** The session's model, as Claude Code resolved it. */
@@ -556,10 +549,7 @@ export class Mind {
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
-          this.context = Number(c?.post_tokens) || 0;
-          this.compactFloor = this.context;
           this.said.clear();
-          this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           this.store.mind(this.name).tasks = tasks;
@@ -572,12 +562,9 @@ export class Mind {
         this.onResult(m);
         break;
       case 'assistant': {
-        // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
-        const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
         if (m.parent_tool_use_id == null) this.inTurn = true;
         if ('agent_id' in m && m.agent_id)
           for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
-        if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
         break;
       }
       case 'user':
@@ -641,8 +628,8 @@ export class Mind {
     // The list holds at most 64; what is past it stays outstanding.
     if (!this.frames) this.done = [...new Set([...this.done, ...(r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? [])])];
     // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
-    // for the turn that follows. Only a control command (`/compact`, which runs no turn) is done by it.
-    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control')) {
+    // for the turn that follows.
+    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0) {
       this.store.ev('result_empty', { mind: this.name });
       return;
     }
@@ -673,10 +660,10 @@ export class Mind {
     this.store.save();
     if (r.subtype === 'success' && r.is_error) {
       // The provider refused or failed (rate limit, overload, server error): nobody was answered. The session holds what
-      // the turn read; a control command is not tried again.
+      // the turn read.
       this.failures++;
       const by = this.events.failedTurn(this, read, spend, r)?.msg.uuid;
-      for (const p of read) if (by && p.kind !== 'control') p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
+      for (const p of read) if (by) p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
       return;
     }
     this.failures = 0;

@@ -61,7 +61,7 @@ The drivers do these themselves; they are listed so a hand-made run does them to
 | smoke | `drive.py smoke --run D [--player smoke_1]` | none | One `/gm` line: a reply on the player's `to/` stream and the host's ack (exit 0) |
 | gate | `drive.py gate --run D --players N` | `gate.py` | The release load gate, stub minds and no model (below, "Release load gate") |
 | 1 | `replay.py --run D [--stop-live]` | `live-replay-0512.md` | The 05.12 solo game replayed with its timings: no hostile effect before "start", nothing of the stopped work after `/gm stop`, Russian, "what is running?" after the stop. `--stop-live` puts `/gm stop` where the war still runs |
-| 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a forced `/compact` (the host's control socket), 10 probes again |
+| 2 | `drive.py session --run D --ctx ctx_1,ctx_2,ctx_3` | CRITERIA 2b.2 | 20 facts, 30+ minutes of play, 10 probes, a compaction (the host restarted for one line with `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=10`), 10 probes again. Its restarts end background work, so check 3's players are done before |
 | 3 | `drive.py session --run D --lat lat_1,lat_2,lat_3` (with check 2) | CRITERIA 2b.3 | Lines sent while a background task of that mind runs get their reply before the task ends |
 | 4 | `drive.py load --run D --players pl_01,...,pl_10 [--minutes 20]` | CRITERIA 2b.4 | No line lost, no reply to the wrong player, no private code leaked; MSPT |
 | 5 | `drive.py restart --run D --player rs_1` | CRITERIA 2b.5 | SIGKILL of the host's process group (as the systemd unit's control group would end it) with two lines pending and one sent while down: every line answered after the restart, none twice |
@@ -99,8 +99,8 @@ rule:
   turn that read it. "Twice" is a delivery read before the kill and read again after the restart
   (`handed_again_after_read` lists those only handed over again).
 - **Background work** (check 3) is the host's task set of that mind (`host.jsonl` `tasks`).
-- **Compaction** (check 2) is the session's manual `compact_boundary` after the driver's `compact` (`host.jsonl`;
-  an automatic one does not count).
+- **Compaction** (check 2) is the session's first `compact_boundary` after the driver's `compact` step (`host.jsonl`);
+  `compact_s` counts from that step, the host's restart included.
 - **Russian**: at least half of a reply's letters are Cyrillic.
 - **Cost**: the host's `spend_usd` per turn (differences of each session's running total), with the mod's own count
   per mind beside it (`minds.json`).

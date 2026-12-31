@@ -89,9 +89,9 @@ public final class Asks {
     /**
      * One condition as a command of its own ({@code execute if …}). {@code others}: it may tell of a player or what is theirs, whoever
      * is there now: a search for entities (a pet, a boat somebody sits in), a name, {@code @s} at somebody else's event. A score by its
-     * holder's name is on everybody's screen.
+     * holder's name is on everybody's screen. {@code self}: it says {@code @s}.
      */
-    record One(String text, String kind, boolean others) {
+    record One(String text, String kind, boolean others, boolean self) {
         String asked() {
             return text.substring("execute ".length()) + ": ";
         }
@@ -116,17 +116,18 @@ public final class Asks {
             if (!kind.isEmpty() && !KINDS.contains(kind)) {
                 throw RpcException.badRequest(question + ": " + kind + " is not asked within an event (a function may take longer than a tick has: ask it by a call after the event; a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
             }
-            boolean others = false;
+            boolean others = false, self = false;
             for (var a : c.getArguments().values()) {
                 EntitySelector s = selector(a.getResult());
                 if (s == null) continue;
                 others = true;
+                self |= s.isSelfSelector();
                 if (PREDICATE.matcher(a.getRange().get(whole)).find()) throw RpcException.badRequest(question + ": no predicate within an event: it may look at a place that is not loaded");
                 if (wide(s)) {
                     throw RpcException.badRequest(question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
                 }
             }
-            out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others));
+            out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others, self));
         }
         whole(p, question + ": ");
         return out;

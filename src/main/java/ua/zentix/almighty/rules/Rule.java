@@ -7,6 +7,7 @@ import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.script.Json;
 import ua.zentix.almighty.script.ScriptApi;
 import ua.zentix.almighty.script.Scripts;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletionException;
 
 /**
@@ -642,7 +644,7 @@ final class Rule {
         // Kept past its world: only while they may keep one so.
         if (lacking == null && spec.keep() == RuleSpec.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
         if (lacking == null && !spec.decl().files().isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.KNOWLEDGE);
-        if (lacking == null && spec.decl().commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
+        if (lacking == null && spec.commands()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.COMMAND);
         if (lacking == null && spec.writesFields()) {
             String no = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS);
             // A claim fires only on its person's own lines (never a copy): their join covers where those lines say
@@ -719,11 +721,8 @@ final class Rule {
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
                 if (details.has(Guard.NOBODY) || e.code().equals(Asks.UNKNOWN)) {
-                    // No host, no mind could open, or a place it asks about is not loaded: told, but not the rule's doing, so it never turns it off.
-                    int row = errorsInRow;
-                    errorsInRow = Math.min(row, Rules.ERRORS_OFF - 2);
-                    error(e.getMessage(), null, 0, false, tick);
-                    errorsInRow = Math.max(row, 1);
+                    // No host, no mind could open, or a place it asks about is not loaded.
+                    outage(e.getMessage(), tick);
                     return;
                 }
                 // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
@@ -766,6 +765,80 @@ final class Rule {
             error(r.message(), r.brief(), r.line(), r.computedTooLong(), rules.server.getTickCount());
         }
         return r.ok() ? null : r.message();
+    }
+
+    /** An error that is not the rule's doing: told, but it never turns it off. */
+    private void outage(String message, long tick) {
+        int row = errorsInRow;
+        errorsInRow = Math.min(row, Rules.ERRORS_OFF - 2);
+        error(message, null, 0, false, tick);
+        errorsInRow = Math.max(row, 1);
+    }
+
+    /** For whom what it waits for is so ({@link Trigger.Becomes}; no player: {@link #NOBODY_ASKED}), whether it is asked of each player, and why it could not be told last. */
+    private final Set<UUID> so = new java.util.HashSet<>();
+    private static final UUID NOBODY_ASKED = new UUID(0, 0);
+    private Boolean ofEach;
+    private String unsure;
+    /** Read back rather than made: what is so already is no news. */
+    boolean resumed;
+    /** The world's time when it was last looked at ({@link Trigger.DayTime}); -1: not yet. */
+    long lastTime = -1;
+
+    /** Asks whether what it waits for is so now, and fires for whom it has become so since the last tick. */
+    void look(Trigger.Becomes b, long tick) {
+        if (running || !goes()) return;
+        time.window(tick);
+        TimeBudget.Start start = TimeBudget.Start.now();
+        List<net.minecraft.server.level.ServerPlayer> now = new ArrayList<>();
+        String why = null;
+        try {
+            if (ofEach == null) ofEach = rules.guard.ofEach(b.question());
+            List<net.minecraft.server.level.ServerPlayer> of = new ArrayList<>();
+            if (ofEach) of.addAll(rules.server.getPlayerList().getPlayers());
+            else of.add(null);
+            Set<UUID> here = new java.util.HashSet<>();
+            for (var p : of) {
+                if (p != null && !ua.zentix.almighty.policy.Logins.here(p)) continue;
+                UUID who = p == null ? NOBODY_ASKED : p.getUUID();
+                here.add(who);
+                try {
+                    if (!rules.guard.ask(spec.creator(), p, b.question())) so.remove(who);
+                    else if (so.add(who) && !resumed) now.add(p);
+                } catch (RpcException e) {
+                    // A place its creator may not ask at tells nothing; what nobody knows leaves it as it was.
+                    if (e.details() != null && e.details().has(Guard.TURNS_OFF)) throw e;
+                    if (e.status() != 403) why = e.getMessage();
+                }
+            }
+            so.retainAll(here);
+            resumed = false;
+            if (heldFor != null) unhold();
+        } catch (RpcException e) {
+            if (e.details() != null && e.details().has(Guard.TURNS_OFF)) hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
+            else why = e.getMessage();
+        } catch (RuntimeException e) {
+            error(e.getMessage(), e.getClass().getSimpleName(), 0, false, tick);
+        }
+        if (asked) time.charge(start, false);
+        asked = true;
+        // Said once, not at every tick it stays so.
+        if (why != null && !why.equals(unsure)) outage(why, tick);
+        unsure = why;
+        if (off == null) overBudget(tick);
+        for (var p : now) {
+            JsonObject f = new JsonObject();
+            f.addProperty("type", "becomes");
+            if (p != null) {
+                f.addProperty("player", Mc.name(p.getGameProfile()));
+                f.addProperty("uuid", p.getUUID().toString());
+                f.addProperty("x", p.getBlockX());
+                f.addProperty("y", p.getBlockY());
+                f.addProperty("z", p.getBlockZ());
+                f.addProperty("dimension", Mc.id(p.level().dimension()).toString());
+            }
+            fire(null, f, null);
+        }
     }
 
     /** The error its owning mind was last told of, whether that was since the rule last worked, when it may hear of the next, and the wait after that one (ticks). */

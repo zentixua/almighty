@@ -478,7 +478,7 @@ public final class Api {
                     if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
                 }
             }
-            if (spec.decl().commands()) {
+            if (spec.commands()) {
                 // The same checks a command call gets below owner, on the template (fields fill only plain names and
                 // numbers): the forgery guard and the decision by effect, on the server thread (decideRuleTemplates).
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands");

@@ -66,6 +66,11 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return places(trigger, creator) && decl.fillsFields();
     }
 
+    /** Whether it runs or asks as a command does. */
+    public boolean commands() {
+        return decl.commands() || trigger instanceof Trigger.Becomes;
+    }
+
     public boolean scripts() {
         return decl.scripts();
     }
@@ -76,7 +81,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
      * a person's own lines, {@code player/<their name>}, are theirs).
      */
     static boolean places(Trigger trigger, Declarative.Creator creator) {
-        if (trigger instanceof Trigger.Bus) return true;
+        if (trigger instanceof Trigger.Bus || trigger instanceof Trigger.Becomes) return true;
         if (!(trigger instanceof Trigger.Stream s)) return false;
         String p = s.pattern();
         int slash = p.indexOf('/');

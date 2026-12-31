@@ -55,6 +55,16 @@ public interface Guard {
         throw RpcException.unavailable("no world here");
     }
 
+    /** The same of {@code who} where they stand, or, null, of nobody at the world's spawn. */
+    default boolean ask(Declarative.Creator c, net.minecraft.server.level.ServerPlayer who, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
+    /** Whether {@code question} says {@code @s}: it is asked of each player. */
+    default boolean ofEach(String question) throws RpcException {
+        return false;
+    }
+
     /**
      * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done
      * once it does, failed when it cannot be known or the creator's scope was stopped meanwhile; null: nothing. The default: nothing.

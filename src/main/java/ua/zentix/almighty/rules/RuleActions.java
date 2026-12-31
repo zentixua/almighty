@@ -409,8 +409,24 @@ public final class RuleActions implements Guard {
     @Override
     public boolean ask(Declarative.Creator c, Object e, String question) throws RpcException {
         GameEvents.Place at = where(e, null);
-        var source = asking(at.level(), at.pos());
-        net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
+        return ask(c, asking(at.level(), at.pos()), ua.zentix.almighty.platform.Platform.get().events().player(e), question);
+    }
+
+    @Override
+    public boolean ask(Declarative.Creator c, net.minecraft.server.level.ServerPlayer who, String question) throws RpcException {
+        var world = gm.server().overworld();
+        var source = asking(world, Mc.spawnPos(world));
+        // Exactly where they stand: a box of half a block tells.
+        if (who != null) source = source.withLevel((net.minecraft.server.level.ServerLevel) who.level()).withPosition(who.position());
+        return ask(c, source, who, question);
+    }
+
+    @Override
+    public boolean ofEach(String question) throws RpcException {
+        return Asks.conditions(asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld())), question).stream().anyMatch(Asks.One::self);
+    }
+
+    private boolean ask(Declarative.Creator c, net.minecraft.commands.CommandSourceStack source, net.minecraft.world.entity.player.Player who, String question) throws RpcException {
         java.util.List<Asks.One> conditions = Asks.conditions(source, question);
         var asker = asker(c, source, conditions);
         return Asks.hold(asker, who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), conditions);
@@ -424,6 +440,7 @@ public final class RuleActions implements Guard {
     /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. */
     public void mayAsk(RuleSpec spec) throws RpcException {
         var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+        if (spec.trigger() instanceof Trigger.Becomes b) asker(spec.creator(), source, Asks.conditions(source, b.question()));
         for (Declarative.Action a : spec.decl().then().questions()) {
             asker(spec.creator(), source, Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : Asks.conditions(source, a.text()));
         }

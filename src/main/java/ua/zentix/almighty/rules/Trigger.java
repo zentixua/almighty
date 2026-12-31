@@ -13,14 +13,15 @@ import java.util.Map;
  * What a rule reacts to ({@code on}): a stream or a pattern of streams ({@code player/<p>}, {@code player/*},
  * {@code chat}, {@code game/<type>}, {@code out/<n>}, {@code file/<path>}, {@code system/<kind>}, {@code server},
  * {@code server/restart}, {@code client/<program>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
- * end of each server tick), a time ({@code clock:...}, {@link Schedule}), or {@code tick:<n>} (every n ticks).
+ * end of each server tick), a time ({@code clock:...}, {@link Schedule}), {@code tick:<n>} (every n ticks), a question to the world
+ * that turns true ({@code becomes:if …}, {@link Asks}) or the game's own time of day ({@code time:13000}).
  *
  * <p>A stream pattern is a glob ({@code *}); a whole segment written {@code {name}} matches one segment and binds it as
  * a field the actions can fill ({@code player/{p}} then {@code mind/companion-{p}}). The flat streams name their kind
  * as a sub-stream: {@code system/rule.off} is a {@code rule.off} event on {@code system}, {@code server/start} the
  * server's start, and {@code server/restart} the same start (it carries {@code down_since}).
  */
-public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clock, Trigger.Ticks {
+public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clock, Trigger.Ticks, Trigger.Becomes, Trigger.DayTime {
     /** A loader event class (or {@code tick}). */
     record Bus(GameEvents.Found event) implements Trigger {}
 
@@ -62,10 +63,28 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
     /** Every {@code n} ticks. */
     record Ticks(int every) implements Trigger {}
 
+    /**
+     * The world comes to be as {@code question} says ({@link Asks}), asked each tick; one with {@code @s} is asked of each player,
+     * and is about the one for whom it turned true.
+     */
+    record Becomes(String question) implements Trigger {}
+
+    /** The world's time of day passes {@code at} (ticks, 0 to 23,999), by itself, by sleep or by a command that moves it on. */
+    record DayTime(int at) implements Trigger {
+        static final int DAY = 24_000;
+
+        /** Whether the time went past it on the way from {@code last} to {@code now} (ticks since the world began). */
+        boolean passed(long last, long now) {
+            return Math.floorDiv(now - at, DAY) > Math.floorDiv(last - at, DAY);
+        }
+    }
+
     /** The {@code on} text as kept (a relative {@code clock:at} is kept as the time it named). */
     static String text(Trigger t, String given) {
         if (t instanceof Clock c) return "clock:" + c.schedule().spec();
         if (t instanceof Stream s) return s.pattern();
+        if (t instanceof Becomes b) return "becomes:" + b.question();
+        if (t instanceof DayTime d) return "time:" + d.at();
         return given;
     }
 
@@ -94,6 +113,27 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
             String n = s.substring(5).strip();
             if (!n.matches("\\d{1,5}") || Integer.parseInt(n) < 1 || Integer.parseInt(n) > 72_000) throw RpcException.badRequest("tick:<n>: n from 1 to 72000 ticks");
             return new Ticks(Integer.parseInt(n));
+        }
+        if (lower.startsWith("becomes:")) {
+            String q = s.substring(8).strip();
+            if (Declarative.hasFields(q)) throw RpcException.badRequest("on: becomes: no fields, nothing has happened yet; @s asks each player");
+            JsonObject asked = new JsonObject();
+            asked.addProperty("command", q);
+            String question = Asks.text(asked, "on");
+            if (question == null) throw RpcException.badRequest("on: becomes:if … unless …, conditions of the game's execute, such as becomes:if entity @s[scores={wins=3..}]");
+            return new Becomes(question);
+        }
+        if (lower.startsWith("time:")) {
+            String at = lower.substring(5).strip();
+            int t = switch (at) {
+                case "day" -> 1000;
+                case "noon" -> 6000;
+                case "night" -> 13_000;
+                case "midnight" -> 18_000;
+                default -> at.matches("\\d{1,5}") ? Integer.parseInt(at) : -1;
+            };
+            if (t < 0 || t >= DayTime.DAY) throw RpcException.badRequest("time:<ticks>: the world's time of day, 0 to 23999, or day, noon, night, midnight (a real time is clock:...)");
+            return new DayTime(t);
         }
         if (stream(lower)) {
             validPattern(lower);

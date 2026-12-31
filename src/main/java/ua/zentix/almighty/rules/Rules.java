@@ -325,6 +325,7 @@ public final class Rules {
             admit(spec, old, savedBefore, may);
             // What the server turned off stays off when it is read back unchanged; somebody who makes it anew turns it on.
             if (loading) rule.off = offState(spec).off(rule.label(), spec);
+            rule.resumed = loading;
             if (rule.off == null) rule.listen();
         } catch (RpcException e) {
             spec.close();
@@ -596,7 +597,17 @@ public final class Rules {
             r.forgetStaleFiles();
             if (!rules.containsKey(r.id) || r.expired(now) || r.off != null) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
-            else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
+            else if (r.spec.trigger() instanceof Trigger.Becomes b) r.look(b, tick);
+            else if (r.spec.trigger() instanceof Trigger.DayTime d) {
+                long time = ua.zentix.almighty.platform.Mc.dayTime(server.overworld()), last = r.lastTime;
+                r.lastTime = time;
+                if (last < 0 || !d.passed(last, time)) continue;
+                JsonObject f = new JsonObject();
+                f.addProperty("type", "time");
+                f.addProperty("time", d.at());
+                f.addProperty("day", Math.floorDiv(time, Trigger.DayTime.DAY));
+                r.fire(null, f, null);
+            } else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
                 JsonObject f = new JsonObject();
                 f.addProperty("type", "tick");
                 f.addProperty("tick", tick);

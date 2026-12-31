@@ -67,6 +67,8 @@ public final class NeverFires {
             }
             case Trigger.Clock c -> Set.of("type", "time", "scheduled", "missed");
             case Trigger.Ticks t -> Set.of("type", "tick");
+            case Trigger.Becomes b -> Set.of("type", "player", "uuid", "x", "y", "z", "dimension");
+            case Trigger.DayTime d -> Set.of("type", "time", "day");
             // What a stream's events hold is whoever appends them's to say: see note.
             case Trigger.Stream s -> null;
         };
@@ -75,7 +77,7 @@ public final class NeverFires {
     private static String lacks(Trigger trigger, Declarative.Decl decl, Set<String> absent) {
         List<String> files = decl.files().isEmpty() ? List.of() : absent.stream().filter(Declarative::ofFile).toList();
         if (!files.isEmpty()) return "files names no " + String.join(", ", files) + "; it has " + String.join(", ", decl.files().keySet());
-        String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : "tick:<n>";
+        String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : trigger instanceof Trigger.Ticks ? "tick:<n>" : trigger instanceof Trigger.DayTime ? "time:<ticks>" : "becomes:";
         return what + " has no field " + String.join(", ", absent) + "; it has " + String.join(", ", new TreeSet<>(has(trigger)).stream().limit(NAMED).toList())
                 + (absent.stream().anyMatch(Declarative::ofFile) ? " (a file the rule reads is named in files: {\"<name>\": \"<path>\"})" : "");
     }

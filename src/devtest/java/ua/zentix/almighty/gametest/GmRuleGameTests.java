@@ -1057,6 +1057,15 @@ public final class GmRuleGameTests {
             ServerPlayer nobody = player(h, "rule-nobody", UUID.randomUUID());
             h.getLevel().getServer().getCommands().performPrefixedCommand(nobody.createCommandSourceStack(), "gm adopt " + scope);
             check(state(gm, "keep").equals("held"), "a member's rights do not cover it: not adopted");
+            // Nor may a bot, whose hand a call moves, with every right it needs.
+            BlockPos stands = h.absolutePos(new BlockPos(8, 2, 3));
+            GmGameTests.now(GmGameTests.call(h, "bot.spawn", params("{\"name\":\"rule_bot\",\"pos\":[%d,%d,%d]}", stands.getX(), stands.getY(), stands.getZ())));
+            ServerPlayer hand = gm.bots().find("rule_bot").player();
+            gm.roles().set(hand.getUUID(), "rule_bot", Role.BUILDER, null, Role.OWNER, "test");
+            h.getLevel().getServer().getCommands().performPrefixedCommand(hand.createCommandSourceStack(), "gm adopt " + scope);
+            check(state(gm, "keep").equals("held"), "work moves by a person's own act alone: " + state(gm, "keep"));
+            gm.roles().set(hand.getUUID(), "rule_bot", null, null, Role.OWNER, "test");
+            GmGameTests.now(GmGameTests.call(h, "bot.remove", params("{\"name\":\"rule_bot\"}")));
             ServerPlayer adopter = player(h, "rule-adopter", UUID.randomUUID());
             gm.roles().set(adopter.getUUID(), "rule-adopter", Role.BUILDER, null, Role.OWNER, "test");
             h.getLevel().getServer().getCommands().performPrefixedCommand(adopter.createCommandSourceStack(), "gm adopt " + scope);

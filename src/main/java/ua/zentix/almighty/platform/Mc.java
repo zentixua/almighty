@@ -655,6 +655,20 @@ public final class Mc {
         //?}
     }
 
+    /** A text's runs in order, each with the style it is shown in (26.4 has no {@code toFlatList}). */
+    public static java.util.List<net.minecraft.network.chat.Component> runs(net.minecraft.network.chat.Component text) {
+        java.util.List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
+        //? if >=26.4 {
+        /*text.visitWithoutResult((style, run) -> {
+            if (!run.isEmpty()) out.add(net.minecraft.network.chat.Component.literal(run).setStyle(style));
+            return java.util.Optional.empty();
+        }, net.minecraft.network.chat.Style.EMPTY);
+        *///?} else {
+        out.addAll(text.toFlatList());
+        //?}
+        return out;
+    }
+
     /** The command that sets the world's spawn where it is, facing as it does. */
     public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
         //? if >=26.1 {

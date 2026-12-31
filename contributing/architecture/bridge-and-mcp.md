@@ -107,8 +107,8 @@ events say who their player is once per type and player, and the summary line is
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
 present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
-norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` leaves out what the
-caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
+norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` gives an
+entity list's result to who started it or holds `observe.players`, to anyone else its counts (`Job.payloadNeeds`), and leaves out what the caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
 {query}` lists the rules whose name holds it. The constant facts (profile, reply style, house
 norms clipped to `McpEndpoint.Facts.MAX`) are said once in the MCP instructions, after the core and before the notes
 index. `GmStatusGameTests.typicalResultsFitTheirBudgets` is the CI check: typical reads fit their budget whole and a

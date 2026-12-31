@@ -221,6 +221,12 @@ public final class EntityList extends Job {
         if (total >= 0) out.addProperty("total", total);
     }
 
+    /** It was read with the rights of who asked; to anybody else it may tell of players. */
+    @Override
+    public ua.zentix.almighty.policy.Node payloadNeeds() {
+        return ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS;
+    }
+
     @Override
     protected void payload(JsonObject out) {
         for (var e : result.entrySet()) out.add(e.getKey(), e.getValue());

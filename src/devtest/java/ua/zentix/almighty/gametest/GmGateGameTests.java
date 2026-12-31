@@ -269,8 +269,23 @@ public final class GmGateGameTests {
         var asked = gm.dispatch().invoke(GM, "entities", params("{\"center\":[%d,%d,%d],\"radius\":6,\"where\":{\"data.Tags\":{\"contains\":\"em_even\"}},\"limit\":3}",
                 at.getX(), at.getY(), at.getZ()));
         check(!asked.isDone(), "not in one go");
+        Policy before = gm.policies().current();
+        Caller other = new Caller(Agents.of(Map.of("other", "o".repeat(32))).get("other"), "test");
+        List<java.util.concurrent.CompletableFuture<JsonElement>> looks = new java.util.ArrayList<>();
         h.succeedWhen(() -> {
             check(asked.isDone(), "still reading");
+            if (looks.isEmpty()) {
+                try {
+                    gm.policies().set(Policy.parse("preset = \"public\""));
+                    for (Caller who : List.of(GM, other)) looks.add(gm.dispatch().invoke(who, "job", params("{\"id\":%d}", asked.join().getAsJsonObject().get("id").getAsLong())));
+                } catch (Policy.Invalid | RpcException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+            check(looks.stream().allMatch(java.util.concurrent.CompletableFuture::isDone), "not answered yet");
+            gm.policies().set(before);
+            check(looks.get(0).join().toString().contains("nearest"), "who asked reads it again: " + looks.get(0).join());
+            check(!looks.get(1).join().toString().contains("nearest") && looks.get(1).join().getAsJsonObject().get("total").getAsInt() == 40, "another agent reads only counts: " + looks.get(1).join());
             JsonObject r = asked.join().getAsJsonObject();
             check(r.has("state") && r.get("total").getAsInt() == 40 && r.getAsJsonArray("nearest").size() == 3, "half of them, three shown: " + r);
             // Anybody may look at the jobs: how many, never which.

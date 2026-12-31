@@ -188,8 +188,12 @@ public final class Api {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id + " (the history keeps the last 50 jobs): what it changed is undone by its change id, not by the job");
                 return job;
-            }).thenCompose(job -> gm.await(job, wait).thenApplyAsync(result ->
-                    ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
+            }).thenCompose(job -> gm.await(job, wait)
+                    // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
+                    .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
+                            || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
+                            || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
+                    .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);

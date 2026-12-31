@@ -15,6 +15,22 @@ import java.util.Locale;
 public final class ImageFormatSniffer {
     private static final int TEXT_SNIFF_PREFIX_BYTES = 512;
 
+    public static boolean isPng(byte[] data) {
+        return starts(data, 1, "PNG");
+    }
+
+    /** Whether the bytes at {@code at} are these letters. */
+    static boolean starts(byte[] data, int at, String letters) {
+        if (data.length < at + letters.length()) return false;
+        for (int i = 0; i < letters.length(); i++) if (data[at + i] != letters.charAt(i)) return false;
+        return true;
+    }
+
+    /** A pointer's file (.cur, .ico). */
+    static boolean isPointer(byte[] data) {
+        return data.length > 3 && data[0] == 0 && data[1] == 0 && (data[2] == 1 || data[2] == 2) && data[3] == 0;
+    }
+
     public static boolean isGif(byte[] data) {
         return data != null
                 && data.length >= 6

@@ -185,6 +185,7 @@
   "almighty.fact.bot_act": "control the bot %s",
   "almighty.fact.bot_remove": "remove the bot %s",
   "almighty.fact.say": "send a message",
+  "almighty.fact.picture": "hang the picture %s",
   "almighty.fact.area": "prepare the area %s",
   "almighty.fact.sel.s": "whoever runs it",
   "almighty.fact.exec_as": "for each of %s",

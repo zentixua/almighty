@@ -529,18 +529,28 @@ public final class Packs {
     }
 
     /**
-     * A pack built from files ({@code path → text}, or {@code {base64}} for images and sounds): entries in name order
+     * A pack built from files ({@code path → text}, or an object for images and sounds, {@link Bytes}): entries in name order
      * with no timestamps, so the same files make the same SHA-1. Without {@code pack.mcmeta} it gets the running
      * version's, as a GM datapack does: the format number is the server's to know.
      */
     static byte[] zip(JsonObject files) throws RpcException {
-        return zip(entries(files, false));
+        return zip(entries(files, false, ua.zentix.almighty.documents.Media::base64));
+    }
+
+    /** Bytes of the files one call gives a pack, held in memory together while it is made; a larger pack is made in several calls (keep). */
+    static final int MAX_GIVEN = 64 << 20;
+
+    /** The bytes a pack's file given as an object stands for ({@code {base64}}, {@code {url}}, {@code {file}}); {@code what}: its path, for a refusal. */
+    @FunctionalInterface
+    public interface Bytes {
+        byte[] of(String what, JsonObject given) throws RpcException;
     }
 
     /** {@code files} as paths and bytes; with {@code removes} a JSON null is a path to take out (null here). */
-    public static Map<String, byte[]> entries(JsonObject files, boolean removes) throws RpcException {
-        if (files.isEmpty()) throw RpcException.badRequest("files: at least one, path → text or {base64}");
+    public static Map<String, byte[]> entries(JsonObject files, boolean removes, Bytes objects) throws RpcException {
+        if (files.isEmpty()) throw RpcException.badRequest("files: at least one, path → text, {url}, {file} or {base64}");
         Map<String, byte[]> entries = new TreeMap<>();
+        long all = 0;
         for (Map.Entry<String, JsonElement> e : files.entrySet()) {
             String path = e.getKey();
             if (!ENTRY.matcher(path).matches() || path.startsWith("/") || path.contains("..") || path.endsWith("/")) {
@@ -553,13 +563,11 @@ public final class Packs {
             }
             byte[] bytes;
             if (v.isJsonPrimitive()) bytes = v.getAsString().getBytes(StandardCharsets.UTF_8);
-            else if (v.isJsonObject() && v.getAsJsonObject().has("base64")) {
-                try {
-                    bytes = java.util.Base64.getDecoder().decode(v.getAsJsonObject().get("base64").getAsString());
-                } catch (IllegalArgumentException x) {
-                    throw RpcException.badRequest("files: " + path + ": base64");
-                }
-            } else throw RpcException.badRequest("files: " + path + ": text, or {base64}");
+            else if (v.isJsonObject()) bytes = objects.of("files: " + path, v.getAsJsonObject());
+            else throw RpcException.badRequest("files: " + path + ": a text or an object");
+            if ((all += bytes.length) > MAX_GIVEN) {
+                throw RpcException.badRequest("files: over " + (MAX_GIVEN >> 20) + " MB together at " + path + ": add the rest in another call with keep: true");
+            }
             entries.put(path, bytes);
         }
         return entries;

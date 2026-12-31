@@ -680,8 +680,7 @@ public class CSS {
             if (rules == null || rules.isBlank()) return properties;
             int malformedPairs = 0;
             int emptyDeclarations = 0;
-            String[] pairs = rules.split(";");
-            for (String pair : pairs) {
+            for (String pair : ua.zentix.almighty.web.style.InlineStyleDeclaration.split(rules)) {
                 if (pair == null || pair.isBlank()) continue;
                 String[] kv = pair.split(":", 2);
                 if (kv.length != 2) {

@@ -95,7 +95,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 `documents/FileAccess` holds who may read, change and purge.
 
 - **Where.** A file is the server's (`config/almighty/files/<path>`) and outlives a world, unless its path says it is
-  about this world (`FileTree.ofWorld`: `world/`, `games/`, `rights/grants/`), then it is in
+  about this world (`FileTree.ofWorld`: `world/`, `games/`, `media/`, `rights/grants/`), then it is in
   `<world>/almighty/files/<path>`. One home per path, not two layers as for the norms: layers would need merged reading,
   listing, search, history and undo. Each root is a `DocumentStore` (atomic write, history of 50
   in `<name>.history/`, undo), the metadata in its `files.meta/<path>.json` (`readers`, `writers`, `subject`,
@@ -125,6 +125,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   console, an owner, or the grantor's own act (`Who.own`: a ticket the server minted for their click,
   `Tickets.own`), never a mind on their words, not even with their ticket; given `readers`/`writers`/`subject` are 400
   (`GrantsTest.onlyThePersonsOwnClickWritesTheirGrantFiledUnderThem`).
+- **Bytes.** Under `media/` a write keeps the bytes apart and the text only names them: `documents/Media`
+  ([clients](clients.md#pictures-and-data-by-name-media)).
 - **The manual.** `notes/<namespace>/<name>.md` are the notes the jar, mods and datapacks ship (`Knowledge.manual`:
   the base with the default agent's role first, the base alone, data notes, the role templates), read-only (403 on
   write, undo, purge); a world file never shadows one. Data notes are scanned on the server thread once per resource manager

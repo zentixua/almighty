@@ -60,6 +60,11 @@ public final class MindWiring {
                 own.remove("for");
                 params = own;
             }
+            // A mind that names its own person on its own business says no more than whose mind it is.
+            if (gm.gate().ownFor(caller, method, params)) {
+                params = params.deepCopy();
+                params.remove("for");
+            }
             return method.equals("script") && params.has("path") ? Api.scriptFile(gm, caller, params) : params;
         });
         gm.dispatch().as((caller, params) -> gm.gate().as(caller, params));

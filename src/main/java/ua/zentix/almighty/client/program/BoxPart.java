@@ -1,5 +1,8 @@
 package ua.zentix.almighty.client.program;
 
+import com.google.gson.JsonObject;
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 
 /**
@@ -30,7 +33,7 @@ public interface BoxPart extends AutoCloseable {
     /**
      * Its JavaScript side, run before the program: the body of a function with one parameter, {@code call}, whose result
      * becomes the global object. {@code call(op, ...args)} asks {@link #call}; {@code call.wrap = handle => object} says
-     * what the program sees of this part's handles (a Proxy, say). Empty: {@code name.fn(...args)} is {@code call('fn', ...args)}.
+     * what the program sees of this part's handles (a Proxy, say), {@code call.Handle}, their class, may be replaced by one that extends it. Empty: {@code name.fn(...args)} is {@code call('fn', ...args)}.
      * It shares the box with the program, which can change it: what must hold is checked in {@link #call}.
      */
     String js();
@@ -45,6 +48,16 @@ public interface BoxPart extends AutoCloseable {
 
     /** What the program asked: see the class comment for the thread and the values. */
     Object call(String op, List<Object> args) throws Exception;
+
+    /** Whether the program's start may be told: a part whose picture comes later waits for it, a bounded time. Asked once a frame until then. */
+    default boolean settled() {
+        return true;
+    }
+
+    /** What the server should know of what the player has of it, or null: told once, with the program's start or after. Asked once a frame. */
+    default @Nullable JsonObject news() {
+        return null;
+    }
 
     /** Puts back what the program changed. Called once, however the program ended. */
     @Override

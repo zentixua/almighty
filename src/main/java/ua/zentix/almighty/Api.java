@@ -42,6 +42,8 @@ public final class Api {
      * Every tool's {@code wait} in tools.json says this maximum ({@code WaitTest}).
      */
     static final int MAX_WAIT = 50;
+    /** Web addresses one pack's files are read from: each may keep the call waiting 20 s. */
+    static final int MAX_URLS = 16;
     /** The longest a {@code gm.sync} block may hold the server thread, ms (an owner's own; below: script_ms_below_owner). */
     static final int MAX_SYNC_MS = 1_000;
 
@@ -135,6 +137,8 @@ public final class Api {
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
+        // A picture on a wall, as maps in frames: {picture: a media/ file, at, facing, wide}.
+        m.put("picture", a -> ApiPicture.hang(gm, a));
         // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.asker().of(a)));
         m.put("role", a -> {
@@ -193,6 +197,7 @@ public final class Api {
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id);
+                gm.gate().requireEnds(a.caller(), "cancel", a.raw(), job.scope());
                 gm.gate().requireOwn(a.caller(), a.raw(), job.agent(), job.requester(), job.scope(), "job #" + id);
                 if (!gm.jobs().cancel(id)) throw RpcException.conflict("Job #" + id + " has already finished: " + job.state().id());
                 return job.describe();
@@ -232,6 +237,7 @@ public final class Api {
                 // Only areas made with area.prepare: a build's or a bot's lease ends with them, and
                 // releasing it under them would fail the build midway. Another agent's area needs undo.any.
                 if (lease.agent() == null) throw RpcException.conflict("#" + id + " is held by " + lease.ownerName() + ": it ends with it (cancel the job)");
+                gm.gate().requireEnds(a.caller(), "area.release", a.raw(), lease.scope());
                 if (!lease.agent().equals(a.caller().name())) {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY, "area #" + id + " prepared by " + lease.agent());
                 }
@@ -274,6 +280,7 @@ public final class Api {
             String name = a.string("name");
             return gm.onMain(() -> {
                 Bot bot = gm.bots().get(name);
+                gm.gate().requireEnds(a.caller(), "bot.remove", a.raw(), bot.scope);
                 gm.gate().requireOwn(a.caller(), a.raw(), bot.spawner, bot.spawnedFor, bot.scope, "bot " + bot.name());
                 gm.bots().remove(bot, "removed by the game master");
                 JsonObject out = new JsonObject();
@@ -323,7 +330,10 @@ public final class Api {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
-            return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me, a.caller().mind())));
+            return gm.onMain(() -> gm.rules().remove(a, c -> {
+                gm.gate().requireEnds(a.caller(), "rule.remove", a.raw(), c.scope());
+                return admin || sameCreator(c, me, a.caller().mind());
+            }));
         });
         m.put("rules", a -> {
             // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.
@@ -692,9 +702,20 @@ public final class Api {
                         throw RpcException.badRequest("zip_base64: not base64");
                     }
                 } else {
-                    if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text or {base64}");
+                    if (!a.raw().get("files").isJsonObject()) throw RpcException.badRequest("files: an object of path → text, {url}, {file} or {base64}");
                     boolean keep = a.bool("keep", false);
-                    var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep);
+                    int[] urls = {0};
+                    // One picture under many names is read once.
+                    java.util.Map<String, byte[]> read = new java.util.HashMap<>();
+                    var entries = ua.zentix.almighty.packs.Packs.entries(a.raw().getAsJsonObject("files"), keep, (what, o) -> {
+                        if (o.has("url") && ++urls[0] > MAX_URLS) {
+                            throw RpcException.badRequest("files: one call reads at most " + MAX_URLS + " web addresses: write the others under media/ first and name them {file: \"media/<name>\"}");
+                        }
+                        String file = o.size() == 1 ? ua.zentix.almighty.platform.JsonFields.string(o, "file") : null;
+                        if (file == null) return gm.media().given(a, what, o).bytes();
+                        if (!read.containsKey(file)) read.put(file, gm.fileTree().bytes(file, gm.asker().of(a)));
+                        return read.get(file);
+                    });
                     if (keep) into = entries;
                     zip = ua.zentix.almighty.packs.Packs.zip(entries);
                 }

@@ -67,7 +67,7 @@ final class PageTree {
             WRITTEN = Set.of("fillText", "strokeText", "measureText"),
             PATH = Set.of("moveTo", "lineTo", "arc", "arcTo", "ellipse", "rect", "roundRect", "bezierCurveTo", "quadraticCurveTo", "closePath");
     /** Told to the element alone, so heard on the way down. */
-    private static final Set<String> UNBUBBLED = Set.of("focus", "blur", "mouseenter", "mouseleave");
+    private static final Set<String> UNBUBBLED = Set.of("focus", "blur", "mouseenter", "mouseleave", "load", "error");
 
     final Document document;
     private final Consumer<Map<String, Object>> happened;

@@ -31,7 +31,7 @@ public final class ClientMethods {
         m.put("client", a -> client(gm, a));
         m.put("client.run", a -> {
             String player = a.string("player"), code = a.string("code");
-            if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB");
+            if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
             Clients.Who who = who(gm, a);
             return gm.onMain(() -> {
                 ServerPlayer p = Logins.byName(gm.server(), player);
@@ -39,7 +39,7 @@ public final class ClientMethods {
                 if (gm.bots().of(p) != null) throw RpcException.badRequest(player + " is a bot: it has no client");
                 boolean own = p.getUUID().equals(who.me().player());
                 who.require(own ? Node.CLIENT_SELF : Node.CLIENT, own ? "a program on the player's own client" : "a program on another player's client");
-                return gm.clients().run(p, code);
+                return gm.clients().run(p, who.me(), code);
             }).thenCompose(f -> f).thenApply(o -> (JsonElement) o);
         });
     }

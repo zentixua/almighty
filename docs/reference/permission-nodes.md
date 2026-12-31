@@ -14,7 +14,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 |---|---|---|
 | `almighty.knowledge` | guest | Read notes, the server catalog and the event streams |
 | `almighty.observe.world` | guest | Look at the world: status, maps, views, blocks, entities, jobs |
-| `almighty.observe.self` | guest | Look at the requester themself: status, position, inventory, view, their history and that of their claim |
+| `almighty.observe.self` | guest | Look at the requester themself, or a mind at the player it works for: status, position, inventory, view, their history and that of their claim |
 | `almighty.speak.reply` | guest | Answer players privately |
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
 | `almighty.policy` | guest | Read and propose changes to Almighty's own files |
@@ -22,7 +22,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.minds` | member | Open, change and close minds: separate game master sessions with the opener's rights minus what each drops (how many at once: `[minds] open_guest`, `open_member`, `open_builder` in `config/almighty-common.toml`, 0, 1 and 3; admins and owners have no bound) |
 | `almighty.speak.all` | member | Speak to everyone, titles |
 | `almighty.workspace` | member | A mind runs its full Claude Code toolset (shell, files, subagents) inside a box that holds only its own workspace. The game master's host enforces it; a mind lends its box to everyone it serves |
-| `almighty.web` | member | A mind reaches the web (WebSearch, WebFetch, curl) from your server's IP address. Outside actions show in the audit but are not undone; a mind lends its web to everyone it serves |
+| `almighty.web` | member | A mind reaches the web (WebSearch, WebFetch, curl) from your server's IP address, and the server itself reads a web address (`https` only, never one in your own network) for a file under `media/` or in a resource pack. Outside actions show in the audit but are not undone; a mind lends its web to everyone it serves |
 | `almighty.build` | member | Build, and undo one's own builds |
 | `almighty.bots` | member | Bots in survival or adventure |
 | `almighty.voice` | member | Speak to the game master by voice (the owner's speech-to-text minutes) |

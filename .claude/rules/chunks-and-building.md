@@ -35,7 +35,7 @@ with `Job.ticks`, say in `Job.working` when a step has nothing to do); world acc
   (`Job.ChunkWait`: chunks load by the clock, and ticks may race).
 - Release at most 64 chunks per tick (vanilla unloads over 2000 holders at once in a tick). Server shutdown releases
   all at once in `ServerStoppingEvent` at normal priority, before mods waiting for generation at `LOWEST`
-  (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (1500), including rings.
+  (Incoming's `StopDrain`); otherwise they would also wait on GM tickets. Limit: `work.max_chunks` (by default half the heap, `GmConfig.maxChunks`), including rings.
 - Read only through `getChunkNow` and `LevelChunk` itself: snapshots and `blocks` never load unloaded chunks
   (checkerboard, `?`); use `area.prepare` to load. Entities: `getEntities` by bounding box (loaded sections, list snapshot).
 - Undo is one mechanism, the journal's, and conflict-aware: a position goes back only while it holds the block

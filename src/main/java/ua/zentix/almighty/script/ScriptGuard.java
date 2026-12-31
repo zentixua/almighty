@@ -125,8 +125,8 @@ public final class ScriptGuard extends CompilationCustomizer {
         syncs |= syncs(source.getAST().getClasses());
         boolean free = offThread && !syncs;
         Visitor v = new Visitor(source, offThread, free);
-        String imported = imports(source.getAST(), free);
-        if (imported != null) v.deny(imported, classNode);
+        Refused imported = imports(source.getAST(), free);
+        if (imported != null) v.deny(imported.why(), classNode);
         v.visitClass(classNode);
         if (v.why != null) {
             source.getErrorCollector().addError(new SyntaxErrorMessage(new SyntaxException("denied: " + v.why,
@@ -134,7 +134,7 @@ public final class ScriptGuard extends CompilationCustomizer {
         }
     }
 
-    /** The reason this rule script source is refused, or null (also null when it does not parse: the compile reports that). */
+    /** The reason this rule script source is refused, with its line, or null (also null when it does not parse: the compile reports that). */
     public static String check(String code) {
         return check(code, false);
     }
@@ -151,12 +151,12 @@ public final class ScriptGuard extends CompilationCustomizer {
             return null;
         }
         boolean free = offThread && !syncs(unit.getAST().getClasses());
-        String imported = imports(source.getAST(), free);
-        if (imported != null) return imported;
+        Refused imported = imports(source.getAST(), free);
+        if (imported != null) return located(imported.at(), imported.why());
         for (ClassNode c : unit.getAST().getClasses()) {
             Visitor v = new Visitor(source, offThread, free);
             v.visitClass(c);
-            if (v.why != null) return v.why;
+            if (v.why != null) return located(v.at, v.why);
         }
         return null;
     }
@@ -205,11 +205,17 @@ public final class ScriptGuard extends CompilationCustomizer {
     /** Types whose import under another name, or whose static members imported, would hide a refused call. */
     private static final Set<String> HIDDEN = Set.of("Thread", "Timer", "ProcessBuilder", "Runtime", "System");
 
+    private record Refused(String why, ASTNode at) {}
+
+    private static String located(ASTNode at, String why) {
+        return at.getLineNumber() > 0 ? "line " + at.getLineNumber() + ": " + why : why;
+    }
+
     /**
      * Imports that hide a refused name: any import of a refused class ({@link #NAMES}), and an alias or
      * a static import of {@link #HIDDEN} ({@code import static java.lang.Thread.sleep as nap}).
      */
-    private static String imports(org.codehaus.groovy.ast.ModuleNode module, boolean free) {
+    private static Refused imports(org.codehaus.groovy.ast.ModuleNode module, boolean free) {
         if (module == null) return null;
         java.util.List<org.codehaus.groovy.ast.ImportNode> all = new java.util.ArrayList<>(module.getImports());
         all.addAll(module.getStaticImports().values());
@@ -228,7 +234,7 @@ public final class ScriptGuard extends CompilationCustomizer {
                         : type.equals("Thread") && "sleep".equals(member) ? SLEEP
                         : type.equals("Thread") || type.equals("Timer") ? OUTLIVES : EXIT;
             }
-            if (why != null && (!free || !SERVER_THREAD.contains(why))) return why;
+            if (why != null && (!free || !SERVER_THREAD.contains(why))) return new Refused(why, i);
         }
         return null;
     }

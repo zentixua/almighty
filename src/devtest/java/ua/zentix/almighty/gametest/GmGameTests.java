@@ -136,6 +136,12 @@ public final class GmGameTests {
         return JsonParser.parseString(String.format(Locale.ROOT, json, args)).getAsJsonObject();
     }
 
+    /** A file under media/, written as the bridge does it, on a thread of its own: never on the server's. */
+    static CompletableFuture<JsonElement> media(GameTestHelper h, String path, byte[] file) {
+        JsonObject p = params("{\"action\":\"write\",\"path\":\"%s\",\"text\":{\"base64\":\"%s\"}}", path, java.util.Base64.getEncoder().encodeToString(file));
+        return CompletableFuture.supplyAsync(() -> call(h, "file", p).join());
+    }
+
     /** A place as calls and answers write it. */
     static String json(BlockPos p) {
         return "[" + p.getX() + "," + p.getY() + "," + p.getZ() + "]";
@@ -938,8 +944,8 @@ public final class GmGameTests {
         check(!area.has("expires_in_ticks"), "an area held until released expires: " + area);
         result(call(h, "area.release", params("{\"id\":%d}", area.get("id").getAsLong())));
         check(GmTickets.count(level) == 9, "tickets removed before queued release");
-        CompletableFuture<JsonElement> tooBig = call(h, "area.prepare", params("{\"from\":[0,0],\"to\":[%d,%d]}", 16 * 60, 16 * 60));
-        check(tooBig.isCompletedExceptionally(), "area above limit " + GmConfig.MAX_CHUNKS.get() + " acquired");
+        CompletableFuture<JsonElement> tooBig = call(h, "area.prepare", params("{\"from\":[0,0],\"to\":[%d,0]}", 16 * (GmConfig.maxChunks() / 3 + 1)));
+        check(tooBig.isCompletedExceptionally(), "area above limit " + GmConfig.maxChunks() + " acquired");
         loadNow(h, 20, 20, 21, 21);
         AtomicReference<CompletableFuture<JsonElement>> build = new AtomicReference<>();
         h.startSequence()

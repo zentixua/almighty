@@ -427,6 +427,17 @@ public class GateTest {
             return assertThrows(RpcException.class, () -> g.check(g.designate(god, p), "script", p));
         }
 
+        void passes(String method, String params) {
+            JsonObject p = json(params);
+            assertDoesNotThrow(() -> g.check(g.designate(god, p), method, p), method + " " + params + " in " + held);
+        }
+
+        void stops(String method, String params) {
+            JsonObject p = json(params);
+            RpcException e = assertThrows(RpcException.class, () -> g.check(g.designate(god, p), method, p), method + " " + params + " in " + held);
+            assertEquals("policy", e.code(), e.getMessage());
+        }
+
         void allowed(String params) {
             JsonObject p = json(params);
             assertDoesNotThrow(() -> g.check(g.designate(god, p), "script", p));
@@ -472,7 +483,7 @@ public class GateTest {
             for (Gate.Request q : List.of(line(w.newcomer), note(w.newcomer))) {
                 w.held = List.of(q);
                 RpcException deputy = w.refused(ENGINE);
-                assertTrue(deputy.getMessage().contains("acts as Newcomer (member)"), deputy.getMessage());
+                assertTrue(deputy.getMessage().contains("words of Newcomer (member); the mind works for Artem (owner); Newcomer lacks it"), deputy.getMessage());
                 RpcException wider = w.refused(FOR_OWNER);
                 assertEquals("for", wider.code(), "the owner asked nothing here: " + wider.getMessage());
                 assertTrue(wider.getMessage().contains("requests of Newcomer") && wider.getMessage().contains("a button"), "and the way: " + wider.getMessage());
@@ -513,6 +524,71 @@ public class GateTest {
                 assertDoesNotThrow(() -> w.g.check(w.g.designate(w.god, ann), "area.prepare", ann), "Ann's own node, her own request");
                 assertThrows(RpcException.class, () -> w.g.check(w.g.designate(w.god, other), "area.prepare", other));
             }
+        }
+    }
+
+    /**
+     * What is the mind's own is nothing the words that woke it ask for (#987): whoever's they are, it may ask to end its work
+     * (the method then asks whose the target is) and look at its own player. Whatever else it does stays bound by them.
+     */
+    @Test
+    void whateverWokeItAMindKeepsWhatIsItsOwn() throws Exception {
+        try (Work w = new Work()) {
+            Gate.Actor unknown = Gate.Actor.FLOOR, agent = unknown.through("gm", Set.of());
+            // An owner's rule that read the world; an agent's own note; a newcomer's line.
+            for (Gate.Request q : List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, unknown)), note(agent), line(w.newcomer))) {
+                w.held = List.of(q);
+                for (String ends : List.of("cancel", "rule.remove", "bot.remove", "area.release", "mind.close")) w.passes(ends, "{\"id\":1}");
+                w.passes("player", "{\"name\":\"Artem\"}");
+                w.passes("see", "{\"name\":\"Artem\"}");
+                // Of others, of the place around, of an agent that has no mind: bound as before.
+                w.stops("player", "{\"name\":\"Olga\"}");
+                w.stops("players", "{}");
+                w.stops("see", "{\"name\":\"Artem\",\"at\":[0,64,0]}");
+                w.stops("entities", "{}");
+                w.stops("script", ENGINE);
+                w.stops("rule.add", "{\"on\":\"tick:1\"}");
+                w.stops("area.prepare", "{}");
+                w.stops("client.run", "{\"player\":\"Artem\"}");
+                assertThrows(RpcException.class, () -> w.g.check(gm, "rule.remove", new JsonObject()), "an agent without a mind has no tree of its own");
+                // Whose the target is decides: its own passes, anybody else's needs the right.
+                assertDoesNotThrow(() -> w.g.requireEnds(w.god, "rule.remove", new JsonObject(), "mind:god/war"));
+                for (String other : new String[]{"mind:goddess", "agent:gm", null}) {
+                    assertThrows(RpcException.class, () -> w.g.requireEnds(w.god, "rule.remove", new JsonObject(), other), "not its own: " + other);
+                }
+            }
+            // For its own person, who asked nothing: said of its own business only, and never by somebody else's name.
+            assertTrue(w.g.ownFor(w.god, "file", json("{\"action\":\"append\",\"for\":\"artem\"}")));
+            assertTrue(w.g.ownFor(w.god, "cancel", json("{\"for\":\"Artem\"}")));
+            for (String[] no : new String[][]{{"script", FOR_OWNER}, {"file", "{\"action\":\"purge\",\"for\":\"Artem\"}"}, {"file", "{\"action\":\"write\"}"},
+                    {"file", "{\"action\":\"write\",\"for\":\"Olga\"}"}, {"file", "{\"action\":\"write\",\"for\":\"Newcomer\"}"}}) {
+                assertFalse(w.g.ownFor(w.god, no[0], json(no[1])), no[0] + " " + no[1]);
+            }
+            w.held = List.of(line(w.owner), line(w.newcomer));
+            assertFalse(w.g.ownFor(w.god, "file", json("{\"action\":\"write\",\"for\":\"Artem\"}")), "they asked here: for picks their request");
+        }
+        // What its opener dropped stays dropped, its own person included.
+        try (Work w = new Work()) {
+            w.g.minds(m -> new Gate.MindCap(null, w.owner, Set.of("observe.self"), "god"));
+            w.held = List.of(note(Gate.Actor.FLOOR));
+            w.stops("player", "{\"name\":\"Artem\"}");
+        }
+    }
+
+    /** A refusal says in order whose words the work serves, whom the mind works for, and which of them lacks the right. */
+    @Test
+    void aRefusalSaysWhoseWordsLackTheRight() throws Exception {
+        try (Work w = new Work()) {
+            w.held = List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, Gate.Actor.FLOOR)));
+            String said = w.refused(ENGINE).getMessage();
+            assertTrue(said.contains("; this work serves the words of Olga (owner), then somebody unknown (member); the mind works for Artem (owner); somebody unknown lacks it. Your own work needs no script"), said);
+            w.held = List.of(note(Gate.Actor.FLOOR.through("ops", Set.of())), note(w.owner));
+            said = w.refused(ENGINE).getMessage();
+            assertTrue(said.contains("the words of agent ops on its own (member); the mind works for Artem (owner); agent ops on its own lacks it"), said);
+            w.worksFor = w.newcomer;
+            w.held = List.of();
+            said = w.refused(ENGINE).getMessage();
+            assertTrue(said.contains("the mind's own turn, as Newcomer (member); Newcomer lacks it"), said);
         }
     }
 

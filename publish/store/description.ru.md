@@ -158,5 +158,5 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 
 ## Лицензия и благодарности
 
-Автор — ZentixUA. [GPL-3.0-only](../../LICENSE). Включает Groovy 4
-(Apache License 2.0); сборка для Fabric также включает NightConfig (LGPL-3.0).
+Автор — ZentixUA. [GPL-3.0-only](../../LICENSE). Включает Groovy 4,
+QuickJs4J и Endive (Apache License 2.0) и изменённый ApricityUI (LGPL-2.1); сборка для Fabric также включает NightConfig (LGPL-3.0).

@@ -25,13 +25,15 @@ can read:
   computer's hardware, Java and memory. Who may send one: `almighty.client` (admin by default), on one's own client
   `almighty.client.self` (member). You switch them all off with `[clients] enabled = false`, a player with **Programs
   from servers**;
+- the server's log files (`almighty.logs`, owner by default): players' addresses, and whatever other mods write there,
+  private messages or commands in full included. The audit log's files with `almighty.audit` (admin by default);
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
-server. Of any other command it reads what the server understood, without free text: `/login <password>` in place of the
-password, `/sethome <name>` in place of the name. The server does not pass on a mistyped command at all. A password
-typed in public chat does reach it. An agent with owner rights and scripts can still read anything the server holds
-([Safety](safety.md#what-an-agent-can-do)).
+server, unless a mod writes them to the log and an owner has it read there. Of any other command it reads what the
+server understood, without free text: `/login <password>` in place of the password, `/sethome <name>` in place of the
+name. The server does not pass on a mistyped command at all. A password typed in public chat does reach it. An agent
+with owner rights and scripts can still read anything the server holds ([Safety](safety.md#what-an-agent-can-do)).
 
 ## What goes to the model provider
 
@@ -112,7 +114,8 @@ remove them.
 Tell them, in your rules or on your website:
 
 - that an AI game master runs on the server, which model provider it uses, and that what it reads goes there;
-- what it reads (above), and that private messages stay out unless a program on a player's client reads them;
+- what it reads (above), and that private messages stay out unless a program on a player's client or the server's log
+  has them;
 - that players with the Almighty jar can stop such programs, or switch them off
   ([how](../features/client-programs.md#stop-a-program));
 - how long the server keeps what they said (`streams.days`), that what it remembers about them stays when the map

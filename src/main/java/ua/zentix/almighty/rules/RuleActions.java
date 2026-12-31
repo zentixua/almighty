@@ -208,8 +208,8 @@ public final class RuleActions implements Guard {
     @Override
     public String read(Declarative.Creator c, String path) throws RpcException {
         String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
-        if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
-            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog)");
+        if (ua.zentix.almighty.documents.FileTree.table(clean) || ua.zentix.almighty.documents.FileTree.live(clean)) {
+            throw new RpcException(403, "policy", "A rule reads the game masters' files, not " + clean + " (the owner's tables, the catalog, the logs)");
         }
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");

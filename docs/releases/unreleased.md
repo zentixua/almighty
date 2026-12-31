@@ -42,3 +42,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   own result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the
   owner too, and the answer says what it returned (`returned`). A command that fails for its last target only now says
   `partly`. The owner's is still checked whole before its first line and runs within one tick.
+- The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
+  only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
+  `almighty.logs`). `logs/` is no longer a folder the game masters write in.

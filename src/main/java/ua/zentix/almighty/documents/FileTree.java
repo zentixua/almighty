@@ -38,6 +38,7 @@ import java.util.stream.Stream;
  * <li>the mod's manual, read-only: {@code notes/almighty/} (the jar's notes, the base, the role templates) and
  * {@code notes/<namespace>/} for notes other mods and datapacks ship ({@code data/<ns>/almighty/notes/});</li>
  * <li>the live catalog, read-only: {@code catalog/<kind>} (mods, blocks, items, tags, recipes ...), searched;</li>
+ * <li>the server's logs, read-only: {@code logs/} ({@link Logs});</li>
  * <li>everything else, the game masters' own files. A file is the server's ({@code config/almighty/files/}) and
  * outlives a world: {@code notes/}, {@code skills/<name>.md} (Agent Skills front matter: name, description, parameters),
  * {@code memory/<person>/}, any other folder; unless its path says it is about this world ({@link #ofWorld}:
@@ -97,6 +98,8 @@ public final class FileTree {
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
     public static final String CATALOG = "catalog/";
+    /** The server's log files, read-only ({@link Logs}). */
+    public static final String LOGS = "logs/";
 
     /** Told of every change to a file of the tree (the {@code file/<path>} stream; its readers filter who hears it). */
     public interface Listener {
@@ -138,6 +141,7 @@ public final class FileTree {
     private volatile Tables tables;
     private volatile Supplier<List<Manual>> manual = List::of;
     private volatile Catalog catalog;
+    private volatile Logs logs;
     private volatile Listener listener;
     private volatile Hide hide = (who, path) -> false;
     private volatile Media media;
@@ -241,6 +245,16 @@ public final class FileTree {
     public FileTree catalog(Catalog c) {
         this.catalog = c;
         return this;
+    }
+
+    public FileTree logs(Logs l) {
+        this.logs = l;
+        return this;
+    }
+
+    /** Whether {@code path} is what the server has now, not a file somebody wrote: the catalog, the logs. */
+    public static boolean live(String path) {
+        return path.startsWith(CATALOG) || path.startsWith(LOGS);
     }
 
     public FileTree listen(Listener l) {
@@ -347,6 +361,10 @@ public final class FileTree {
                 return done(FileTables.table(tables, a, action, path, p -> who.server() || !hide.hidden(who, p)));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
+            if (logs != null && (path + "/").startsWith(LOGS)) {
+                Logs.Reading reading = logs.call(a, action, path, p -> !who.server() && hide.hidden(who, p));
+                return walking(reading::get);
+            }
             if (!folderAction) named(path);
             if (!folderAction && !who.server() && hide.hidden(who, path) && inManual(path) != null) throw RpcException.notFound("No file " + path);
             return switch (action) {
@@ -1219,7 +1237,7 @@ public final class FileTree {
         if (unmoved) res.addProperty("note", unmoved());
         if (folder.isEmpty()) {
             res.addProperty("folders", "notes/ (how-tos; notes/almighty/ is the mod's manual), skills/<name>.md, memory/<person>/, "
-                    + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); the owner's tables, every setting of the mod: "
+                    + "any other folder: the server's, kept on every map; games/<name>/, world/ (facts about places): this world's; catalog/<kind> (what is installed: search it); logs/ (the server's log and the audit: read-only, searched by name); the owner's tables, every setting of the mod: "
                     + String.join(", ", TABLE_FILES_SHOWN) + ", " + String.join(", ", TABLE_DIRS) + " (search finds a key in them)");
         }
         return res;
@@ -1272,7 +1290,7 @@ public final class FileTree {
         return found(query, hits, more);
     }
 
-    private static JsonObject found(String query, List<JsonObject> hits, int more) {
+    static JsonObject found(String query, List<JsonObject> hits, int more) {
         JsonArray found = new JsonArray();
         hits.forEach(found::add);
         JsonObject out = new JsonObject();

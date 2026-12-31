@@ -41,9 +41,10 @@ See what the game master did and for whom, undo it, and stop it at once.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing it. Blocks changed since then stay as they are."; a second click says the change is already undone.
-- **Audit log.** Every call with an effect and every refusal is a line in `logs/almighty/audit-<date>.jsonl` (kept
-  30 days, `audit.days`); `/almighty log [agent | player] [count]` shows the latest, of one
-  agent or made for one player, at the server's local time (`timezone` in `policy.toml`).
+- **Audit log.** Every call with an effect and every refusal is a line in `logs/almighty/audit-<date>.jsonl` (kept 30
+  days, `audit.days`); `/almighty log [agent | player] [count]` shows the latest, of one agent or made for one player,
+  at the server's local time (`timezone` in `policy.toml`). Ask the game master about anything older: it reads and
+  searches the audit, and for the owner the server's own log files too, but cannot change them.
 - **Pause.** `/almighty pause [agent]`: that agent, or every agent, may only look and clean up until
   `/almighty resume`. Its builds wait and its bots stop, and players' `/gm` to it are answered that the game master is
   paused. With a name every rule that agent made stops too; without a

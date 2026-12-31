@@ -133,6 +133,11 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   (`Knowledge.manual`; `/reload` makes a new one), not per list or search, and the
   rendered manual is kept until then or until the role's text changes. `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
+- **The logs.** `logs/` is the server's own folder, read-only (`documents/Logs`): packed logs too, `logs/almighty/` (the
+  audit) for `audit` holders, the rest for `logs` holders (the owner: it has every player's words and address). Links
+  out of the folder are not followed. An `offset` counts bytes, a read without one answers with the last 16,000, a search
+  goes line by line, the newest file first, at most 256 MB; both run off the server thread. A search of the root does not
+  read them, a rule neither.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`
   drop hides, or one past `MAX_CHARS` by its listed size gives no hit; GM datapacks are not read, since reading one

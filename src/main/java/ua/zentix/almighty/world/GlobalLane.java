@@ -2,11 +2,14 @@ package ua.zentix.almighty.world;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import ua.zentix.almighty.policy.Gate;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -14,8 +17,8 @@ import java.util.function.LongSupplier;
  * The global lane: changes to settings the whole server shares — the time, the weather, a game
  * rule, the difficulty, the world border, any command the effect tables put in the {@code lane} — run one at a time on the server thread, each numbered here
  * in the order it ran. When a later change of the same kind by another request lands within {@code window} ms of an
- * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: its call's result (after the settle) tells the
- * agent, and the server tells that player what holds now beside the request's receipt, or at once once the request has
+ * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: a note tells the mind
+ * that made it ({@link #toNote}), and the server tells that player what holds now beside the request's receipt, or at once once the request has
  * been answered ({@link #answered}: its receipt went, the agent's closing reply, or a call that left no receipt waiting). Without this, two players
  * asking for day and night at once were each told their own wish (measured: 3 of 3).
  *
@@ -41,6 +44,11 @@ public final class GlobalLane {
         public Entry overriddenBy;
         /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
+        /** The mind whose call made it and whose authority that call carried ({@code Minds.note}); null: no mind. */
+        public String mind;
+        public List<Gate.Actor> by = List.of();
+        /** Its mind had its note of an override. */
+        private boolean noted;
 
         Entry(long seq, String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;
@@ -128,6 +136,19 @@ public final class GlobalLane {
     /** The earlier changes {@code by} overrides, newest first. */
     public List<Entry> overriddenBy(Entry by) {
         return entries.reversed().stream().filter(e -> e.overriddenBy == by).toList();
+    }
+
+    /** The changes {@code by} overrides whose minds are to learn it by a note, one per mind (its newest), each change once. */
+    public List<Entry> toNote(Entry by) {
+        List<Entry> out = new ArrayList<>();
+        Set<String> minds = new HashSet<>();
+        for (Entry e : overriddenBy(by)) {
+            if (e.mind == null || e.mind.equals(by.mind)) continue;
+            // Its older changes are told by the same note.
+            if (minds.add(e.mind) && !e.noted) out.add(e);
+            e.noted = true;
+        }
+        return out;
     }
 
     public Entry get(long seq) {

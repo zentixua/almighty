@@ -45,7 +45,7 @@ final class ApiCommands {
             // What its lines search for is found off the tick; the call answers once it is.
             var searches = gm.searches().call(gm);
             Begun begun = Begun.here(server);
-            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> {
+            return ProfileNames.known(gm, begun, lines, () -> {
                 // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
@@ -67,7 +67,7 @@ final class ApiCommands {
                 if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches);
                 charge(gm, a, decided);
                 return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches));
-            }).thenCompose(searches::answer));
+            }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
             if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
@@ -76,17 +76,9 @@ final class ApiCommands {
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             List<String> lines = Confirmations.commands("function", a.raw());
             Begun begun = Begun.here(server);
-            return settled(gm, a, ProfileNames.known(gm, begun, lines, () -> r == null || r.owner() ? CompletableFuture.completedFuture(functionWhole(gm, a, r, lines))
-                    : FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out));
+            return ProfileNames.known(gm, begun, lines, () -> r == null || r.owner() ? CompletableFuture.completedFuture(functionWhole(gm, a, r, lines))
+                    : FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out);
         });
-    }
-
-    /**
-     * {@code out} once its global settings settled. That waits on the server thread's ticks: only a call from another thread
-     * (the bridge) may wait for it; one on the server thread (GameTest, in-process) answers at once, or a join there would deadlock.
-     */
-    private static CompletableFuture<JsonElement> settled(GmServer gm, Args a, CompletableFuture<JsonElement> out) {
-        return gm.server().isSameThread() ? out : out.thenCompose(done -> gm.globalChanges().settle(a.caller(), done));
     }
 
     /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */

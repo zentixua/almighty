@@ -303,10 +303,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or
   datapack's command its table classifies so; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
-  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
-  `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
-  call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
-  owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier
+  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` at once, with
+  `overrides` when it changed what another owner set within `consistency.global_window_seconds` (60); the mind whose change was
+  overridden gets one note with the state and `then` (`GlobalChanges.noteMinds`, `GlobalLane.toNote`: one a change, whatever
+  follows; the mind that overrode its own change for another player read it in its answer; an agent without a mind reads the event); a feed event `global` names what it `overrides`; the earlier
   requester's receipt is followed by "After your request, Bob's request ran /time set midnight 0.1 s later: that is
   what holds now" (`almighty.global.overridden`), at once if the request was already answered: whether or not it
   makes a receipt (`GlobalLane.answered`, by ticket: its receipt, the agent's closing reply, a call returning with no

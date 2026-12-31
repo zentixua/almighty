@@ -22,6 +22,7 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 import ua.zentix.almighty.policy.CommandZones;
+import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Prompts;
 import ua.zentix.almighty.stream.Streams;
@@ -33,14 +34,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
 
 /**
  * Calls that change what the whole server shares (the time, the weather, a game rule, the border, objectives, teams, boss
  * bars): what a line changed goes into the journal's change, so an undo puts it back ({@link Globals}), and into the
- * {@link GlobalLane}, so two requests that set the same thing each learn what holds in the end: the call answers after a settle
- * ({@link #settle}), and a player already answered is told ({@link #answered}). Server thread unless a method says otherwise.
+ * {@link GlobalLane}, so two requests that set the same thing each learn what holds in the end: the later call's answer names
+ * what it overrides, the earlier one's mind gets a note ({@link #noteMinds}), and its player is told ({@link #answered}).
+ * Server thread unless a method says otherwise.
  */
 public final class GlobalChanges {
     private final GmServer gm;
@@ -178,14 +178,15 @@ public final class GlobalChanges {
 
     /**
      * After one command ran (server thread): if it changed a global setting, it goes into the lane and its result gets
-     * {@code global}: the setting, its lane number and the state after. Earlier requests it overrides that were already
+     * {@code global}: the setting, its lane number, the state after and what it {@code overrides}. Earlier requests it overrides that were already
      * answered ({@link #answered}) are told now. A command that failed, or an {@code execute} whose condition ran no
      * branch ({@code ran: false}), changed nothing.
      */
     private void global(Caller caller, JsonObject params, CommandZones.Shape s, String line, JsonObject r) {
         if (s.global() == null || !changed(r)) return;
         // The lane is between people: each is told when another's request changed what theirs set, whichever mind did it.
-        String key = Holds.owner(null, caller.requester(), caller.name());
+        // Work nobody asked for is its mind's.
+        String key = caller.requester() == null ? caller.principal() : Holds.owner(null, caller.requester(), caller.name());
         String player = Consistency.player(gm.server(), caller.requester());
         String command = CommandWalk.unslash(line.strip());
         List<GlobalLane.Entry> tell = new ArrayList<>();
@@ -195,6 +196,8 @@ public final class GlobalChanges {
         // equals a signature, so the lane reports an override rather than "same" (it errs towards telling; accepted).
         String same = CommandWalk.signature(CommandTree.of(gm.server()).parse(command, gm.server().createCommandSourceStack()));
         GlobalLane.Entry e = lane.changed(s.global(), command, same != null ? same : command, key, caller.requester(), ticket, player, caller.name(), tell);
+        e.mind = caller.mind();
+        e.by = caller.acts() != null ? caller.acts() : caller.requester() == null ? List.of() : List.of(new Gate.Actor(caller.requester(), player));
         JsonObject g = new JsonObject();
         g.addProperty("kind", e.kind);
         g.addProperty("lane", e.seq);
@@ -215,90 +218,41 @@ public final class GlobalChanges {
             o.addProperty("command", before.command);
             over.add(o);
         }
-        if (!over.isEmpty()) event.add("overrides", over);
+        if (!over.isEmpty()) {
+            event.add("overrides", over);
+            g.add("overrides", over.deepCopy());
+        }
         gm.streams().append("system", Streams.Source.SERVER,
                 Words.unknown(GmServer.typed("global", event), "command", "overrides"));
         for (GlobalLane.Entry before : tell) notice(before);
+        noteMinds(e, g.get("state"));
     }
 
     /**
-     * The settle: a result with a global change answers {@code global_settle_ms} later, counted in server ticks (50 ms
-     * each, so 20 ticks at 20 TPS), with the state then and, under {@code then}, a later change of the same setting by
-     * another request: the agent tells its player what holds, not what it asked for. Counted in ticks, not wall time:
-     * a call queued before the settle ends always runs before it (in GameTest too, however fast ticks go), and no pool
-     * thread or timer is involved; the read runs at tick end on the server thread, in the caller's scope.
+     * The minds whose change {@code e} overrides learn it by a note, as their calls answered long ago: each once, however
+     * often the setting goes on changing (a note may start a turn). The mind that made {@code e} itself read it in its answer
+     * ({@code overrides}). An agent without a mind has no inbox: it reads the {@code global} event.
      */
-    public CompletableFuture<JsonElement> settle(Caller caller, JsonElement results) {
-        JsonArray out = commandResults(results);
-        if (out == null || !hasGlobal(out)) return CompletableFuture.completedFuture(results);
-        int ticks = Math.max(1, (GmConfig.GLOBAL_SETTLE_MS.get() + 49) / 50);
-        CompletableFuture<JsonElement> later = new CompletableFuture<>();
-        Runnable read = () -> {
-            try {
-                Dispatch.as(caller, () -> {
-                    for (JsonElement el : out) {
-                        if (!(el instanceof JsonObject r) || !(r.get("global") instanceof JsonObject g)) continue;
-                        GlobalLane.Entry e = lane.get(g.get("lane").getAsLong());
-                        if (e == null) continue;
-                        g.add("state", state(e.kind));
-                        if (e.overriddenBy != null) {
-                            g.add("then", e.describeLater());
-                            g.addProperty("note", "Another request changed this setting after yours: tell your player what holds now (state), not what they asked for.");
-                        }
-                    }
-                    return null;
-                });
-                later.complete(results);
-            } catch (RuntimeException x) {
-                later.completeExceptionally(x);
-            }
-        };
-        settling.add(new Settle(gm.server().getTickCount() + ticks, read));
-        return later;
-    }
-
-    private record Settle(int due, Runnable read) {}
-
-    /** Settles waiting for their tick: added from any thread, run at tick end on the server thread ({@link #tick}). */
-    private final ConcurrentLinkedQueue<Settle> settling = new ConcurrentLinkedQueue<>();
-
-    /**
-     * GameTest: settles wait past their tick, so two requests overlap within one however long a worker thread takes to make
-     * the second (#565).
-     */
-    public volatile boolean testUnsettled;
-
-    /** Whether a call waits for its settle. */
-    public boolean settling() {
-        return !settling.isEmpty();
-    }
-
-    /** Tick end (server thread): settles whose tick has come answer. */
-    public void tick() {
-        int now = gm.server().getTickCount();
-        for (var it = settling.iterator(); it.hasNext(); ) {
-            Settle s = it.next();
-            if (s.due() > now || testUnsettled) continue;
-            it.remove();
-            s.read().run();
+    private void noteMinds(GlobalLane.Entry e, JsonElement state) {
+        for (GlobalLane.Entry before : lane.toNote(e)) {
+            if (!gm.minds().isLive(before.mind)) continue;
+            JsonObject later = before.describeLater();
+            JsonObject note = new JsonObject();
+            note.addProperty("type", "note");
+            note.addProperty("origin", "note");
+            note.addProperty("text", String.format(Locale.ROOT, "Somebody changed %s after you: your /%s of %.1f s ago no longer holds, %s ran /%s. If your player was told otherwise, tell them what holds now.",
+                    e.kind, before.command, (e.time - before.time) / 1000.0, e.player != null ? e.player + "'s request" : e.agent, e.command));
+            JsonObject global = new JsonObject();
+            global.addProperty("kind", e.kind);
+            global.addProperty("lane", before.seq);
+            global.add("state", state.deepCopy());
+            global.add("then", later);
+            note.add("global", global);
+            // It carries on the earlier request and holds the later one's words: it acts for no more than both may.
+            List<Gate.Actor> by = new ArrayList<>(before.by);
+            by.addAll(e.by);
+            gm.minds().note(before.mind, Streams.Source.SERVER, note, by);
         }
-    }
-
-    /** Server stop: waiting settles answer with what they have (nothing reads the world any more). */
-    public void stop() {
-        for (Settle s; (s = settling.poll()) != null; ) s.read().run();
-    }
-
-    /** A command call's per-command results: the array itself, or a by-effect function's {@code results}. */
-    public static JsonArray commandResults(JsonElement results) {
-        if (results instanceof JsonArray a) return a;
-        if (results instanceof JsonObject o && o.get("results") instanceof JsonArray a) return a;
-        return null;
-    }
-
-    private static boolean hasGlobal(JsonArray out) {
-        for (JsonElement el : out) if (el instanceof JsonObject r && r.has("global")) return true;
-        return false;
     }
 
     /**

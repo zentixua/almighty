@@ -62,6 +62,19 @@ class GlobalLaneTest {
         assertTrue(lane.answered(null).isEmpty());
     }
 
+    /** A mind hears of an override once a change, one note for all its changes; the mind that made the later one does not. */
+    @Test
+    void theMindsOfOverriddenChangesAreNotedOnce() {
+        for (String command : List.of("time set day", "time set noon")) lane.changed("time", command, command, a, alex, null, "Alex", "gm", null).mind = "one";
+        GlobalLane.Entry night = lane.changed("time", "time set night", "time set night", b, bob, null, "Bob", "gm", null);
+        night.mind = "two";
+        List<GlobalLane.Entry> note = lane.toNote(night);
+        assertEquals(List.of("time set noon"), note.stream().map(e -> e.command).toList(), "its newest only");
+        GlobalLane.Entry third = lane.changed("time", "time set 1", "time set 1", Holds.owner(null, UUID.randomUUID(), "gm"), null, null, "Cleo", "gm", null);
+        third.mind = "two";
+        assertTrue(lane.toNote(third).isEmpty(), "one was told, two did it itself");
+    }
+
     @Test
     void otherSettingsSameValueSameOwnerAndOldChangesAreNotOverrides() {
         GlobalLane.Entry day = lane.changed("time", "time set day", "time set day", a, alex, null, "Alex", "gm", null);

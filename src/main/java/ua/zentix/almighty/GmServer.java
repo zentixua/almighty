@@ -444,8 +444,6 @@ public final class GmServer {
         journal.flush();
         inbox.tick(tick);
         status.tick(tick, jobs.active());
-        // Settled global changes answer before receipts are due.
-        globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();
@@ -492,7 +490,7 @@ public final class GmServer {
      * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || globalChanges.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || areas.ticketed() > 0;
         acted = false;
         return now;
     }
@@ -526,7 +524,6 @@ public final class GmServer {
         scriptWorkers.stopAll();
         status.stop();
         ruleChanges.close();
-        globalChanges.stop();
         journal.stop();
         audit.stop();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));

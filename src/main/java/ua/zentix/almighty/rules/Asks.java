@@ -44,7 +44,7 @@ public final class Asks {
     /** The code of a refusal of text that is no command: once its fields are filled, whoever caused the event may have done that. */
     static final String UNREAD = "unread";
     /** The code of a refusal of a search or an area that is too large, which a field may have made so too. */
-    static final String WIDE = "wide";
+    static final String WIDE = "wide", AREA = "area";
     /** The errors that say there is nothing to look at: nobody matches, no container, no block entity. */
     private static final List<String> NOTHING = List.of("argument.entity.notfound", "commands.item.source.", "commands.data.block.invalid");
     /** What a field may become, tried in its place as a rule is made. */
@@ -140,7 +140,7 @@ public final class Asks {
                     && c.getArguments().get("start").getResult() instanceof WorldCoordinates begin && c.getArguments().get("end").getResult() instanceof WorldCoordinates last
                     && begin.isXRelative() == last.isXRelative() && begin.isYRelative() == last.isYRelative() && begin.isZRelative() == last.isZRelative()
                     && !small(begin.getBlockPos(source), last.getBlockPos(source))) {
-                throw new RpcException(400, WIDE, question + ": an area of at most 32768 blocks");
+                throw new RpcException(400, AREA, question + ": an area of at most 32768 blocks");
             }
             out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others, self));
         }
@@ -153,15 +153,21 @@ public final class Asks {
      * As {@link #conditions} of a question with fields, before any is known. Each field in turn takes the sample with which the text
      * is read furthest; where that ends at a field, what it may become is not known here and the rest is read as it is asked.
      */
-    static List<One> shape(CommandSourceStack source, String question) throws RpcException {
+    static Shape shape(CommandSourceStack source, String question) throws RpcException {
         java.util.Map<String, String> given = new java.util.LinkedHashMap<>();
         Declarative.named(question).forEach(f -> given.put(f, SAMPLES.getFirst()));
+        int left = MAX_SAMPLED;
         for (String f : given.keySet()) {
+            if (--left < 0) break;
             int best = -1;
             String sample = null;
             for (String s : SAMPLES) {
                 given.put(f, s);
-                int end = end(source, filled(question, given, null));
+                List<int[]> filledIn = new ArrayList<>();
+                int end = end(source, filled(question, given, filledIn));
+                if (end == SHORT) end = Integer.MAX_VALUE;
+                // As far as in the question itself: a long sample is no step forward.
+                for (int[] v : filledIn) end -= Math.clamp(end - v[2], 0, v[3] - v[2]);
                 if (end > best) {
                     best = end;
                     sample = s;
@@ -176,13 +182,25 @@ public final class Asks {
         try {
             conditions(source, filled, out);
         } catch (RpcException e) {
-            if (!e.code().equals(UNREAD)) throw e;
-            if (values.stream().noneMatch(v -> v[0] <= end && end <= v[1])) throw RpcException.badRequest(question + ": no command, whatever its fields are: " + e.getMessage());
+            // Corners a field gives are known at the fire.
+            if (!e.code().equals(UNREAD) && !e.code().equals(AREA)) throw e;
+            if (e.code().equals(UNREAD) && (end == SHORT || values.stream().noneMatch(v -> v[0] <= end && end <= v[1] + 1))) {
+                throw RpcException.badRequest(question + ": no command, whatever its fields are: " + e.getMessage());
+            }
+            return new Shape(out, "if " + question + ": what its fields become decides whether it is a command, so not all of it was checked; one that is none stops the act. Try it once");
         }
-        return out;
+        return new Shape(out, null);
     }
 
-    /** {@code question} with its fields given; {@code values}: told where the word each stands in is. */
+    /** What could be read of a question with fields; {@code note}: what to tell whoever makes the rule when that was not all. */
+    record Shape(List<One> conditions, String note) {}
+
+    /** Fields of one question that are given samples; each takes some parses on the server thread. */
+    static final int MAX_SAMPLED = 8;
+    /** {@link #end} of a text that is right as far as it goes and stops too early. */
+    private static final int SHORT = -1;
+
+    /** {@code question} with its fields given; {@code values}: told where the word each stands in is, and where it is itself. */
     private static String filled(String question, java.util.Map<String, String> given, List<int[]> values) {
         var m = java.util.regex.Pattern.compile("\\{([A-Za-z0-9_.]+)}").matcher(question);
         StringBuilder out = new StringBuilder();
@@ -192,7 +210,7 @@ public final class Asks {
             m.appendReplacement(out, "");
             int from = out.length();
             out.append(given.get(m.group(1)));
-            at.add(new int[] {from, out.length()});
+            at.add(new int[] {from, out.length(), from, out.length()});
         }
         String text = m.appendTail(out).toString();
         if (values != null) {
@@ -210,6 +228,7 @@ public final class Asks {
         String whole = "execute " + question;
         ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(whole, CommandWalk.full(source));
         if (CommandWalk.complete(p)) return question.length();
+        if (p.getExceptions().isEmpty() && !p.getReader().canRead()) return SHORT;
         int at = p.getExceptions().values().stream().mapToInt(CommandSyntaxException::getCursor).max().orElse(p.getReader().getCursor());
         return Math.max(at, 8) - 8;
     }
@@ -289,7 +308,7 @@ public final class Asks {
         }
         if (one.kind().equals("blocks") && places.size() == 3) {
             BlockPos from = places.get(0), to = places.get(1), size = to.subtract(from);
-            if (!small(from, to)) throw new RpcException(400, WIDE, one.asked() + "an area of at most 32768 blocks");
+            if (!small(from, to)) throw new RpcException(400, AREA, one.asked() + "an area of at most 32768 blocks");
             ready(level, from, to, one);
             ready(level, places.get(2), places.get(2).offset(Math.abs(size.getX()), 0, Math.abs(size.getZ())), one);
             return;

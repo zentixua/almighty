@@ -410,7 +410,18 @@ public final class GmDecideGameTests {
             check(!forked.get("ok").getAsBoolean() && forked.has("partly") && !forked.get("undoable").getAsString().equals("journal"), "one cow was hurt: " + forked);
             JsonObject change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
             check(change.toString().contains("effects"), "its undo is partial: " + change);
-            returns(gm, t, "kill @e[tag=dc-ret-cow]");
+            // So did one that changed a setting for its first target, which the second found changed: the undo puts it back.
+            var server = h.getLevel().getServer();
+            String was = ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty"), other = was.equals("hard") ? "easy" : "hard";
+            forked = returns(gm, t, "execute as @e[tag=dc-ret-cow] run difficulty " + other).getAsJsonArray("results").get(0).getAsJsonObject();
+            check(forked.has("partly") && forked.has("global"), "the setting changed: " + forked);
+            change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            gm.undo().revert(change.get("id").getAsLong(), null, new JsonObject(), 0);
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(was), "and is back: " + change);
+            returns(gm, t, "execute positioned " + xyz(one) + " summon minecraft:pig run return fail");
+            change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(change.toString().contains("unrecorded"), "the pig stays, and its change says so: " + change);
+            returns(gm, t, "kill @e[tag=dc-ret-cow]", "execute positioned " + xyz(one) + " run kill @e[type=minecraft:pig,distance=..3]");
             // A line moved by execute is recorded like any other.
             BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));
             returns(gm, t, "tp @s " + xyz(moved), "execute at @s run setblock ~ ~3 ~ minecraft:gold_block");

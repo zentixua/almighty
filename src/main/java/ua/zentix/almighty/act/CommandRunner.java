@@ -311,7 +311,7 @@ public final class CommandRunner {
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
-        else if (!laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
+        if ((ran(result) || capture.any) && !laneRecords && change != null && gm.globalChanges().unrecordedGlobal(parsed)) change.unrecorded();
         return result;
     }
 
@@ -401,6 +401,7 @@ public final class CommandRunner {
             } catch (RuntimeException e) {
                 LOG.warn("GM: /{} threw an exception", text, e);
                 from.sendFailure(Component.translatable("command.failed"));
+                out[0] = true;   // it ends a function there
             }
         });
         return out[0];

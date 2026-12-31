@@ -166,6 +166,8 @@ public final class CommandRecord {
         boolean everyObjective;
         /** {@code execute store}: it writes its target even when the command it runs fails; into what no record follows. */
         boolean stores, storesUnrecorded;
+        /** {@code execute summon}: what it spawned stays, whatever became of the command behind it. */
+        boolean summons;
         boolean allPlayers, unrecorded, unrestorable;
         long positions;
 
@@ -193,6 +195,7 @@ public final class CommandRecord {
             stores |= p.stores;
             storesUnrecorded |= p.storesUnrecorded;
             allPlayers |= p.allPlayers;
+            summons |= p.summons;
             unrecorded |= p.unrecorded;
             unrestorable |= p.unrestorable;
             positions += p.positions;
@@ -269,6 +272,7 @@ public final class CommandRecord {
             }
             if (summon) {
                 plan.unrecorded = true;
+                plan.summons = CommandWalk.complete(parsed);
                 continue;
             }
             RedirectModifier<CommandSourceStack> m = c.getRedirectModifier();
@@ -516,7 +520,7 @@ public final class CommandRecord {
         if (plan.empty()) {
             if (!plan.unrestorable && !plan.unrecorded) return null;
             return (ran, answered) -> {
-                if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
+                if (plan.summons || ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
                 if (ran && plan.unrestorable) change.unrestorable();
             };
         }
@@ -534,7 +538,7 @@ public final class CommandRecord {
         WRITING.get().push(copied);
         return (ran, answered) -> {
             WRITING.get().remove(copied);
-            if (ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
+            if (plan.summons || ran && plan.unrecorded || answered && plan.storesUnrecorded) change.unrecorded();
             if (ran && plan.unrestorable) change.unrestorable();
             for (Copy c : copies) c.record(change);
             Set<UUID> seen = new HashSet<>();

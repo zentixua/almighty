@@ -96,9 +96,9 @@ public final class GlobalChanges {
         return out;
     }
 
-    /** Whether a command's result says it ran (not failed, not an {@code execute} whose condition ran no branch). */
+    /** Whether a command's result says it ran, if for one target only (not failed, not an {@code execute} whose condition ran no branch). */
     private static boolean changed(JsonObject r) {
-        return r.get("ok") instanceof JsonPrimitive ok && ok.getAsBoolean()
+        return r.has("partly") || r.get("ok") instanceof JsonPrimitive ok && ok.getAsBoolean()
                 && !(r.get("ran") instanceof JsonPrimitive ran && !ran.getAsBoolean());
     }
 

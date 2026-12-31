@@ -78,17 +78,6 @@ public final class ElevenLabs {
                 });
     }
 
-    /**
-     * {@code GET /v1/models} with the key (any answer is fine to ignore: it lists no speech-to-text models today, and
-     * a key without the Models permission gets 401); completes with the body of a 200, else null.
-     */
-    public CompletableFuture<String> listModels(Secret key) {
-        HttpRequest r = HttpRequest.newBuilder(api.resolve("/v1/models")).timeout(Duration.ofSeconds(10))
-                .header("xi-api-key", key.reveal()).header("Accept", "application/json").GET().build();
-        return http.sendAsync(r, HttpResponse.BodyHandlers.ofString())
-                .handle((resp, error) -> error == null && resp.statusCode() == 200 ? resp.body() : null);
-    }
-
     /** The token in a response, or the refusal for its status. */
     static String token(int status, String body) {
         if (status == 401 || status == 403) throw new MintException("key_rejected", "the provider refused the key (HTTP " + status + ")");

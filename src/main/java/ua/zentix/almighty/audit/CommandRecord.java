@@ -157,7 +157,7 @@ public final class CommandRecord {
         }
     }
 
-    /** What one command, or a function's lines together, will record. */
+    /** What one command will record. */
     private static final class Plan {
         final List<Box> boxes = new ArrayList<>();
         final List<At> ats = new ArrayList<>();

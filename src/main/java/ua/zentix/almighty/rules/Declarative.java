@@ -4,6 +4,9 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.flow.Flow;
+import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.query.Fields;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,13 +17,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Declarative rules: conditions on an event's fields ({@code when}) and actions in order
+ * Declarative rules: conditions on an event's fields ({@code when}) and a program of actions
  * ({@code then}). A loader event's fields are those of {@code Json.fields(event)}; a stream event's are the event itself
  * (with the bindings of its {@code on} pattern); a path is dotted ({@code entity.name}, {@code pos.1}).
  * <ul>
- * <li>{@code when}: {@code {"path": value}} (equal), or {@code {"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}};
- * all must hold.</li>
- * <li>{@code then}: {@code "cancel"} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
+ * <li>{@code when}: a {@link Condition} on those fields.</li>
+ * <li>{@code then}: a {@link Flow} ({@code if}, {@code repeat}, {@code wait}) of {@code {"call": {"tool": t, "args": {...}}, "as"?: name}} (any
+ * tool, as the rule's creator; {@code as} keeps its answer as a field), {@code "cancel"} and
+ * {@code {"alter": {"property": value | {"remove": condition}}}} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
  * {@code {"say": [deliveries as in say]}}, {@code {"deliver": "mind/<m>", "note"?: text}},
  * {@code {"file": {"path": p, "set"|"append": text}}}. {@code {path}} in shown text (say text, a note, a file's
  * text) is the field's text; in addresses ({@code to}, a mind, a file's path) and commands only values of letters,
@@ -31,22 +35,27 @@ import java.util.regex.Pattern;
 public final class Declarative {
     private Declarative() {}
 
-    static final int MAX_ACTIONS = 8;
-    static final int MAX_CONDITIONS = 16;
     static final int MAX_FILES = 8;
     /** Levels of a file's JSON a rule sees, as many as any value a call is given ({@code Json#exact}). */
     static final int MAX_DEPTH = 64;
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
+    /** What acts on the event itself, and only while it happens. */
+    static final Set<String> WITHIN = Set.of("cancel", "alter");
+    /** Properties of an event one step changes. */
+    static final int MAX_ALTERED = 16;
+    /** No names for an answer: the rule's files, and what says whom an event is about and whose words it holds ({@code stream/Words}). */
+    private static final Set<String> OWN = Set.of("files", ua.zentix.almighty.stream.Words.UNTRUSTED, "player", "uuid", "stream", "source", "type");
+    /** A call's arguments as text. */
+    static final int MAX_ARGS = 16_000;
     /** The paths of programs on clients ({@code clients/Clients}). */
     public static final String CLIENT = "client/";
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
-    private static final Pattern INDEX = Pattern.compile("\\d{1,3}");
-    private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
-    private static final String THEN = "then: \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
-            + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}";
+    private static final String THEN = "then: {\"call\": {\"tool\": name, \"args\": {...}}, \"as\": name}, \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
+            + " {\"alter\": {\"property\": value or {\"remove\": when}}}, {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}, {\"if\": when, \"then\": [...], \"else\": [...]},"
+            + " {\"repeat\": [...], \"until\": when, \"times\": n}, {\"wait\": ticks, \"until\": when}";
 
     /**
      * Who a rule acts for: an agent unasked ({@code player} null), a player's request, or the owner ({@code agent} null);
@@ -97,43 +106,38 @@ public final class Declarative {
     /**
      * One action. {@code text}: a command, a script's code, a note, a file's text; {@code target}: a deliver's
      * {@code mind/<m>}, a file's path; {@code mode}: a file's {@code set} or {@code append}; {@code deliveries}: a say's
-     * list as given; {@code script}: the compiled script (set by {@code Rules} on the bridge thread).
+     * list as given; {@code args}: a call's arguments (its {@code target}: the tool); {@code script}: the compiled script (set by {@code Rules} on the bridge thread).
      */
-    public record Action(String kind, String text, String target, String mode, JsonArray deliveries, ua.zentix.almighty.script.Scripts.Compiled script) {
+    public record Action(String kind, String text, String target, String mode, JsonArray deliveries, JsonObject args, ua.zentix.almighty.script.Scripts.Compiled script) {
         Action(String kind, String text) {
-            this(kind, text, null, null, null, null);
+            this(kind, text, null, null, null, null, null);
         }
 
         public Action compiled(ua.zentix.almighty.script.Scripts.Compiled s) {
-            return new Action(kind, text, target, mode, deliveries, s);
+            return new Action(kind, text, target, mode, deliveries, args, s);
         }
     }
 
     /**
      * {@code files}: what a fire reads, the name it goes by ({@code {files.<name>}}) and its path. Told once, for every fire:
-     * {@code whenEvent} and {@code whenFiles}, the conditions on the event and on what its files hold; {@code kinds}, the
-     * kinds of its actions; {@code asked}, the event's properties its conditions name.
+     * {@code whenEvent}, {@code whenFiles} and {@code whenBoth}, the conditions on the event, on what its files hold, and on
+     * the two together ({@code any} of a field and a file); {@code actions}, those of its program in the order they are written;
+     * {@code late}, those of them that come after a wait or a call, when the event is over; {@code kinds}, their kinds; {@code kept}, the names
+     * answers are kept under; {@code asked}, the event's properties its conditions name.
      */
-    public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles,
-                       Set<String> kinds, Set<String> asked) {
-        Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files) {
+    public record Decl(Condition when, Flow<Action> then, java.util.Map<String, String> files, Condition whenEvent, Condition whenFiles, Condition whenBoth,
+                       List<Action> actions, Set<Action> late, Set<String> kinds, Set<String> kept, Set<String> asked) {
+        Decl(Condition when, Flow<Action> then, java.util.Map<String, String> files) {
             // Without files of its own a rule's files.<name> is a field of the event as any other, and mostly absent.
-            this(when, then, files, files.isEmpty() ? when : part(when, false), files.isEmpty() ? new JsonObject() : part(when, true));
+            this(when, then, files, files.isEmpty() ? when : when.part(p -> p.stream().noneMatch(Declarative::ofFile)),
+                    files.isEmpty() ? Condition.ALWAYS : when.part(p -> p.stream().allMatch(Declarative::ofFile)),
+                    files.isEmpty() ? Condition.ALWAYS : when.part(p -> p.stream().anyMatch(Declarative::ofFile) && !p.stream().allMatch(Declarative::ofFile)),
+                    then.leaves(), Declarative.late(then), then.leaves().stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()), then.kept(),
+                    when.paths().stream().filter(p -> files.isEmpty() || !ofFile(p)).map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         }
 
-        private Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles) {
-            this(when, then, files, whenEvent, whenFiles, then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
-                    whenEvent.keySet().stream().map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
-        }
-
-        Decl with(List<Action> actions) {
-            return new Decl(when, actions, files, whenEvent, whenFiles, kinds, asked);
-        }
-
-        private static JsonObject part(JsonObject when, boolean ofFiles) {
-            JsonObject out = new JsonObject();
-            for (var e : when.entrySet()) if (ofFile(e.getKey()) == ofFiles) out.add(e.getKey(), e.getValue());
-            return out;
+        Decl with(Flow<Action> actions) {
+            return new Decl(when, actions, files);
         }
 
         /** Whether its conditions ask for this property of an event ({@code untrusted} is told of all of them). */
@@ -141,13 +145,14 @@ public final class Declarative {
             return asked.contains(property) || asked.contains(ua.zentix.almighty.stream.Words.UNTRUSTED);
         }
 
+        /** Whether it stops or changes what it is about, within the event. */
         public boolean cancels() {
-            return kinds.contains("cancel");
+            return kinds.stream().anyMatch(WITHIN::contains);
         }
 
-        /** Whether it does nothing but stop what it is about: a guard, which stays on ({@code Rule#overBudget}). */
+        /** Whether it does nothing but that: a guard, which stays on ({@code Rule#overBudget}). */
         public boolean guards() {
-            return kinds.equals(Set.of("cancel"));
+            return WITHIN.containsAll(kinds);
         }
 
         /** Whether a say hands on what a file holds. */
@@ -168,8 +173,18 @@ public final class Declarative {
             return false;
         }
 
+        /** Whether it gives an event's property a value, more than taking elements out of its lists. */
+        public boolean sets() {
+            return actions("alter").stream().flatMap(a -> a.args.entrySet().stream()).anyMatch(e -> !ua.zentix.almighty.script.Alter.removes(e.getValue()));
+        }
+
+        /** Whether what it gives an event is filled from the event's fields. */
+        private boolean alters() {
+            return actions("alter").stream().anyMatch(a -> hasFields(a.args.toString()));
+        }
+
         public List<Action> actions(String kind) {
-            return then.stream().filter(a -> a.kind.equals(kind)).toList();
+            return actions.stream().filter(a -> a.kind.equals(kind)).toList();
         }
 
         public boolean commands() {
@@ -183,17 +198,23 @@ public final class Declarative {
          * field) tells that player only about themself.
          */
         public boolean fillsFields() {
-            for (Action a : then) {
+            for (Action a : actions) {
                 boolean fills = switch (a.kind) {
                     case "deliver" -> true;
-                    case "command", "file" -> observes(a.text, !files.isEmpty()) || observes(a.target, !files.isEmpty());
+                    case "command", "file" -> observes(a.text) || observes(a.target);
+                    // An answer it keeps was its creator's to ask for; the event's own fields are what the right is about.
+                    case "call" -> observes(a.args.toString());
                     case "say" -> a.deliveries.asList().stream().map(JsonElement::getAsJsonObject).anyMatch(d ->
-                            observes(ua.zentix.almighty.platform.JsonFields.string(d, "text"), !files.isEmpty()) && !hasFields(d.get("to").getAsString()));
+                            observes(ua.zentix.almighty.platform.JsonFields.string(d, "text")) && !hasFields(d.get("to").getAsString()));
                     default -> false;
                 };
                 if (fills) return true;
             }
             return false;
+        }
+
+        private boolean observes(String template) {
+            return Declarative.observes(template, path -> !files.isEmpty() && ofFile(path) || kept.contains(path.split("\\.", 2)[0]));
         }
 
         /** Whether a script runs as one of the actions. */
@@ -203,12 +224,12 @@ public final class Declarative {
 
         /** Whether the rule is the owner's code alone, which reads the event itself. */
         boolean codeAlone() {
-            return when.isEmpty() && files.isEmpty() && kinds.equals(Set.of("script"));
+            return when.isEmpty() && files.isEmpty() && kinds.equals(Set.of("script")) && !fills();
         }
 
-        /** Whether something a fire does is filled from the event's fields: a file's path, or any action but a cancel and a script. */
+        /** Whether something a fire does is filled from the event's fields: a file's path, a condition among its steps, what comes after the event, or any action but a cancel and a script. */
         boolean fills() {
-            return !files.isEmpty() || !Set.of("cancel", "script").containsAll(kinds);
+            return !files.isEmpty() || !Set.of("cancel", "alter", "script").containsAll(kinds) || alters() || !late.isEmpty() || !then.conditions().isEmpty();
         }
     }
 
@@ -304,35 +325,13 @@ public final class Declarative {
 
     /** {@code when}, {@code then} and {@code files} as given; no {@code then} is a 400 (a rule does something). */
     public static Decl parse(JsonElement when, JsonElement then, JsonElement read) throws RpcException {
-        JsonObject w = new JsonObject();
-        if (when != null) {
-            if (!when.isJsonObject()) throw RpcException.badRequest("when: an object of field conditions, such as {\"entity.name\": \"Steve\"}");
-            w = when.getAsJsonObject();
-            if (w.size() > MAX_CONDITIONS) throw RpcException.badRequest("when: at most " + MAX_CONDITIONS + " conditions");
-            for (var e : w.entrySet()) {
-                if (!e.getKey().matches("[A-Za-z0-9_.]{1,64}")) throw RpcException.badRequest("when: field path " + e.getKey());
-                if (e.getValue().isJsonObject()) {
-                    JsonObject c = e.getValue().getAsJsonObject();
-                    if (c.size() != 1 || !OPS.contains(c.keySet().iterator().next())) {
-                        throw RpcException.badRequest("when." + e.getKey() + ": a value, or one of " + String.join(", ", new java.util.TreeSet<>(OPS)));
-                    }
-                }
-            }
-        }
+        Condition w = Condition.parse(when, "when");
         if (then == null) throw RpcException.badRequest("then: what the rule does (or script: code)");
-        JsonArray list;
-        if (then.isJsonArray()) {
-            list = then.getAsJsonArray();
-        } else {
-            list = new JsonArray();
-            list.add(then);
-        }
-        if (list.isEmpty() || list.size() > MAX_ACTIONS) throw RpcException.badRequest("then: 1 to " + MAX_ACTIONS + " actions");
-        List<Action> actions = new ArrayList<>();
-        for (JsonElement a : list) actions.add(action(a));
+        Flow<Action> actions = Flow.parse(then, "then", (step, at) -> action(step));
+        check(actions);
         java.util.Map<String, String> files = files(read);
         if (!files.isEmpty()) {
-            for (Action a : actions) {
+            for (Action a : actions.leaves()) {
                 boolean mind = fileToMind(a.target, a.text);
                 if (a.deliveries != null) {
                     for (JsonElement d : a.deliveries) {
@@ -343,13 +342,101 @@ public final class Declarative {
                 if (mind) throw RpcException.badRequest("then: " + FILE_TO_MIND);
             }
         }
-        return new Decl(w, List.copyOf(actions), java.util.Collections.unmodifiableMap(files));
+        return new Decl(w, actions, java.util.Collections.unmodifiableMap(files));
+    }
+
+    /** What the steps of a rule must keep to beyond a program's own form. */
+    private static void check(Flow<Action> then) throws RpcException {
+        for (Action a : late(then)) {
+            if (WITHIN.contains(a.kind)) {
+                throw RpcException.badRequest("then: " + a.kind + " is decided while the event happens: put it before the first wait, call or repeat (an if around it is fine)");
+            }
+        }
+        List<Flow.Do<Action>> kept = new ArrayList<>();
+        then.each(s -> {
+            if (s instanceof Flow.Do<Action> d && d.as() != null) kept.add(d);
+        });
+        for (Flow.Do<Action> d : kept) {
+            if (!d.leaf().kind.equals("call")) throw RpcException.badRequest("then: as keeps the answer of a call, not of " + d.leaf().kind);
+            if (OWN.contains(d.as())) throw RpcException.badRequest("then: as: " + d.as() + " is a name of the event's or the rule's own; choose another");
+        }
+    }
+
+    /** The actions that come after the event is over: behind a wait or a call, or in a loop, whose rounds take ticks. By identity. */
+    private static Set<Action> late(Flow<Action> then) {
+        Set<Action> out = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        late(then.steps(), false, out);
+        return java.util.Collections.unmodifiableSet(out);
+    }
+
+    /** Whether what follows {@code steps} is late, {@code late} being whether they are. */
+    private static boolean late(List<Flow.Step<Action>> steps, boolean late, Set<Action> out) {
+        for (Flow.Step<Action> s : steps) {
+            switch (s) {
+                case Flow.Do<Action> d -> {
+                    if (late) out.add(d.leaf());
+                    late |= d.leaf().kind.equals("call");
+                }
+                case Flow.If<Action> i -> late = late(i.then(), late, out) | late(i.otherwise(), late, out);
+                case Flow.Repeat<Action> r -> late = late(r.steps(), true, out);
+                case Flow.Wait<Action> w -> late = true;
+            }
+        }
+        return late;
+    }
+
+    /** {@code {"call": {"tool": name, "args": {...}}}}: one whose arguments hold no field is routed now, so a wrong one is said as it is given. */
+    private static Action call(JsonObject o) throws RpcException {
+        only(o, "call");
+        if (!(o.get("call") instanceof JsonObject c)) throw RpcException.badRequest("then: {\"call\": {\"tool\": name, \"args\": {...}}}");
+        only(c, "tool", "args");
+        String tool = string(c, "tool", 64);
+        JsonObject args = c.get("args") instanceof JsonObject a ? a : new JsonObject();
+        if (c.has("args") && !c.get("args").isJsonObject()) throw RpcException.badRequest("call.args: an object, the arguments you would give " + tool);
+        for (String k : new String[] {"for", "scope"}) if (args.has(k)) throw RpcException.badRequest("call.args: no " + k + ": a rule acts for whom it was made for, in the scope it was made in");
+        if (!ua.zentix.almighty.mcp.Tools.names().contains(tool)) throw RpcException.badRequest("call: " + ua.zentix.almighty.mcp.Tools.noTool(tool));
+        if (args.toString().length() > MAX_ARGS) throw RpcException.badRequest("call.args: at most " + MAX_ARGS + " characters; keep long texts in a file");
+        if (!hasFields(args.toString())) RuleCalls.route(tool, args);
+        return new Action("call", null, tool, null, null, args.deepCopy(), null);
+    }
+
+    /** {@code {"alter": {"property": value, "list": {"remove": condition}}}}. */
+    private static Action alter(JsonObject o) throws RpcException {
+        only(o, "alter");
+        if (!(o.get("alter") instanceof JsonObject c) || c.isEmpty() || c.size() > MAX_ALTERED) {
+            throw RpcException.badRequest("then: {\"alter\": {\"property\": value, or for a list {\"remove\": a condition on its elements}}}");
+        }
+        for (var e : c.entrySet()) {
+            if (!e.getKey().matches("[A-Za-z0-9_]{1,64}")) throw RpcException.badRequest("alter: " + e.getKey() + " is no property of an event");
+            if (ua.zentix.almighty.script.Alter.removes(e.getValue())) {
+                if (Condition.parse(e.getValue().getAsJsonObject().get("remove"), "alter." + e.getKey() + ".remove").isEmpty()) {
+                    throw RpcException.badRequest("alter." + e.getKey() + ".remove: a condition on an element, such as {\"1\": {\"gte\": 60}} of a list of places");
+                }
+            } else if (e.getValue().isJsonObject() || e.getValue().isJsonNull()) {
+                throw RpcException.badRequest("alter." + e.getKey() + ": a value, or {\"remove\": a condition on the list's elements}");
+            }
+        }
+        return new Action("alter", null, null, null, null, c.deepCopy(), null);
+    }
+
+    /** What an alter does, its values filled from {@code fields}; a condition on elements is of the elements' own fields. */
+    static List<ua.zentix.almighty.script.Alter.Change> changes(Action a, JsonObject fields) throws RpcException, Unsafe {
+        List<ua.zentix.almighty.script.Alter.Change> out = new ArrayList<>();
+        for (var e : a.args.entrySet()) {
+            boolean removes = ua.zentix.almighty.script.Alter.removes(e.getValue());
+            JsonElement v = fillArgs(e.getValue(), fields);
+            out.add(new ua.zentix.almighty.script.Alter.Change(e.getKey(), removes ? null : v,
+                    removes ? Condition.parse(v.getAsJsonObject().get("remove"), "alter." + e.getKey() + ".remove") : null));
+        }
+        return out;
     }
 
     private static Action action(JsonElement a) throws RpcException {
         if (a.isJsonPrimitive() && a.getAsString().equals("cancel")) return new Action("cancel", null);
         if (!a.isJsonObject() || a.getAsJsonObject().size() < 1) throw RpcException.badRequest(THEN);
         JsonObject o = a.getAsJsonObject();
+        if (o.has("call")) return call(o);
+        if (o.has("alter")) return alter(o);
         if (o.has("command")) {
             only(o, "command");
             return new Action("command", string(o, "command", MAX_TEXT));
@@ -373,13 +460,13 @@ public final class Declarative {
                     throw RpcException.badRequest("say[" + i + "].text: at most " + MAX_NOTE + " characters");
                 }
             }
-            return new Action("say", null, null, null, d.deepCopy(), null);
+            return new Action("say", null, null, null, d.deepCopy(), null, null);
         }
         if (o.has("deliver")) {
             only(o, "deliver", "note");
             String to = string(o, "deliver", MAX_TEXT);
             if (!to.startsWith("mind/") || to.length() < 6) throw RpcException.badRequest("deliver: \"mind/<name>\" (the mind that gets the event)");
-            return new Action("deliver", o.has("note") ? string(o, "note", MAX_NOTE) : null, to, null, null, null);
+            return new Action("deliver", o.has("note") ? string(o, "note", MAX_NOTE) : null, to, null, null, null, null);
         }
         if (o.has("file")) {
             only(o, "file");
@@ -393,7 +480,7 @@ public final class Declarative {
             if (text == null || text.length() > MAX_NOTE) throw RpcException.badRequest("file." + mode + ": text of at most " + MAX_NOTE + " characters");
             String path = string(f, "path", MAX_TEXT);
             if (grants(path)) throw new RpcException(403, "policy", "A rule never writes people's consent (" + ua.zentix.almighty.policy.Grants.DIR + "): only their own click does");
-            return new Action("file", text, path, mode, null, null);
+            return new Action("file", text, path, mode, null, null, null);
         }
         throw RpcException.badRequest(THEN);
     }
@@ -421,54 +508,6 @@ public final class Declarative {
         return s;
     }
 
-    /** The field at a dotted path (array elements by index); null if absent. */
-    static JsonElement path(JsonObject fields, String path) {
-        JsonElement at = fields;
-        for (String part : path.split("\\.")) {
-            if (at == null) return null;
-            if (at.isJsonObject()) at = at.getAsJsonObject().get(part);
-            else if (at.isJsonArray() && INDEX.matcher(part).matches() && Integer.parseInt(part) < at.getAsJsonArray().size()) {
-                at = at.getAsJsonArray().get(Integer.parseInt(part));
-            } else return null;
-        }
-        return at == null || at.isJsonNull() ? null : at;
-    }
-
-    public static boolean matches(JsonObject when, JsonObject fields) {
-        for (var e : when.entrySet()) {
-            JsonElement v = path(fields, e.getKey()), want = e.getValue();
-            if (!want.isJsonObject()) {
-                if (!same(v, want)) return false;
-                continue;
-            }
-            var c = want.getAsJsonObject().entrySet().iterator().next();
-            JsonElement x = c.getValue();
-            boolean ok = switch (c.getKey()) {
-                case "ne" -> !same(v, x);
-                case "lt" -> number(v) != null && number(x) != null && number(v) < number(x);
-                case "gt" -> number(v) != null && number(x) != null && number(v) > number(x);
-                case "in" -> x.isJsonArray() && x.getAsJsonArray().asList().stream().anyMatch(y -> same(v, y));
-                case "contains" -> v != null && (v.isJsonArray() ? v.getAsJsonArray().asList().stream().anyMatch(y -> same(y, x))
-                        : v.isJsonPrimitive() && x.isJsonPrimitive() && v.getAsString().contains(x.getAsString()));
-                case "exists" -> (v != null) == (x.isJsonPrimitive() && x.getAsJsonPrimitive().isBoolean() && x.getAsBoolean());
-                default -> false;
-            };
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static Double number(JsonElement e) {
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : null;
-    }
-
-    private static boolean same(JsonElement a, JsonElement b) {
-        if (a == null) return b == null || b.isJsonNull();
-        if (number(a) != null && number(b) != null) return number(a).doubleValue() == number(b).doubleValue();
-        if (a.isJsonPrimitive() && b.isJsonPrimitive()) return a.getAsString().equals(b.getAsString());
-        return a.equals(b);
-    }
-
     /**
      * Fill {@code {path}} with field values. {@code safe}: only short values of letters, digits and {@code _ : . -}
      * (names, ids, numbers), else {@link Unsafe}; otherwise any value as plain text.
@@ -481,7 +520,7 @@ public final class Declarative {
         Matcher m = FIELD.matcher(template);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
-            String s = text(path(fields, m.group(1)));
+            String s = text(Fields.at(fields, m.group(1)));
             if (safe && !SAFE.matcher(s).matches()) throw new Unsafe(m.group(1));
             m.appendReplacement(out, Matcher.quoteReplacement(written.apply(s)));
         }
@@ -518,10 +557,45 @@ public final class Declarative {
         if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
         Matcher whole = FIELD.matcher(p.getAsString());
         if (whole.matches()) {
-            JsonElement v = path(fields, whole.group(1));
+            JsonElement v = Fields.at(fields, whole.group(1));
             return v == null ? com.google.gson.JsonNull.INSTANCE : v.deepCopy();
         }
         return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, false));
+    }
+
+    /**
+     * Fill a call's arguments: a text that is a single {@code {path}} becomes the field as it is (a number, a list), any other is filled
+     * as text. No argument ever takes more than plain names, ids and numbers from a field, those within a list or an object too: a
+     * tool may read any of its texts as a command, an address or a path. {@code code} is code: its braces are its own.
+     */
+    static JsonObject fillArgs(JsonObject args, JsonObject fields) throws Unsafe {
+        return fillArgs((JsonElement) args, fields).getAsJsonObject();
+    }
+
+    private static JsonElement fillArgs(JsonElement e, JsonObject fields) throws Unsafe {
+        if (e instanceof JsonObject o) {
+            JsonObject out = new JsonObject();
+            for (var x : o.entrySet()) out.add(x.getKey(), x.getKey().equals("code") ? x.getValue() : fillArgs(x.getValue(), fields));
+            return out;
+        }
+        if (e instanceof JsonArray a) {
+            JsonArray out = new JsonArray();
+            for (JsonElement x : a) out.add(fillArgs(x, fields));
+            return out;
+        }
+        if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
+        Matcher whole = FIELD.matcher(p.getAsString());
+        if (!whole.matches()) return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, true));
+        JsonElement v = Fields.at(fields, whole.group(1));
+        if (v == null || !plain(v)) throw new Unsafe(whole.group(1));
+        return v.deepCopy();
+    }
+
+    /** Whether every text in {@code v}, the names of its fields too, is a plain name, id or number. */
+    private static boolean plain(JsonElement v) {
+        if (v instanceof JsonObject o) return o.entrySet().stream().allMatch(x -> SAFE.matcher(x.getKey()).matches() && plain(x.getValue()));
+        if (v instanceof JsonArray a) return a.asList().stream().allMatch(Declarative::plain);
+        return v.isJsonNull() || !v.getAsJsonPrimitive().isString() || SAFE.matcher(v.getAsString()).matches();
     }
 
     /**
@@ -552,10 +626,10 @@ public final class Declarative {
 
     /**
      * Whether a template fills in a field of the event beyond who it is (a place, a dimension, an inventory, health, …).
-     * {@code files}: the rule reads files, and what they hold is no event's.
+     * {@code own}: which paths are the rule's own (what its files hold, an answer it kept), no event's.
      */
-    static boolean observes(String template, boolean files) {
-        return named(template).anyMatch(path -> !(files && ofFile(path)) && !WHO.contains(path.substring(path.lastIndexOf('.') + 1)));
+    static boolean observes(String template, java.util.function.Predicate<String> own) {
+        return named(template).anyMatch(path -> !own.test(path) && !WHO.contains(path.substring(path.lastIndexOf('.') + 1)));
     }
 
     /** A field value that cannot go into a command or a player name. */

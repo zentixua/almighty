@@ -14,14 +14,15 @@ import java.util.UUID;
 
 /**
  * What rules keep beside their specs, changing as they run: each clock rule's next fire time (so a time that fell while
- * the server was down is known as missed), and the people who took their lines back from a claiming rule
+ * the server was down is known as missed), how often a rule with a {@code limit} has fired, and the people who took their lines back from a claiming rule
  * ({@code /gm who}). In {@code <world>/almighty/rules.state.json}, written off the server thread ({@link JsonFile});
- * not in {@code rules.json}, whose writes are history the owner can undo. Keyed by the rule's name (else its
- * {@code #id}, which does not survive a restart: an unnamed rule's state is this run's). Server thread.
+ * not in {@code rules.json}, whose writes are history the owner can undo. Keyed by the rule's name, which every rule has.
+ * Server thread.
  */
 final class RuleState {
     private final JsonFile file;
     private final Map<String, Long> next = new HashMap<>();
+    private final Map<String, Long> fired = new HashMap<>();
     private final Map<String, Set<UUID>> released = new HashMap<>();
     private volatile JsonObject snapshot = new JsonObject();
 
@@ -31,12 +32,13 @@ final class RuleState {
         JsonObject saved = this.file == null ? null : this.file.read();
         if (saved == null) return;
         if (saved.get("clock") instanceof JsonObject c) {
-            // An unnamed rule's #id is renumbered at restart: its saved state is another rule's, so it is dropped.
-            for (var e : c.entrySet()) if (e.getValue().isJsonPrimitive() && !e.getKey().startsWith("#")) next.put(e.getKey(), e.getValue().getAsLong());
+            for (var e : c.entrySet()) if (e.getValue().isJsonPrimitive()) next.put(e.getKey(), e.getValue().getAsLong());
+        }
+        if (saved.get("fired") instanceof JsonObject f) {
+            for (var e : f.entrySet()) if (e.getValue().isJsonPrimitive()) fired.put(e.getKey(), e.getValue().getAsLong());
         }
         if (saved.get("released") instanceof JsonObject r) {
             for (var e : r.entrySet()) {
-                if (e.getKey().startsWith("#")) continue;
                 Set<UUID> people = new LinkedHashSet<>();
                 if (e.getValue() instanceof JsonArray a) for (JsonElement u : a) people.add(UUID.fromString(u.getAsString()));
                 released.put(e.getKey(), people);
@@ -53,6 +55,16 @@ final class RuleState {
     void next(String rule, long at) {
         Long was = next.put(rule, at);
         if (was == null || was != at) save();
+    }
+
+    /** How often a rule with a {@code limit} has fired. */
+    long fired(String rule) {
+        return fired.getOrDefault(rule, 0L);
+    }
+
+    void fired(String rule, long times) {
+        Long was = times == 0 ? fired.remove(rule) : fired.put(rule, times);
+        if (times != (was == null ? 0 : was)) save();
     }
 
     Set<UUID> released(String rule) {
@@ -74,19 +86,22 @@ final class RuleState {
     /** A rule gone for good (removed, ended): its state goes too. */
     void forget(String rule) {
         boolean changed = next.remove(rule) != null;
+        changed |= fired.remove(rule) != null;
         changed |= released.remove(rule) != null;
         if (changed) save();
     }
 
     private JsonObject tree() {
-        JsonObject o = new JsonObject(), c = new JsonObject(), r = new JsonObject();
+        JsonObject o = new JsonObject(), c = new JsonObject(), f = new JsonObject(), r = new JsonObject();
         next.forEach(c::addProperty);
+        fired.forEach(f::addProperty);
         released.forEach((k, v) -> {
             JsonArray a = new JsonArray();
             v.forEach(u -> a.add(u.toString()));
             r.add(k, a);
         });
         o.add("clock", c);
+        o.add("fired", f);
         o.add("released", r);
         return o;
     }

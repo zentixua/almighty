@@ -114,7 +114,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
     }
 
     public void close() {
-        for (Declarative.Action a : decl.then()) if (a.script() != null) a.script().close();
+        for (Declarative.Action a : decl.actions()) if (a.script() != null) a.script().close();
     }
 
     /** TTL of a rule made below owner: at most the owner's default, 7 days ([defaults] rule_ttl_days_below_owner). */
@@ -136,6 +136,12 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
         return s.of(s.params(), creator, expires);
+    }
+
+    /** The same rule under this name, which its saved form has too. */
+    RuleSpec named(String name) {
+        params.addProperty("name", name);
+        return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
     }
 
     /** The same rule of another creator. */
@@ -177,13 +183,16 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
             then = list;
         }
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
-        if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel stops a loader event; " + params.get("on").getAsString() + " is not one");
+        if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
         boolean claim = a.bool("claim", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");
         }
         if (claim && decl.actions("deliver").size() > 1) {
             throw RpcException.badRequest("claim: one deliver hands the line on (a person's line has one taker)");
+        }
+        if (claim && decl.late().stream().anyMatch(x -> x.kind().equals("deliver"))) {
+            throw RpcException.badRequest("claim: the deliver hands the line on as it is said: put it before the first wait, call or repeat");
         }
         double maxHours = ttlMaxMs() / 3_600_000.0;
         double ttlHours = a.number("ttl_hours", owner ? 0 : maxHours, 0, owner ? 1e6 : maxHours);
@@ -207,27 +216,28 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         String file = a.string("file", null);
         Keep keep = file != null ? Keep.RUN : Keep.of(a.raw());
         if (keep == Keep.SERVER && name == null) throw RpcException.badRequest("name: a rule kept for the server needs one, to be found and removed on any map");
-        List<Declarative.Action> actions = new ArrayList<>();
+        List<Scripts.Compiled> compiled = new ArrayList<>();
+        ua.zentix.almighty.flow.Flow<Declarative.Action> program;
         try {
-            for (Declarative.Action act : decl.then()) {
-                if (!act.kind().equals("script")) {
-                    actions.add(act);
-                    continue;
-                }
+            double ms = budget;
+            program = decl.then().map(act -> {
+                if (!act.kind().equals("script")) return act;
                 if (!GmConfig.SCRIPTS_ENABLED.get()) throw Scripts.disabled();
                 if (act.text().length() > Scripts.MAX_SCRIPT) throw RpcException.badRequest("script: at most " + Scripts.MAX_SCRIPT / 1024 + " KB");
                 try {
-                    actions.add(act.compiled(Scripts.compile("rule", act.text(), runLimitMs(budget))));
+                    Scripts.Compiled one = Scripts.compile("rule", act.text(), runLimitMs(ms));
+                    compiled.add(one);
+                    return act.compiled(one);
                 } catch (Scripts.CompileError e) {
                     throw RpcException.badRequest("Rule script failed to compile: " + e.getMessage());
                 }
-            }
+            });
         } catch (RpcException e) {
-            for (Declarative.Action done : actions) if (done.script() != null) done.script().close();
+            compiled.forEach(Scripts.Compiled::close);
             throw e;
         }
         return new RuleSpec(params, trigger, name, every, limit, priority, budget, keep, claim,
-                decl.with(List.copyOf(actions)), creator, expires, file);
+                decl.with(program), creator, expires, file);
     }
 
     /** One-run deadline: the whole window's budget, at least 50 ms and at most 10 s. */

@@ -34,6 +34,8 @@ public final class CallReceipts implements Dispatch.Listener {
 
     @Override
     public void ended(Caller caller, String method, JsonObject params, String text, JsonElement result, Throwable error, long nanos, long change) {
+        // A rule's call answers nobody's line, and is no act of the player's at this moment.
+        if (caller.standing()) return;
         if (method.equals("say") && error == null) replied(caller, params, result);
         boolean looked = Methods.readOnly(method, params);
         boolean bookkeeping = Methods.is(method, Methods.Trait.NO_RECEIPT);

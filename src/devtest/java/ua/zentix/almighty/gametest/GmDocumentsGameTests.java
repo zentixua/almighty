@@ -635,6 +635,7 @@ public final class GmDocumentsGameTests {
             var heard = gm.streams().stream("file/norms.md", after);
             check(heard.size() == 1 && heard.get(0).getAsJsonObject().get("path").getAsString().equals("norms.md")
                     && !heard.toString().contains("be kind"), "the norms changed, without their text: " + heard);
+            check(heard.get(0).getAsJsonObject().get("version").equals(file(gm, GM, "{\"action\":\"read\",\"path\":\"norms.md\"}").get("version")), "with the version a read gives");
             after = gm.streams().last();
             call(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", newest(gm, "file norms.md")));
             check(gm.streams().stream("file/norms.md", after).size() == 1, "and were walked back");

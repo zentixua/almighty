@@ -667,11 +667,14 @@ public final class FileTree {
             String label = e.getAsString(), file = fileOf(label.substring(label.indexOf(':') + 1));
             if (file != null) back.add(file);
         }
-        for (String path : back) {
-            Held held = held(path);
-            announce(path, "undo", version(held.text()), who, held.meta());
-        }
+        for (String path : back) landed(path, "undo", who);
         return out;
+    }
+
+    /** Announces a file another writer landed ({@link #land}: an undo of its change, an import), as it is now. After {@link #whole}, never in it. */
+    void landed(String path, String action, FileAccess.Who who) throws IOException {
+        Held held = held(path);
+        announce(path, action, version(held.text()), who, held.meta());
     }
 
     /** A file's text and metadata, of one moment. */

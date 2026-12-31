@@ -66,8 +66,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the
-  name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change; `*` globs a
-  part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
+  name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change, by an
+  undo too, the owner's tables included; `*` globs a part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
   (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with

@@ -384,15 +384,15 @@ public final class GmServer {
     private void tableChanged(ua.zentix.almighty.documents.DocumentStore store, String path, ua.zentix.almighty.documents.DocumentStore.Changed change) {
         String table = files == null ? null : files.table(store, path);
         if (table == null) return;
-        boolean removed = change.after().isEmpty();
+        // The version a read of it gives (norms are read without the line break they end with).
+        String after = table.endsWith("norms.md") ? change.after().strip() : change.after();
         JsonObject d = new JsonObject();
         d.addProperty("path", table);
-        d.addProperty("version", removed ? ua.zentix.almighty.documents.FileTree.NEW
-                : change.afterSha().substring(0, ua.zentix.almighty.documents.FileTree.VERSION_CHARS));
+        d.addProperty("version", ua.zentix.almighty.documents.FileTree.version(after));
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
         d.addProperty("by", by == null || by.agent() == null ? "server" : by.principal());
         streams.append("file/" + table, by == null ? ua.zentix.almighty.stream.Streams.Source.SERVER : ua.zentix.almighty.stream.Streams.Source.of(by),
-                typed(removed ? "remove" : "write", d));
+                typed(after.isEmpty() ? "remove" : "write", d));
     }
 
     public ua.zentix.almighty.bridge.CallRate callRate() {

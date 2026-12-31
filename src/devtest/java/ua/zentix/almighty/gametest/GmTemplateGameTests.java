@@ -203,16 +203,19 @@ public final class GmTemplateGameTests {
                 set.accept(new BlockPos(0, y, 3 - i), "oak_stairs[facing=" + (in ? "east" : "west") + "]");
             }
         }
-        set.accept(new BlockPos(1, 0, 1), "chest[facing=north,type=right]");
-        set.accept(new BlockPos(2, 0, 1), "chest[facing=north,type=left]");
+        set.accept(new BlockPos(1, 0, 1), "chest[facing=north,type=left]");
+        set.accept(new BlockPos(2, 0, 1), "chest[facing=north,type=right]");
         set.accept(new BlockPos(1, 0, 2), "oak_door[facing=south,half=lower,hinge=right]");
         set.accept(new BlockPos(1, 1, 2), "oak_door[facing=south,half=upper,hinge=right]");
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, String.join(",", room)));
         var shape = net.minecraft.world.level.block.state.properties.BlockStateProperties.STAIRS_SHAPE;
+        var half = net.minecraft.world.level.block.state.properties.BlockStateProperties.CHEST_TYPE;
         var seq = h.startSequence()
                 .thenWaitUntil(() -> done(f.get()))
                 .thenExecute(() -> {
                     check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(shape)).map(b -> b.getValue(shape)).distinct().count() >= 3, "corners in it: " + states(h, lo, lo.offset(far)));
+                    check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(half) && b.getValue(half) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE).count() == 2,
+                            "a double chest in it: " + states(h, lo, lo.offset(far)));
                     f.set(build(h, Caller.INTERNAL, save(h, lo, lo.offset(far), name)));
                 })
                 .thenWaitUntil(() -> done(f.get()));

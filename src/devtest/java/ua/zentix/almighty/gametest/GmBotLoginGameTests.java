@@ -1,11 +1,16 @@
 package ua.zentix.almighty.gametest;
 
 import com.google.gson.JsonElement;
+import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import ua.zentix.almighty.Almighty;
@@ -15,6 +20,8 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -304,5 +311,97 @@ public final class GmBotLoginGameTests {
                 leave(h, name);
             }
         }).thenSucceed();
+    }
+
+    /**
+     * A bot's advancements are written when it earned or lost something, never otherwise ({@code BotAdvancementsMixin}),
+     * and nothing is lost by it: what it earned outlasts a write that failed, a reload's own reading and the bot's leaving,
+     * and what was taken from it does not come back. A person's are written at every save, as vanilla does.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_advancements", timeoutTicks = 4000)
+    public static void whatABotEarnedIsThereWhenItComesBack(GameTestHelper h) throws java.io.IOException {
+        String name = "GmTestEarner";
+        MinecraftServer server = h.getLevel().getServer();
+        PlayerList players = server.getPlayerList();
+        Path folder = server.getWorldPath(LevelResource.PLAYER_ADVANCEMENTS_DIR);
+        Path file = folder.resolve(Bots.uuid(name) + ".json");
+        Files.deleteIfExists(file);
+        ServerPlayer person = GmGameTests.player(h, "GmTestPerson", UUID.randomUUID());
+        Path theirs = folder.resolve(person.getUUID() + ".json");
+        CompletableFuture<JsonElement> first = spawn(h, name);
+        AtomicReference<CompletableFuture<JsonElement>> second = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> finished(first))
+                .thenExecute(() -> written(() -> {
+                    joined(h, name, first);
+                    award(h, name, "story/mine_stone");
+                    // The first write fails, a folder being in its place; the next save has to make up for it.
+                    Files.createDirectories(file);
+                    players.saveAll();
+                    Files.delete(file);
+                    players.saveAll();
+                    check(Files.readString(file).contains("story/mine_stone"), "not written after a failed write: " + Files.readString(file));
+                    // Nothing new: neither file is as the game would write it, and only the person's is written over.
+                    String mark = Files.readString(file) + "\n\n";
+                    Files.writeString(file, mark);
+                    Files.writeString(theirs, "mark");
+                    players.saveAll();
+                    check(Files.readString(file).equals(mark), "a bot's unchanged advancements were written");
+                    check(!Files.readString(theirs).equals("mark"), "a person's advancements were not written");
+                    // Two more, one taken back: written at the next save, which a reload does before it reads the files.
+                    award(h, name, "story/smelt_iron");
+                    award(h, name, "story/upgrade_tools");
+                    players.saveAll();
+                    check(Files.readString(file).contains("story/smelt_iron"), "what was earned since was not written");
+                    AdvancementHolder taken = advancement(h, "story/upgrade_tools");
+                    for (String c : taken.value().criteria().keySet()) player(h, name).getAdvancements().revoke(taken, c);
+                    players.saveAll();
+                    players.reloadResources();
+                    has(h, name, "after a reload");
+                    leave(h, name);
+                    second.set(spawn(h, name));
+                }))
+                .thenWaitUntil(() -> finished(second.get()))
+                .thenExecute(() -> {
+                    joined(h, name, second.get());
+                    has(h, name, "after it came back");
+                    leave(h, name);
+                    players.remove(person);
+                })
+                .thenSucceed();
+    }
+
+    private interface Written {
+        void run() throws java.io.IOException;
+    }
+
+    private static void written(Written work) {
+        try {
+            work.run();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static ServerPlayer player(GameTestHelper h, String name) {
+        return h.getLevel().getServer().getPlayerList().getPlayerByName(name);
+    }
+
+    private static AdvancementHolder advancement(GameTestHelper h, String path) {
+        return h.getLevel().getServer().getAdvancements().get(ResourceLocation.withDefaultNamespace(path));
+    }
+
+    private static void award(GameTestHelper h, String name, String path) {
+        AdvancementHolder holder = advancement(h, path);
+        for (String c : holder.value().criteria().keySet()) check(player(h, name).getAdvancements().award(holder, c), "not awarded: " + path + " " + c);
+    }
+
+    /** The two it earned and kept, and not the one taken from it. */
+    private static void has(GameTestHelper h, String name, String when) {
+        var all = player(h, name).getAdvancements();
+        for (String path : new String[] {"story/mine_stone", "story/smelt_iron"}) {
+            check(all.getOrStartProgress(advancement(h, path)).isDone(), path + " is gone " + when);
+        }
+        check(!all.getOrStartProgress(advancement(h, "story/upgrade_tools")).hasProgress(), "what was taken from it is back " + when);
     }
 }

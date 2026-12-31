@@ -57,6 +57,11 @@ public final class LayoutClock {
         }
     }
 
+    /** Of the time now running this much was not the page's doing. */
+    public static void outside(long ns) {
+        if (depth > 0) from += ns;
+    }
+
     public static long counted() {
         return counted;
     }

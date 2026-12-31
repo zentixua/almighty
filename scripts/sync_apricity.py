@@ -394,6 +394,8 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
     # Round gradients are pictures of the box they fill; a gradient's tile repeats, as every background of the standard does.
     "style/Style.java": [("        if (\"mask\".equals(styleName)) {\n            ShorthandParser", "        if (\"font\".equals(styleName)) {\n            FontShorthand.expand(value).forEach(this::update);\n            return;\n        }\n        if (\"mask\".equals(styleName)) {\n            ShorthandParser", 1)],
+    "resource/Font.java": [("    private static java.awt.Font resolveSingleFamily(String family) {\n        if (family == null || family.isBlank()) return null;\n", "    private static java.awt.Font resolveSingleFamily(String family) {\n        if (family == null || family.isBlank()) return null;\n        SystemFonts.ready();\n", 1),
+                           ("    private static java.awt.Font resolveInstalledFont(String family) {\n        if (family == null || family.isBlank()) return null;\n", "    private static java.awt.Font resolveInstalledFont(String family) {\n        if (family == null || family.isBlank()) return null;\n        SystemFonts.ready();\n", 1)],
     "style/Background.java": [("        int urlStart = lowered.indexOf(\"url(\");\n", """        String round = com.sighs.apricityui.resource.RoundGradient.address(image, currentColor);
         if (round != null) {
             layer.imagePath = round;

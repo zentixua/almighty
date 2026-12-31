@@ -13,6 +13,7 @@ import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.LayoutClock;
 import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.loader.Loader;
+import ua.zentix.almighty.web.resource.SystemFonts;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -110,7 +111,9 @@ public final class Page implements BoxPart {
 
     @Override
     public List<String> scripts(String code) {
-        return !USED.matcher(code).find() ? List.of() : CHART.matcher(code).find() ? List.of(LIBRARY, CHARTS) : List.of(LIBRARY);
+        if (!USED.matcher(code).find()) return List.of();
+        SystemFonts.wake();
+        return CHART.matcher(code).find() ? List.of(LIBRARY, CHARTS) : List.of(LIBRARY);
     }
 
     @Override

@@ -65,6 +65,8 @@ class DeliveriesTest {
                 "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"component\":\"b\"}]}",
                 "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"style\":\"loud\"}]}",
                 "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"colour\":\"red\"}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"ttl\":5,\"call\":{\"tool\":\"status\"}}]}]}",
+                "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\",\"arguments\":{\"player\":\"Alex\"}}}]}]}",
                 "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"as\":\"Line\\nbreak\"}]}",
                 "{\"deliveries\":[{\"to\":\"mind/x\",\"text\":\"a\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"}}]}]}",
                 "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"a\",\"style\":\"title\",\"buttons\":[{\"label\":\"l\",\"call\":{\"tool\":\"status\"}}]}]}",

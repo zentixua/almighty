@@ -28,8 +28,9 @@ macOS, which have no boxes, it says so and only names the credential.
 
 ## `host.toml`
 
-Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at; an
-unknown key is an error.
+Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at. A
+key the host does not know, or no longer, is named at the start and in `--check` and does nothing; a wrong value of a
+key it knows stops the start, and the message names it.
 
 | Key | Environment | Default | Description |
 |---|---|---|---|

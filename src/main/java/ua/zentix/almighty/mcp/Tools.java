@@ -312,6 +312,7 @@ public final class Tools {
                     yield call("jobs", "detail", a.get("detail"));
                 }
                 if (cancel) {
+                    a.only("job cancel", "detail");
                     yield call("cancel", "id", a.get("id"));
                 }
                 yield call("job", "id", a.get("id"), "wait", a.get("wait"), "detail", a.get("detail"));
@@ -321,7 +322,7 @@ public final class Tools {
             case "mind" -> mind(a);
             case "file" -> {
                 // One tool over the file tree; each action takes only its own arguments.
-                String action = a.action("action", FILE);
+                String action = a.action(FILE);
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
                 if (action.equals("write") || action.equals("append")) a.need("text");
                 if (action.equals("search")) a.need("query");
@@ -354,7 +355,7 @@ public final class Tools {
                         java.util.List<String> names = new java.util.ArrayList<>();
                         if (to instanceof JsonArray list) for (JsonElement n : list) names.add(n.getAsString());
                         else if (to != null && to.isJsonPrimitive()) names.add(to.getAsString());
-                        for (String n : names.isEmpty() ? java.util.List.of("all") : names) {
+                        for (String n : names.isEmpty() ? java.util.List.of("@all") : names) {
                             JsonObject d = new JsonObject();
                             d.addProperty("to", "to/" + n);
                             d.add("text", a.get("text"));
@@ -376,8 +377,11 @@ public final class Tools {
                     "list path offset", "search path query offset", "history path", "undo path", "purge path"),
             RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
                     "list query detail", "types query"),
-            AREA = actions("prepare from to dimension", "release id", "list"),
-            BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions"),
+            AREA = actions("prepare from to dimension ttl_seconds wait", "release id", "list"),
+            VIEW = actions("map center size from to below image dimension wait", "look from to direction image dimension wait",
+                    "blocks from to properties find dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
+                    "history from to since until by page dimension"),
+            BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions replace wait"),
             SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
             MIND = actions("open name brief model effort drop budget_usd ttl_hours delivery batch_s",
                     "set name brief model effort drop budget_usd ttl_hours delivery batch_s", "close name", "list");
@@ -392,7 +396,7 @@ public final class Tools {
     }
 
     private static Call rule(A a) throws ToolError {
-        String action = a.action("action", RULE);
+        String action = a.action(RULE);
         return switch (action) {
             case "add" -> {
                 a.need("on");
@@ -407,13 +411,9 @@ public final class Tools {
         };
     }
 
-    private static final Map<String, List<String>> VIEW = actions("map center size from to below dimension image wait",
-            "look from to direction dimension image wait", "blocks from to properties find dimension wait",
-            "eye who eye yaw pitch dimension image width height fov distance radius wait", "history from to since until by page dimension");
-
     private static Call view(A a) throws ToolError {
         a.need("kind");
-        String kind = a.action("kind", VIEW);
+        String kind = a.choice("kind", null, VIEW);
         switch (kind) {
             case "eye" -> {
                 if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
@@ -445,7 +445,7 @@ public final class Tools {
     }
 
     private static Call area(A a) throws ToolError {
-        String action = a.action("action", AREA, "ttl_seconds", "wait");
+        String action = a.action(AREA);
         return switch (action) {
             case "prepare" -> {
                 a.need("from", "to");
@@ -462,7 +462,7 @@ public final class Tools {
     }
 
     private static Call bot(A a) throws ToolError {
-        String action = a.action("action", BOT, "replace", "wait");
+        String action = a.action(BOT);
         if (action.equals("list")) return call("bots");
         a.need("name");
         return switch (action) {
@@ -481,7 +481,7 @@ public final class Tools {
 
     /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
     private static Call scope(A a) throws ToolError {
-        String action = a.action("action", SCOPES);
+        String action = a.action(SCOPES);
         if (action.equals("list")) return call("scopes", "name", a.get("name"));
         a.need("name");
         return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
@@ -489,7 +489,7 @@ public final class Tools {
 
     /** {@code mind}: open, set, close or list minds; each action takes only its own arguments. */
     private static Call mind(A a) throws ToolError {
-        String action = a.action("action", MIND);
+        String action = a.action(MIND);
         if (action.equals("list")) return call("minds");
         a.need("name");
         if (action.equals("open")) a.need("brief");
@@ -659,26 +659,34 @@ public final class Tools {
             return e.getAsBoolean();
         }
 
-        /**
-         * What is asked for by {@code key} (its action, list by default; its kind), one of {@code all}, given only the arguments it
-         * takes; those in {@code anywhere} go with every one.
-         */
-        String action(String key, Map<String, List<String>> all, String... anywhere) throws ToolError {
+        /** The action asked for, {@code list} by default ({@link #choice}). */
+        String action(Map<String, List<String>> all) throws ToolError {
+            return choice("action", "list", all);
+        }
+
+        /** What {@code key} asks for, one of {@code all}, given only the arguments that one takes. */
+        String choice(String key, String fallback, Map<String, List<String>> all) throws ToolError {
             Set<String> any = new LinkedHashSet<>(List.of(key));
             all.values().forEach(any::addAll);
-            any.addAll(List.of(anywhere));
             allow(any.toArray(String[]::new));
-            String action = string(key, "list");
-            if (!all.containsKey(action)) {
+            String chosen = string(key, fallback);
+            if (!all.containsKey(chosen)) {
                 List<String> names = List.copyOf(all.keySet());
-                throw new ToolError(tool + ": " + key + " is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + action + "'");
+                throw new ToolError(tool + ": " + key + " is " + String.join(", ", names.subList(0, names.size() - 1)) + " or " + names.getLast() + ", not '" + chosen + "'");
             }
             takes.clear();
             takes.add(key);
-            takes.addAll(all.get(action));
-            takes.addAll(List.of(anywhere));
-            refuse(tool + " " + action, any.stream().filter(k -> !takes.contains(k) && unusual(k)).toList());
-            return action;
+            takes.addAll(all.get(chosen));
+            refuse(tool + " " + chosen, any.stream().filter(k -> !takes.contains(k) && unusual(k)).toList());
+            return chosen;
+        }
+
+        /** Whether an argument is given and is not its schema's default, which some clients fill in by themselves and which asks for nothing. */
+        boolean unusual(String k) {
+            if (!has(k)) return false;
+            JsonObject t = FULL.get(tool);
+            JsonObject p = t == null ? null : t.getAsJsonObject("inputSchema").getAsJsonObject("properties").getAsJsonObject(k);
+            return p == null || !json.get(k).equals(p.get("default"));
         }
 
         /** These arguments, as given, for the method of the same words. */
@@ -697,16 +705,10 @@ public final class Tools {
             refuse(tool, json.keySet().stream().filter(k -> !takes.contains(k) && has(k)).sorted().toList());
         }
 
+        /** Refuses those given here that {@code where} does not take ({@link #unusual}). */
         void only(String where, String... notTaken) throws ToolError {
             List.of(notTaken).forEach(takes::remove);
             refuse(where, java.util.Arrays.stream(notTaken).filter(this::unusual).toList());
-        }
-
-        /** Given, and not just the default of the tool's own schema, which some harnesses fill in: that asks for nothing. */
-        boolean unusual(String k) {
-            JsonObject t = FULL.get(tool);
-            JsonObject p = t == null ? null : t.getAsJsonObject("inputSchema").getAsJsonObject("properties").getAsJsonObject(k);
-            return has(k) && (p == null || !json.get(k).equals(p.get("default")));
         }
 
         private void refuse(String where, List<String> extra) throws ToolError {

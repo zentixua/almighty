@@ -170,7 +170,7 @@ public final class GmServer {
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
-        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
+        jobs.bounds(GmConfig.JOBS_PER_SCOPE.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.maxChunks());
         areas.gaveWay(l -> {
             JsonObject d = new JsonObject();

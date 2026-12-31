@@ -31,7 +31,7 @@ public final class Methods {
     /** What kind of call a method is. */
     public enum Trait {
         /**
-         * No effects on the world, whatever its parameters: no journal change, an idempotency key is ignored, a paused agent
+         * No effects on the world, whatever its parameters: no journal change, a paused agent
          * may call it.
          */
         READS,

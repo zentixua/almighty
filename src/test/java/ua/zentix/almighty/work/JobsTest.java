@@ -44,31 +44,31 @@ class JobsTest {
     }
 
     /**
-     * VISION V21 (a load run): many workers share one token, so the job bound counts per worker, under a bound for
-     * the whole agent; calls naming no worker share one count, as before.
+     * VISION V21 (a load run): many conversations share one token, so the job bound counts per scope, under a bound for
+     * the whole agent; calls that name no scope share one count.
      */
     @Test
-    void jobBoundCountsPerWorkerUnderTheAgentBound() throws Exception {
+    void jobBoundCountsPerScopeUnderTheAgentBound() throws Exception {
         AtomicLong t = new AtomicLong();
         Jobs jobs = new Jobs(new ua.zentix.almighty.stream.Streams(null, () -> new ua.zentix.almighty.stream.Streams.Retention(1000, Long.MAX_VALUE), t::get), t::get);
-        for (int i = 0; i < Jobs.MAX_PER_WORKER; i++) jobs.submit(new Units(t, 1), "gm", null, "w1");
+        for (int i = 0; i < Jobs.MAX_PER_SCOPE; i++) jobs.submit(new Units(t, 1), "gm", null, "w1");
         ua.zentix.almighty.bridge.RpcException full = org.junit.jupiter.api.Assertions.assertThrows(
                 ua.zentix.almighty.bridge.RpcException.class, () -> jobs.admit("gm", "w1"));
         assertEquals(429, full.status());
         jobs.admit("gm", "w2");
-        jobs.admit("gm", null);
+        jobs.admit("gm", "");
         jobs.admit("other", "w1");
         for (int w = 2; jobs.active().size() < Jobs.MAX_PER_AGENT; w++) {
-            for (int i = 0; i < Jobs.MAX_PER_WORKER && jobs.active().size() < Jobs.MAX_PER_AGENT; i++) {
+            for (int i = 0; i < Jobs.MAX_PER_SCOPE && jobs.active().size() < Jobs.MAX_PER_AGENT; i++) {
                 jobs.submit(new Units(t, 1), "gm", null, "w" + w);
             }
         }
         org.junit.jupiter.api.Assertions.assertThrows(ua.zentix.almighty.bridge.RpcException.class,
                 () -> jobs.admit("gm", "fresh"));
         jobs.admit("other", "fresh");
-        for (int i = 0; i < Jobs.MAX_PER_WORKER; i++) jobs.submit(new Units(t, 1), "solo", null, null);
+        for (int i = 0; i < Jobs.MAX_PER_SCOPE; i++) jobs.submit(new Units(t, 1), "solo", null, "");
         org.junit.jupiter.api.Assertions.assertThrows(ua.zentix.almighty.bridge.RpcException.class,
-                () -> jobs.admit("solo", null));
+                () -> jobs.admit("solo", ""));
     }
 
     @Test

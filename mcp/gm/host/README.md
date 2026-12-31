@@ -240,7 +240,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#box
 
 ## Settings
 
-Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is an error), its environment
+Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is named and not used), its environment
 variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
 **Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)

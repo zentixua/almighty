@@ -93,6 +93,7 @@ final class Tone implements AudioStream {
         wave = o.get("wave").getAsString();
         high = new Param(o.getAsJsonObject("high"));
         detune = new Param(o.getAsJsonObject("detune"));
+        if (o.getAsJsonArray("loud").size() > 20) throw new IllegalArgumentException("a sound goes through at most 20 gains");
         for (JsonElement g : o.getAsJsonArray("loud")) loud.add(new Param(g.getAsJsonObject()));
         loop = o.has("loop") && o.get("loop").getAsBoolean();
         start = o.get("start").getAsDouble();
@@ -103,6 +104,10 @@ final class Tone implements AudioStream {
         // One that is told anew in the middle goes on where it is.
         double done = Math.max(0, now - start);
         phase = samples == null ? done * high.at(now) % 1 : (offset + done * high.at(now)) * samples.rate;
+    }
+
+    @Nullable Samples samples() {
+        return samples;
     }
 
     double start() {

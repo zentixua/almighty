@@ -25,9 +25,13 @@ import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,6 +39,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -84,6 +89,8 @@ public final class Sounds implements AutoCloseable {
         Playing playing;
         /** Not before this tick. */
         long after;
+        /** How often it was told to play: a file that comes late is not the one wanted now. */
+        int turn;
 
         Want(int id) {
             this.id = id;
@@ -110,9 +117,10 @@ public final class Sounds implements AutoCloseable {
         void end() {
             if (playing == null) return;
             ended(playing);
+            // Of the few places for long ones it needs its own again; those that lie whole on the card have many.
+            if (!playing.whole) after = ticks + GIVEN_BACK;
             playing = null;
             live = null;
-            after = ticks + GIVEN_BACK;
         }
     }
 
@@ -122,6 +130,9 @@ public final class Sounds implements AutoCloseable {
     private final Semaphore reading = new Semaphore(4);
     private final AtomicInteger loading = new AtomicInteger(), numbers = new AtomicInteger();
     private final Map<String, SoundFile> files = new LinkedHashMap<>(16, 0.75f, true);
+    /** Bytes that wait for {@code decode}. */
+    private final AtomicLong waiting = new AtomicLong();
+    private int places;
     private final Page page;
 
     /** A sound in the engine. */
@@ -264,9 +275,13 @@ public final class Sounds implements AutoCloseable {
         if (p.buffer != null) p.buffer.thenAccept(b -> Minecraft.getInstance().execute(b::discardAlBuffer));
     }
 
-    private static void ended(Playing p) {
+    private static void silence(Playing p) {
         p.end();
         engine().stop(p);
+    }
+
+    private static void ended(Playing p) {
+        silence(p);
         ENDED.put(p, clock());
     }
 
@@ -284,6 +299,7 @@ public final class Sounds implements AutoCloseable {
         }
         for (Sounds s : List.copyOf(OPEN)) {
             try {
+                s.count();
                 s.wanted.values().removeIf(s::done);
             } catch (RuntimeException e) {
                 s.page.box.stop("error: its sound: " + e.getMessage());
@@ -293,6 +309,8 @@ public final class Sounds implements AutoCloseable {
         ENDED.entrySet().removeIf(e -> {
             if (now - e.getValue() < 3_000_000_000L) return false;
             Playing p = e.getKey();
+            // One that had more in it than it said ends here.
+            silence(p);
             PLAYING.remove(p.file);
             whole -= p.bytes;
             discard(p);
@@ -317,15 +335,19 @@ public final class Sounds implements AutoCloseable {
         return false;
     }
 
+    /** Its places in the engine, those not given back yet as well. */
+    private void count() {
+        places = 0;
+        for (Want x : wanted.values()) if (x.playing != null) places++;
+        for (Playing p : ENDED.keySet()) if (p.of == this && ticks - p.endedAt < GIVEN_BACK) places++;
+    }
+
     /** Starts it if it can be now; else the next tick tries again. */
     private void start(Want w) {
         if (ticks < w.after || w.tone == null && w.file == null || Minecraft.getInstance().isPaused()
                 || Minecraft.getInstance().options.getSoundSourceVolume(SoundSource.MASTER) <= 0) return;
         double now = w.now();
         if (w.tone != null && w.tone.start() - now > AHEAD) return;
-        int places = 0;
-        for (Want x : wanted.values()) if (x.playing != null) places++;
-        for (Playing p : ENDED.keySet()) if (p.of == this && ticks - p.endedAt < GIVEN_BACK) places++;
         if (places >= MAX_PLAYING) return;
         Callable<AudioStream> open;
         double left;
@@ -353,6 +375,7 @@ public final class Sounds implements AutoCloseable {
         Playing p = new Playing(open, bytes, loops, w.volume, w.tone == null ? w.rate : 1);
         p.of = this;
         w.playing = p;
+        places++;
         PLAYING.put(p.file, p);
         engine().play(p);
     }
@@ -368,6 +391,7 @@ public final class Sounds implements AutoCloseable {
                 Want w = want(id(a));
                 w.end();
                 w.file = null;
+                int turn = ++w.turn;
                 w.from = number(a.get(2));
                 w.volume = number(a.get(3));
                 w.rate = Math.clamp(number(a.get(4)), 0.5, 2);
@@ -377,8 +401,15 @@ public final class Sounds implements AutoCloseable {
                 file(Loader.resolve("", (String) a.get(1))).whenComplete((f, e) -> {
                     if (f == null) return;
                     Runnable there = () -> {
-                        if (wanted.get(w.id) != w) return;
+                        if (wanted.get(w.id) != w || w.turn != turn) return;
+                        Set<SoundFile> held = new HashSet<>(Set.of(f));
+                        for (Want x : wanted.values()) if (x.file != null) held.add(x.file);
+                        if (held.stream().mapToLong(SoundFile::size).sum() > 2L * MAX_FILES) {
+                            LOG.warn("Almighty: a program's sound does not play: the files it plays at once hold over {} bytes", 2 * MAX_FILES);
+                            return;
+                        }
                         w.file = f;
+                        count();
                         start(w);
                     };
                     if (Minecraft.getInstance().isSameThread()) there.run();
@@ -396,29 +427,31 @@ public final class Sounds implements AutoCloseable {
             case "stop" -> {
                 if (wanted.remove(id(a)) instanceof Want w) w.end();
             }
-            case "voice" -> {
-                JsonObject o = JsonParser.parseString((String) a.get(1)).getAsJsonObject();
-                Tone.Samples of = o.has("samples") ? held(o.get("samples").getAsInt()) : null;
-                Want w = want(id(a));
-                w.from = number(a.get(2));
-                w.since = clock();
-                Tone t = new Tone(o, of, w.from);
-                // One that is unpacked as it plays takes the change as it is; one that lies whole on the card begins anew where it is.
-                if (w.playing != null && !w.playing.whole) w.tell(t);
-                else {
-                    w.end();
-                    w.tone = t;
-                    start(w);
+            case "voices" -> {
+                List<Integer> lacks = new ArrayList<>();
+                List<String> errors = new ArrayList<>();
+                count();
+                for (var e : JsonParser.parseString((String) a.get(0)).getAsJsonArray()) {
+                    JsonObject o = e.getAsJsonArray().get(1).getAsJsonObject();
+                    int of = o.has("samples") ? o.get("samples").getAsInt() : 0;
+                    if (of != 0 && samples.get(of) == null) lacks.add(of);
+                    else try {
+                        voice(e.getAsJsonArray().get(0).getAsInt(), o, samples.get(of), number(a.get(1)));
+                    } catch (RuntimeException wrong) {
+                        errors.add(String.valueOf(wrong.getMessage()));
+                    }
                 }
-            }
-            case "has" -> {
-                return samples.get(id(a)) != null;
+                return Map.of("lacks", lacks, "errors", errors);
             }
             case "samples" -> {
                 return keep(new Tone.Samples(shorts(given), channels(a.get(0)), (float) Math.clamp(number(a.get(1)), 3000, 384_000), true));
             }
             // decodeAudioData
             case "decode" -> {
+                if (waiting.addAndGet(given.length) > MAX_FILES && waiting.get() != given.length) {
+                    waiting.addAndGet(-given.length);
+                    throw new IllegalStateException("the sounds that wait to be unpacked hold over " + MAX_FILES + " bytes: await some first");
+                }
                 return work(() -> {
                     SoundFile f = new SoundFile(given);
                     int frames = (int) Math.min(MAX_SAMPLES, f.seconds * f.format.getSampleRate() + 8192), channels = f.format.getChannels();
@@ -436,7 +469,7 @@ public final class Sounds implements AutoCloseable {
                     } finally {
                         UNPACKING.unlock();
                     }
-                }).thenApplyAsync(got -> Map.of("id", keep(got), "channels", got.channels(), "rate", got.rate(), "length", got.pcm().length / got.channels()), Minecraft.getInstance());
+                }).whenComplete((got, e) -> waiting.addAndGet(-given.length)).thenApplyAsync(got -> Map.of("id", keep(got), "channels", got.channels(), "rate", got.rate(), "length", got.pcm().length / got.channels()), Minecraft.getInstance());
             }
             case "pcm" -> {
                 Tone.Samples s = held(id(a));
@@ -448,6 +481,20 @@ public final class Sounds implements AutoCloseable {
             default -> throw new IllegalArgumentException("no " + op);
         }
         return null;
+    }
+
+    private void voice(int id, JsonObject o, @Nullable Tone.Samples of, double now) {
+        Tone t = new Tone(o, of, now);
+        Want w = want(id);
+        w.from = now;
+        w.since = clock();
+        // One that is unpacked as it plays takes the change as it is; one that lies whole on the card begins anew where it is.
+        if (w.playing != null && !w.playing.whole) w.tell(t);
+        else {
+            w.end();
+            w.tone = t;
+            start(w);
+        }
     }
 
     private static int id(List<Object> a) {
@@ -473,11 +520,15 @@ public final class Sounds implements AutoCloseable {
 
     private int keep(Tone.Samples s) {
         if (s.pcm().length < s.channels()) throw new IllegalArgumentException("there is no sound in it");
+        // Those let go that a waiting voice still has count as well.
+        Set<Tone.Samples> held = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Want w : wanted.values()) if (w.tone != null && w.tone.samples() != null) held.add(w.tone.samples());
         long all = s.pcm().length;
-        for (Tone.Samples x : samples.values()) all += x.pcm().length;
+        for (Tone.Samples x : samples.values()) if (!held.contains(x)) all += x.pcm().length;
+        for (Tone.Samples x : held) all += x.pcm().length;
         for (var i = samples.values().iterator(); all * 2 > MAX_SAMPLES && i.hasNext(); ) {
             Tone.Samples old = i.next();
-            if (!old.again()) continue;
+            if (!old.again() || held.contains(old)) continue;
             all -= old.pcm().length;
             i.remove();
         }
@@ -541,6 +592,7 @@ public final class Sounds implements AutoCloseable {
         OPEN.remove(this);
         wanted.values().forEach(Want::end);
         wanted.clear();
+        for (Playing p : ENDED.keySet()) if (p.of == this) silence(p);
         samples.clear();
         synchronized (files) {
             files.clear();

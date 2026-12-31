@@ -131,20 +131,32 @@ export const sound = ({ call, give, taken, state, define }) => {
   // What sounds is told once a turn, when all that was set in it is known; and told anew when something of it changed.
   const dirty = new Set();
   const touched = (node) => { for (const s of node.context.sources) if (s.begun !== undefined && s.through(node)) { if (!dirty.size) Promise.resolve().then(send); dirty.add(s); } };
+  // All of a turn at once: each question by itself would cost a frame of the game.
   const send = () => {
-    const all = [...dirty];
+    const all = [...dirty].flatMap(voices);
     dirty.clear();
-    // One that cannot sound does not silence the others.
-    for (const s of all) try { voices(s); } catch (e) { console.warn('sound: ' + e.message); }
+    const lacks = tellAll(all);
+    // Samples the game let go for others are handed over again.
+    if (lacks.length) tellAll(all.filter((v) => lacks.includes(v.what.samples)).map((v) => ({ ...v, what: { ...v.what, samples: v.buffer.held(true) } })));
+  };
+  const tellAll = (all) => {
+    const lacks = [];
+    for (let i = 0; i < all.length; i += 200) {
+      const some = all.slice(i, i + 200), said = ask('voices', JSON.stringify(some.map((v) => [v.id, v.what])), some[0].context.currentTime);
+      lacks.push(...said.lacks);
+      for (const e of said.errors) console.warn('sound: ' + e);
+    }
+    return lacks;
   };
   const voices = (s) => {
-    for (const [i, gains] of s.ways().entries()) {
-      const what = { wave: s.type ?? 'sine', high: s.high, detune: s.detune, loud: gains.map((g) => g.gain), start: s.begun, offset: s.offset, loop: !!s.loop };
-      if (s.done !== undefined) what.stop = s.done;
-      if (s.buffer) what.samples = s.buffer.held();
-      s.voices[i] ??= ++ids;
-      ask('voice', s.voices[i], JSON.stringify(what), s.context.currentTime);
-    }
+    try {
+      return s.ways().map((gains, i) => {
+        const what = { wave: s.type ?? 'sine', high: s.high, detune: s.detune, loud: gains.map((g) => g.gain), start: s.begun, offset: s.offset, loop: !!s.loop };
+        if (s.done !== undefined) what.stop = s.done;
+        if (s.buffer) what.samples = s.buffer.held();
+        return { id: s.voices[i] ??= ++ids, what, buffer: s.buffer, context: s.context };
+      });
+    } catch (e) { console.warn('sound: ' + e.message); return []; }
   };
   const moment = (t) => { if (typeof t !== 'number' || !Number.isFinite(t)) throw new TypeError('a sound starts and stops at a number of seconds, got ' + t); };
   class Node {
@@ -215,8 +227,9 @@ export const sound = ({ call, give, taken, state, define }) => {
     copyToChannel(from, n, at = 0) { this.getChannelData(n).set(from, at); }
     copyFromChannel(to, n, at = 0) { to.set(this.getChannelData(n).subarray(at, at + to.length)); }
     /** As the game holds it: made at its first sound, and again when the game let it go for others. */
-    held() {
-      if (this.#id && ask('has', this.#id)) return this.#id;
+    held(again = false) {
+      if (this.#id && !again) return this.#id;
+      if (this.#id && !this.#channels) throw new Error('a sound that was unpacked is gone');
       const k = this.numberOfChannels, all = new Int16Array(this.length * k), of = Array.from({ length: k }, (_, n) => this.getChannelData(n));
       for (let i = 0; i < all.length; i++) all[i] = Math.max(-1, Math.min(1, of[i % k][i / k | 0])) * 32767;
       give(all);

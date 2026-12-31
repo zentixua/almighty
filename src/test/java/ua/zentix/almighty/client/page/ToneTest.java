@@ -72,11 +72,12 @@ final class ToneTest {
         try (Sounds sounds = new Sounds(null)) {
             byte[] half = new byte[Sounds.MAX_SAMPLES / 2];
             sounds.call("samples", List.of(1.0, 44_100.0), half);
-            Object first = sounds.call("samples", List.of(1.0, 44_100.0), half), third = null;
-            for (int i = 0; i < 3; i++) third = sounds.call("samples", List.of(2.0, 44_100.0), half);
+            Object first = sounds.call("samples", List.of(1.0, 44_100.0), half);
+            Object[] last = {null};
+            for (int i = 0; i < 3; i++) last[0] = sounds.call("samples", List.of(2.0, 44_100.0), half);
             // Those it can bring again go, the oldest first.
-            assertEquals(false, sounds.call("has", List.of(first), null));
-            assertEquals(true, sounds.call("has", List.of(third), null));
+            assertThrows(IllegalArgumentException.class, () -> sounds.call("pcm", List.of(first), null));
+            assertThrows(NullPointerException.class, () -> sounds.call("pcm", List.of(last[0]), null), "it is there, and there is no page to hand it to");
             assertThrows(IllegalStateException.class, () -> sounds.call("samples", List.of(1.0, 44_100.0), new byte[Sounds.MAX_SAMPLES + 2]));
         }
     }

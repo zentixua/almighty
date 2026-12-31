@@ -69,3 +69,8 @@ same('the last shot ends', await new Promise((ok) => { shot.onended = () => ok('
 await wait(400);
 await c.close();
 refused('the reader of MP3 itself, which can write files', () => game('javazoom.jl.converter.Converter'));
+const many = new AudioContext(), before = performance.now();
+for (let i = 0; i < 60; i++) { const n = many.createOscillator(); n.connect(many.destination); n.start(many.currentTime + 1); n.stop(many.currentTime + 1.05); }
+await wait(0);
+check('a melody of sixty notes is told in time', performance.now() - before < 900, performance.now() - before);
+await many.close();

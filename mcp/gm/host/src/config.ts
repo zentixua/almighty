@@ -1,4 +1,5 @@
-// Settings: defaults, then an optional host.toml (or .json), then environment variables. An unknown key is an error.
+// Settings: defaults, then an optional host.toml (or .json), then environment variables. A key the host does not know is
+// named and passed over: an update that drops a setting must not keep the host from starting. A wrong value is an error.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -102,10 +103,35 @@ const ENV: Record<string, keyof Config> = {
 
 export class ConfigError extends Error {}
 
-function apply(cfg: Config, src: Record<string, unknown>, where: string) {
+/** Settings of earlier versions, and what holds in their place. */
+const GONE: Record<string, string> = {
+  worker: 'it is gone, the host always calls itself `host`',
+  default_model: 'Claude Code\'s own default holds, or the model named in ANTHROPIC_MODEL in the host\'s environment',
+  models: 'Claude Code knows the names itself; ANTHROPIC_DEFAULT_OPUS_MODEL and its like in the host\'s environment pin one',
+};
+
+/** `file:line` of a TOML key at the top of the file or in `table`: for the owner's eye alone. The parser tells no lines, so
+ * where the plain `key = value` stands not exactly once, it is the file alone. */
+function lineOf(file: string, text: string): (key: string, table?: string) => string {
+  const lines = file.endsWith('.json') ? [] : text.split(/\r?\n/);
+  return (key, table) => {
+    const found: number[] = [];
+    let current: string | undefined;
+    for (const [i, line] of lines.entries()) {
+      const header = /^\s*\[+\s*"?([\w-]+)"?\s*\]+\s*(#.*)?$/.exec(line)?.[1];
+      if (header !== undefined) current = header;
+      if (header === key && !table || current === table && /^\s*"?([\w-]+)"?\s*=/.exec(line)?.[1] === key) found.push(i + 1);
+    }
+    return found.length === 1 ? `${file}:${found[0]}` : file;
+  };
+}
+
+function apply(cfg: Config, src: Record<string, unknown>, at: (key: string, table?: string) => string, notes: string[]) {
   const base = defaults();
+  const unknown = (k: string, where: string) => notes.push(`${where}: ${k} is not used: ${Object.hasOwn(GONE, k) ? GONE[k] : 'the host knows no such setting (docs: GM host settings)'}`);
   for (const [k, v] of Object.entries(src)) {
-    if (!(k in base)) throw new ConfigError(`${where}: unknown setting "${k}"`);
+    const where = at(k);
+    if (!Object.hasOwn(base, k)) { unknown(k, where); continue; }
     const key = k as keyof Config;
     const want = typeof base[key];
     if (key === 'workspace' || key === 'claude_code') {
@@ -116,7 +142,8 @@ function apply(cfg: Config, src: Record<string, unknown>, where: string) {
     } else if (key === 'workspace') {
       for (const [f, x] of Object.entries(v as object)) {
         const w = cfg.workspace as unknown as Record<string, unknown>;
-        if (!(f in base.workspace)) throw new ConfigError(`${where}: unknown setting "workspace.${f}"`);
+        const where = at(f, 'workspace');
+        if (!Object.hasOwn(base.workspace, f)) { unknown(`workspace.${f}`, where); continue; }
         if (Array.isArray(w[f])) {
           if (!Array.isArray(x) || x.some(e => typeof e !== 'string' || !e)) throw new ConfigError(`${where}: workspace.${f} must be a list of strings`);
           w[f] = [...x];
@@ -140,9 +167,11 @@ function apply(cfg: Config, src: Record<string, unknown>, where: string) {
   }
 }
 
-/** Reads the settings: `file` (TOML, or JSON by its extension) when given, then the environment. */
-export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = process.env): Config {
+/** Reads the settings: `file` (TOML, or JSON by its extension) when given, then the environment. `notes` gets a line for
+ * each key that is not used. */
+export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = process.env, notes: string[] = []): Config {
   const cfg = defaults();
+  let at: (key: string, table?: string) => string = () => 'environment';
   if (file) {
     const text = fs.readFileSync(file, 'utf8');
     let data: Record<string, unknown>;
@@ -151,17 +180,18 @@ export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = pr
     } catch (e) {
       throw new ConfigError(`${file}: ${(e as Error).message}`);
     }
-    apply(cfg, data, file);
+    at = lineOf(file, text);
+    apply(cfg, data, at, notes);
   }
   const fromEnv: Record<string, unknown> = {};
   for (const [name, key] of Object.entries(ENV)) if (env[name]) fromEnv[key] = env[name];
-  apply(cfg, fromEnv, 'environment');
+  apply(cfg, fromEnv, () => 'environment', notes);
   cfg.url = cfg.url.replace(/\/+$/, '');
   if (cfg.time_zone) {
     try {
       new Intl.DateTimeFormat('en', { timeZone: cfg.time_zone });
     } catch {
-      throw new ConfigError(`time_zone: unknown zone "${cfg.time_zone}"`);
+      throw new ConfigError(`${at('time_zone')}: time_zone: unknown zone "${cfg.time_zone}"`);
     }
   }
   return cfg;

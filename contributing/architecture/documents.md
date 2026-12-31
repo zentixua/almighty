@@ -132,7 +132,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   write, undo, purge); a world file never shadows one. Data notes are scanned on the server thread once per resource manager
   (`Knowledge.manual`; `/reload` makes a new one), not per list or search, and the
   rendered manual is kept until then or until the role's text changes. `answers/<id>.json` is the whole of a cut answer (`mcp/Answers`,
-  read only, no version, in no list or search). `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
+  read only, no version, in no list or search; any other name under `answers/` is an ordinary file). `catalog/<kind>` is the live catalog (`Knowledge.catalog`),
   `list` and `search` only, paged by `offset`.
 - **Search covers what list shows.** `search` reads the owner's tables first (`FileTables.search`, on the bridge
   thread, each through the tables' own `read` as the caller, so their rows decide; a refused one, one a mind's `file:`

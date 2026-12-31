@@ -3,17 +3,15 @@ package ua.zentix.almighty.mcp;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.FileTree;
+import ua.zentix.almighty.policy.Gate.Actor;
 
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeSet;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.LongSupplier;
-import java.util.stream.Collectors;
 
 /**
  * The whole of an answer that a model got only a part of ({@link ResultBudget}), kept for a while as a file it reads on
@@ -34,7 +32,7 @@ public final class Answers {
     private final LongSupplier clockMillis;
     private final Map<String, Kept> byPath = new LinkedHashMap<>();
 
-    private record Kept(String principal, Set<String> actedFor, String names, String json, long until) {}
+    private record Kept(String principal, Set<Actor> actedFor, String json, long until) {}
 
     public Answers(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
@@ -43,15 +41,19 @@ public final class Answers {
     /** Keeps {@code json}, the whole answer to a call of {@code by}; the path it is read at, or null when it is too long to keep. */
     synchronized String keep(Caller by, String json) {
         if (json.length() > MAX_OWN) return null;
-        long now = clockMillis.getAsLong();
-        byPath.values().removeIf(k -> k.until <= now);
+        purge();
         drop(by.principal(), MAX_OWN - json.length());
         drop(null, MAX_ALL - json.length());
         String path;
         do path = FileTree.ANSWERS + String.format(Locale.ROOT, "%08x", ThreadLocalRandom.current().nextInt()) + ".json";
         while (byPath.containsKey(path));
-        byPath.put(path, new Kept(by.principal(), actedFor(by), names(by), json, now + KEEP_MS));
+        byPath.put(path, new Kept(by.principal(), actedFor(by), json, clockMillis.getAsLong() + KEEP_MS));
         return path;
+    }
+
+    private void purge() {
+        long now = clockMillis.getAsLong();
+        byPath.values().removeIf(k -> k.until <= now);
     }
 
     /** Lets the oldest go, of {@code principal} or (null) of all, until they have at most {@code room} characters. */
@@ -67,28 +69,23 @@ public final class Answers {
 
     /** The answer at {@code path} for a call of {@code by}; 404 when it is gone or not theirs, 403 when it was made for somebody else. */
     public synchronized String read(Caller by, String path) throws RpcException {
+        purge();
         Kept k = byPath.get(path);
-        if (k == null || k.until <= clockMillis.getAsLong() || !k.principal.equals(by.principal())) {
+        if (k == null || !k.principal.equals(by.principal())) {
             throw RpcException.notFound("No " + path + ": a cut answer is kept " + KEEP_MS / 60_000 + " minutes, for whoever got it; make the call again if it only reads");
         }
-        Set<String> now = actedFor(by);
+        Set<Actor> now = actedFor(by);
         if (now.isEmpty() ? !k.actedFor.isEmpty() : !k.actedFor.containsAll(now)) {
-            throw new RpcException(403, "policy", path + " answers a call made for " + k.names + ", with their rights, and this one acts for others too or instead:"
-                    + " read it with for naming one of them, or make the call anew");
+            throw new RpcException(403, "policy", path + " answers a call made for " + (k.actedFor.isEmpty() ? "nobody" : "somebody")
+                    + ", with their rights, and this one acts for others: read it with the for of that call (without one if it had none), or make that call anew");
         }
         return k.json;
     }
 
     /** Whose rights decide a call of {@code by}: everyone it acts for, each with what bounds them; empty: the agent's own. */
-    private static Set<String> actedFor(Caller by) {
-        Set<String> out = new HashSet<>();
-        if (by.acts() != null) for (var a : by.acts()) out.add(a.person() + " " + a.via() + " " + new TreeSet<>(a.drop()));
-        else if (by.requester() != null) out.add(by.requester().toString());
-        return out;
-    }
-
-    private static String names(Caller by) {
-        if (by.acts() == null || by.acts().isEmpty()) return by.requester() == null ? "nobody" : "the player who asked";
-        return by.acts().stream().map(a -> a.name() == null ? "nobody" : a.name()).distinct().collect(Collectors.joining(", "));
+    private static Set<Actor> actedFor(Caller by) {
+        if (by.acts() != null) return Set.copyOf(by.acts());
+        // An agent's call for a person; its script's calls carry the same person among those they act for.
+        return by.requester() == null ? Set.of() : Set.of(new Actor(by.requester(), null));
     }
 }

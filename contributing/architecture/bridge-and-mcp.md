@@ -111,7 +111,7 @@ rest (a script, job or command is never told to run again for it): beside a narr
 whole answer, which `mcp/Answers` keeps for 15 minutes as `answers/<id>.json` of the file tree, read in parts like any long file.
 So every tool is read on in one way, on every profile and in scripts. It is in memory only and bounded (4 million characters an agent
 or mind, 16 million in all, the oldest go; one longer than the first bound is not kept, and the note then names what there was
-before: the job in a script, a narrower call), read only by the principal that got it, and only while its call acts for people
+before: the job in a script, a narrower call, a script that reads the file), read only by the principal that got it, and only while its call acts for people
 among those the answer was made for (`Dispatch.invoke` hands back the caller it worked out), since their rights decided it.
 Tests: `AnswersTest`, `ResultBudgetTest.aCutAnswerIsKeptWholeWhateverTheTool`; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
 events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game

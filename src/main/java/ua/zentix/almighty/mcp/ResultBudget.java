@@ -40,21 +40,24 @@ public final class ResultBudget {
      * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). */
     static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "history", 40_000, "rules", 30_000,
             "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000);
-    /** What a job answered stays with it, for as long as the jobs list has it: the work with its effects is never run again for it. */
-    private static final String JOB_WHOLE = "do not run it again; in a script gm.call('job', [id: <its id>]) reads the whole answer";
+    /** What a job answered stays with it: it is read again, and the work with its effects is never run again for it. */
+    private static final String JOB_WHOLE = "do not run it again; in a script gm.call('job', [id: <its id>]) reads the whole answer, to pick from or write to a file";
+    /** A command may have changed something: a long answer is read where only what is needed of it comes back. */
+    private static final String COMMAND_READ = "it has run, do not repeat what changes something; a command that only reads goes in a script, gm.command('...') answers it whole there, and return what you need";
     /** How to read what a cut left out, by bridge method, beside reading the whole answer ({@link Answers}). */
     static final Map<String, String> REST = Map.ofEntries(
             Map.entry("events", "read on with events {after: next} (next is the last event shown)"),
             Map.entry("blocks", "read a smaller box (start, end)"),
             Map.entry("history", "ask for a smaller box or a shorter time (next would skip what was cut)"),
             Map.entry("entities", "narrow it: type, a smaller radius or box, or limit"),
+            Map.entry("client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole"),
             Map.entry("file", "file list a deeper path, or file search {path, query}"),
             Map.entry("jobs", "job {id} reads one job, scope {action: \"list\"} names every running one"),
-            Map.entry("pack", "writing with keep: true needs no read"),
+            Map.entry("pack", "in a script gm.call('file', [action: 'read', path: 'packs/<name>']) reads it whole; writing with keep: true needs no read"),
             Map.entry("rules", "rule {action: \"list\", query} lists the rules whose name holds query"),
             Map.entry("status", "status {detail: [one section]} reads one part"),
-            Map.entry("script", JOB_WHOLE), Map.entry("job", JOB_WHOLE));
-    /** What is said where the answer is not kept (too long), and the method has no hint. */
+            Map.entry("script", JOB_WHOLE), Map.entry("job", JOB_WHOLE),
+            Map.entry("command", COMMAND_READ), Map.entry("function", COMMAND_READ));
     static final String NARROW = "narrow the call (its filters, a smaller area or limit) to see the rest";
     /** For work with effects: never told to run again for its answer. */
     static final String DONE = "it is done, do not repeat it; read what you need of what it did";
@@ -125,7 +128,7 @@ public final class ResultBudget {
         if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json.length());
         String hint = newest(result) ? "name fewer streams, or read on from a cursor with events {after}" : REST.get(method);
         String path = keep.apply(json);
-        String whole = path == null ? null : "file {action: \"read\", path: \"" + path + "\"} reads the whole answer, for " + Answers.KEEP_MS / 60_000 + " minutes";
+        String whole = path == null ? null : "file {action: \"read\", path: \"" + path + "\"} reads the whole answer, for " + Answers.KEEP_MS / 60_000 + " minutes (with the for of this call)";
         String rest = whole != null ? hint == null ? whole : hint + "; or " + whole : hint != null ? hint
                 : ua.zentix.almighty.policy.Methods.readOnly(method, new JsonObject()) ? NARROW : DONE;
         return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), rest);

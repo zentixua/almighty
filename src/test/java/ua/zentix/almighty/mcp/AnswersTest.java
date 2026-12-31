@@ -68,6 +68,15 @@ class AnswersTest {
         assertEquals(403, refused(caller("gm", "raid", BOB), nobodys));
     }
 
+    /** What an agent got with a person's ticket its script reads for the same person, and the other way round. */
+    @Test
+    void anAgentAndItsScriptReadEachOthers() throws Exception {
+        Caller ticket = new Caller(AGENTS.get("gm"), "test", ANN.person()), script = caller("gm", null, ANN);
+        assertEquals("a", answers.read(script, answers.keep(ticket, "a")));
+        assertEquals("b", answers.read(ticket, answers.keep(script, "b")));
+        assertEquals(403, refused(new Caller(AGENTS.get("gm"), "test", BOB.person()), answers.keep(ticket, "c")));
+    }
+
     @Test
     void theOldestGoFirstAndOneAgentNeverPushesOutMoreThanItsShare() throws Exception {
         String others = answers.keep(caller("other", null), "small");
@@ -85,7 +94,7 @@ class AnswersTest {
     /** Read with the file tool, in parts as any long text; nothing else is done there, and it has no version to write back with. */
     @Test
     void itIsReadAsAFileInParts(@TempDir Path root) throws Exception {
-        FileTree tree = new FileTree(root.resolve("config"), root, "world").answers(answers::read);
+        FileTree tree = new FileTree(root.resolve("config"), root, "world").maxFiles(() -> 10).answers(answers::read);
         String whole = "{\"a\":\"" + "\u044f".repeat(3 * FileTree.PART_CHARS) + "\"}", path = answers.keep(caller("gm", null), whole);
         StringBuilder got = new StringBuilder();
         for (int offset = 0; offset >= 0; ) {
@@ -99,9 +108,11 @@ class AnswersTest {
             throw new AssertionError("a part of an answer is not kept again");
         });
         assertTrue(f.note().contains("offset: "), f.note());
-        for (String action : List.of("write", "append", "list", "history", "purge")) {
-            assertThrows(RpcException.class, () -> file(tree, "{\"action\":\"" + action + "\",\"path\":\"answers/x.json\",\"text\":\"x\"}"), action);
+        for (String action : List.of("write", "append", "history", "purge")) {
+            assertThrows(RpcException.class, () -> file(tree, "{\"action\":\"" + action + "\",\"path\":\"" + path + "\",\"text\":\"x\"}"), action);
         }
+        file(tree, "{\"action\":\"write\",\"path\":\"answers/quiz.md\",\"text\":\"x\"}");
+        assertEquals("x", file(tree, "{\"action\":\"read\",\"path\":\"answers/quiz.md\"}").get("text").getAsString(), "the folder is anybody's");
     }
 
     private static JsonObject file(FileTree tree, String params) throws Exception {

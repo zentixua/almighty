@@ -97,8 +97,9 @@ public final class FileTree {
     /** The mod's own manual: read-only whatever the namespaces in data. */
     public static final String MANUAL = "notes/almighty/";
     public static final String CATALOG = "catalog/";
-    /** Answers that went out cut ({@code mcp/Answers}): no files of the tree, only read here. */
+    /** Answers that went out cut ({@code mcp/Answers}): no files of the tree, only read here. Any other name in the folder is an ordinary file. */
     public static final String ANSWERS = "answers/";
+    private static final Pattern KEPT = Pattern.compile(ANSWERS + "[0-9a-f]{8}\\.json");
 
     /** Told of every change to a file of the tree (the {@code file/<path>} stream; its readers filter who hears it). */
     public interface Listener {
@@ -359,8 +360,8 @@ public final class FileTree {
                 if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
                 return done(FileTables.table(tables, a, action, path));
             }
-            if ((path + "/").startsWith(ANSWERS)) {
-                if (!action.equals("read")) throw RpcException.badRequest(ANSWERS + ": the server keeps cut answers here for a while; read one by the path that came with it");
+            if (KEPT.matcher(path).matches()) {
+                if (!action.equals("read")) throw RpcException.badRequest(path + ": the server's own name for a cut answer, only read; choose another name");
                 if (answers == null) throw RpcException.notFound("No " + path);
                 JsonObject kept = new JsonObject();
                 kept.addProperty("path", path);

@@ -430,6 +430,10 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
         }
         var at = stored(SETTINGS);
         String current = at.store().read(at.path()), text;
+        // What is merged below is the caller's whole text: made from an older one it would take the newer back.
+        if (madeFrom(a) != null && !madeFrom(a).equals(ua.zentix.almighty.documents.DocumentStore.sha(current))) {
+            throw RpcException.conflict(SETTINGS + " changed after it was read: not written; read it again");
+        }
         try {
             text = ua.zentix.almighty.documents.Settings.applied(a.string("text"), current.isEmpty() ? null : current);
         } catch (RuntimeException e) {

@@ -338,4 +338,20 @@ class PolicyFilesTest {
         assertTrue(refused.contains("last owner"), refused);
         assertEquals(java.util.Set.of(a), Policy.parse(Files.readString(file)).owners(), "the file still has its owner");
     }
+
+    /** Settings merge what they are given: a text made from an older one is refused, or it would take the newer setting back. */
+    @Test
+    void settingsMadeFromAnOlderTextAreRefused(@TempDir Path root) throws Exception {
+        ConfigFiles f = files(Files.createDirectories(root.resolve("almighty")), friends(""));
+        Path file = root.resolve(ua.zentix.almighty.documents.Settings.FILE);
+        String read = "[journal]\nmax_days = 60\n", newer = "[journal]\nmax_days = 90\n";
+        Files.writeString(file, newer);
+        JsonObject w = new JsonObject();
+        w.addProperty("action", "write");
+        w.addProperty("path", "settings.toml");
+        w.addProperty("text", read + "max_mb = 100\n");
+        w.addProperty("base", ua.zentix.almighty.documents.DocumentStore.sha(read));
+        assertEquals(409, assertThrows(RpcException.class, () -> f.call(new Args(w, new Caller(null, "console", null)))).status());
+        assertEquals(newer, Files.readString(file));
+    }
 }

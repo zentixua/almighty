@@ -39,7 +39,7 @@ public final class MovementStride extends Movement {
     /** Which of the neighbouring column's places: the first at its own height or below, the lowest above, the highest above. */
     public enum Way { LEVEL, UP, HIGH }
 
-    /** Vanilla's gravity in water is a sixteenth, and a fifth of the speed goes each tick: 0.025 blocks a tick. */
+    /** Vanilla's gravity in water is a sixteenth, and a fifth of the speed goes each tick: 0.025 blocks a tick, where nothing pushes. */
     private static final double SINK_ONE_BLOCK_COST = 40;
     /** This near to a place the body is there, if it does not go straight on. */
     private static final double THERE = 0.25;
@@ -49,10 +49,15 @@ public final class MovementStride extends Movement {
     /** Ticks pressed against something before it goes back for another try. */
     private static final int HELD = 10;
 
-    /** Ticks for one move beyond its cost: what does not work by then does not work, and another way is looked for. */
-    private static final int LONG = 40;
+    /** Ticks without getting nearer to the place: the move does not work then, and another way is looked for. Slow is not stuck. */
+    private static final int LONG = 50;
+    /** What counts as nearer, blocks. */
+    public static final double NEARER = 0.2;
+    /** This much above or below a place is on it. */
+    private static final double LEVEL = 0.6;
 
     private int pressed, ticks;
+    private double nearest = Double.MAX_VALUE;
     private boolean back;
 
     private MovementStride(IBaritone baritone, BetterBlockPos src, BetterBlockPos dest) {
@@ -119,9 +124,9 @@ public final class MovementStride extends Movement {
         if (from.x() == to.x() && from.z() == to.z() && climbs(from)) cost = rise > 0 ? LADDER_UP_ONE_COST : LADDER_DOWN_ONE_COST;
         else if (rise > context.room.body.step()) cost += JUMP_ONE_BLOCK_COST * Math.max(1, rise) + context.jumpPenalty;
         else if (rise < -context.room.body.step()) cost += FALL_N_BLOCKS_COST[(int) Math.min(Math.ceil(-rise), FALL_N_BLOCKS_COST.length - 1)];
-        // Down through water, falling water too, a body sinks and does not fall.
-        if (rise < 0) cost += SINK_ONE_BLOCK_COST * context.room.water(x, to.y(), from.y(), z);
         res.cost = cost * context.room.body.slowness();
+        // To a floor under water a body sinks, whatever its pace on land; the last of it counts as there. A swimmer stays at the surface.
+        if (rise < 0 && to.hold() == Hold.GROUND) res.cost += SINK_ONE_BLOCK_COST * Math.max(0, context.room.water(x, to.y(), from.y(), z) - LEVEL);
     }
 
     @Override
@@ -158,6 +163,7 @@ public final class MovementStride extends Movement {
     public void reset() {
         super.reset();
         pressed = ticks = 0;
+        nearest = Double.MAX_VALUE;
         back = false;
     }
 
@@ -178,7 +184,7 @@ public final class MovementStride extends Movement {
         Vec3 p = body.position();
         double dx = to.x() - p.x, dz = to.z() - p.z, off = Math.hypot(dx, dz);
         int straight = straight();
-        boolean held = body.onGround() || body.isInWater() || to.hold() == Hold.CLIMB, level = Math.abs(p.y - to.y()) < 0.6;
+        boolean held = body.onGround() || body.isInWater() || to.hold() == Hold.CLIMB, level = Math.abs(p.y - to.y()) < LEVEL;
         double there = Math.max(THERE, Tread.nearest(body, body == ctx.player()) + 0.01);
         // Past the place on a straight way is as good as on it.
         double wx = dest.x - src.x, wz = dest.z - src.z, past = -(dx * wx + dz * wz), aside = Math.abs(dx * wz - dz * wx) / Math.max(1, Math.hypot(wx, wz));
@@ -188,7 +194,12 @@ public final class MovementStride extends Movement {
         if (held && further() && goesOn()) return state.setStatus(MovementStatus.SUCCESS);
         // Slipped off the way: another one from down here.
         boolean slipped = body.onGround() && p.y < Math.min(from.y(), to.y()) - Math.max(room.body.step(), 0.6);
-        if (slipped || ++ticks > LONG * room.body.slowness() + 2 * getCost()) {
+        double left = Math.hypot(off, to.y() - p.y);
+        if (left < nearest - NEARER) {
+            nearest = left;
+            ticks = 0;
+        }
+        if (slipped || ++ticks > LONG * room.body.slowness()) {
             ctx.avoid(src, dest);
             return state.setStatus(MovementStatus.UNREACHABLE);
         }

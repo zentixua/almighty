@@ -340,7 +340,7 @@ public final class GmBotBodyGameTests {
         seq.thenSucceed();
     }
 
-    /** The only way down a ledge leads through falling water, where a body sinks a block in two seconds: slow is not stuck. */
+    /** The only way down a ledge leads through falling water, which takes longer than a fall: slow is not stuck. */
     @GameTest(template = "field", batch = "gm_bot_body_sinks", timeoutTicks = 3000, skyAccess = true)
     public static void downThroughFallingWater(GameTestHelper h) {
         box(h, Blocks.STONE, 14, 2, 8, 20, 7, 12);
@@ -354,6 +354,30 @@ public final class GmBotBodyGameTests {
             arrived(r);
             check(last(r).get("ticks").getAsInt() < 210, "no move given up on the way down: " + r);
         });
+    }
+
+    /** Across a pool three deep, in from one bank and out at the other: at its surface, without going round or to the floor. */
+    @GameTest(template = "field", batch = "gm_bot_body_deep", timeoutTicks = 4000, skyAccess = true)
+    public static void acrossAPool(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 6, 34, 5, 14);
+        box(h, Blocks.WATER, 14, 3, 9, 30, 5, 11);
+        Bot bot = spawn(h, "GmBodyDeep", 12.5, 6, 10.5, "survival");
+        set(bot, Attributes.SCALE, 1.5);
+        walk(h, "deep pool", bot, "{\"wait\":3}," + to(h, 33, 6, 10, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /** What the blocks say is open and still does not let the body through is left alone after a while: it takes the next gap. */
+    @GameTest(template = "field", batch = "gm_bot_body_other", timeoutTicks = 4000, skyAccess = true)
+    public static void heldInOneGapItTakesTheNext(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 0, 20, 8, 63);
+        box(h, Blocks.AIR, 20, 2, 10, 20, 5, 10);
+        box(h, Blocks.AIR, 20, 2, 18, 20, 5, 18);
+        Bot bot = sized(h, "GmBodyOther", 12.5, 10.5, 1.5);
+        Vec3 before = h.absoluteVec(new Vec3(19.5, 2, 10.5)), gap = h.absoluteVec(new Vec3(19.8, 2, 11));
+        h.onEachTick(() -> {
+            if (bot.online() && bot.player().getX() > gap.x && bot.player().getX() < gap.x + 1.5 && bot.player().getZ() < gap.z) bot.player().setPos(before);
+        });
+        walk(h, "the other gap", bot, "{\"wait\":3}," + to(h, 28, 2, 10, ""), GmBotWalkGameTests::arrived);
     }
 
     private static final List<Block> RUBBLE = List.of(Blocks.STONE, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_FENCE, Blocks.COBBLESTONE_STAIRS, Blocks.LANTERN, Blocks.IRON_BARS, Blocks.CHEST);

@@ -81,7 +81,7 @@ again (a new click for `attack`/`use`).
       is `playerFeet`), since goals are.
     - `Tread` holds the keys for a body of any speed on any ground: vanilla keeps a part of the speed each tick, so the key
       goes up when the glide covers the rest, looking against the drift; when one press would carry it past, it sneaks.
-    - A move that did not work (slipped off, 40 ticks over its cost) is left out of the searches of the same walk
+    - A move that did not work (slipped off, 50 ticks without getting nearer) is left out of the searches of the same walk
       (`IPlayerContext.avoid`), so the next way is another one; the final reason counts them.
     - A move is done only where the next one of the path takes over (`MovementStride.goesOn`): the executor looks for an
       earlier move that knows the body's cell otherwise, does it again, and so on without end within one tick.
@@ -90,8 +90,8 @@ again (a new click for `attack`/`use`).
       140 at 8, 1 ms at 16, where a player's took 61 to 68; a search 2.4 ms against 1.1 to 1.6, 32 ms at 8, 250 ms at 16, on
       the worker. In random rubble three blocks high, 12 fields and seven sizes, 160 of 168 ways were walked to the end, and six
       of the others ended in `no way found`.
-    - Down through water, falling water too, a body sinks at 0.025 blocks a tick: each such block costs a move 40 ticks, and as
-      many more until it counts as not working.
+    - To a floor under water a body sinks: at most 40 ticks a block, less where falling water beside a wall pushes it down. The
+      cost counts it; the clocks do not have to, since they run only while the body gets no nearer.
     - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
     - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
       `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).

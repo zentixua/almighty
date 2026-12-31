@@ -33,6 +33,7 @@ import ua.zentix.almighty.engine.pathing.calc.AStarPathFinder;
 import ua.zentix.almighty.engine.pathing.calc.AbstractNodeCostSearch;
 import ua.zentix.almighty.engine.pathing.movement.CalculationContext;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.pathing.movement.movements.MovementStride;
 import ua.zentix.almighty.engine.pathing.path.PathExecutor;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.Body;
@@ -43,6 +44,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -90,8 +92,6 @@ public final class PathingBehavior {
      * starts anew whenever the body slips back a step, so a body pressed against something could stay there for ever.
      */
     private static final int STALLED = 100;
-    /** The same for a body that is not a player's, whose moves know themselves when they take too long: sinking through three blocks of water is no stall. */
-    private static final int STALLED_OTHERS = 300;
     /** How much the engine's estimate of the way left (in ticks of walking) must fall to count as nearer: about 4 blocks. */
     private static final double NEARER = 20;
     /** Blocks each way in which open water is looked for by a body that does not rise. */
@@ -125,6 +125,8 @@ public final class PathingBehavior {
     private boolean moved;
     private Goal aimed;
     private BetterBlockPos lostAt;
+    /** How near the body, one that is not a player's, came to the next place of the path. */
+    private double closest = Double.MAX_VALUE;
     private double nearest = Double.MAX_VALUE, highest = Double.NEGATIVE_INFINITY;
 
     public PathingBehavior(Baritone baritone) {
@@ -322,8 +324,9 @@ public final class PathingBehavior {
         if (current.getPosition() > furthest) {
             furthest = current.getPosition();
             stalled = 0;
-        } else stalled++;
-        boolean stuck = stalled > (context.room == null ? STALLED : STALLED_OTHERS * body.slowness());
+            closest = Double.MAX_VALUE;
+        } else if (context.room == null || !closer()) stalled++;
+        boolean stuck = stalled > STALLED * body.slowness();
         if (!current.failed() && !current.finished() && !stuck) {
             if (renew || copy != null || result != null) renew(safe);
             return null;
@@ -353,6 +356,22 @@ public final class PathingBehavior {
         if (failed && (lost += stuck ? 2 : 1) >= (context.room == null ? LOST : LOST_OTHERS)) return "stuck: it keeps losing the path here";
         if (!failed && ++noNearer >= NO_NEARER) return noWay();
         return null;
+    }
+
+    /**
+     * Whether the body still gets nearer to the place after the furthest it has reached: sinking through water takes its
+     * time. One that slips back and comes again gets no nearer than it was.
+     */
+    private boolean closer() {
+        List<BetterBlockPos> places = current.getPath().positions();
+        if (furthest + 1 >= places.size()) return false;
+        BetterBlockPos next = places.get(furthest + 1);
+        Vec3 at = ctx.mover().position();
+        double left = at.distanceTo(new Vec3(next.x + 0.5, next.y, next.z + 0.5));
+        if (left >= closest - MovementStride.NEARER) return false;
+        closest = left;
+        stalled = 0;
+        return true;
     }
 
     /** The next way is copied and searched for while the bot walks the old one, or it would stand still each time. */
@@ -487,6 +506,7 @@ public final class PathingBehavior {
         current = new PathExecutor(this, path);
         if (early) current.snipsnapifpossible();
         furthest = current.getPosition();
+        closest = Double.MAX_VALUE;
         return null;
     }
 }

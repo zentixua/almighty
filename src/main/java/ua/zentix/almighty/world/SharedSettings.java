@@ -155,8 +155,8 @@ public final class SharedSettings {
             return out;
         }
 
-        /** Whole storages. */
-        public static Named storage(String... ids) {
+        /** Things and whole storages, by name and id. */
+        public static Named whole(String... ids) {
             Named out = new Named();
             out.names.addAll(List.of(ids));
             out.everyKey = true;

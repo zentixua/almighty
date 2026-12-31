@@ -1052,7 +1052,7 @@ public final class GmJournalGameTests {
         java.util.function.Consumer<String> somebody = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
         java.util.function.Supplier<String> all = () -> {
             var fields = new java.util.LinkedHashSet<ua.zentix.almighty.world.SharedSettings.Field>();
-            var named = ua.zentix.almighty.world.SharedSettings.Named.storage(java.util.stream.Stream.of(Gt.teams(server), Gt.objectives(server), Gt.bossbars(server), List.of("almighty:sh")).flatMap(java.util.Collection::stream).toArray(String[]::new));
+            var named = ua.zentix.almighty.world.SharedSettings.Named.whole(java.util.stream.Stream.of(Gt.teams(server), Gt.objectives(server), Gt.bossbars(server), List.of("almighty:sh")).flatMap(java.util.Collection::stream).toArray(String[]::new));
             for (String c : List.of("setworldspawn", "defaultgamemode", "tick rate", "tick freeze", "worldborder damage", "team", "scoreboard objectives", "bossbar", "data merge storage")) {
                 fields.addAll(ua.zentix.almighty.world.SharedSettings.of(List.of(c.split(" "))));
             }
@@ -1132,7 +1132,7 @@ public final class GmJournalGameTests {
         java.util.function.Supplier<String> now = () -> {
             var fields = new java.util.LinkedHashSet<ua.zentix.almighty.world.SharedSettings.Field>();
             for (String c : List.of("team", "scoreboard objectives", "bossbar", "data merge storage")) fields.addAll(ua.zentix.almighty.world.SharedSettings.of(List.of(c.split(" "))));
-            return ua.zentix.almighty.world.SharedSettings.read(server, fields, ua.zentix.almighty.world.SharedSettings.Named.storage("sored", "soblue", "sonew", "somoney", "sokills", "almighty:sobar", "almighty:so")).values().stream()
+            return ua.zentix.almighty.world.SharedSettings.read(server, fields, ua.zentix.almighty.world.SharedSettings.Named.whole("sored", "soblue", "sonew", "somoney", "sokills", "almighty:sobar", "almighty:so")).values().stream()
                     .map(r -> r.kind() + "=" + r.after()).filter(l -> l.contains("so")).sorted().collect(java.util.stream.Collectors.joining("\n"));
         };
         List<String> clean = List.of("team remove sored", "team remove soblue", "team remove sonew", "scoreboard objectives remove somoney", "scoreboard objectives remove sokills",

@@ -30,7 +30,7 @@ class CeilingsTest {
     /** Caps the owner sets: constant → {@code section.key} in the settings file. */
     static final Map<String, String> OWNERS = Map.of(
             "stream/Streams.MAX_EVENTS", "streams.max_events",
-            "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
+            "work/Jobs.MAX_PER_SCOPE", "work.jobs_per_scope",
             "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
 
     private static final String INPUT = "input bound: the size of what one caller sends is checked before it is read";
@@ -83,9 +83,6 @@ class CeilingsTest {
             Map.entry("bridge/AuthGuard.MAX_ADDRESSES", HEAP + " (addresses tracked for wrong tokens)"),
             Map.entry("bridge/AuthGuard.MAX_LOCK_MS", "a guard: the longest lockout after wrong tokens"),
             Map.entry("bridge/Bridge.MAX_BODY", INPUT + " (an HTTP body)"),
-            Map.entry("bridge/Dispatch.MAX_KEY_LENGTH", INPUT + " (an idempotency key)"),
-            Map.entry("bridge/Dispatch.MAX_KEYS", HEAP + " (idempotency keys kept)"),
-            Map.entry("bridge/Dispatch.MAX_KEYS_PER_AGENT", HEAP + " (idempotency keys kept per agent)"),
             Map.entry("bridge/Dispatch.MAX_PARAMS_TEXT", INPUT + " (parameters before the parse)"),
             Map.entry("building/BuildPlan.MAX_LAYERS", GAME + " (the height a world can have)"),
             Map.entry("building/BuildPlan.MAX_SIDE", INPUT + " (blocks along a template's side: what a position in it can hold)"),

@@ -38,8 +38,7 @@ class McpEndpointTest {
     @BeforeEach
     void start() throws Exception {
         Map<String, Method> methods = Map.of(
-                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name()
-                        + (a.caller().worker() == null ? "" : " worker " + a.caller().worker()))),
+                "status", a -> CompletableFuture.completedFuture(new JsonPrimitive("status as " + a.caller().name())),
                 "events", a -> CompletableFuture.completedFuture(a.raw()),
                 "file", a -> CompletableFuture.completedFuture(JsonParser.parseString(
                         "{\"files\":[{\"path\":\"notes/almighty/game_master.md\",\"first\":\"How to run the server\"}]}")));
@@ -115,19 +114,6 @@ class McpEndpointTest {
         assertFalse(ok.headers().firstValue("Mcp-Session-Id").isPresent(), "stateless: no session id");
         assertEquals(202, post("/mcp", "secret-gm", Map.of("MCP-Protocol-Version", "2025-06-18"),
                 "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}").statusCode());
-    }
-
-    /** The worker for the call rate, from ?worker= or the header; a malformed one is refused. */
-    @Test
-    void urlOrHeaderNamesTheWorker() throws Exception {
-        String call = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"status\",\"arguments\":{}}}";
-        Map<String, String> legacy = Map.of("MCP-Protocol-Version", "2025-06-18");
-        assertTrue(post("/mcp?worker=w7", "secret-gm", legacy, call).body().contains("status as gm worker w7"));
-        assertTrue(post("/mcp", "secret-gm", Map.of("MCP-Protocol-Version", "2025-06-18", "X-Almighty-Worker", "w8"), call).body()
-                .contains("status as gm worker w8"));
-        String plain = post("/mcp", "secret-gm", legacy, call).body();
-        assertTrue(plain.contains("status as gm") && !plain.contains("worker"), "no worker named: " + plain);
-        assertEquals(400, post("/mcp?worker=bad%20name", "secret-gm", legacy, call).statusCode());
     }
 
     @Test

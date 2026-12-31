@@ -180,7 +180,7 @@ class BuildPlanTest {
             }
 
             @Override
-            public BuildPlan.Cells<String> template(String name) {
+            public BuildPlan.Cells<String> template(String name, String rotation, String mirror) {
                 return new BuildPlan.Cells<>(new int[] {2, 2, 1}, new long[] {BuildPlan.Cells.at(0, 0, 0), BuildPlan.Cells.at(1, 0, 0),
                         BuildPlan.Cells.at(1, 1, 0)}, List.of("a", "b", "c"));
             }

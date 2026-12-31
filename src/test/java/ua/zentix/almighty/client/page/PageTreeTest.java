@@ -8,9 +8,15 @@ import ua.zentix.almighty.web.element.Input;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Node;
+import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.parser.HTML;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -66,6 +72,45 @@ final class PageTreeTest {
         page();
         assertTrue(assertThrows(IllegalStateException.class, () -> tree.apply(list(room + 1), true)).getMessage().contains("at most " + PageTree.MAX_NODES));
         assertEquals(0, tree.document.body.getChildNodes().size(), "nothing of it went in");
+    }
+
+    /** Two pages of one program have the room of one. */
+    @Test
+    void theRoomIsTheProgramsNotThePages() {
+        PageTree.Load load = new PageTree.Load();
+        PageTree first = new PageTree(Document.create("test.html"), 0, load, e -> {}), second = new PageTree(Document.create("test.html"), 1, load, e -> {});
+        first.apply(list(PageTree.MAX_NODES - 10), true);
+        String more = list(20).replace("\"body\"", "\"body1\"").replace("\"id\":\"", "\"id\":\"other");
+        assertThrows(IllegalStateException.class, () -> second.apply(more, true));
+        first.apply("[[1,\"body\",0]]", true);
+        second.apply(more, true);
+        assertEquals(20, second.document.body.getChildNodes().get(0).getChildNodes().size());
+        // One named again in the other page is the same one, gone from the first.
+        Node was = second.document.body.getChildNodes().get(0);
+        first.apply(more.replace("\"body1\"", "\"body\""), true);
+        assertEquals(List.of(was), first.document.body.getChildNodes());
+        assertEquals(0, second.document.body.getChildNodes().size());
+    }
+
+    /** Time used up by one is told of by whichever asks next, in the name of all: what the program measures with is in no sheet. */
+    @Test
+    void theTimeIsTheProgramsToo() throws InterruptedException {
+        Document page = Document.create("test.html"), ruler = Document.create("test.html"), other = Document.create("test.html");
+        Owner.join(ruler, page);
+        List<Document> late = new ArrayList<>();
+        var was = LayoutClock.late;
+        LayoutClock.late = late::add;
+        try {
+            assertTrue(LayoutClock.enter(page));
+            Thread.sleep(1300);
+            LayoutClock.leave();
+            assertFalse(LayoutClock.enter(ruler));
+            assertEquals(1, late.size());
+            assertTrue(Owner.same(page, late.get(0)));
+            assertFalse(Owner.same(other, late.get(0)));
+        } finally {
+            LayoutClock.late = was;
+        }
     }
 
     private static String list(int texts) {

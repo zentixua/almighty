@@ -3,7 +3,7 @@ package ua.zentix.almighty.client.page;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import org.jetbrains.annotations.Nullable;
-import ua.zentix.almighty.client.page.Page.Place;
+import ua.zentix.almighty.client.page.Sheet.Place;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.layout.Size;
@@ -34,7 +34,7 @@ final class Seen {
     private static final int MAX_NAMED = 16, MAX_ADDRESS = 100;
     private static final long PICTURES_NS = 1_000_000_000L;
 
-    private final Page page;
+    private final Sheet page;
     private final long born = System.nanoTime();
     private Place place = Place.HIDDEN;
     private long since = born, looked = born;
@@ -52,7 +52,7 @@ final class Seen {
     private JsonArray lacks = new JsonArray();
     private long lacksTold = born - PICTURES_NS;
 
-    Seen(Page page) {
+    Seen(Sheet page) {
         this.page = page;
     }
 

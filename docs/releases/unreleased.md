@@ -33,3 +33,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
+  takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
+  way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
+  some seconds, the game master is told so and why (#986).

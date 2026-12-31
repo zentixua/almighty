@@ -149,7 +149,7 @@ final class FlyTo implements Steps.Walking {
             best = left;
             from = p.position();
             sinceBetter = 0;
-        } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck";
+        } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck" + WalkTo.against(p);
         bot.controls.steer(p, want);
         return false;
     }

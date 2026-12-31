@@ -47,7 +47,7 @@ public final class AlmightyClient {
 
     private AlmightyClient() {}
 
-    /** The loader's client entry point, once. */
+    /** The loader's client entry point, once; the game may not be there yet. */
     public static void init(ClientHooks h) {
         hooks = h;
         voice = new VoiceController(m -> {
@@ -56,10 +56,10 @@ public final class AlmightyClient {
         Programs.init(m -> {
             if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
         });
-        Minecraft mc = Minecraft.getInstance();
-        MediaFiles.init(m -> mc.execute(() -> {
+        // The game is asked for when it is needed: on NeoForge 26.x mods are made before it.
+        MediaFiles.init(m -> Minecraft.getInstance().execute(() -> {
             if (hooks.connected()) hooks.send(m);
-        }), mc::isSameThread, () -> mc.execute(Pages::mediaChanged));
+        }), () -> Minecraft.getInstance().isSameThread(), () -> Minecraft.getInstance().execute(Pages::mediaChanged));
         UiChannel.client = text -> Minecraft.getInstance().execute(() -> receive(text));
     }
 

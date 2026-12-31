@@ -166,7 +166,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
   (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
 - Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
-  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js` on a real client.
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas*.js`, `sound.js`, `pages.js` on a real client, `ToneTest`.
 
 ## The server's side
 
@@ -271,7 +271,7 @@ newest version when it changes.
   the engine and sends its events back; the box's own DOM finds the listeners. So `preventDefault` comes too late to stop the engine.
 - **An element is spoken of only while it is in the page**: what is set or drawn before waits in the box. One moved within a turn
   stays the same element here, with its picture and value (`PageTree.put`); one that comes back in a later turn is built anew, and a
-  field is told its value again, a canvas is blank.
+  field is told its value again.
 - **The engine** (`web/`) is ApricityUI, cut and relocated by `scripts/sync_apricity.py` from a pinned commit; its
   folders are named by the game versions that share a file (`gradle/web.gradle` picks a node's). Change it in the script only.
   Files that say "Written for Almighty" are ours. After `web/js/`: `npm ci && npm run build` there, and commit the bundle.
@@ -284,16 +284,38 @@ newest version when it changes.
   game's thread together, one second at once and a quarter of the time lasting, for a hidden page as well; of a frame's drawing only what is over 50 ms.
   `PageTree` holds elements, their nesting, all their letters, and weighs each step of a canvas before it is done (`weigh`: lines times height, clips, words), as a step cannot be cut short; `Pictures` the size of a picture, all pages' pictures together, at most half for one page
   (what no page asks for goes; a picture without room is not shown), a page's canvases, shadows and dashes; `PageGuard` the layers of opacity, filters and
-  masks. A canvas has no `filter`, no patterns and no way to read pixels.
+  masks.
+- **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
+  `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
+  (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+- **What scripts expect by habit** (`web/js/web.js`): the window is the global object, forms, pointer events out of the mouse's, `Element.animate` out of generated `@keyframes`, storage, small
+  words of the platform. Selectors are css-select's (Remote DOM's own know neither lists nor `:is`). Boxes to tick, bars, `<dialog>` and the like are drawn by `global.css`. Round gradients are painted by
+  `RoundGradient` as a picture of the box, 512 pixels at most a side: at once while they take under 8 ms of 50, so that one that turns does not blink, else on the picture threads. `client_tests/habits.js`; what is missing stands in the note `client_pages`.
+- **Several pages** (`page.create()`, 64 in all: one in which nothing moves takes 0.12 ms of a frame): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
+  record names its page by its element; one that goes to another page's body is moved there as it is, a canvas with its drawing (`PageTree.moved`). What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
+  letters. What a player has of each is told by its number (`page` in `program.state`; the first has none).
+- **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
+  (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in, if they are few: they count among the page's. Whether the program still holds it cannot
+  be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
+- **Bytes**: a part hands them over as letters 0 to 255 (`Page.Bytes`, `take`; the other way `give`). `URL.createObjectURL` keeps them in `Loader` behind an
+  address nobody can guess, until `revokeObjectURL` or the program's end, 16 MiB a program.
+- **Sound** (`page/Sounds`, `web/js/sound.js`): each is a `SoundInstance` of the game's engine in the master category, so the player's volume is the game's own work.
+  The engine drops all sounds when the player changes worlds, headphones or mutes the game, so each tick what should sound and does not is started where it is by now.
+  In the single-player pause the sounds stand still, and the program's own clock (`performance.now`) does not: its `ended` may come early then. The engine asks for samples by a resource pack's name; `SoundBufferMixin` answers for ours, the same on both loaders (their
+  hooks give a stream, not a whole buffer). Up to 10 s a sound lies whole on the card (247 places), a longer one is unpacked as it plays (8 places). ApricityUI's own player opens a second sound device
+  past the player's settings, so it is not taken. The box keeps the time and raises the events; the engine is not asked where it is, for it reads up to 4 s ahead.
+  Ogg by the game's reader, MP3 by JLayer (0.1 MB, nested), WAV in `SoundFile`. `Tone` is the part of Web Audio a tone needs, reckoned as it plays; one
+  that lasts takes a change as it plays, a fifth of a second later (four short pieces are given ahead), one that lies on the card begins anew from there. To hear a test run: `ALSOFT_CONF` with `drivers=wave` and a `file` under `[wave]`.
+- **An SVG** has no end that could be reckoned before it is drawn, so a canvas draws only one the picture threads have drawn already (`CanvasPixels.svg`).
 - **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
   counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
 - **Pictures**: the game's own reader takes PNG alone, Java's ImageIO the rest, on the engine's picture threads (half the processors, at least two; a JPEG of 8 million pixels: 0.1 to 0.2 s, in
-  passes 0.6 s; the game sets AWT headless, so no window system starts). ImageIO reads no WebP, and a library for it is not worth its size: the reason names the way out.
+  passes 0.6 s; the game sets AWT headless, so no window system starts). WebP, moving ones too, by `org.glavo:webp` (0.1 MB, nested). A camera's turn (EXIF) is applied as a picture is unpacked, for pages and canvases alike.
   `Pictures.check` refuses by the header, before anything is unpacked. `Wanted` has what a page asked for (`<img>` and styles) and does not have:
   the whole set is told with the reasons whenever it changes (`pictures` in `program.state`, `not_shown` in the answer), and each is logged once. Only Java's own
-  readers of PNG, JPEG and GIF are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
+  readers of PNG, JPEG, GIF and BMP are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
 - **Where the copy differs from ApricityUI**: an `<img>` has its natural size and proportions, and its `width` and `height` are a style below the page's rules (`Img.present`); the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
   and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
   its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer

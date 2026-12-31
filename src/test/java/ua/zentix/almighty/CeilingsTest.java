@@ -263,6 +263,7 @@ class CeilingsTest {
             Map.entry("client/page/Sounds.MAX_AHEAD", BOX + " (sounds wanted at once or ahead of their time)"),
             Map.entry("client/page/Sounds.MAX_SAMPLES", BOX + " (bytes of the sounds a program holds)"),
             Map.entry("client/page/Sounds.MAX_LOADING", BOX + " (sounds that wait to be loaded)"),
+            Map.entry("client/page/Sounds.MAX_NAMED", BOX + " (sounds named in one question)"),
             Map.entry("client/page/Sounds.MAX_WHOLE", BOX + " (bytes of programs' sounds on the sound card)"),
             Map.entry("client/page/Sounds.MAX_FILES", BOX + " (bytes of the sound files kept for one program)"),
             Map.entry("client/page/Page.MAX_SHEETS", BOX + " (pages of one program)"),

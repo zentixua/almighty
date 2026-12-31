@@ -11,7 +11,7 @@ export const sound = ({ call, give, taken, state, define, everywhere }) => {
   let named = null, length = 0;
   const file = (src) => new Promise((ok, no) => {
     // Files written out in their address are long, and a question has a length.
-    if (named && (length += src.length) < 262144) { named.push([src, ok, no]); return; }
+    if (named && named.length < 256 && (length += src.length) < 262144) { named.push([src, ok, no]); return; }
     const all = named = [[src, ok, no]];
     length = src.length;
     Promise.resolve().then(async () => {

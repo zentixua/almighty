@@ -18,6 +18,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
@@ -161,6 +163,62 @@ public final class Eye {
         long more = found.stream().skip(MAX_ENTITIES).filter(e -> !(e instanceof ServerPlayer)).count();
         if (more > 0) seen.addProperty("entities_more", more);
         return out;
+    }
+
+    /** How far a bot sees another player whose place its caller may not know otherwise: as far as {@code see} lists. */
+    private static final double SIGHT = 128;
+    /** Creatures whose sight one search casts rays for, the nearest that fit in all else. */
+    static final int MAX_SIGHT = 32;
+    /** What the sight of one creature costs beside reading its fields, in such readings (three rays). */
+    private static final int RAYS = 8;
+
+    /** Whether the bot's eyes may tell of {@code e}: another player only near by and no spectator, unless its caller may see players. */
+    static boolean tells(Bot bot, ServerPlayer p, Entity e) {
+        return !(e instanceof ServerPlayer) || e instanceof BotPlayer || !e.isSpectator() && e.distanceToSqr(p) <= SIGHT * SIGHT || knows(bot, e);
+    }
+
+    private static boolean knows(Bot bot, Entity player) {
+        return player.getUUID().equals(bot.requester()) || bot.seesPlayers();
+    }
+
+    /** An entity as a bot's conditions see it: what an eye tells of it, and where from the bot; {@code sight}: whether it is in sight (rays). */
+    static JsonObject fields(Bot bot, ServerPlayer p, Entity e, boolean sight) {
+        JsonObject o = entity(e);
+        o.addProperty("distance", Observe.round(e.distanceTo(p), 1));
+        if (!(e instanceof ServerPlayer other) || other instanceof BotPlayer || knows(bot, e)) {
+            if (e.getTeam() != null) o.addProperty("team", e.getTeam().getName());
+            JsonArray tags = new JsonArray();
+            Mc.tags(e).forEach(tags::add);
+            if (!tags.isEmpty()) o.add("tags", tags);
+            if (e instanceof ServerPlayer player) o.addProperty("gamemode", player.gameMode.getGameModeForPlayer().getName());
+        }
+        if (e instanceof BotPlayer) o.addProperty("bot", true);
+        if (sight) o.addProperty("visible", visible(Mc.level(p), p.getEyePosition(), e.getBoundingBox()));
+        return o;
+    }
+
+    /**
+     * The nearest living thing or object {@code which} holds for, but the bot and what it rides; null: none. Rays are cast only
+     * for who fits in all else, and what it looked at is counted ({@link Bot#looked}).
+     */
+    static Entity nearest(Bot bot, ServerPlayer p, Condition which, int within) {
+        List<Entity> found = new ArrayList<>(Mc.level(p).getEntities(p, p.getBoundingBox().inflate(within), e -> e.isAlive() && !e.isSpectator()
+                && e.getRootVehicle() != p.getRootVehicle() && e.distanceToSqr(p) <= (double) within * within));
+        found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
+        boolean sight = which.paths().contains("visible");
+        Condition blind = sight ? which.part(paths -> !paths.contains("visible")) : which;
+        int seen = 0;
+        for (Entity e : found) {
+            bot.looked++;
+            JsonObject fields = fields(bot, p, e, false);
+            if (!blind.holds(fields)) continue;
+            if (!sight) return e;
+            if (++seen > MAX_SIGHT) return null;
+            bot.looked += RAYS;
+            fields.addProperty("visible", visible(Mc.level(p), p.getEyePosition(), e.getBoundingBox()));
+            if (which.holds(fields)) return e;
+        }
+        return null;
     }
 
     /** Whether part of the entity box is visible: center, top, bottom; at least one unobstructed. */

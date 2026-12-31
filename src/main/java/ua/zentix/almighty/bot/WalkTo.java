@@ -34,7 +34,7 @@ final class WalkTo implements Steps.Walking {
      */
     record Order(Vec3 point, Steps.Target whom, boolean follow, boolean sprint, double within, int maxTicks) {}
 
-    private final Order order;
+    private Order order;
     private Steps.Walking way;
 
     private WalkTo(Order order) {
@@ -45,12 +45,12 @@ final class WalkTo implements Steps.Walking {
         boolean follow = a.bool("follow", false), sprint = a.bool("sprint", false);
         int maxTicks = a.integer("max_ticks", 1200, 1, Steps.MAX_WAIT);
         JsonElement goal = a.raw().get("walk_to");
-        if (goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
-            return new WalkTo(new Order(null, new Steps.Target(null, null, goal.getAsString()), follow, sprint, a.number("within", 2, 1, 8), maxTicks));
+        if (goal.isJsonObject() || goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
+            return new WalkTo(new Order(null, Steps.Target.parse(a, "walk_to"), follow, sprint, a.number("within", 2, 1, 8), maxTicks));
         }
         if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
         JsonArray to = a.array("walk_to");
-        if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name or an entity's UUID");
+        if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name, an entity's UUID or {\"nearest\": condition}");
         double[] v = Steps.numbers(a, "walk_to", to.size());
         // All whole numbers name a block: its middle is meant, as in the other steps.
         double half = Arrays.stream(v).allMatch(n -> n == Math.rint(n)) ? 0.5 : 0;
@@ -61,6 +61,14 @@ final class WalkTo implements Steps.Walking {
     @Override
     public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
         if (way == null) {
+            if (order.whom() != null && order.whom().nearest() != null) {
+                // Whoever is nearest as it sets out: another one coming nearer on the way does not turn it round.
+                try {
+                    order = new Order(null, Steps.Target.entity(order.whom().find(bot, p).getUUID().toString()), order.follow(), order.sprint(), order.within(), order.maxTicks());
+                } catch (Steps.Nobody nobody) {
+                    return end(p, out, nobody.getMessage(), Double.NaN, 0);
+                }
+            }
             way = FlyTo.flying(p) ? new FlyTo(order) : p.isPassenger() && order.whom() == null && !Vehicles.walks(p) ? new Ride(order) : new Walk(order, bot);
             // In a saddle a key held before stays down.
             if (!p.isPassenger()) bot.controls.steer(p, Set.of());

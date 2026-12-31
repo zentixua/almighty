@@ -590,16 +590,21 @@ public final class GmDecideGameTests {
                 JsonObject rule = params("{\"on\":\"clock:every 1h\",\"name\":\"dc-ro\",\"for\":\"%s\"}", ticket(h, gm, alex, "each hour " + c));
                 rule.add("then", com.google.gson.JsonParser.parseString("[{\"command\":\"" + c + "\"}]"));
                 RpcException held = refused(gm, "rule.add", rule);
-                check(held.status() == 202 || held.status() == 403, "nor does a rule without them: " + c + ": " + held.status() + " " + held.getMessage());
+                check(held.status() == 403 && held.getMessage().contains("Not in a rule"), "nor does a rule without them: " + c + ": " + held.status() + " " + held.getMessage());
             }
+            // What does come back asks nobody.
+            check(allOk(run(gm, commands(ticket(h, gm, alex, "a warning"), "worldborder warning distance 7", "worldborder warning distance 5"))), "what comes back runs");
             check(server.tickRateManager().tickrate() == rate && !server.tickRateManager().isFrozen(), "nothing ran");
             check(allOk(run(gm, commands(ticket(h, gm, artem, "faster"), "tick rate 40"))), "the owner's own request runs");
             check(server.tickRateManager().tickrate() == 40, "at 40");
             long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            check(gm.journal().describe(change).has("undo"), "it says what an undo does not bring back: " + gm.journal().describe(change));
             GmGameTests.call(h, "undo", params("{\"change\":%d}", change)).join();
             check(server.tickRateManager().tickrate() == rate, "and is undone: " + server.tickRateManager().tickrate());
         } finally {
             server.tickRateManager().setTickRate(rate);
+            server.tickRateManager().setFrozen(false);
+            GmGameTests.call(h, "role", params("{\"player\":\"dc-roalex\",\"role\":\"none\"}")).handle((v, e) -> null).join();
             restore(h, gm, before);
             remove(h, artem, alex);
         }

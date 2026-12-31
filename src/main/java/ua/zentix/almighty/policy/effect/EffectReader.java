@@ -476,6 +476,8 @@ public final class EffectReader implements CommandWalk.Visitor {
                 target = Target.OTHERS;
                 othersChanged = true;
             }
+            // What names nobody and changes the world (tick rate) is done to the world, not to whoever runs it.
+            if (!targeted && target == Target.SELF && kind.startsWith("world.") && kind.equals(match.entry().kind(Target.NONE))) target = Target.NONE;
             if (explosives > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = EXPLODES;
             if (target == Target.OTHERS) onOthers(w, match, path);
         }

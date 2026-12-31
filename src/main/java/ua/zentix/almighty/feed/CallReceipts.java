@@ -9,21 +9,19 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
-import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Decisions;
 import ua.zentix.almighty.policy.Grants;
 import ua.zentix.almighty.policy.Methods;
 import ua.zentix.almighty.policy.Tickets;
-import ua.zentix.almighty.policy.effect.Decide;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
  * What the player a call serves gets of it: the status line begins and ends, the call is noted for the request's one
- * receipt ({@link Receipts}), a refusal or a question counts as friction. Told of every call as it ends, on any thread.
+ * receipt ({@link Receipts}). Told of every call as it ends, on any thread.
  */
 public final class CallReceipts implements Dispatch.Listener {
     private final GmServer gm;
@@ -51,8 +49,7 @@ public final class CallReceipts implements Dispatch.Listener {
         }
         // A call inside another's (a script's, a picture's frames): part of what that one did, which its receipt tells.
         boolean joined = change > 0 && gm.journal().describe(change) instanceof JsonObject m && !m.get("method").getAsString().equals(method);
-        if (error instanceof RpcException r) friction(r, player, looked);
-        else if (error == null && !joined && (clicked != null ? !consent(method, params) : !looked && !bookkeeping)) {
+        if (error == null && !joined && (clicked != null ? !consent(method, params) : !looked && !bookkeeping)) {
             done(caller, method, params, result, change, player, clicked, looked || bookkeeping);
         }
         // A request is answered when one of its calls returns with no receipt left waiting (its agent closed it with a
@@ -78,7 +75,6 @@ public final class CallReceipts implements Dispatch.Listener {
         // to another's), or everyone it reached when it answers no request (an agent that does not pass for).
         boolean askerReached = name != null && reached.many().stream().anyMatch(name::equalsIgnoreCase);
         String ticket = asker != null ? ticket(caller, params) : null;
-        if (ticket != null) gm.inbox().friction().replied(ticket);
         server.execute(() -> {
             if (ticket != null) gm.receipts().replied(ticket);
             if (askerReached) gm.status().end(asker, !reached.bar());
@@ -92,16 +88,6 @@ public final class CallReceipts implements Dispatch.Listener {
             var p = ua.zentix.almighty.policy.Logins.byName(server, name);
             if (p != null) gm.status().end(p.getUUID(), !bar);
         }
-    }
-
-    /** Only refusals of what the GM tried to do for the player count, and questions put to the player about their own request. */
-    private void friction(RpcException r, UUID player, boolean looked) {
-        if (r.status() == 202 && "requester".equals(JsonFields.string(r.details(), "kind"))) gm.inbox().friction().question(player);
-        if (r.status() != 403 || !r.code().equals("policy") || looked) return;
-        // A request the owner was asked about is not the player misbehaving, nor is a command above their vanilla level:
-        // refused before it runs, as the game would refuse it.
-        boolean asked = r.details().get("asked") instanceof JsonPrimitive a && a.isBoolean() && a.getAsBoolean();
-        if (!asked && !Decide.LEVEL.equals(JsonFields.string(r.details(), "layer"))) gm.inbox().friction().refused(player);
     }
 
     /** What a player allowed by a click was told in the server's own words ({@code ConsentNotice.changed}), never the button's label. */

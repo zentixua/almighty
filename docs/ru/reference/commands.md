@@ -11,7 +11,7 @@
 | [/gm](#gm), [/gm stop](#gm-stop), [/gm undo](#gm-undo), [/gm who](#gm-who), [/gm leave](#gm-leave), [/gm adopt](#gm-adopt), [/gm mute](#gm-mute), [/gm unmute](#gm-unmute), [/gm restore](#gm-restore) | Любой игрок |
 | [/almighty whoami](#almighty-whoami), [/almighty confirm](#almighty-confirm), [/almighty deny](#almighty-deny), [/almighty show](#almighty-show), [/almighty undo](#almighty-undo), [/almighty restore](#almighty-restore), [/almighty act](#almighty-act) | Любой игрок |
 | [/almighty inbox](#almighty-inbox), [/almighty role](#almighty-role) | Админы, консоль |
-| [/almighty connect](#almighty-connect), [/almighty approve](#almighty-approve), [/almighty agents](#almighty-agents), [/almighty reload](#almighty-reload), [/almighty minds](#almighty-minds), [/almighty log](#almighty-log), [/almighty rights](#almighty-rights), [/almighty check](#almighty-check), [/almighty friction](#almighty-friction), [/almighty voice](#almighty-voice) | Операторы уровня 4, консоль |
+| [/almighty connect](#almighty-connect), [/almighty approve](#almighty-approve), [/almighty agents](#almighty-agents), [/almighty reload](#almighty-reload), [/almighty minds](#almighty-minds), [/almighty log](#almighty-log), [/almighty rights](#almighty-rights), [/almighty check](#almighty-check), [/almighty voice](#almighty-voice) | Операторы уровня 4, консоль |
 | [/almighty pause](#almighty-pause), [/almighty resume](#almighty-resume), [/almighty stop](#almighty-stop), [/almighty cancel](#almighty-cancel), [/almighty undo since](#almighty-undo-since) | Операторы уровня 4, консоль, проверенные владельцы |
 | [/almighty owner](#almighty-owner), [/almighty agent](#almighty-agent), [/almighty revoke](#almighty-revoke), [/almighty script](#almighty-script), [/almighty policy undo](#almighty-policy-undo), [/almighty grants](#almighty-grants), [/almighty grant](#almighty-grant), [/almighty export](#almighty-export), [/almighty import](#almighty-import) | Консоль, проверенные владельцы, которые к тому же операторы уровня 4 |
 
@@ -281,15 +281,6 @@ MCP-адрес сервера, строка, чтобы добавить его 
 выполняется. С `pack` — что определяет датапак ведущего, по видам.
 
 **Пример:** `/almighty check Alex tp @a 0 100 0`
-
-### /almighty friction
-
-**Как набирать:** `/almighty friction [часы]`
-
-**Кто:** операторы уровня 4, консоль.
-
-С чем столкнулись игроки ведущего за последние часы (по умолчанию 24, от 1 до 24): какие вопросы им задавали, отказы,
-сообщения, которые не дошли, сколько шли ответы.
 
 ### /almighty voice
 

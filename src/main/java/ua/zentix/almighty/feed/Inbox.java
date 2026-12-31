@@ -52,7 +52,6 @@ public final class Inbox {
     /** At most one "away" line, and one "paused" line, per player in this many ms. */
     static final long AWAY_EVERY_MS = 300_000;
     private final Notices told = new Notices(AWAY_EVERY_MS);
-    private final Friction friction = new Friction(System::currentTimeMillis);
 
     public Inbox(MinecraftServer server, Streams streams, Tickets tickets, Supplier<Agents> agents) {
         this.server = server;
@@ -225,7 +224,6 @@ public final class Inbox {
         if (!bot) d.addProperty("ticket", id);
         long seq = streams.append(stream, source(player), GmServer.typed(type, d));
         if (!bot) tickets.mint(id, player.getUUID(), name, agentName, seq, verified, false);
-        if (!bot) friction.asked(player.getUUID(), name, id);
         // To the host's agent: the one rule that claims it takes it (the owner's default route: the person's companion
         // mind), or the person is told nobody is listening and why (never silent, never double). A rule that took it
         // without a mind answers by itself: no "thinking" line.
@@ -303,13 +301,9 @@ public final class Inbox {
         this.onDrop = l;
     }
 
-    public Friction friction() {
-        return friction;
-    }
-
     /**
      * Never silent: a message the server does not pass on is a {@code gm_dropped} event on {@code system} (no
-     * text: it was not for the agent), an audit line, a friction count, and a server line to the player saying why and,
+     * text: it was not for the agent), an audit line, and a server line to the player saying why and,
      * where known, when to try again (chat once per 5 minutes per reason, the actionbar otherwise). Server thread.
      */
     void drop(ServerPlayer player, String reason, String input) {
@@ -328,7 +322,6 @@ public final class Inbox {
         if (input != null) d.addProperty("input", input);
         if (minutes > 0) d.addProperty("retry_minutes", minutes);
         streams.append("system", Streams.Source.SERVER, GmServer.typed("gm_dropped", d));
-        friction.dropped(player.getUUID(), Mc.name(player.getGameProfile()), reason);
         onDrop.dropped(player, reason, input);
         String key = switch (reason) {
             case NOT_HEARD -> "almighty.gm.not_heard";

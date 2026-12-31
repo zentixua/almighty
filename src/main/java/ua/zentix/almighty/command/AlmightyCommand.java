@@ -25,7 +25,6 @@ import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.documents.Portable;
-import ua.zentix.almighty.feed.Friction;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.feed.Restore;
 import ua.zentix.almighty.platform.CommandTree;
@@ -187,8 +186,6 @@ public final class AlmightyCommand {
         // The minds the GM host runs, who opened them, what they hold and spent.
         root.then(owner("minds").executes(run((gm, s, c) -> minds(gm, s))));
         // What the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
-        root.then(owner("friction").executes(run((gm, s, c) -> friction(gm, s, 24)))
-                .then(argument("hours", integer(1, 24)).executes(run((gm, s, c) -> friction(gm, s, getInteger(c, "hours"))))));
         CommandTree.register(dispatcher, root);
     }
 
@@ -234,16 +231,6 @@ public final class AlmightyCommand {
         }
         return Component.literal("\nStart the GM host: with Node.js installed, run in the server's folder:\n")
                 .append(Component.literal(command).withStyle(st -> st.withClickEvent(Mc.copyToClipboard(command))));
-    }
-
-    /** {@code /almighty friction [hours]}: one line per player (since the server started, at most 24 hours). */
-    private static int friction(GmServer gm, CommandSourceStack source, int hours) {
-        List<String> lines = Friction.lines(gm.inbox().friction().snapshot(hours * 3_600_000L));
-        StringBuilder out = new StringBuilder("Almighty friction, last " + hours + " h (" + lines.size() + " players):");
-        for (String l : lines) out.append("\n").append(l);
-        if (lines.isEmpty()) out.append(" nothing yet");
-        source.sendSuccess(() -> Component.literal(PlainText.fit(out.toString())), false);
-        return lines.size();
     }
 
     /** {@code /almighty check pack <name>}: every kind the pack's files define, and what runs on its own. */

@@ -10,7 +10,7 @@ Every `/gm` and `/almighty` command. `<…>` is required, `[…]` optional; "con
 | [/gm](#gm), [/gm stop](#gm-stop), [/gm undo](#gm-undo), [/gm who](#gm-who), [/gm leave](#gm-leave), [/gm adopt](#gm-adopt), [/gm mute](#gm-mute), [/gm unmute](#gm-unmute), [/gm restore](#gm-restore) | Every player |
 | [/almighty whoami](#almighty-whoami), [/almighty confirm](#almighty-confirm), [/almighty deny](#almighty-deny), [/almighty show](#almighty-show), [/almighty undo](#almighty-undo), [/almighty restore](#almighty-restore), [/almighty act](#almighty-act) | Every player |
 | [/almighty inbox](#almighty-inbox), [/almighty role](#almighty-role) | Admins, the console |
-| [/almighty connect](#almighty-connect), [/almighty approve](#almighty-approve), [/almighty agents](#almighty-agents), [/almighty reload](#almighty-reload), [/almighty minds](#almighty-minds), [/almighty log](#almighty-log), [/almighty rights](#almighty-rights), [/almighty check](#almighty-check), [/almighty friction](#almighty-friction), [/almighty voice](#almighty-voice) | Level-4 operators, the console |
+| [/almighty connect](#almighty-connect), [/almighty approve](#almighty-approve), [/almighty agents](#almighty-agents), [/almighty reload](#almighty-reload), [/almighty minds](#almighty-minds), [/almighty log](#almighty-log), [/almighty rights](#almighty-rights), [/almighty check](#almighty-check), [/almighty voice](#almighty-voice) | Level-4 operators, the console |
 | [/almighty pause](#almighty-pause), [/almighty resume](#almighty-resume), [/almighty stop](#almighty-stop), [/almighty cancel](#almighty-cancel), [/almighty undo since](#almighty-undo-since) | Level-4 operators, the console, verified owners |
 | [/almighty owner](#almighty-owner), [/almighty agent](#almighty-agent), [/almighty revoke](#almighty-revoke), [/almighty script](#almighty-script), [/almighty policy undo](#almighty-policy-undo), [/almighty grants](#almighty-grants), [/almighty grant](#almighty-grant), [/almighty export](#almighty-export), [/almighty import](#almighty-import) | The console, verified owners who are level-4 operators |
 
@@ -276,15 +276,6 @@ the world's profile, every layer named, and whether `confirm_first` or `ask_admi
 `pack`, what a game master's datapack defines, by kind.
 
 **Example:** `/almighty check Alex tp @a 0 100 0`
-
-### /almighty friction
-
-**Usage:** `/almighty friction [hours]`
-
-**Who:** level-4 operators, the console.
-
-What the game master's players met in the last hours (24 by default, 1 to 24): questions they were asked, refusals,
-messages not passed on, how long replies took.
 
 ### /almighty voice
 

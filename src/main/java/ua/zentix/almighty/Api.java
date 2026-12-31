@@ -80,13 +80,10 @@ public final class Api {
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
             // The house norms (a small file, read here, off the server thread) and the world's profile.
             JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
-            // Friction per player over the last hour; it names players and what they met, so as the audit (admin).
-            JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             JsonObject setup = gm.setup().pending();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
-                if (friction != null) s.add("friction", friction);
                 if (norms != null) s.add("norms", norms);
                 var profile = gm.profile();
                 JsonObject p = new JsonObject();
@@ -641,16 +638,6 @@ public final class Api {
                     : "for one player's requests") + " is this server's limit (" + running + " running): wait for one (job {id, wait}) or cancel it");
             e.detail("limit", new com.google.gson.JsonPrimitive(limit));
             throw e;
-        }
-    }
-
-    /** Whether this call may read the audit (node audit); in-process calls may. */
-    static boolean mayAudit(GmServer gm, Args a) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
-            return true;
-        } catch (RpcException e) {
-            return false;
         }
     }
 

@@ -16,12 +16,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
 import ua.zentix.almighty.mixin.ScoreHolderSelectorAccess;
 import ua.zentix.almighty.platform.CommandTree;
+import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
 
 import java.util.ArrayList;
@@ -301,7 +301,7 @@ public final class Asks {
                 AABB box = access.almighty$aabb().move(access.almighty$position().apply(source.getPosition()));
                 for (int x = (int) Math.floor(box.minX) >> 4; x <= (int) Math.floor(box.maxX) >> 4; x++) {
                     for (int z = (int) Math.floor(box.minZ) >> 4; z <= (int) Math.floor(box.maxZ) >> 4; z++) {
-                        if (!level.areEntitiesLoaded(ChunkPos.asLong(x, z))) throw unknown(one, "around " + (x << 4) + ", " + (z << 4) + " the entities are not loaded, so nobody knows");
+                        if (!level.areEntitiesLoaded(Mc.chunkKey(x, z))) throw unknown(one, "around " + (x << 4) + ", " + (z << 4) + " the entities are not loaded, so nobody knows");
                     }
                 }
             }

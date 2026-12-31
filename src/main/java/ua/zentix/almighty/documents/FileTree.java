@@ -506,7 +506,8 @@ public final class FileTree {
     public JsonObject readers(String path) {
         try {
             FileAccess.Meta meta = meta(path);
-            return meta == null ? null : meta.json();
+            // A consent copied in by hand has none: the owner's alone, never everyone's.
+            return meta != null ? meta.json() : ua.zentix.almighty.policy.Grants.isGrant(path) ? heardBy(FileAccess.OWNER, null) : null;
         } catch (IOException e) {
             return heardBy(FileAccess.OWNER, null);
         }

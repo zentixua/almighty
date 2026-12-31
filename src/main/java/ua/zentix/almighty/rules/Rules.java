@@ -245,7 +245,7 @@ public final class Rules {
     /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
     void reloadPersisted() {
         for (Rule r : List.copyOf(rules.values())) {
-            if (r.spec.persist()) drop(r);
+            if (r.spec.persist() && r.ending == null) drop(r);
         }
         unloaded.clear();
         load();
@@ -309,7 +309,9 @@ public final class Rules {
     }
 
     /** Add a rule; a same-named rule (or saved rule that did not load) is replaced only if {@code may} allows its creator. */
-    public JsonObject add(RuleSpec spec, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
+    public JsonObject add(RuleSpec given, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
+        // Every rule has a name: it is removed by it, and what it keeps over a restart is kept under it (ids are this run's).
+        RuleSpec spec = given.name() != null ? given : given.named(freeName());
         Rule old = spec.name() == null ? null : byName(spec.name());
         // What it replaces of its own home; one of the other home stays (this world's own of a name beside the server's).
         JsonObject savedBefore = spec.file() != null ? null : unloaded(spec.name(), spec.keep() == RuleSpec.Keep.SERVER);
@@ -336,17 +338,29 @@ public final class Rules {
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
             state(spec).next(rule.label(), rule.nextFire);
         }
+        // A rule read back goes on counting towards its limit; a new one, also one that replaces another of the name, starts at none.
+        if (loading && spec.persist()) rule.fired = state(spec).fired(rule.label());
+        else if (spec.persist()) state(spec).fired(rule.label(), 0);
         boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
         reorder();
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
         if (!loading && spec.file() == null) {
-            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
+            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null && old.ending == null ? old.spec.params() : null, savedBefore,
+                    old == null ? 0 : old.fired);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
         out.addProperty("kept", spec.keep().said);
         return out;
+    }
+
+    /** A name no rule has, live or saved. */
+    private String freeName() {
+        while (true) {
+            String name = "rule-" + Integer.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextInt(0x100000, 0x1000000));
+            if (byName(name) == null && unloaded(name, true) == null && unloaded(name, false) == null) return name;
+        }
     }
 
     /** Refuses a rule whose name is another's or that is one too many. */
@@ -391,7 +405,7 @@ public final class Rules {
         }
         if (saved != null) {
             unloaded.remove(saved);
-            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0);
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -423,13 +437,16 @@ public final class Rules {
         if (rule == null || !rule.spec.params().equals(spec)) rule = live(spec);
         if (rule == null) return name != null && byName(name) != null ? Back.CHANGED : Back.GONE;
         takenOut(rule);
+        if (rule.spec.file() == null) state(rule.spec).fired(rule.label(), 0);
         return Back.DONE;
     }
 
     /** Drops a rule by somebody's act, which an undo brings back. */
     private void takenOut(Rule rule) {
         drop(rule);
-        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
+        // One that is over was not taken out by this: an undo does not begin it anew.
+        if (rule.ending != null) return;
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired);
         if (rule.spec.persist()) save();
     }
 
@@ -438,7 +455,7 @@ public final class Rules {
      * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
      * parses here (scripts off, an event gone).
      */
-    String putBack(JsonObject spec) {
+    String putBack(JsonObject spec, long fired) {
         String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
         Rule live = name == null ? null : byName(name);
         if (servers(spec) && live != null && live.spec.keep() == RuleSpec.Keep.WORLD && unloaded(name, true) == null) {
@@ -451,6 +468,12 @@ public final class Rules {
         try {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(RuleSpec.saved(spec.deepCopy(), now));
+            Rule back = byName(name);
+            // It goes on counting towards its limit, as it would have.
+            if (back != null && back.spec.limit() > 0) {
+                back.fired = fired;
+                if (back.spec.persist()) state(back.spec).fired(name, fired);
+            }
             return null;
         } catch (RpcException | RuntimeException e) {
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
@@ -502,7 +525,7 @@ public final class Rules {
     public List<String[]> cancelling() {
         List<String[]> out = new ArrayList<>();
         for (Rule r : rules.values()) {
-            if (r.off != null || !r.spec.decl().cancels()) continue;
+            if (r.off != null || r.ending != null || !r.spec.decl().cancels()) continue;
             out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe()});
         }
         return out;
@@ -546,6 +569,7 @@ public final class Rules {
      */
     public void tick() {
         long tick = server.getTickCount();
+        for (Rule r : ordered) r.goOn(tick);
         if (pendingSize.get() > 0) {
             List<JsonObject> events = new ArrayList<>();
             for (JsonObject e; (e = pending.poll()) != null; ) {
@@ -560,13 +584,13 @@ public final class Rules {
         for (Rule r : List.copyOf(ordered)) {
             // No copy of a purged file stays.
             r.forgetStaleFiles();
-            if (r.off != null || !rules.containsKey(r.id)) continue;
+            if (!rules.containsKey(r.id) || r.expired(now) || r.off != null) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
             else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
                 JsonObject f = new JsonObject();
                 f.addProperty("type", "tick");
                 f.addProperty("tick", tick);
-                r.fire(null, f, null, null);
+                r.fire(null, f, null);
             }
         }
     }
@@ -598,12 +622,18 @@ public final class Rules {
             if (r.label().equals(rule) || !rules.containsKey(r.id)) continue;
             Map<String, String> b = s.match(names);
             if (b == null) continue;
-            r.fire(null, fields(e, b), null, null);
+            r.fire(null, fields(e, b), null);
         }
     }
 
     private void clock(Rule r, Trigger.Clock c, long now) {
-        Schedule.Due due = c.schedule().due(r.nextFire, now, c.missed());
+        // Paused or held, it misses its times as if the server were down: what missed says of them holds once it goes on.
+        if (now >= r.nextFire && r.nextFire >= 0 && !r.goes()) {
+            r.rested = true;
+            return;
+        }
+        Schedule.Due due = c.schedule().due(r.nextFire, now, c.missed(), r.rested ? 0 : Schedule.GRACE_MS);
+        r.rested = false;
         if (due.next() == r.nextFire) return;
         long scheduled = r.nextFire;
         r.nextFire = due.next();
@@ -614,7 +644,7 @@ public final class Rules {
             f.addProperty("time", now);
             f.addProperty("scheduled", java.time.Instant.ofEpochMilli(scheduled).toString());
             if (due.missed() > 0) f.addProperty("missed", due.missed());
-            r.fire(null, f, null, null);
+            r.fire(null, f, null);
         }
         if (due.next() < 0 && rules.containsKey(r.id)) r.ranOut("its time has come (" + r.spec.on() + ")");
     }
@@ -623,12 +653,15 @@ public final class Rules {
 
     /** The saved rules, this world's and the server's (server startup, server thread): failures go to the stream and log; other rules still load. */
     public void load() {
-        load(store, false);
-        load(serverStore, true);
+        boolean changed = load(store, false);
+        changed |= load(serverStore, true);
+        // Only once both are read: a save writes both files.
+        if (changed) save();
     }
 
-    private void load(Path store, boolean servers) {
-        if (store == null || !Files.isRegularFile(store)) return;
+    /** Whether what it read is to be saved anew: a rule got a name, or was over. */
+    private boolean load(Path store, boolean servers) {
+        if (store == null || !Files.isRegularFile(store)) return false;
         JsonArray saved;
         try {
             saved = JsonParser.parseString(Files.readString(store, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("rules");
@@ -642,22 +675,33 @@ public final class Rules {
             } catch (IOException ex) {
                 LOG.error("Could not move {}", store, ex);
             }
-            return;
+            return false;
         }
         loading = true;
+        boolean changed = false;
         try {
             for (JsonElement e : saved) {
                 try {
                     JsonObject o = e.getAsJsonObject();
                     // The file it lies in says whose it is, whatever a hand or an import wrote.
+                    changed |= !o.has("name");
                     if (servers) o.addProperty("persist", RuleSpec.Keep.KEY);
                     else if (servers(o)) o.addProperty("persist", true);
-                    if (servers && byName(ua.zentix.almighty.platform.JsonFields.string(o, "name")) != null) {
+                    Rule here = servers ? byName(ua.zentix.almighty.platform.JsonFields.string(o, "name")) : null;
+                    if (here != null && here.ending == null) {
                         throw new IllegalStateException(OWN_HERE);
                     }
                     // Imported from another server whose creator agent has no token here: kept, never run.
                     if (o.get("unloaded") instanceof com.google.gson.JsonPrimitive why) throw new IllegalStateException(why.getAsString());
-                    add(RuleSpec.saved(o, clockMillis.getAsLong()));
+                    RuleSpec spec = RuleSpec.saved(o, clockMillis.getAsLong());
+                    if (spec.limit() > 0 && spec.name() != null && state(spec).fired(spec.name()) >= spec.limit()) {
+                        // Its last firing was used, and something else (it was turned off) kept it from ending.
+                        spec.close();
+                        state(spec).forget(spec.name());
+                        changed = true;
+                        continue;
+                    }
+                    add(spec);
                 } catch (RpcException | RuntimeException ex) {
                     LOG.warn("Saved rule did not load: {}: {}", e, ex.getMessage());
                     JsonObject d = new JsonObject();
@@ -671,6 +715,7 @@ public final class Rules {
         } finally {
             loading = false;
         }
+        return changed;
     }
 
     /**
@@ -756,7 +801,7 @@ public final class Rules {
         if (store == null) return;
         JsonArray list = new JsonArray();
         for (Rule r : rules.values()) {
-            if (r.spec.persist() && (r.spec.keep() == RuleSpec.Keep.SERVER) == servers) list.add(r.spec.params());
+            if (r.spec.persist() && r.ending == null && (r.spec.keep() == RuleSpec.Keep.SERVER) == servers) list.add(r.spec.params());
         }
         for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec")) == servers) list.add(u.get("spec"));
         // Most servers keep none: no empty file appears among the owner's.

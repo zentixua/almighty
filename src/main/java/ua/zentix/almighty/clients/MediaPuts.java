@@ -8,16 +8,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
-import ua.zentix.almighty.bridge.Agent;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.documents.Media;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.rules.Declarative.Creator;
+import ua.zentix.almighty.rules.RuleCalls;
 import ua.zentix.almighty.rules.RuleChanges;
 import ua.zentix.almighty.ui.Allowance;
 import ua.zentix.almighty.ui.UiChannel;
@@ -178,7 +177,7 @@ final class MediaPuts {
                 if (put.readers != null) call.add("readers", put.readers);
                 // Whatever lies elsewhere is no picture or data, and a table of the owner's has the owner's words in it.
                 if (!FileTree.clean(put.path, false).startsWith(Media.DIR)) throw RpcException.badRequest("a program puts files under " + Media.DIR + ", not " + put.path);
-                return Journal.with(change, () -> gm.dispatch().invoke(caller(put.maker), "file", call)).join();
+                return Journal.with(change, () -> gm.dispatch().invoke(RuleCalls.maker(put.maker, Caller.CLIENT), "file", call)).join();
             } catch (RpcException e) {
                 throw new CompletionException(e);
             } finally {
@@ -194,13 +193,6 @@ final class MediaPuts {
         // Never its words: they name the server's folders.
         LOG.warn("Almighty: {} of a program is not written: {}", put.path, t.toString());
         return "the server could not write it";
-    }
-
-    /** The maker, as in a call of its own; what clients make of them is counted here ({@link #PER_SECOND}). */
-    private static Caller caller(Creator maker) {
-        if (maker.agent() == null) return Caller.INTERNAL;
-        List<Gate.Actor> acts = maker.player() != null ? List.of(new Gate.Actor(maker.player(), maker.name())) : maker.mind() != null ? List.of() : null;
-        return new Caller(Agent.named(maker.agent()), Caller.CLIENT, maker.player(), maker.mind(), maker.scope(), acts);
     }
 
     private void end(Put put, JsonElement file, String why) {

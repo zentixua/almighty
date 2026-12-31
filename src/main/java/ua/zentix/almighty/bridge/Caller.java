@@ -20,6 +20,8 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
     public static final Caller INTERNAL = new Caller(null, "internal", null);
     /** The address of a call the server makes for a program's maker as a player's client asks for it ({@code clients/MediaPuts}). */
     public static final String CLIENT = "client";
+    /** The address of a call a rule makes, before its name: {@link #standing}. No network address looks so. */
+    private static final String RULE = "rule:";
 
     public Caller(Agent agent, String address, UUID requester, String mind) {
         this(agent, address, requester, mind, null, null);
@@ -31,6 +33,24 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
 
     public Caller(Agent agent, String address, UUID requester) {
         this(agent, address, requester, null);
+    }
+
+    /**
+     * Whether standing work makes the call, at a moment nobody is there for: nobody is asked for a yes (it is refused), and no
+     * receipt answers it.
+     */
+    public boolean standing() {
+        return address != null && address.startsWith(RULE);
+    }
+
+    /** The rule whose call it is, or null. */
+    public String rule() {
+        return standing() ? address.substring(RULE.length()) : null;
+    }
+
+    /** The same caller for a call rule {@code name} makes by itself. */
+    public Caller standing(String name) {
+        return new Caller(agent, RULE + name, requester, mind, scope, acts);
     }
 
     /** The agent's name, or {@code internal}. */

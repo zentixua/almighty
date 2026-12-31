@@ -61,9 +61,18 @@ public final class RoleCalls {
     public static String noEffect(Role given, Role holds, boolean verified) {
         if (given == null || given == holds) return null;
         String now = "they are " + holds.id() + " all the same: ";
-        if (!verified) return now + "their UUID is not verified on this server, and only a verified player holds a role";
-        return now + (holds.compareTo(given) > 0 ? "a given role never lowers what the preset, their operator level, a permission plugin or the owners' list gives"
-                : "a permission plugin says their role (almighty.role)");
+        // Higher first: a single-player host is the owner though unverified.
+        if (holds.compareTo(given) > 0) {
+            return now + "a given role never lowers what the preset, their operator level, a permission plugin or the owners' list gives";
+        }
+        return now + (verified ? "a permission plugin says their role (almighty.role)"
+                : "their UUID is not verified on this server, and only a verified player holds a role");
+    }
+
+    /** {@link #noEffect} for a player now; of one a permission plugin has not answered for yet, that this is not known. */
+    public static String noEffect(Role given, java.util.UUID player) {
+        if (given != null && !Nodes.known(player)) return "the permission plugin has not answered for them yet, and its word stands above a given role";
+        return noEffect(given, Nodes.role(player), Identity.verified(player));
     }
 
     /**

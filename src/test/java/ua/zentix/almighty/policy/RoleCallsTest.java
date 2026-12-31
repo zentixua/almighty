@@ -51,6 +51,7 @@ class RoleCallsTest {
         assertNull(RoleCalls.noEffect(null, Role.MEMBER, true), "cleared");
         assertTrue(RoleCalls.noEffect(Role.GUEST, Role.MEMBER, true).contains("they are member all the same: a given role never lowers"));
         assertTrue(RoleCalls.noEffect(Role.BUILDER, Role.GUEST, false).contains("not verified"));
+        assertTrue(RoleCalls.noEffect(Role.BUILDER, Role.OWNER, false).contains("never lowers"), "a single-player host is the owner, verified or not");
         assertTrue(RoleCalls.noEffect(Role.ADMIN, Role.BUILDER, true).contains("permission plugin"));
     }
 

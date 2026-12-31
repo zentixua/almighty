@@ -224,6 +224,16 @@ class PolicyFilesTest {
         w.addProperty("base", read.get("version").getAsString());
         assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, w.toString())).status(),
                 "the table's own validator still decides");
+        // An edit is judged by the same writer on the whole text it makes.
+        String set = "{\"action\":\"edit\",\"path\":\"rights/mine.json\",\"set\":";
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, set + "{\"defaults.nope\":\"member\"}}")).status());
+        assertEquals(403, assertThrows(RpcException.class, () -> file(tree, gm, agent, set + "{\"defaults.build\":\"member\"}}")).status(), "nor does an edit go round the rights");
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER,
+                set + "{\"defaults.build\":\"member\"},\"readers\":[\"all\"]}")).status());
+        JsonObject edited = file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, set + "{\"defaults.build\":\"admin\"}}");
+        assertEquals("{\"defaults\":{\"build\":\"admin\"}}", Files.readString(dir.resolve("rights/mine.json")));
+        assertEquals(edited.get("version").getAsString(), file(tree, gm, agent, "{\"action\":\"read\",\"path\":\"rights/mine.json\"}").get("version").getAsString());
+        file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"undo\",\"path\":\"rights/mine.json\"}");
         JsonObject hist = file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"history\",\"path\":\"rights/mine.json\"}");
         assertEquals(ua.zentix.almighty.documents.FileTree.version(table), hist.get("version").getAsString());
         assertTrue(file(tree, gm, agent, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/mine.json"));

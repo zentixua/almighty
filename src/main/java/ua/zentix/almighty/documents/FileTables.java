@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The paths of the file tree that are not world files: the owner's tables, handed to their own writer with the
@@ -26,8 +28,30 @@ final class FileTables {
         JsonObject p = a.raw().deepCopy();
         p.addProperty("action", action);
         p.addProperty("path", path);
-        for (String k : List.of("base", "readers", "writers", "subject", "query")) p.remove(k);
+        for (String k : List.of("base", "readers", "writers", "subject", "query", "set", "old")) p.remove(k);
         return new Args(p, a.caller());
+    }
+
+    /** Held by an edit of a table from its read to its write. */
+    private static final ReentrantLock EDITS = new ReentrantLock();
+    private static final int EDIT_WAIT_S = 5;
+
+    /** The table's text as this caller reads it; "" for none. */
+    private static String now(FileTree.Tables t, Args a, String path) throws RpcException {
+        try {
+            JsonObject cur = t.call(tableArgs(a, "read", path));
+            return cur.has("text") ? cur.get("text").getAsString() : "";
+        } catch (RpcException e) {
+            if (e.status() != 404) throw e;
+            return "";
+        }
+    }
+
+    /** 409 unless {@code now} is the version the call's {@code base} names. */
+    private static void unchanged(Args a, String path, String now) throws RpcException {
+        String base = a.string("base").strip().toLowerCase(Locale.ROOT);
+        boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
+        if (!same) throw FileTree.changed(path, base, now);
     }
 
     /** {@code file} on one of the owner's tables: handed to their own writer ({@code ConfigFiles}), with versions. */
@@ -44,23 +68,34 @@ final class FileTables {
                 return out;
             }
             case "write" -> {
-                if (a.has("base")) {
-                    // Compare-and-set as for any file; the table's own writer then validates and applies it.
-                    String now;
-                    try {
-                        JsonObject cur = t.call(tableArgs(a, "read", path));
-                        now = cur.has("text") ? cur.get("text").getAsString() : "";
-                    } catch (RpcException e) {
-                        if (e.status() != 404) throw e;
-                        now = "";
-                    }
-                    String base = a.string("base").strip().toLowerCase(Locale.ROOT);
-                    boolean same = base.equals(FileTree.NEW) ? now.isEmpty() : !now.isEmpty() && base.length() >= 6 && DocumentStore.sha(now).startsWith(base);
-                    if (!same) throw FileTree.changed(path, base, now);
-                }
+                // Compare-and-set as for any file; the table's own writer then validates and applies it.
+                if (a.has("base")) unchanged(a, path, now(t, a, path));
                 JsonObject out = t.call(tableArgs(a, "write", path));
                 out.addProperty("version", FileTree.version(a.string("text")));
                 return out;
+            }
+            case "edit" -> {
+                TextEdit.check(a);
+                // One at a time, or the later of two would write back what the earlier changed. Never a wait without an end:
+                // a table's writer may ask the server thread.
+                try {
+                    if (!EDITS.tryLock(EDIT_WAIT_S, TimeUnit.SECONDS)) throw RpcException.conflict(path + ": another edit of the owner's tables is still being written: not written, try again");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw RpcException.unavailable("The bridge is stopping");
+                }
+                try {
+                    String now = now(t, a, path);
+                    if (a.has("base")) unchanged(a, path, now);
+                    // Its writer judges the whole text this makes, exactly as it would one written whole.
+                    Args whole = tableArgs(a, "write", path);
+                    whole.raw().addProperty("text", TextEdit.apply(a, path, now));
+                    JsonObject out = t.call(whole);
+                    out.addProperty("version", FileTree.version(whole.string("text")));
+                    return out;
+                } finally {
+                    EDITS.unlock();
+                }
             }
             case "undo" -> {
                 return t.call(tableArgs(a, "undo", path));
@@ -75,7 +110,7 @@ final class FileTables {
                 return folder(t, path);
             }
             case "purge" -> throw RpcException.badRequest(path + " is the owner's table: write an empty text to remove it (its history stays)");
-            default -> throw RpcException.badRequest("action: read, write, list, history or undo for the owner's tables");
+            default -> throw RpcException.badRequest("action: read, write, edit, list, history or undo for the owner's tables");
         }
     }
 

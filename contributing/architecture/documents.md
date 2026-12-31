@@ -89,8 +89,8 @@ Which files agents may change, friction by origin, the document store with histo
 
 ## The file tree
 
-One method and tool, `file {action: read|write|append|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
-subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
+One method and tool, `file {action: read|write|append|edit|list|search|history|undo|purge, path, text?, set?, old?, base?, readers?,
+writers?, subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
 agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
 `documents/FileAccess` holds who may read, change and purge.
 
@@ -154,6 +154,15 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   that beginning such a version is gone, and an undo to it is 409. An undo of a change's additions is a conflict once
   others added more, as after any later write. The file itself is still replaced whole (`AtomicFiles`), so a crash never
   leaves half a line. The owner's tables keep every text whole.
+- **A part of a file.** `edit` is a write whose text is worked out from the file's at that moment, under the tree's lock
+  (`TextEdit`, `FileTree.Text`), so two minds that change two fields both win without a `base`; rights, checks, metadata,
+  history, journal and undo are a write's (event `action: edit`). `set {path: value}` changes fields of strict JSON: dotted
+  paths as in a rule's `when`, or a JSON Pointer (RFC 6901) for names with a dot, `-` after a list's last item, null takes
+  a field out; numbers and the order of fields stay, one line stays one line. `old` with `text` replaces a passage that
+  occurs once. An edit of an owner's table goes to the table's own writer as the whole text it makes (one edit of the
+  tables at a time, `FileTables.EDITS`), so its checks, friction and approvals are a write's; a whole write of a table that
+  lands between is not seen, as with `base`. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
+  from `twoWhoChangeTwoFieldsBothWin` on, `PolicyFilesTest.theOwnersTablesAreFilesOfTheTree`.
 - **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:
   2 ms at 64,000 bytes, 7 ms at the limit and 14 in Cyrillic, which is slower to decode; while every line kept copies of the
   whole, 15 ms at a million Latin letters, and 60 lines left 112 MB. What is left is reading, hashing and writing the file: its version is its hash, and at the limit a rule that

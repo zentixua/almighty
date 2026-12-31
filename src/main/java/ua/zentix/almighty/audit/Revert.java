@@ -25,6 +25,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleUndo;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Globals;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -270,6 +271,13 @@ final class Revert {
             if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), global(g));
         }
         scores.forEach(say);
+        // One the change made and took away again was not there before and is not there now.
+        Map<String, String> left = new LinkedHashMap<>(), first = new LinkedHashMap<>();
+        for (JournalFiles.Global g : others) {
+            left.putIfAbsent(g.kind(), g.after());
+            first.put(g.kind(), String.join("\n", g.restore()));
+        }
+        others.removeIf(g -> SharedSettings.passed(g.kind(), first.get(g.kind()), left.get(g.kind())));
         Map<String, Globals.Found> settings = new LinkedHashMap<>();
         for (JournalFiles.Global g : others) {
             if (settings.get(g.kind()) == Globals.Found.KEPT) continue;
@@ -285,7 +293,12 @@ final class Revert {
     }
 
     private Globals.Found global(JournalFiles.Global g) {
-        return Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        // The undo's own change holds what it sets back, so that it can be undone as well.
+        Journal.Change own = Journal.current();
+        Globals.Recorded was = own == null ? null : Globals.now(server, g.kind());
+        Globals.Found found = Globals.revert(server, new Globals.Recorded(g.kind(), g.after(), g.restore()));
+        if (found == Globals.Found.RESTORED && was != null) own.setting(was, Globals.fingerprint(server, g.kind()));
+        return found;
     }
 
     /**

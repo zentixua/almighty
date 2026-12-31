@@ -304,6 +304,14 @@ public final class GmUndoGameTests {
             check(lying(h, at, Items.DIAMOND) == 0 && lying(h, at, Items.EMERALD) == 0, "both are gone: " + r);
             check(!r.getAsJsonArray("players").get(0).getAsJsonObject().has("conflicts"), "nothing stayed: " + r);
 
+            // One function that gives and then sends them off: the gift lies where they stood.
+            long mark = mark(gm);
+            gm.dispatch().invoke(GM, "function", params("{\"pos\":[%d,%d,%d],\"lines\":[\"give f6full minecraft:gold_ingot 4\",\"tp f6full ~6 ~ ~\"]}", at.getX(), at.getY(), at.getZ())).join();
+            check(lying(h, at, Items.GOLD_INGOT) == 4, "the ingots lie where they stood");
+            r = undo(gm, change(gm, GM, mark, "function"));
+            check(lying(h, at, Items.GOLD_INGOT) == 0, "taken from there: " + r);
+            Mc.teleport(alex, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+
             // A trade: the slot the cobblestone left is filled before the gift comes.
             long trade = command(gm, "clear f6full minecraft:cobblestone 64", "item replace entity f6full container.0 with minecraft:dirt 64",
                     "give f6full minecraft:elytra");
@@ -815,7 +823,7 @@ public final class GmUndoGameTests {
             for (int k = 990; k < 1010; k++) console.accept("scoreboard players set #u576n" + k + " u576 1");
             all = commandAs(gm, Caller.INTERNAL, "scoreboard players add * u576 1", "scoreboard players set u576bob u576 9");
             check(gm.journal().describe(all).has("unrecorded"), "more than a change records: " + gm.journal().describe(all));
-            long gone = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard objectives modify u576 displayname \"Money\"");
+            long gone = commandAs(gm, Caller.INTERNAL, "scoreboard players set u576bob u576 1", "scoreboard players display name u576bob u576 \"Money\"");
             check(gm.journal().describe(gone).has("undo"), "what no record holds is said: " + gm.journal().describe(gone));
             // Each player's own, read from the parse: named where the command is asked about and in the audit.
             var read = gm.effects().read(server.createCommandSourceStack(), List.of("scoreboard players set u576bob u576 0"), UUID.randomUUID()).get(0);

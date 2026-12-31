@@ -655,6 +655,45 @@ public final class Mc {
         //?}
     }
 
+    /** The command that sets the world's spawn where it is, facing as it does. */
+    public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*var at = server.getRespawnData();
+        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), at.yaw(), at.pitch());
+        *///?} else {
+        var level = server.overworld();
+        var at = level.getSharedSpawnPos();
+        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), level.getSharedSpawnAngle());
+        //?}
+    }
+
+    /** Whether every dimension follows the overworld's border (before 26.1). */
+    public static boolean sharedBorder() {
+        //? if >=26.1 {
+        /*return false;
+        *///?} else {
+        return true;
+        //?}
+    }
+
+    /** How far outside a border nobody is hurt. */
+    public static double borderBuffer(net.minecraft.world.level.border.WorldBorder border) {
+        //? if >=26.1 {
+        /*return border.getSafeZone();
+        *///?} else {
+        return border.getDamageSafeZone();
+        //?}
+    }
+
+    /** A custom boss bar's value and maximum. */
+    public static int[] bossbar(net.minecraft.server.bossevents.CustomBossEvent bar) {
+        //? if >=26.3 {
+        /*return new int[] {bar.value(), bar.max()};
+        *///?} else {
+        return new int[] {bar.getValue(), bar.getMax()};
+        //?}
+    }
+
     /** A registry's tags as (tag id, size), in the registry's order; empty if the registry is absent. */
     public static java.util.List<java.util.Map.Entry<ResourceLocation, Integer>> tagSizes(net.minecraft.core.RegistryAccess access,
                                                                                     ResourceKey<? extends net.minecraft.core.Registry<?>> key) {

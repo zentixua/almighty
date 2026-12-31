@@ -204,9 +204,14 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a command the effect tables name a shared setting of (time, weather, a game rule,
   difficulty, the world border), whoever runs it (a call, a rule, a script), records (type 9, `CommandRecord.settings`) the fingerprint it left and the vanilla commands that restore the value
-  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
-  adds, whatever runs the command (`execute … run`, `return run`), records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); other objective and team edits make the change's undo partial by their table entries (`effects`), as do a clock paused, sped up or named (26.x); other boss bar edits, whose kind is chat, and a setting `Globals` cannot set back (a mod's own of a shared kind, another dimension's clock) by `unrecorded`. A command call that ran an
+  before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x). Everything else a server shares is one list, `world/SharedSettings`:
+  the world's spawn, the default game mode, the tick rate and freeze, the border's damage and warnings, teams and who is in them,
+  objectives and where they are shown, boss bars, command storage by its top keys. Each field reads its values by kind (`team red color`) with what sets them,
+  before and after a command that begins as the field says, whatever runs it (`execute … run`, `return run`); what differs is recorded, so a new setting is
+  one entry there and no command has a case of its own. A thing that came or went stands for all its settings (an objective for its
+  scores as well, up to `MAX_SCORES`); one the change made stays when somebody has set it up since, joined it or counts in it (`used`). An undo records what it
+  sets back in the same way, so it can be undone too (`GmJournalGameTests.whateverIsSharedGoesBack`). An undo runs them newest first while the setting still holds what the change left (`globals.restored`,
+  `conflicts`); a single score's name or number format, a sprint or step of the ticks and the harm of the border's damage make the change's undo partial by their table entries (`effects`), as do a clock paused, sped up or named (26.x); a setting neither knows (a mod's own of a shared kind, another dimension's clock) and a value too long to keep by `unrecorded`. A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
   the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). A rule's
   commands and a script's are recorded as a call's are (`GmRuleGameTests.aRulesSettingsAreUndone`,

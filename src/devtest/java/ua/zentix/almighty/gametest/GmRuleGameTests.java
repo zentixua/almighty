@@ -501,15 +501,15 @@ public final class GmRuleGameTests {
             breaks(h, h.absolutePos(new BlockPos(3, 2, 3)), p);
             check(ua.zentix.almighty.world.Globals.fingerprint(server, kinds.get(2)).equals("8")
                     && ua.zentix.almighty.world.Globals.fingerprint(server, "difficulty").equals(difficulty)
-                    && ua.zentix.almighty.world.Globals.teams(server).contains("pb2rule"), "the rule ran");
+                    && Gt.teams(server).contains("pb2rule"), "the rule ran");
             gm.ruleChanges().close();
             JsonObject change = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
                     .filter(o -> o.get("method").getAsString().equals("rule pb2-settings")).findFirst().orElseThrow();
             check(!change.has("undo"), "its change is whole: " + change);
             JsonElement undone = callOwner(gm, "undo", String.format(Locale.ROOT, "{\"change\":%d,\"wait\":0}", change.get("id").getAsLong()));
             check(kinds.stream().map(k -> ua.zentix.almighty.world.Globals.fingerprint(server, k)).toList().equals(before), "back to " + before + ": " + undone);
-            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pb2rule") && !ua.zentix.almighty.world.Globals.objectives(server).contains("pb2rule")
-                    && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:pb2rule"), "the team and the bar are gone: " + undone);
+            check(!Gt.teams(server).contains("pb2rule") && !Gt.objectives(server).contains("pb2rule")
+                    && !Gt.bossbars(server).contains("almighty:pb2rule"), "the team and the bar are gone: " + undone);
         } finally {
             callOwner(gm, "rule.remove", "{\"name\":\"pb2-settings\"}");
             for (String c : List.of("difficulty " + before.get(0), "weather " + before.get(1), "gamerule " + Gt.RULES[1] + " " + before.get(2),

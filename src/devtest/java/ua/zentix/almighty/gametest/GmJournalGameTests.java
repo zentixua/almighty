@@ -989,7 +989,7 @@ public final class GmJournalGameTests {
         java.util.Map<String, String> before = new java.util.LinkedHashMap<>();
         for (String k : kinds) before.put(k, ua.zentix.almighty.world.Globals.fingerprint(server, k));
         String objective = "e32undo";
-        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective exists already");
+        check(!Gt.objectives(server).contains(objective), "the objective exists already");
         String weather = before.get("weather").equals("thunder") ? "clear" : "thunder";
         String difficulty = server.getWorldData().getDifficulty().getSerializedName().equals("hard") ? "easy" : "hard";
         boolean keep = ua.zentix.almighty.world.Globals.fingerprint(server, "gamerule " + Gt.RULES[0]).equals("1");
@@ -997,8 +997,8 @@ public final class GmJournalGameTests {
                 + "\"difficulty %s\",\"worldborder center 5 5\",\"worldborder set 1000\",\"scoreboard objectives add %s dummy\","
                 + "\"team add e32team\",\"bossbar add almighty:e32bar \\\"Undo\\\"\"]}",
                 weather, Gt.RULES[0], !keep, Gt.RULES[1], Gt.RULES[2], difficulty, objective);
-        check(!ua.zentix.almighty.world.Globals.teams(server).contains("e32team")
-                && !ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
+        check(!Gt.teams(server).contains("e32team")
+                && !Gt.bossbars(server).contains("almighty:e32bar"), "the team or boss bar exists already");
         JsonObject result;
         long change;
         try {
@@ -1013,13 +1013,13 @@ public final class GmJournalGameTests {
                     server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), restoreLine(k, before.get(k)));
                 }
             }
-            if (ua.zentix.almighty.world.Globals.objectives(server).contains(objective)) {
+            if (Gt.objectives(server).contains(objective)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "scoreboard objectives remove " + objective);
             }
-            if (ua.zentix.almighty.world.Globals.teams(server).contains("e32team")) {
+            if (Gt.teams(server).contains("e32team")) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove e32team");
             }
-            if (ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar")) {
+            if (Gt.bossbars(server).contains("almighty:e32bar")) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "bossbar remove almighty:e32bar");
             }
         }
@@ -1031,12 +1031,100 @@ public final class GmJournalGameTests {
             check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
                     + ua.zentix.almighty.world.Globals.fingerprint(server, k) + " vs " + before.get(k));
         }
-        check(!ua.zentix.almighty.world.Globals.objectives(server).contains(objective), "the objective is still there");
-        check(!ua.zentix.almighty.world.Globals.teams(server).contains("e32team"), "the team is still there (G17)");
-        check(!ua.zentix.almighty.world.Globals.bossbars(server).contains("almighty:e32bar"), "the boss bar is still there (G17)");
+        check(!Gt.objectives(server).contains(objective), "the objective is still there");
+        check(!Gt.teams(server).contains("e32team"), "the team is still there (G17)");
+        check(!Gt.bossbars(server).contains("almighty:e32bar"), "the boss bar is still there (G17)");
         String time = ua.zentix.almighty.world.Globals.fingerprint(server, "time"), was = before.get("time");
         check(time.substring(0, time.indexOf('/')).equals(was.substring(0, was.indexOf('/'))), "time: " + time + " vs " + was);
         h.succeed();
+    }
+
+    /**
+     * Whatever a server shares goes back as it was, whichever command changed it: each value by itself, a thing that was removed
+     * with all it had, and what somebody else set since stays.
+     */
+    @UndoCase(kind = "world.rules", command = "setworldspawn 3 70 3")
+    @UndoCase(kind = "chat.all", command = "bossbar set almighty:shbar value 3")
+    @GameTest(template = "floor", batch = "gm_journal_shared", timeoutTicks = 200)
+    public static void whateverIsSharedGoesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.function.Consumer<String> somebody = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        java.util.function.Supplier<String> all = () -> {
+            var fields = new java.util.LinkedHashSet<ua.zentix.almighty.world.SharedSettings.Field>();
+            for (String c : List.of("setworldspawn", "defaultgamemode", "tick rate", "tick freeze", "worldborder damage", "team", "scoreboard objectives", "bossbar", "data merge storage")) {
+                fields.addAll(ua.zentix.almighty.world.SharedSettings.of(List.of(c.split(" "))));
+            }
+            check(fields.size() == 9, "every field is asked: " + fields.size());
+            return ua.zentix.almighty.world.SharedSettings.read(server, fields, java.util.Set.of(net.minecraft.resources.ResourceLocation.parse("almighty:sh"))).values().stream()
+                    .map(r -> r.kind() + "=" + r.after()).sorted().collect(java.util.stream.Collectors.joining("\n"));
+        };
+        String begin = all.get();
+        var alex = GmGameTests.player(h, "sh-alex", java.util.UUID.randomUUID());
+        try {
+            for (String c : List.of("team add shred \"Reds\"", "team modify shred color red", "team modify shred prefix {\"text\":\"[R] \",\"bold\":true}", "team modify shred collisionRule never", "team join shred sh-alex", "team join shred #fake",
+                    "team add shblue", "scoreboard objectives add shpts dummy \"Points\"", "scoreboard objectives setdisplay sidebar shpts", "scoreboard players set sh-alex shpts 7", "scoreboard players set #fake shpts -3",
+                    "scoreboard objectives add shtrig trigger", "scoreboard players enable sh-alex shtrig", "scoreboard objectives modify shpts numberformat fixed \"many\"",
+                    "bossbar add almighty:shbar \"Boss\"", "bossbar set almighty:shbar color blue", "bossbar set almighty:shbar max 50", "bossbar set almighty:shbar value 40", "bossbar set almighty:shbar style notched_10",
+                    "bossbar set almighty:shbar players sh-alex", "data merge storage almighty:sh {round:1,\"odd key\":[1,2],names:{a:\"x \\\"y\\\"\"}}")) somebody.accept(c);
+            String set = all.get();
+            java.util.function.Supplier<String> scores = () -> server.getScoreboard().getObjectives().stream().filter(o -> o.getName().startsWith("sh"))
+                    .flatMap(o -> server.getScoreboard().listPlayerScores(o).stream().map(s -> o.getName() + " " + s.owner() + "=" + s.value())).sorted().toList().toString();
+            String held = scores.get();
+            check(held.contains("shpts #fake=-3"), "scores to keep: " + held);
+            for (List<String> commands : List.of(
+                    List.of("setworldspawn 3 70 3", "defaultgamemode adventure", "tick rate 25", "worldborder damage amount 3.5", "worldborder damage buffer 9", "worldborder warning distance 17", "worldborder warning time 21"),
+                    List.of("tick freeze"),
+                    List.of("team modify shred color blue", "team modify shred displayName \"Others\"", "team modify shred friendlyFire false", "team modify shred suffix \"!\"", "team leave #fake", "team join shblue sh-alex"),
+                    List.of("team remove shred", "team add shgreen", "team join shgreen sh-alex"),
+                    List.of("team empty shred", "team remove shblue"),
+                    List.of("scoreboard objectives modify shpts displayname \"Kills\"", "scoreboard objectives modify shpts rendertype hearts", "scoreboard objectives modify shpts numberformat", "scoreboard objectives setdisplay sidebar", "scoreboard objectives setdisplay list shpts"),
+                    List.of("scoreboard objectives remove shpts", "scoreboard objectives remove shtrig"),
+                    List.of("bossbar set almighty:shbar value 3", "bossbar set almighty:shbar max 5", "bossbar set almighty:shbar name \"New\"", "bossbar set almighty:shbar visible false", "bossbar set almighty:shbar players"),
+                    List.of("bossbar remove almighty:shbar"),
+                    List.of("data modify storage almighty:sh round set value 2", "data remove storage almighty:sh names.a", "data modify storage almighty:sh new set value {deep:[1b]}", "data remove storage almighty:sh \"odd key\""))) {
+                JsonObject p = new JsonObject();
+                p.add("commands", ua.zentix.almighty.script.Json.from(commands));
+                var ran = GmGameTests.call(h, "command", p).get(1, java.util.concurrent.TimeUnit.SECONDS);
+                check(!ran.toString().contains("\"ok\":false"), "all ran: " + ran);
+                check(!all.get().equals(set), "nothing changed: " + commands);
+                long change = newest(gm);
+                JsonObject r = GmGameTests.call(h, "undo", params("{\"change\":%d}", change)).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+                check(scores.get().equals(held), "the scores: " + held + " / " + scores.get());
+                check(all.get().equals(set), commands + " not undone: " + r + "\n" + differ(set, all.get()));
+                check(!r.getAsJsonObject("globals").has("conflicts"), "nothing is in the way: " + r);
+                // Undoing the undo does it again, and that is undone too.
+                GmGameTests.call(h, "undo", params("{\"change\":%d}", newest(gm))).get(1, java.util.concurrent.TimeUnit.SECONDS);
+                check(!all.get().equals(set), "done again: " + commands);
+                GmGameTests.call(h, "undo", params("{\"change\":%d}", newest(gm))).get(1, java.util.concurrent.TimeUnit.SECONDS);
+                check(all.get().equals(set), commands + " not undone a second time:\n" + differ(set, all.get()));
+            }
+            // Somebody else's since stays, what is beside it goes back.
+            GmGameTests.call(h, "command", params("{\"commands\":[\"team modify shred color green\",\"team modify shred friendlyFire false\",\"data modify storage almighty:sh round set value 5\",\"data modify storage almighty:sh mine set value 1\",\"scoreboard objectives add shnew dummy\"]}"))
+                    .get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long change = newest(gm);
+            for (String c : List.of("team modify shred color gold", "data modify storage almighty:sh round set value 9", "scoreboard players set #other shnew 1")) somebody.accept(c);
+            JsonObject r = GmGameTests.call(h, "undo", params("{\"change\":%d}", change)).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+            String now = all.get(), conflicts = r.getAsJsonObject("globals").get("conflicts").toString();
+            check(now.contains("team shred color=gold") && now.contains("team shred friendlyFire=true") && now.contains("storage almighty:sh round=9") && !now.contains("storage almighty:sh mine") && now.contains("objective shnew="),
+                    "what others set stays: " + r + "\n" + differ(set, now));
+            check(conflicts.contains("team shred color") && conflicts.contains("storage almighty:sh round") && conflicts.contains("objective shnew"), "and is said: " + r);
+        } finally {
+            for (String c : List.of("team remove shred", "team remove shblue", "team remove shgreen", "scoreboard objectives remove shpts", "scoreboard objectives remove shtrig", "scoreboard objectives remove shnew", "bossbar remove almighty:shbar",
+                    "data remove storage almighty:sh round", "data remove storage almighty:sh names", "data remove storage almighty:sh \"odd key\"", "data remove storage almighty:sh new", "tick unfreeze", "tick rate 20")) somebody.accept(c);
+            server.getPlayerList().remove(alex);
+        }
+        check(all.get().equals(begin), "left as it was found:\n" + differ(begin, all.get()));
+        h.succeed();
+    }
+
+    private static String differ(String a, String b) {
+        var was = new java.util.TreeSet<>(List.of(a.split("\n")));
+        var is = new java.util.TreeSet<>(List.of(b.split("\n")));
+        var gone = new java.util.TreeSet<>(was);
+        gone.removeAll(is);
+        is.removeAll(was);
+        return "gone: " + gone + "\ncame: " + is;
     }
 
     /** A team someone joined since the change added it is a conflict the undo leaves, never removes. */
@@ -1050,7 +1138,7 @@ public final class GmJournalGameTests {
             long change = newest(gm);
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team join g17kept G17Someone");
             result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
-            check(ua.zentix.almighty.world.Globals.teams(server).contains("g17kept"), "a team joined since stays: " + result);
+            check(Gt.teams(server).contains("g17kept"), "a team joined since stays: " + result);
             check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
         } finally {
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove g17kept");
@@ -1079,7 +1167,7 @@ public final class GmJournalGameTests {
                     long change = newest(gm);
                     somebody.accept((team ? "team modify " : "bossbar set ") + name + " " + set);
                     JsonObject result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
-                    check((team ? ua.zentix.almighty.world.Globals.teams(server) : ua.zentix.almighty.world.Globals.bossbars(server)).contains(name),
+                    check((team ? Gt.teams(server) : Gt.bossbars(server)).contains(name),
                             name + " stays after " + set + ": " + result);
                     check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
                     somebody.accept((team ? "team" : "bossbar") + " remove " + name);
@@ -1101,8 +1189,8 @@ public final class GmJournalGameTests {
         GmServer gm = gm(h);
         var server = h.getLevel().getServer();
         List<String> teams = List.of("pw_a", "pw_b", "pw_c", "pw_d");
-        java.util.function.Supplier<List<String>> others = () -> java.util.stream.Stream.concat(ua.zentix.almighty.world.Globals.objectives(server).stream(),
-                ua.zentix.almighty.world.Globals.bossbars(server).stream()).filter(n -> n.contains("pw_")).toList();
+        java.util.function.Supplier<List<String>> others = () -> java.util.stream.Stream.concat(Gt.objectives(server).stream(),
+                Gt.bossbars(server).stream()).filter(n -> n.contains("pw_")).toList();
         // A mod's command whose own last word is "run": not execute's.
         var mods = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
         mods.register(net.minecraft.commands.Commands.literal("arena").then(net.minecraft.commands.Commands.literal("run").executes(c -> 1)));
@@ -1113,16 +1201,16 @@ public final class GmJournalGameTests {
                     + "\"return run scoreboard objectives add pw_o dummy\",\"return run bossbar add almighty:pw_bar \\\"Bar\\\"\"]}");
             var ran = GmGameTests.call(h, "command", all).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonArray();
             check(ran.size() == 6 && !ran.get(0).getAsJsonObject().get("ok").getAsBoolean(), "the slash fails, the others run: " + ran);
-            check(ua.zentix.almighty.world.Globals.teams(server).containsAll(teams.subList(0, 3)) && others.get().size() == 2, "added: " + ran);
+            check(Gt.teams(server).containsAll(teams.subList(0, 3)) && others.get().size() == 2, "added: " + ran);
             gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            check(teams.stream().noneMatch(ua.zentix.almighty.world.Globals.teams(server)::contains) && others.get().isEmpty(),
-                    "all gone: " + ua.zentix.almighty.world.Globals.teams(server) + " " + others.get());
+            check(teams.stream().noneMatch(Gt.teams(server)::contains) && others.get().isEmpty(),
+                    "all gone: " + Gt.teams(server) + " " + others.get());
             GmGameTests.call(h, "function", params("{\"lines\":[\"# a note\",\"\",\"execute positioned 0 64 0 run return run team add pw_d\"]}")).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            check(ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "the function added its team");
+            check(Gt.teams(server).contains("pw_d"), "the function added its team");
             gm.undo().revert(newest(gm), null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS);
-            check(!ua.zentix.almighty.world.Globals.teams(server).contains("pw_d"), "a function's too, past its comment");
+            check(!Gt.teams(server).contains("pw_d"), "a function's too, past its comment");
         } finally {
-            for (String t : teams) if (ua.zentix.almighty.world.Globals.teams(server).contains(t)) {
+            for (String t : teams) if (Gt.teams(server).contains(t)) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "team remove " + t);
             }
             for (String n : others.get()) {

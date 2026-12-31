@@ -25,20 +25,22 @@ See what the game master did and for whom, undo it, and stop it at once.
   fire, a fluid or TNT, and for a summoned falling block that carries one: it lands as that block. Any other `clone`
   is still said to be not fully undoable: what flows or burns out of what it copied stays. `place template` comes back
   except for the template's entities; what the other `place` commands generated stays (each is said to be "not fully
-  undoable"). Scores a command set, added to or reset come back, each while it still is what the change left; removing
-  or changing an objective is not recorded, nor is the name or number format of a single score, nor a command that
-  touches over 1000 scores at once. What a script changes through its own code (a `gm.sync` block) rather than the
-  game master's methods, and what a game master's datapack's functions do on the tick, are not recorded either: such a
-  change says it is not fully undoable, and below the owner a datapack whose functions change anything needs the
+  undoable"). Scores a command set, added to or reset come back, each while it still is what the change left; so do
+  teams, objectives, boss bars, command storage, the world's spawn, the default game mode, the tick rate and the
+  border's settings, each value by itself, and a team, objective or bar that was removed comes back with all it had. One
+  the change made stays when others have used it since. Not recorded: the name or number format of a single score, and a
+  command that touches over 1000 scores at once. What a script changes through its own code (a `gm.sync` block) rather
+  than the game master's methods, and what a game master's datapack's functions do on the tick, are not recorded either:
+  such a change says it is not fully undoable, and below the owner a datapack whose functions change anything needs the
   owner's yes. Sand and gravel are ordinary building: an undo takes back the block it placed, and where one has fallen
   to stays as it is. `setblock` and `fill` in `destroy` mode are not undone: the broken blocks drop their loot for
-  anyone to pick up (where they break another player's blocks, below the owner they need the owner's yes first). A
-  game master's bot acts as a player does: what it mines, builds or takes out of a chest is not in the change journal
-  and no undo takes it back (hitting another player, lighting explosives, setting fire or pouring a fluid needs the
-  owner's yes first, as above). Items that `loot spawn` or a broken block dropped and players who died in the call are
-  not recorded. An attached block (a door half, a torch) that a build, an undo or a recorded block command breaks drops
-  no item only where undo puts it back; anywhere else (a lantern someone hung under a ceiling an undo removes) it drops
-  as usual, so nothing is lost and nothing is doubled.
+  anyone to pick up (where they break another player's blocks, below the owner they need the owner's yes first). A game
+  master's bot acts as a player does: what it mines, builds or takes out of a chest is not in the change journal and no
+  undo takes it back (hitting another player, lighting explosives, setting fire or pouring a fluid needs the owner's yes
+  first, as above). Items that `loot spawn` or a broken block dropped and players who died in the call are not recorded.
+  An attached block (a door half, a torch) that a build, an undo or a recorded block command breaks drops no item only
+  where undo puts it back; anywhere else (a lantern someone hung under a ceiling an undo removes) it drops as usual, so
+  nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing it. Blocks changed since then stay as they are."; a second click says the change is already undone.

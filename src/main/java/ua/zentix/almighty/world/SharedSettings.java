@@ -53,8 +53,13 @@ public final class SharedSettings {
     private SharedSettings() {}
 
     static final String ABSENT = "absent";
-    /** Characters one value may take to set back, and scores an objective may have: past them the change says it is partial. */
-    static final int MAX_VALUE = 200_000, MAX_SCORES = 2_000;
+    /** Begins no command: who sees a boss bar, by UUID, set through the bar itself. */
+    static final String PLAYERS = "bossbar players ";
+    /**
+     * Characters one value may take to set back, and scores an objective may have: past them the change says it is partial. {@code
+     * MAX_HELD}: characters of scores kept beside an objective that was added; one with more stays, as if others used it.
+     */
+    static final int MAX_VALUE = 200_000, MAX_SCORES = 2_000, MAX_HELD = 20_000;
 
     /** One kind of setting. */
     public abstract static class Field {
@@ -113,8 +118,8 @@ public final class SharedSettings {
                 if (Mc.sharedBorder() && level != server.overworld()) continue;
                 var b = level.getWorldBorder();
                 String in = Dims.id(level);
-                each(out, in, "damage amount", Globals.plain(b.getDamagePerBlock()));
-                each(out, in, "damage buffer", Globals.plain(Mc.borderBuffer(b)));
+                each(out, in, "damage amount", single(b.getDamagePerBlock()));
+                each(out, in, "damage buffer", single(Mc.borderBuffer(b)));
                 each(out, in, "warning distance", String.valueOf(b.getWarningBlocks()));
                 each(out, in, "warning time", String.valueOf(b.getWarningTime()));
             }
@@ -202,19 +207,19 @@ public final class SharedSettings {
                 if (o.displayAutoUpdate()) anew.add(modify + "displayautoupdate true");
                 if (o.numberFormat() != null) anew.add(modify + "numberformat " + now.get("numberformat"));
                 var scores = board.listPlayerScores(o);
-                StringBuilder held = new StringBuilder();
-                // What the game counts by itself (health, deaths) is nobody's use of it.
-                boolean counted = o.getCriteria() != ObjectiveCriteria.DUMMY && o.getCriteria() != ObjectiveCriteria.TRIGGER;
                 if (scores.size() > MAX_SCORES) anew.clear();
+                StringBuilder held = new StringBuilder();
                 for (PlayerScoreEntry s : new ArrayList<>(scores)) {
-                    if (!counted) held.append(s.owner()).append('=').append(s.value()).append(' ');
+                    if (held.length() <= MAX_HELD) held.append('\n').append(s.owner()).append(' ').append(s.value());
                     if (anew.isEmpty() || o.getCriteria().isReadOnly()) continue;
                     String of = s.owner() + " " + name;
                     anew.addAll(Globals.score(server, ScoreHolder.forNameOnly(s.owner()), o).back().restore());
                     if (s.display() != null) anew.add("scoreboard players display name " + of + " " + text(server, s.display()));
                     if (s.numberFormatOverride() != null) anew.add("scoreboard players display numberformat " + of + " " + format(server, s.numberFormatOverride()));
                 }
-                out.accept(whole("objective " + name, o.getCriteria().getName() + now + held, anew));
+                Recorded whole = whole("objective " + name, o.getCriteria().getName() + now, anew);
+                // Its scores beside it, one a line: whatever it holds beyond them is others' (used).
+                out.accept(new Recorded(whole.kind(), whole.after() + held, whole.restore()));
             }
         }
 
@@ -304,13 +309,10 @@ public final class SharedSettings {
         }
     };
 
-    /** Set through the bar itself: who sees it, by UUID. */
-    private static final String PLAYERS = "bossbar players ";
-
     private static final List<Field> FIELDS = List.of(
             new One("spawn", Mc::spawnCommand, "setworldspawn"),
             new One("default game mode", s -> "defaultgamemode " + s.getDefaultGameType().getName(), "defaultgamemode"),
-            new One("tick rate", s -> "tick rate " + Globals.plain(Double.parseDouble(Float.toString(s.tickRateManager().tickrate()))), "tick rate"),
+            new One("tick rate", s -> "tick rate " + single(s.tickRateManager().tickrate()), "tick rate"),
             new One("tick freeze", s -> s.tickRateManager().isFrozen() ? "tick freeze" : "tick unfreeze", "tick freeze", "tick unfreeze"),
             BORDER, TEAMS, OBJECTIVES, BARS, STORAGE);
 
@@ -357,11 +359,47 @@ public final class SharedSettings {
 
     /** What {@code kind} is now; null: no setting of this list. */
     static String fingerprint(MinecraftServer server, String kind) {
+        Recorded now = value(server, kind);
+        return now == null ? null : now.after();
+    }
+
+    /** {@code kind} as it is, with what sets it so; null where nothing does. */
+    static Recorded now(MinecraftServer server, String kind) {
+        Recorded now = value(server, kind);
+        return now == null || now.restore().isEmpty() ? null : now;
+    }
+
+    private static Recorded value(MinecraftServer server, String kind) {
         Field f = field(kind);
         if (f == null) return null;
         Set<ResourceLocation> named = f == STORAGE && ResourceLocation.tryParse(kind.split(" ", 3)[1]) instanceof ResourceLocation id ? Set.of(id) : Set.of();
         Recorded now = read(server, List.of(f), named).get(kind);
-        return now == null ? ABSENT : now.after();
+        return now == null ? new Recorded(kind, ABSENT, f.away(kind)) : now;
+    }
+
+    /** Whether a change that found {@code kind} as {@code first} sets it (its commands, a line each) and {@code left} it so only made and removed it. */
+    public static boolean passed(String kind, String first, String left) {
+        Field f = field(kind);
+        return f != null && left.equals(ABSENT) && first.equals(String.join("\n", f.away(kind)));
+    }
+
+    /** A fingerprint without the scores of an objective, which come and go while it is the same. */
+    static String settings(String fingerprint) {
+        int scores = fingerprint.indexOf('\n');
+        return scores < 0 ? fingerprint : fingerprint.substring(0, scores);
+    }
+
+    /**
+     * Whether what {@code g} would take away is an objective somebody else counts in: it holds a score that was not there when the
+     * change had added it (those the change set later an undo has put back before). What the game counts by itself (health, deaths)
+     * is nobody's use of it.
+     */
+    static boolean used(MinecraftServer server, Recorded g) {
+        if (!OBJECTIVES.has(g.kind()) || !OBJECTIVES.thing(g.kind()) || !g.restore().equals(OBJECTIVES.away(g.kind()))) return false;
+        Objective o = server.getScoreboard().getObjective(g.kind().substring(10));
+        if (o == null || o.getCriteria() != ObjectiveCriteria.DUMMY && o.getCriteria() != ObjectiveCriteria.TRIGGER) return false;
+        Set<String> own = new java.util.HashSet<>(List.of(g.after().split("\n")));
+        return server.getScoreboard().listPlayerScores(o).stream().anyMatch(s -> !own.contains(s.owner() + " " + s.value()));
     }
 
     /** The commands that set it back now: a thing that was removed and added anew goes first. */
@@ -373,16 +411,14 @@ public final class SharedSettings {
         return out;
     }
 
-    /** Whether {@code line} is no command but a boss bar's players, set here. */
-    static boolean players(MinecraftServer server, String line) {
-        if (!line.startsWith(PLAYERS)) return false;
+    /** Sets a boss bar's players, those of them who are online ({@link #PLAYERS}). */
+    static void players(MinecraftServer server, String line) {
         String[] of = line.substring(PLAYERS.length()).split(" ");
         CustomBossEvent bar = server.getCustomBossEvents().get(ResourceLocation.parse(of[0]));
-        if (bar == null) return true;
+        if (bar == null) return;
         List<ServerPlayer> players = new ArrayList<>();
         for (int i = 1; i < of.length; i++) if (server.getPlayerList().getPlayer(UUID.fromString(of[i])) instanceof ServerPlayer p) players.add(p);
         bar.setPlayers(players);
-        return true;
     }
 
     /** A value and the command that sets it; one too long to keep has none. */
@@ -397,6 +433,11 @@ public final class SharedSettings {
     /** A long value by its length and hash: it is only compared. */
     private static String brief(String value) {
         return value.length() <= 200 ? value : value.length() + ":" + value.hashCode() + ":" + new StringBuilder(value).reverse().toString().hashCode();
+    }
+
+    /** A number as a command reads it, in single precision: 0.2 is not another value for having been set back. */
+    private static String single(double v) {
+        return Globals.plain(Double.parseDouble(Float.toString((float) v)));
     }
 
     private static String quoted(String key) {

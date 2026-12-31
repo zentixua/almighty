@@ -45,6 +45,7 @@ import ua.zentix.almighty.policy.CommandZones;
 import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.effect.EffectTable;
 import ua.zentix.almighty.world.Globals;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -168,9 +169,10 @@ public final class CommandRecord {
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new LinkedHashSet<>();
         boolean everyObjective;
-        /** The settings it may change, by {@link Globals#kind}, and whether it may add an objective, a team or a boss bar. */
+        /** The lane's settings it may change, by {@link Globals#kind}, and which others ({@link SharedSettings}), of the ids it names. */
         final Set<String> settings = new LinkedHashSet<>();
-        boolean adds;
+        final Set<SharedSettings.Field> shared = new LinkedHashSet<>();
+        final Set<ResourceLocation> named = new LinkedHashSet<>();
         /** {@code execute store}: it writes its target even when the command it runs fails; into what no record follows. */
         boolean stores, storesUnrecorded;
         boolean allPlayers, unrecorded, unrestorable;
@@ -187,7 +189,7 @@ public final class CommandRecord {
         }
 
         boolean empty() {
-            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && settings.isEmpty() && !adds && !allPlayers;
+            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && settings.isEmpty() && shared.isEmpty() && !allPlayers;
         }
 
         void add(Plan p) {
@@ -197,7 +199,8 @@ public final class CommandRecord {
             holders.putAll(p.holders);
             objectives.addAll(p.objectives);
             settings.addAll(p.settings);
-            adds |= p.adds;
+            shared.addAll(p.shared);
+            named.addAll(p.named);
             everyObjective |= p.everyObjective;
             stores |= p.stores;
             storesUnrecorded |= p.storesUnrecorded;
@@ -347,12 +350,17 @@ public final class CommandRecord {
         EffectTable.Recorded how = t.recorded(match);
         switch (how) {
             // A boss bar is what players are shown, so its kind is chat; but it stays.
-            case NOTHING -> bossbar(plan, CommandWalk.path(parsed));
+            case NOTHING -> shared(plan, CommandWalk.path(parsed), lastBuilt);
             case SETTINGS -> {
+                shared(plan, CommandWalk.path(parsed), lastBuilt);
                 settings(plan, CommandZones.shape(parsed, t), sources);
                 scores(plan, last, lastBuilt, sources, inFunction, moved);
             }
-            case PARTIAL -> plan.unrestorable = true;
+            // What it leads to stays, what it set goes back (the border's damage hurts whoever is outside).
+            case PARTIAL -> {
+                plan.unrestorable = true;
+                shared(plan, CommandWalk.path(parsed), lastBuilt);
+            }
             case UNRECORDED -> plan.unrecorded = true;
             case BOX, AT, ITEMS -> {
                 if (inFunction && moved || plan.unrecorded) {
@@ -445,39 +453,26 @@ public final class CommandRecord {
         return new Box(level, b.minX(), b.minY(), b.minZ(), b.maxX(), b.maxY(), b.maxZ());
     }
 
-    /** The setting the command changes, wherever it runs (a border is its dimension's on 26.x), or what it adds. */
+    /** The lane's setting the command changes, wherever it runs (a border is its dimension's on 26.x). */
     private static void settings(Plan plan, CommandZones.Shape shape, List<CommandSourceStack> sources) {
-        if (shape == null) return;
-        if (shape.global() != null) for (CommandSourceStack src : sources) plan.settings.add(Globals.kind(shape.global(), Mc.id(src.getLevel().dimension()).toString()));
-        List<String> path = shape.path();
-        plan.adds |= path.size() > 1 && path.get(0).equals("team") || path.size() > 1 && path.subList(0, 2).equals(List.of("scoreboard", "objectives"));
+        if (shape == null || shape.global() == null) return;
+        // One the list knows is the list's, whatever the lane calls it.
+        if (!plan.shared.isEmpty() && !shape.global().startsWith("worldborder")) return;
+        for (CommandSourceStack src : sources) plan.settings.add(Globals.kind(shape.global(), Mc.id(src.getLevel().dimension()).toString()));
     }
 
-    private static void bossbar(Plan plan, List<String> path) {
-        if (path.size() < 2 || !path.get(0).equals("bossbar")) return;
-        switch (path.get(1)) {
-            case "add" -> plan.adds = true;
-            case "list", "get" -> {}
-            default -> plan.unrecorded = true;
-        }
+    /** Whatever else a server shares that the command may change, by how it begins; a boss bar's kind is chat, but it stays. */
+    private static void shared(Plan plan, List<String> path, CommandContextBuilder<CommandSourceStack> built) {
+        plan.shared.addAll(SharedSettings.of(path));
+        if (plan.shared.isEmpty()) return;
+        for (ParsedArgument<CommandSourceStack, ?> a : built.getArguments().values()) if (a.getResult() instanceof ResourceLocation id) plan.named.add(id);
     }
 
-    /** What takes away an objective, team or boss bar, before its name. */
-    private static final Map<String, String> REMOVE = Map.of("objective", "scoreboard objectives remove ", "team", "team remove ", "bossbar", "bossbar remove ");
-
-    /** What the command did to the settings {@code before} it, and what it added to {@code there}. */
-    private static void record(MinecraftServer server, Journal.Change change, List<Globals.Recorded> before, Map<String, Set<String>> there) {
+    /** What the command did to the settings {@code before} it. */
+    private static void record(MinecraftServer server, Journal.Change change, List<Globals.Recorded> before) {
         for (Globals.Recorded was : before) {
             String after = Globals.fingerprint(server, was.kind());
             if (!after.equals(was.after())) change.setting(was, after);
-        }
-        if (there == null) return;
-        Map<String, Set<String>> now = Globals.added(server);
-        for (String type : List.of("objective", "team", "bossbar")) {
-            for (String name : now.get(type)) {
-                String kind = type + " " + name;
-                if (!there.get(type).contains(name)) change.global(kind, Globals.fingerprint(server, kind), List.of(REMOVE.get(type) + name));
-            }
         }
     }
 
@@ -628,7 +623,7 @@ public final class CommandRecord {
         List<Globals.Recorded> settings = plan.settings.stream().map(k -> Globals.before(server, k)).filter(java.util.Objects::nonNull).toList();
         // A setting nothing here can set back (a mod's or a datapack's own, another dimension's clock).
         boolean unknown = settings.size() < plan.settings.size();
-        Map<String, Set<String>> added = plan.adds ? Globals.added(server) : null;
+        Map<String, Globals.Recorded> shared = SharedSettings.read(server, plan.shared, plan.named);
         Copied copied = new Copied(copies);
         WRITING.get().push(copied);
         return (ran, answered) -> {
@@ -646,7 +641,8 @@ public final class CommandRecord {
                 }
             });
             PlayerSnapshot.record(server, change, players);
-            record(server, change, settings, added);
+            record(server, change, settings);
+            SharedSettings.record(server, change, plan.shared, plan.named, shared);
             // Forks before a failing one have written.
             if (scores != null || !plan.holders.isEmpty() && (ran || answered && plan.stores)) record(server, change, plan, scores);
         };

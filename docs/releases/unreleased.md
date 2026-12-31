@@ -9,6 +9,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
+- An undo puts back everything a server shares, not only the time and the game rules: the world's spawn, the default
+  game mode, the tick rate, the border's settings, teams, objectives, boss bars and command storage, each value by
+  itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
+  such settings too.
+- An objective the game master added stays after an undo when others have scores in it by then.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the

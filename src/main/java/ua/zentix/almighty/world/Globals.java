@@ -17,9 +17,6 @@ import ua.zentix.almighty.platform.Mc;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.TreeSet;
 
 /**
  * Global settings for undo: what a setting the global lane knows is now (a fingerprint) and the vanilla
@@ -84,6 +81,20 @@ public final class Globals {
         return new Recorded(kind, fingerprint(server, kind), List.copyOf(restore));
     }
 
+    /** Any recorded setting or score as it is, with what sets it so (or takes it away, where there is none); null where nothing here does. */
+    public static Recorded now(MinecraftServer server, String kind) {
+        if (kind.startsWith("score ")) {
+            String[] of = kind.split(" ", 3);
+            Objective objective = server.getScoreboard().getObjective(of[1]);
+            if (objective == null) return null;
+            Score score = score(server, ScoreHolder.forNameOnly(of[2]), objective);
+            Recorded back = score == null ? noScore(ScoreHolder.forNameOnly(of[2]), objective) : score.back();
+            return back.restore().isEmpty() ? null : back;
+        }
+        Recorded lane = before(server, kind);
+        return lane != null ? lane : SharedSettings.now(server, kind);
+    }
+
     /**
      * What a setting is now, as text two readings can compare. Time is the day time and the game time (the clock runs
      * on, see {@link #holds}); weather, difficulty and the border their values; a game rule its value.
@@ -113,7 +124,7 @@ public final class Globals {
      */
     public static boolean holds(MinecraftServer server, String kind, String after) {
         String now = fingerprint(server, kind);
-        if (!kind.equals("time")) return now.equals(after);
+        if (!kind.equals("time")) return SharedSettings.settings(now).equals(SharedSettings.settings(after));
         long[] a = time(after), n = time(now);
         long day = n[0] - a[0], game = n[1] - a[1];
         return day == 0 || day == game;
@@ -155,7 +166,11 @@ public final class Globals {
     /** Run {@code g}'s restoring commands as the GM; true if every one ran. */
     public static boolean restore(MinecraftServer server, Recorded g) {
         List<String> lines = new ArrayList<>(restoring(server, g));
-        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, lines.stream().filter(l -> !SharedSettings.set(l)).toList());
+        // A boss bar's players: no command names more than one selector.
+        List<String> own = lines.stream().filter(l -> l.startsWith(SharedSettings.PLAYERS)).toList();
+        lines.removeAll(own);
+        JsonArray r = CommandRunner.runInternal(server, level(server, g.kind()), Vec3.ZERO, lines);
+        for (String l : own) SharedSettings.players(server, l);
         for (var e : r) if (!(e instanceof JsonObject o) || !o.get("ok").getAsBoolean()) return false;
         if (g.kind().startsWith("forceload ") && ua.zentix.almighty.GmServer.of(server) instanceof ua.zentix.almighty.GmServer gm) gm.forced().forget(g.kind());
         return true;
@@ -216,7 +231,7 @@ public final class Globals {
 
     /** Puts a setting back while it holds what the change left, and says what came of it. */
     public static Found revert(MinecraftServer server, Recorded g) {
-        if (holds(server, g.kind(), g.after()) && restore(server, g)) return Found.RESTORED;
+        if (holds(server, g.kind(), g.after()) && !SharedSettings.used(server, g) && restore(server, g)) return Found.RESTORED;
         if (!fingerprint(server, g.kind()).equals("absent")) return Found.KEPT;
         boolean score = g.kind().startsWith("score ");
         if (!score || g.restore().getFirst().startsWith("scoreboard players reset ")) return Found.NOTHING;

@@ -249,6 +249,11 @@ public final class Programs {
         window = null;
     }
 
+    /** Whether the window that is open is a program's. */
+    public static boolean hasWindow() {
+        return window != null;
+    }
+
     public static void tick() {
         for (Running r : ALL.values()) r.tick = true;
     }

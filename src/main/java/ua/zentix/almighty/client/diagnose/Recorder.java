@@ -4,12 +4,16 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.diagnose.Hidden;
 import ua.zentix.almighty.diagnose.Profile;
 import ua.zentix.almighty.diagnose.Span;
@@ -117,9 +121,9 @@ public final class Recorder {
         put(row, "programs_ms", programs / 1e6);
         put(row, "moved", Math.round(moved));
         put(row, "pitch", Math.round(pitch / ticks));
-        var screen = ClientMc.screen(mc);
+        put(row, "seconds", (System.nanoTime() - began) / 1e9);
         JsonObject o = new JsonObject();
-        o.add("row", Span.row(row, !mc.isWindowActive() ? Span.BACKGROUND : screen == null ? null : screen.getClass().getSimpleName()));
+        o.add("row", Span.row(row, doing(mc)));
         if (HIDDEN.isEmpty()) return o;
         JsonObject hidden = new JsonObject();
         HIDDEN.forEach((why, of) -> {
@@ -129,6 +133,18 @@ public final class Recorder {
         });
         o.add("hidden", hidden);
         return o;
+    }
+
+    private static Span.Doing doing(Minecraft mc) {
+        if (!mc.isWindowActive()) return Span.Doing.BACKGROUND;
+        if (Programs.hasWindow()) return Span.Doing.PROGRAM;
+        return switch (ClientMc.screen(mc)) {
+            case null -> null;
+            case ChatScreen c -> Span.Doing.CHAT;
+            case AbstractContainerScreen<?> c -> Span.Doing.CONTAINER;
+            case PauseScreen p -> Span.Doing.PAUSE;
+            default -> Span.Doing.OTHER_SCREEN;
+        };
     }
 
     private static void put(double[] row, String name, double value) {
@@ -159,7 +175,7 @@ public final class Recorder {
         for (SoundSource s : SoundSource.values()) if (mc.options.getSoundSourceVolume(s) <= 0) hidden(Hidden.SOUND).add(new JsonPrimitive(s.getName()));
         // The class of the setting moved between versions; its names did not.
         if (mc.options.particles().get().name().equals("MINIMAL")) hidden(Hidden.PARTICLES);
-        //? if <26.3
+        //? if <26.1
         if (!mc.levelRenderer.shouldShowEntityOutlines()) hidden(Hidden.OUTLINES);
         Entity eyes = mc.getCameraEntity();
         if (eyes == null) return;

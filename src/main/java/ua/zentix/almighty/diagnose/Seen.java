@@ -18,6 +18,7 @@ import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.ui.Allowance;
+import ua.zentix.almighty.ui.UiChannel;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.util.ArrayList;
@@ -36,7 +37,7 @@ import java.util.UUID;
  * made all the time and not on demand, because people say "it lagged" and "I did not see it" afterwards.
  *
  * <p>Whether the server sends a thing at all only the server knows, so outlines are looked at here too, and for players
- * without the client part as well. A client says numbers and names, never a text: nobody's words, though a changed client can lie in them.
+ * without the client part as well. A client says numbers and our own words, never a text.
  * Server thread.
  */
 public final class Seen {
@@ -47,6 +48,8 @@ public final class Seen {
     private static final int LOOK = 512;
     /** Names given of one kind; the count says how many there were. */
     private static final int NAMED = 8;
+    /** The most a client can name in one span: every kind of sound and more. */
+    private static final int SAID = 32;
 
     /** One thing hidden within a minute: of what, and from which second to which. */
     private static final class Spell {
@@ -57,24 +60,30 @@ public final class Seen {
     }
 
     private static final class Minute {
-        final long began = System.currentTimeMillis();
+        final long began;
         final JsonArray rows = new JsonArray();
         final Map<Hidden, Spell> hidden = new EnumMap<>(Hidden.class);
+
+        Minute(double secondsAgo) {
+            began = System.currentTimeMillis() - (long) (secondsAgo * 1000);
+        }
 
         int second() {
             return (int) ((System.currentTimeMillis() - began) / 1000);
         }
 
-        Spell hides(Hidden why) {
+        /** {@code since}: how many seconds ago it began to be hidden, at the most. */
+        Spell hides(Hidden why, double since) {
             Spell h = hidden.computeIfAbsent(why, k -> new Spell());
             h.to = second();
-            if (h.from < 0) h.from = h.to;
+            if (h.from < 0) h.from = (int) Math.max(0, h.to - since);
             return h;
         }
     }
 
     private final GmServer gm;
     private final Map<UUID, Minute> open = new HashMap<>();
+    private boolean kept = GmConfig.CLIENTS_RECORD.get();
     private final Map<UUID, Allowance> rates = new HashMap<>();
 
     public Seen(GmServer gm) {
@@ -87,21 +96,22 @@ public final class Seen {
         if (!GmConfig.CLIENTS_RECORD.get() || !rates.computeIfAbsent(p.getUUID(), k -> new Allowance(1.5 / Span.SECONDS, 4, System::nanoTime)).take(1)) return;
         JsonArray row = Span.read(m.body().get("row"));
         if (row == null) return;
-        Minute minute = open.computeIfAbsent(p.getUUID(), k -> new Minute());
+        double seconds = Math.clamp(number(row, "seconds"), 0, 60);
+        Minute minute = open.computeIfAbsent(p.getUUID(), k -> new Minute(seconds));
         minute.rows.add(row);
-        if (m.object("hidden") instanceof JsonObject said) for (var e : said.entrySet()) hides(p, minute, e.getKey(), e.getValue());
+        if (m.object("hidden") instanceof JsonObject said) for (var e : said.entrySet()) hides(p, minute, e.getKey(), e.getValue(), seconds);
         if (minute.rows.size() >= ROWS) close(p);
     }
 
-    private static void hides(ServerPlayer p, Minute minute, String key, JsonElement said) {
+    private static void hides(ServerPlayer p, Minute minute, String key, JsonElement said, double seconds) {
         Hidden why = Hidden.of(key);
         if (why == null || why == Hidden.NOT_SENT || !(said instanceof JsonArray of)) return;
-        Spell h = minute.hides(why);
-        for (JsonElement e : of) {
-            if (h.of.size() >= NAMED || !(e instanceof JsonPrimitive one)) break;
+        Spell h = minute.hides(why, seconds);
+        for (int i = 0; i < Math.min(SAID, of.size()) && h.of.size() < NAMED; i++) {
+            if (!(of.get(i) instanceof JsonPrimitive one)) continue;
             // An entity by its number and a kind of sound by its name: words only the server or the game gave.
             if (one.isNumber()) {
-                if (Mc.level(p).getEntity(one.getAsInt()) instanceof Entity entity) h.of.add(name(entity));
+                if (Mc.level(p).getEntity((int) one.getAsDouble()) instanceof Entity entity) h.of.add(name(entity));
             } else if (Arrays.stream(SoundSource.values()).anyMatch(s -> s.getName().equals(one.getAsString()))) {
                 h.of.add(one.getAsString());
             }
@@ -109,7 +119,14 @@ public final class Seen {
     }
 
     public void tick(int tick) {
-        if (tick % SCAN_TICKS != 0 || !GmConfig.CLIENTS_RECORD.get()) return;
+        boolean now = GmConfig.CLIENTS_RECORD.get();
+        if (now != kept && tick % 20 == 0) {
+            kept = now;
+            close();
+            // The clients hear it and begin or stop.
+            UiChannel.welcomeAgain(gm.server());
+        }
+        if (tick % SCAN_TICKS != 0 || !now) return;
         Map<ServerLevel, List<Entity>> glowing = new HashMap<>();
         for (ServerPlayer p : Logins.players(gm.server())) {
             if (gm.bots().of(p) != null) continue;
@@ -132,13 +149,15 @@ public final class Seen {
             // A spectator's body is for spectators only: nobody expects it.
             if (e == p || !e.broadcastToPlayer(p) || sent(e, p)) continue;
             int distance = (int) Math.hypot(e.getX() - p.getX(), e.getZ() - p.getZ());
-            if (distance > LOOK) continue;
-            Spell h = open.computeIfAbsent(p.getUUID(), k -> new Minute()).hides(Hidden.NOT_SENT);
+            int range = range(e, p);
+            // Within reach it is only not sent yet: they have just come, or its chunk is on its way.
+            if (distance > LOOK || distance <= range) continue;
+            Spell h = open.computeIfAbsent(p.getUUID(), k -> new Minute(0)).hides(Hidden.NOT_SENT, 0);
             h.most = Math.max(h.most, ++now);
             if (h.of.size() < NAMED) h.of.add(name(e));
             if (distance < h.nearest) {
                 h.nearest = distance;
-                h.sent = range(e, p);
+                h.sent = range;
             }
         }
     }
@@ -173,7 +192,7 @@ public final class Seen {
     private void close(ServerPlayer p) {
         Minute minute = open.remove(p.getUUID());
         if (minute == null || minute.rows.isEmpty() && minute.hidden.isEmpty()) return;
-        JsonObject e = FeedListeners.where(p);
+        JsonObject e = FeedListeners.who(p);
         e.addProperty("began", minute.began);
         if (!minute.rows.isEmpty()) {
             double[] fps = new double[minute.rows.size()];
@@ -187,11 +206,6 @@ public final class Seen {
             e.addProperty("fps", fps[fps.length / 2]);
             e.addProperty("fps_low", fps[0]);
             e.addProperty("longest_ms", longest);
-            e.addProperty("every_s", Span.SECONDS);
-            JsonArray columns = new JsonArray();
-            Span.NUMBERS.forEach(columns::add);
-            columns.add(Span.DOING);
-            e.add("columns", columns);
             e.add("rows", minute.rows);
         }
         if (!minute.hidden.isEmpty()) {
@@ -202,10 +216,33 @@ public final class Seen {
         gm.streams().append(stream(p), Streams.Source.player(Mc.name(p.getGameProfile())), GmServer.typed("minute", e));
     }
 
+    /**
+     * The event as a reader gets it: with the names of the columns and what each reason means, which are not kept a thousand times over; and, for
+     * one who may not see where {@code players} are, without who was hidden and how far away, the player's own record too.
+     */
+    public static JsonObject shown(JsonObject e, boolean players) {
+        if (e.has("rows")) {
+            JsonArray columns = new JsonArray();
+            Span.NUMBERS.forEach(columns::add);
+            columns.add(Span.DOING);
+            e.add("columns", columns);
+        }
+        if (e.get("hidden") instanceof JsonArray hidden) for (JsonElement one : hidden) {
+            JsonObject h = one.getAsJsonObject();
+            Hidden why = Hidden.of(h.get("why").getAsString());
+            if (why == null) continue;
+            h.addProperty("means", why.why);
+            if (players || why != Hidden.NOT_SENT && why != Hidden.TOO_SMALL) continue;
+            h.remove("of");
+            h.remove("nearest");
+            h.addProperty("place_hidden", true);
+        }
+        return e;
+    }
+
     private static JsonObject told(Hidden why, Spell h) {
         JsonObject o = new JsonObject();
         o.addProperty("why", why.key());
-        o.addProperty("means", why.why);
         if (!h.of.isEmpty()) {
             JsonArray of = new JsonArray();
             h.of.forEach(of::add);
@@ -234,7 +271,7 @@ public final class Seen {
 
     /** How far such a thing is sent to this player, blocks: the server's range for its kind, within the view distance. */
     private int range(Entity e, ServerPlayer p) {
-        int view = Math.clamp(p.requestedViewDistance(), 2, gm.server().getPlayerList().getViewDistance()) * 16;
+        int view = Math.min(Math.max(2, p.requestedViewDistance()), gm.server().getPlayerList().getViewDistance()) * 16;
         return Math.min(view, gm.server().getScaledTrackingDistance(e.getType().clientTrackingRange() * 16));
     }
 }

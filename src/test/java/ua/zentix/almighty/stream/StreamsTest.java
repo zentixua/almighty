@@ -202,6 +202,17 @@ class StreamsTest {
         assertEquals(29, s.read(List.of("chat"), 1, 1, 0, Streams.ALL).get("dropped").getAsLong(), "only up to next");
     }
 
+    /** The records of many players are one stream in this: however many play, they push out no chat. */
+    @Test
+    void theRecordsOfAllPlayersCountAsOneStream() {
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong(1);
+        Streams s = new Streams(null, () -> new Streams.Retention(100, Long.MAX_VALUE), now::get);
+        for (int i = 0; i < 40; i++) s.append("chat", Streams.Source.SERVER, new JsonObject());
+        for (int i = 0; i < 200; i++) s.append("seen/P" + i % 20, Streams.Source.SERVER, new JsonObject());
+        assertEquals(40, s.stream("chat", 0).size());
+        assertEquals(3, s.stream("seen/p7", 0).size());
+    }
+
     /** Retention on disk: segments hold what is kept, not everything since the oldest kept line; a restart reads the same back. */
     @Test
     void anOldLineDoesNotKeepTheNoiseOnDisk(@TempDir Path dir) throws Exception {

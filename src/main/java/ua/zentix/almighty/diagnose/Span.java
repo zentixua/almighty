@@ -7,7 +7,7 @@ import com.google.gson.JsonPrimitive;
 
 import java.util.Arrays;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.Locale;
 
 /**
  * One short span of a player's game as a row of numbers: how its frames were spread, what held them and what was going on.
@@ -20,14 +20,22 @@ public final class Span {
      * What stands where in a row: {@code card}: percent of a frame the graphics card worked (the game's own sampler; near 100: the card holds
      * the frames, not a mod's code); {@code gc_ms}: pauses of Java's garbage collection; {@code pace}: how many times longer
      * a fixed bit of work took than at its best (2 and more: the whole computer runs slower, whatever the game does); {@code blocks}, {@code chunks}:
-     * what the server changed and sent; {@code programs_ms}: our programs' time; {@code moved}: blocks; {@code pitch}: where they looked, 90 straight down.
+     * what the server changed and sent; {@code programs_ms}: our programs' time; {@code moved}: blocks; {@code pitch}: where they looked, 90 straight down;
+     * {@code seconds}: how long the span was, more than {@link #SECONDS} when the game stood still.
      */
     public static final List<String> NUMBERS = List.of("fps", "p50_ms", "p95_ms", "p99_ms", "longest_ms", "card", "gc_ms", "pace",
-            "blocks", "chunks", "entities", "particles", "programs_ms", "moved", "pitch");
-    /** After the numbers: the kind of screen that was open (its class, nothing of what is in it), or that the game was in the background. */
+            "blocks", "chunks", "entities", "particles", "programs_ms", "moved", "pitch", "seconds");
+    /** After the numbers: what stood before the world, one of {@link Doing}'s names, or null for nothing. */
     public static final String DOING = "doing";
-    public static final String BACKGROUND = "background";
-    private static final Pattern SCREEN = Pattern.compile("[A-Za-z0-9_$]{1,48}");
+
+    /** The kinds of thing that stand before the world; a client can say no other word. {@code BACKGROUND}: the player was in another window. */
+    public enum Doing {
+        BACKGROUND, CHAT, CONTAINER, PAUSE, PROGRAM, OTHER_SCREEN;
+
+        public String key() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+    }
 
     private Span() {}
 
@@ -39,10 +47,10 @@ public final class Span {
     }
 
     /** A row to send: one decimal is enough; what is not known is NaN here and null there. */
-    public static JsonArray row(double[] numbers, String doing) {
+    public static JsonArray row(double[] numbers, Doing doing) {
         JsonArray row = new JsonArray();
         for (double n : numbers) row.add(number(n));
-        row.add(doing);
+        row.add(doing == null ? JsonNull.INSTANCE : new JsonPrimitive(doing.key()));
         return row;
     }
 
@@ -52,7 +60,7 @@ public final class Span {
         return r == Math.rint(r) ? new JsonPrimitive((long) r) : new JsonPrimitive(r);
     }
 
-    /** What a client sent as a row, read for numbers alone and a screen's name; null: no row. */
+    /** What a client sent as a row, read for numbers and one of our own words; null: no row. */
     static JsonArray read(JsonElement said) {
         if (!(said instanceof JsonArray a) || a.size() != NUMBERS.size() + 1) return null;
         double[] n = new double[NUMBERS.size()];
@@ -62,7 +70,6 @@ public final class Span {
         }
         if (!(n[0] > 0)) return null;
         JsonElement d = a.get(n.length);
-        String doing = d.isJsonPrimitive() && d.getAsJsonPrimitive().isString() && SCREEN.matcher(d.getAsString()).matches() ? d.getAsString() : null;
-        return row(n, doing);
+        return row(n, d.isJsonPrimitive() ? Arrays.stream(Doing.values()).filter(k -> k.key().equals(d.getAsString())).findFirst().orElse(null) : null);
     }
 }

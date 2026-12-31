@@ -266,7 +266,10 @@ public final class RuleActions implements Guard {
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
         return switch (kind) {
-            case "player", "to", "seen" -> {
+            // It says who is near them, and how far.
+            case "seen" -> (c.player() != null && c.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
+                    || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind())) && gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_PLAYERS, c.mind());
+            case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)
                         || claim && kind.equals("player") && linesGranted(c, stream.substring(7))

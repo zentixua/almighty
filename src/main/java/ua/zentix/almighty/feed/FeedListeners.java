@@ -170,7 +170,7 @@ public final class FeedListeners {
         return d;
     }
 
-    public static JsonObject where(ServerPlayer p) {
+    static JsonObject where(ServerPlayer p) {
         JsonObject d = who(p);
         d.addProperty("dimension", Mc.id(p.level().dimension()).toString());
         d.addProperty("x", p.getBlockX());

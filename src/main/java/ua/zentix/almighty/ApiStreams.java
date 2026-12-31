@@ -7,6 +7,7 @@ import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.diagnose.Seen;
 import ua.zentix.almighty.mcp.ResultBudget;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
@@ -22,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>Who reads what ({@link #reader}): an event is readable by whoever could have received it. A person's line
  * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away), and of a
- * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender
+ * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender, how their game ran ({@code seen/<p>}) by themselves,
  * and a mind holding a line of theirs it may still act for (it serves them now); both by
  * holders of {@code observe.lines} (a rights-table row, admin by default), and a line with no agent (a control such as
  * {@code gm_stop}) by every agent that person may reach. A mind's inbox ({@code mind/<m>}) by that mind and the
@@ -66,7 +67,8 @@ final class ApiStreams {
             if (!Streams.validName(s.replace("*", "x"))) throw RpcException.badRequest("streams: " + s + " is no stream name or pattern");
         }
         Streams.Reader reader = reader(gm, a);
-        List<String> seen = streams.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT).startsWith("seen/")).toList();
+        // One who follows it with wait gets each minute as it ends.
+        List<String> seen = wait > 0 ? List.of() : streams.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT).startsWith("seen/")).toList();
         if (!seen.isEmpty()) told(gm, seen);
         JsonObject page;
         try {
@@ -187,6 +189,7 @@ final class ApiStreams {
                 }
             }
             if (!players) hidePlace(e, self, me);
+            if (kind.equals("seen")) Seen.shown(e, players);
             return ua.zentix.almighty.stream.Words.shown(e);
         };
     }

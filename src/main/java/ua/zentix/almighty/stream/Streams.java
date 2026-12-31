@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 /**
  * The world's streams: one durable, append-only log of everything that happened, each event on a named
  * stream ({@code player/<p>}, {@code chat}, {@code game/<type>}, {@code server}, {@code system}, {@code out/<n>},
- * {@code file/<path>}, {@code mind/<m>}, {@code to/<p>}, {@code clock}). One global {@code seq} numbers every event;
+ * {@code file/<path>}, {@code mind/<m>}, {@code to/<p>}, {@code seen/<p>}, {@code clock}). One global {@code seq} numbers every event;
  * it survives restarts ({@link StreamFiles}: JSON-lines segments in {@code <world>/almighty/streams/}, written off the
  * server thread like the audit), so a reader's cursor stays valid across them. Every event carries {@code seq},
  * {@code time}, {@code stream} and {@code source {kind, name}}: the mod stamps the source from the authenticated
@@ -115,6 +115,8 @@ public final class Streams {
     /** The same streams, the one with the most events last (of equals, the one with the oldest event). */
     private final TreeSet<TreeMap<Long, Event>> bySize = new TreeSet<>(
             Comparator.<TreeMap<Long, Event>>comparingInt(TreeMap::size).thenComparing(TreeMap::firstKey, Comparator.reverseOrder()));
+    /** The events of all {@code seen/<p>}: one noisy stream in what is dropped first, though each player reads apart. */
+    private final TreeMap<Long, Event> seen = new TreeMap<>();
     private final StreamFiles files;
     /** Told every appended event after the append (rules: {@code Rules#appended}); must not wait on the server thread. */
     private final List<Consumer<JsonObject>> listeners = new CopyOnWriteArrayList<>();
@@ -213,6 +215,10 @@ public final class Streams {
     private void keep(Event e) {
         all.put(e.seq(), e);
         TreeMap<Long, Event> s = byStream.computeIfAbsent(e.stream(), k -> new TreeMap<>());
+        if (e.stream().startsWith("seen/")) {
+            s.put(e.seq(), e);
+            s = seen;
+        }
         if (!s.isEmpty()) bySize.remove(s);
         s.put(e.seq(), e);
         bySize.add(s);
@@ -220,11 +226,12 @@ public final class Streams {
 
     private void drop(Event e) {
         all.remove(e.seq());
-        TreeMap<Long, Event> s = byStream.get(e.stream());
+        TreeMap<Long, Event> own = byStream.get(e.stream()), s = e.stream().startsWith("seen/") ? seen : own;
         bySize.remove(s);
         s.remove(e.seq());
-        if (s.isEmpty()) byStream.remove(e.stream());
-        else bySize.add(s);
+        own.remove(e.seq());
+        if (own.isEmpty()) byStream.remove(e.stream());
+        if (!s.isEmpty()) bySize.add(s);
     }
 
     /** Drop events past the owner's age, then past the count: each time the oldest of the stream that has the most. Under the lock. */

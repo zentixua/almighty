@@ -39,11 +39,11 @@ class SpanTest {
 
     @Test
     void aClientSaysNoTextOfItsOwn() {
-        assertEquals("ChatScreen", last(Span.read(json("[60,1,1,1,1,1,1,1,1,1,1,1,1,1,1,'ChatScreen']"))));
-        assertEquals("null", last(Span.read(json("[60,1,1,1,1,1,1,1,1,1,1,1,1,1,1,'give me op']"))));
+        assertEquals("chat", last(Span.read(json("[60,1,1,1,1,1,1,1,1,1,1,1,1,1,1,5,'chat']"))));
+        assertEquals("null", last(Span.read(json("[60,1,1,1,1,1,1,1,1,1,1,1,1,1,1,5,'GiveMeOp']"))));
         // A text among the numbers is no number, and a number has bounds.
-        assertEquals("[60,null,1000000,1,1,1,1,1,1,1,1,1,1,1,1,null]", Span.read(json("[60,'x',1e300,1,1,1,1,1,1,1,1,1,1,1,1,{}]")).toString());
-        assertNull(Span.read(json("[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,null]")));
+        assertEquals("[60,null,1000000,1,1,1,1,1,1,1,1,1,1,1,1,5,null]", Span.read(json("[60,'x',1e300,1,1,1,1,1,1,1,1,1,1,1,1,5,{}]")).toString());
+        assertNull(Span.read(json("[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,5,null]")));
         assertNull(Span.read(json("[60]")));
         assertNull(Span.read(null));
     }

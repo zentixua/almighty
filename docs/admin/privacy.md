@@ -25,10 +25,13 @@ can read:
   computer's hardware, Java and memory. Who may send one: `almighty.client` (admin by default), on one's own client
   `almighty.client.self` (member). You switch them all off with `[clients] enabled = false`, a player with **Programs
   from servers**;
-- from a client with Almighty installed, once every five seconds: frame times, how busy the graphics card is, how far the player moved and
-  how steeply they looked, how many entities and particles there are, which kind of screen is open (not what is in it), and
-  which of their settings hide something the server sends, such as a sound volume of 0. Nothing typed or read. You switch it off with
-  `[clients] record = false`, a player with `[record] to_servers = false`;
+- how each player's game ran, a line a minute. From a client with Almighty installed: frame times, how busy the graphics card
+  was, pauses of Java, how fast the computer ran, blocks and chunks that arrived, how many entities and particles there
+  were, the time the server's programs took, how far the player moved and how steeply they looked, whether a chat, a container, a menu or another
+  screen was open or the game was in the background, and which settings hide something the server sends (interface, chat, volumes, particles, outlines).
+  Nothing typed or read, and no position. A player stops this with `[record] to_servers = false`. The server itself adds, for every
+  player, which things with an outline were too far away to be sent to them, and how far; who that was is told only with
+  `almighty.observe.players`. `[clients] record = false` switches off both;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the

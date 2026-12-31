@@ -10,18 +10,18 @@ server. First `status`: a server below 20 `tps` is felt as lag by everybody, wha
 
 ## What already happened
 `events {"streams": ["seen/Alex"]}`: the server keeps a line a minute for each player, so look there first when somebody says "it lagged" or "I
-did not see it": that moment is over and a new measurement shows another. `began` is when the minute began (ms), `rows` its spans of `every_s`
-seconds, `columns` their names; only players with the client part have rows.
+did not see it": that moment is over and a new measurement shows another. `began` is when the minute began (ms), `rows` its spans, `columns` their names (`seconds`: how
+long a span was, 5 unless the game stood still). Only a client with Almighty tells rows and what its settings hide: for a player without it an empty record does not mean that nothing was hidden.
 - `fps` falls and `card` (percent of a frame the graphics card worked) is near 100: the card holds the frames, not a mod's code and not
   the server. When `pitch` changes with it (90: straight down, around 0: the horizon), the view is what costs: a shorter render or far-terrain distance, less smoke, no shaders.
 - `card` low: the processor or a wait. `gc_ms`: Java cleaning its memory. `blocks`, `chunks`: much changed around them. `programs_ms`: your own programs.
-- `pace` 2 and more: the whole computer ran that many times slower for a moment (power saving, heat, another program). No mod is to blame.
-- `p99_ms` or `longest_ms` high beside a good `p50_ms`: single long frames, a stutter. `doing`: the kind of screen that was open, or `background`.
+- `pace` 2 and more: the whole computer ran that many times slower for a moment (power saving, heat, another program). Usually no single mod's code on the game's thread is to blame.
+- `p99_ms` or `longest_ms` high beside a good `p50_ms`: single long frames, a stutter. `doing`: what was open before the world, or `background`.
 
 `hidden` says what kept the server's own from the player's eyes and ears and from which second to which, in `means` in words. `not_sent`: an outline
 farther away than this server sends entities (`sent_up_to`). A mod may draw a plain figure there, so the player sees somebody without an outline.
 Move the thing or the player nearer, or mark the place by other means. A sound or
-particles the game dropped because they were too far away are not told: check the distance yourself.
+particles the game dropped because they were too far away are not told: check the distance yourself. From 26.1 on a game that draws no outlines at all does not say so.
 
 ## A player's client
 In a client program (the player needs Almighty's client part):

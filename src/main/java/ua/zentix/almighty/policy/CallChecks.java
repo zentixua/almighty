@@ -50,10 +50,10 @@ public final class CallChecks {
      */
     private void rate(Caller caller, String method, JsonObject params) throws RpcException {
         if (caller.agent() == null || Api.standingPoll(streams, method, params)) return;
-        var limits = policies.current().limits();
+        var limits = policies.current().numbers();
         boolean host = method.startsWith("host.") && caller.mind() == null && caller.name().equals(minds.hostAgent());
-        long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.callsPerMinute();
-        rate.charge(caller.name(), caller.share(), own, limits.agentCallsPerMinute());
+        long own = host || Methods.is(method, Methods.Trait.CLEANS) ? 0 : limits.get(PolicyNumbers.Key.CALLS_PER_MINUTE);
+        rate.charge(caller.name(), caller.share(), own, limits.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
     }
 
     private void denied(Caller caller, String method, JsonObject params) throws RpcException {

@@ -61,11 +61,6 @@ class SignInHttpTest {
             }
 
             @Override
-            public boolean exists(String name) {
-                return agents.get(name) != null;
-            }
-
-            @Override
             public String current(String name) throws java.io.IOException {
                 return agents.get(name) == null ? null : Files.readString(agents.get(name).file()).strip();
             }

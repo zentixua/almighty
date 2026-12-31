@@ -498,7 +498,7 @@ public final class GmStreamsGameTests {
             say(gm, name, "said while they stand there");
             ua.zentix.almighty.ui.UiChannel.receive(stranger, ASK);
             check(ua.zentix.almighty.feed.GmCommand.refusal(stranger, "let me in", "gm") != null, "a line of theirs is taken");
-            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, null).contains(name), "they count as an owner online");
+            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.policy.Role.ADMIN, null).contains(name), "they count as an owner online");
             server.getPlayerList().remove(stranger);
             check(heard.stream().noneMatch(c -> c.getString().contains("code") || c.getString().contains("said while")), "they read: " + heard);
             check(told(gm, after, name, "player/" + name, "game/join", "game/leave") == 0, "their line, join or leave was told");

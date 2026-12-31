@@ -90,7 +90,13 @@ final class AuthGuard {
     }
 
     void success(String address) {
-        byAddress.remove(address);
+        State s = byAddress.get(address);
+        if (s == null) return;
+        synchronized (s) {
+            s.failures = 0;
+            s.lockouts = 0;
+            s.lockedUntil = 0;
+        }
     }
 
     private void prune(long now) {

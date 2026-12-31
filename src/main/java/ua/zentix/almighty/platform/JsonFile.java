@@ -1,5 +1,8 @@
 package ua.zentix.almighty.platform;
 
+import com.google.gson.FieldNamingPolicy;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.slf4j.Logger;
@@ -23,6 +26,11 @@ import java.util.function.Supplier;
 public final class JsonFile {
     private static final Logger LOG = LoggerFactory.getLogger(JsonFile.class);
     public static final long COALESCE_MS = 1000;
+    /**
+     * How a saved object's fields are written and read: by their own names in snake_case, nulls left out, what the file
+     * lacks as the class's no-argument constructor leaves it. A field Gson sets is not final (Java 26 warns of it).
+     */
+    public static final Gson GSON = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 
     private final Path file;
     private final boolean secret;

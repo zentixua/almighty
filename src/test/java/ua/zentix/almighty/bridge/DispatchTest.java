@@ -257,7 +257,7 @@ class DispatchTest {
                     throw new RpcException(429, "quota", "Over the hourly quota build.blocks");
                 },
                 "areas", a -> CompletableFuture.failedFuture(new RpcException(429, "areas", "Agent gm holds 16 prepared areas")),
-                // The calls per minute, the jobs per worker and the admin asks are owner defaults too; a cap marked
+                // The calls per minute, the jobs per scope and the admin asks are owner defaults too; a cap marked
                 // hard (a player's waiting questions) says no right raises it.
                 "busy", a -> {
                     throw new RpcException(429, "rate", "slow down");

@@ -26,7 +26,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.tls_key` | `""` | Restart | The matching unencrypted PKCS#8 private key (PEM, `BEGIN PRIVATE KEY`). |
 | `bridge.allow_plain_http_off_loopback` | `false` | Restart | Without TLS the bridge starts only on loopback. `true` starts it on another `bridge.host` without TLS, for a network only the server machine reaches (a container's private address whose port is not published). Never on a public address. |
 | `bridge.integrated` | `false` | Restart | Also start the bridge in single-player and LAN worlds, on loopback only. |
-| `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Restart | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of workers. |
+| `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Restart | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of conversations. |
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Restart | Threads for calls that wait for a job or a player's answer: one per call waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick that builds, undos, pictures and other world calls get however busy the server is, in ms (0.5 to 20). In the time the server would sleep between ticks they work on, whatever this says. |

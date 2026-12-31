@@ -95,7 +95,7 @@ public final class GmConfig {
                         "filming). Loopback only: with another host the bridge does not start there.");
         // No ceiling on players from our side, only the owner's defaults; every queue stays bounded.
         BRIDGE_CALL_THREADS = b.integer("call_threads", 8, 1, 1024, "Threads for ordinary calls (answered at once or after one world call). Measured: 8 serve hundreds of",
-                        "workers at 275 calls a second.");
+                        "conversations at 275 calls a second.");
         BRIDGE_CALL_QUEUE = b.integer("call_queue", 64, 1, 65_536, "Ordinary calls that may wait for a thread; past it the bridge answers 503 busy at once.");
         BRIDGE_WAIT_THREADS = b.integer("wait_threads", 64, 1, 4096, "Threads for calls that wait for a job or a player's answer (build, map, job wait...):",
                         "one per call waiting at once.");

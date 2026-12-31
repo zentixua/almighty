@@ -68,7 +68,8 @@ export class Bridge implements HostApi {
   }
 
   async base(): Promise<string> {
-    const r = await this.call('file', { action: 'read', path: BASE_PATH });
+    // A scope of its own: a client that loops on the same token does not use up its calls.
+    const r = await this.call('file', { action: 'read', path: BASE_PATH, scope: 'host' });
     const text = typeof r === 'string' ? r : r?.text;
     if (typeof text !== 'string' || !text.trim()) throw new BridgeError(200, 'empty', `${BASE_PATH} is empty`);
     return stripFrontMatter(text);

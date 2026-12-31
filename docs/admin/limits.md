@@ -24,8 +24,9 @@ agent_may = ["build", "bots"]
 - `deny` (any of `build`, `area`, `bots`, `bots.admin`, `command`, or an effect kind such as `world.explosive`,
   `blocks`, `spawn`) refuses those capabilities inside the box for everyone below the owner. A command is checked where
   it runs and at every coordinate it names; one with a denied kind there is refused ("no explosives at spawn"). Commands
-  that move where they run (`execute as`, `at`, `positioned`, `in`) are refused while any zone denies `build`,
-  `command` or a kind. Entity selectors are not checked.
+  that move where they run (`execute as`, `at`, `positioned`, `in`) and those whose lines cannot be read first
+  (`function`, `schedule`, `execute if function`) are refused while any zone denies `build`, `command` or a kind. Entity
+  selectors are not checked.
 - `agent_may` (any of `build`, `area`, `bots`, `bots.admin`, or an effect kind) lets the agent use those capabilities
   on its own inside the box even when its floor would not: its own arena.
 - `dim` defaults to the Overworld.

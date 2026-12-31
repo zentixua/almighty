@@ -104,6 +104,12 @@ public final class GmGrantGameTests {
         }
     }
 
+    /** The effect kinds given to {@code role} now, by grants to it or a role below. */
+    private static java.util.Set<String> effectKinds(ua.zentix.almighty.policy.Roles roles, Role role) {
+        return roles.kindGrants().stream().filter(g -> g.node().startsWith(ua.zentix.almighty.policy.Roles.EFFECT) && role.atLeast(g.role()))
+                .map(g -> g.node().substring(ua.zentix.almighty.policy.Roles.EFFECT.length())).collect(java.util.stream.Collectors.toSet());
+    }
+
     @GameTest(template = "floor", batch = "gm_grant_always", timeoutTicks = 200)
     public static void ownerAskedOnceThenGrantApplies(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
@@ -157,19 +163,19 @@ public final class GmGrantGameTests {
         ServerPlayer owner = player(h, "words-owner", ownerId);
         String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
         try {
-            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "members hold no explosives on survival-friends");
+            check(!effectKinds(gm.roles(), Role.MEMBER).contains("world.explosive"), "members hold no explosives on survival-friends");
             String t = ticket(h, gm, owner, "raid tonight: members may use TNT until morning");
             JsonObject row = gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\",\"for\":\"%s\"}", t))
                     .join().getAsJsonObject();
-            check(gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "applied at once from the owner's request: " + row);
+            check(effectKinds(gm.roles(), Role.MEMBER).contains("world.explosive"), "applied at once from the owner's request: " + row);
             check(row.get("receipt").getAsString().contains("explosions (world.explosive) for members and up, until"), "the server's reading: " + row);
             check(row.has("change") && row.has("until"), "a change to undo and the end: " + row);
             check(gm.roles().kindGrants().stream().anyMatch(g -> g.node().equals("effect:world.explosive") && g.until() > 0
                     && g.by().contains("words-owner")), "a time-bound row with its source: " + gm.roles().kindGrants());
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", row.get("change").getAsLong(), t)).join();
-            check(!gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "[Undo] takes the row back");
+            check(!effectKinds(gm.roles(), Role.MEMBER).contains("world.explosive"), "[Undo] takes the row back");
             RpcException asked = refused(gm, "grant", params("{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"06:00\"}"));
-            check(asked.status() == 202 && !gm.roles().effectKinds(Role.MEMBER).contains("world.explosive"), "unasked: waits for the owner's click: " + asked.status());
+            check(asked.status() == 202 && !effectKinds(gm.roles(), Role.MEMBER).contains("world.explosive"), "unasked: waits for the owner's click: " + asked.status());
             check(gm.decisions().confirmations().get(asked.details().get("id").getAsString()).text.contains("explosions (world.explosive) for members"),
                     "the owner sees the server's summary");
             // A right lifted for a role is the owner's table: an admin holding policy.approve cannot approve it.
@@ -345,7 +351,7 @@ public final class GmGrantGameTests {
             check(line.contains("[Members, always]"), "the owner's line: " + line);
             check(!gm.decisions().grant(p.nonce(), friend, true).decided(), "the asker cannot grant");
             check(gm.decisions().grant(p.nonce(), owner, true).decided(), "[Members, always]");
-            check(gm.roles().effectKinds(Role.MEMBER).contains("others.take") && !gm.roles().effectKinds(Role.GUEST).contains("others.take"), "members hold others.take");
+            check(effectKinds(gm.roles(), Role.MEMBER).contains("others.take") && !effectKinds(gm.roles(), Role.GUEST).contains("others.take"), "members hold others.take");
             // The asked call ran once, as the friend: their @s, not the owner's.
             check(bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT) == 3, "ran once: " + bob.getInventory().countItem(net.minecraft.world.item.Items.DIRT));
             check(friend.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) == 1
@@ -377,7 +383,7 @@ public final class GmGrantGameTests {
             check(p.grantRole == null && p.grantKinds == null, "no grant offered for others.harm");
             check(!Prompts.adminQuestion(p, "en_us", false, true).getString().contains("always"), "only [Allow] [Deny]");
             check(!gm.decisions().grant(p.nonce(), owner, true).decided(), "a typed grant is refused");
-            check(!gm.roles().effectKinds(Role.MEMBER).contains("others.harm") && bob.isAlive(), "nothing given, nothing run");
+            check(!effectKinds(gm.roles(), Role.MEMBER).contains("others.harm") && bob.isAlive(), "nothing given, nothing run");
             check(gm.decisions().decide(p.nonce(), owner, false).decided(), "[Deny]");
             RpcException later = refused(gm, "command", commands(ticket(h, gm, friend, "please"), "kill eh-bob"));
             check(!later.details().get("asked").getAsBoolean() && later.details().get("plain").getAsString().endsWith("said no to this tonight."),
@@ -430,13 +436,13 @@ public final class GmGrantGameTests {
             String t = ticket(h, gm, owner, "fewer blocks per hour, please");
             gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
                     new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 10\n"), t)).join();
-            check(gm.policies().current().limits().buildBlocks() == 10, "the restricting write applied");
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 10, "the restricting write applied");
             check(heard.stream().noneMatch(l -> l.contains("Granted from your words")), "no receipt for a restriction: " + heard);
             // A granting write (larger quotas): applied at once, the receipt is the server's reading of the two files.
             String t2 = ticket(h, gm, owner, "let people build a lot more");
             JsonObject wrote = gm.dispatch().invoke(GM, "file", params("{\"action\":\"write\",\"path\":\"policy.toml\",\"text\":%s,\"for\":\"%s\"}",
                     new com.google.gson.JsonPrimitive(base + "[quotas]\nbuild_blocks = 99999\n"), t2)).join().getAsJsonObject();
-            check(gm.policies().current().limits().buildBlocks() == 99999, "applied at once from the owner's request: " + wrote);
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 99999, "applied at once from the owner's request: " + wrote);
             String receipt = heard.stream().filter(l -> l.contains("Granted from your words") && l.contains("policy.toml")).findFirst().orElse(null);
             check(receipt != null && receipt.contains("larger quotas") && receipt.contains("rcpt-owner's words via gm"),
                     "the server's own rendering: " + heard);
@@ -444,7 +450,7 @@ public final class GmGrantGameTests {
             long change = gm.journal().list(5).asList().stream().map(JsonElement::getAsJsonObject)
                     .filter(o -> o.get("method").getAsString().equals("file")).findFirst().orElseThrow().get("id").getAsLong();
             gm.dispatch().invoke(GM, "undo", params("{\"change\":%d,\"for\":\"%s\"}", change, t2)).join();
-            check(gm.policies().current().limits().buildBlocks() == 10, "[Undo] takes the grant back: " + gm.policies().current().limits().buildBlocks());
+            check(gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS) == 10, "[Undo] takes the grant back: " + gm.policies().current().numbers().get(ua.zentix.almighty.policy.PolicyNumbers.Key.BUILD_BLOCKS));
             // A granting role on the owner's ticket: the receipt names the role, the player and the end.
             heard.clear();
             String t3 = ticket(h, gm, owner, "make rcpt-friend a builder for an hour");

@@ -64,7 +64,7 @@ public final class Dispatch {
 
     /**
      * A 429 from an owner default (an hourly quota, the prepared areas per agent, an owner limit over its window,
-     * the rules on the server or the world notes; the questions waiting for players and admins, the jobs per worker
+     * the rules on the server or the world notes; the questions waiting for players and admins, the jobs per scope
      * and agent, the calls per minute): explained as a policy refusal is, since the owner can raise it.
      */
     public static boolean ownerDefault(RpcException r) {

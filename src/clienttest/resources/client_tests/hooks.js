@@ -1,7 +1,7 @@
 // A program in the game's own methods: before, after and instead, while the game itself calls them.
 const wait = (ms) => new Promise((yes) => setTimeout(yes, ms));
 const until = async (ok, ms = 3000) => { for (const to = Date.now() + ms; Date.now() < to && !ok();) await wait(50); return ok(); };
-const LP = game('net.minecraft.client.player.LocalPlayer'), LE = game('net.minecraft.world.entity.LivingEntity'), E = game('net.minecraft.world.entity.Entity'), Vec = game('net.minecraft.world.phys.Vec3');
+const LP = game('net.minecraft.client.player.LocalPlayer'), E = game('net.minecraft.world.entity.Entity'), Vec = game('net.minecraft.world.phys.Vec3');
 // Every question makes the game wait: what was seen is taken away again.
 const offs = [], hook = (...a) => { const off = game.hook(...a); offs.push(off); return off; }, clear = () => { while (offs.length) offs.pop()(); };
 let before = 0, after = 0, own = null;
@@ -22,9 +22,9 @@ check('and it goes on', await until(() => steps > still));
 clear();
 // Another result, by a function and by a value alone.
 let asked = 0;
-works('another result', () => hook(LE, 'getHealth', null, (r, self) => { asked++; return { result: 7 }; }));
+works('another result', () => hook(mc.player, 'getHealth', null, (r, self) => { asked++; return { result: 7 }; }));
 let seen = null;
-works('seen by the game', () => hook(LE, 'isDeadOrDying', null, (r) => { seen = r; }));
+works('seen by the game', () => hook(mc.player, 'isDeadOrDying', null, (r) => { seen = r; }));
 check('the game asks', await until(() => asked > 2 && seen !== null), [asked, seen]);
 same('a program that calls goes past hooks', mc.player.getHealth() === 7, false);
 clear();

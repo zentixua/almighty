@@ -8,21 +8,24 @@ See what the game master did and for whom, undo it, and stop it at once.
   the blocks its builds and block commands (`fill`, `setblock`, `clone`, block data and loot) write, with what was
   there before, recorded on disk so a change can be undone even after a crash. An undo puts back only positions that
   still hold what the change put there; anything changed since stays. A change also records what it did to online
-  players (the items it gave or took, in every slot: the inventory, the ender chest, the cursor and the crafting grid, and a gift that fell beside a player with no room; and their place, game mode, effects,
-  experience, health and food) and the mobs and other entities it summoned, tagged `almighty.c<change>`: an undo takes
-  a gift back (only the gift's own count, if more of the item came since), gives taken items back and removes the
-  summoned entities that are loaded, except those a player changed since ([Undo](../features/building.md#undo)). A
-  player goes back to where they were while they are within 16 blocks of where they were sent, once that place is
-  loaded and its blocks are back; their mode and effects go back while nobody has changed them since, and below the
+  players (the items it gave or took, in every slot: the inventory, the ender chest, the cursor and the crafting grid,
+  and a gift that fell beside a player with no room; and their place, game mode, effects, experience, health and food)
+  and the mobs and other entities it summoned, tagged `almighty.c<change>`: an undo takes a gift back (only the gift's
+  own count, if more of the item came since), gives taken items back and removes the summoned entities that are
+  loaded, except those a player changed since ([Undo](../features/building.md#undo)). A player goes back to where they
+  were while they are within 16 blocks of where they were sent, once that place is loaded and its blocks are back, and
+  if nobody has built there since; their mode and effects go back while nobody has changed them since, and below the
   owner nobody comes back to creative or spectator mode without the right to it. Of experience, health and food only
   the change's own part goes: what the player earned or lost since stays, and an undo never takes the last of
-  someone's health; whoever is flying when creative mode goes back falls, as with `/gamemode`. What someone did
-  meanwhile (walked on, took things out in creative) stays, so below the owner teleporting, pranking, harming or
-  taking levels from another player, giving or taking any effect (a helpful one too), or changing their game mode, needs
-  the owner's yes first; items or levels for them, your own teleport or effects, and going to another player, do not. The
-  answer to an undo names the players it moved (`moved`). Attributes, advancements, recipes, tags, the respawn point and what a player rides are not put back.
-  Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
-  `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
+  someone's health; whoever is flying when creative mode goes back falls, as with `/gamemode`. Items, experience,
+  health and food are one trade: what a change took comes back only if all it gave can be taken back, so levels
+  already spent keep the diamonds they were given for. What someone did meanwhile (walked on, took things out in
+  creative) stays, so below the owner teleporting, pranking, harming or taking levels from another player, giving or
+  taking any effect (a helpful one too), or changing their game mode, needs the owner's yes first; items or levels for
+  them, your own teleport or effects, and going to another player, do not. The answer to an undo names the players it
+  moved (`moved`). Attributes, advancements, recipes, tags, the respawn point and what a player rides are not put
+  back. Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge
+  entity`, `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
   Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns
   and what lava or water floods stay after an undo (the block the command itself placed is undone). So below the
   owner, a command, a build or a game master's bot that sets off explosives (summoned TNT, a mod's strike that a data

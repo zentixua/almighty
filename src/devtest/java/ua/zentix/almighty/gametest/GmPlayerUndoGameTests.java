@@ -290,6 +290,139 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
+    /**
+     * Half a trade is never undone: levels and items are one plan, whichever of them was given and whichever taken, and whoever has it.
+     * A gift that is gone, or whose player is away, keeps what was taken where it went; the answer counts it as held.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_trade", timeoutTicks = 100)
+    public static void halfATradeIsNeverUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer ann = player(h, "putrade", UUID.randomUUID()), ben = player(h, "putrader", UUID.randomUUID());
+        try {
+            // Levels for diamonds: the levels are spent.
+            ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "xp add putrade 5 levels", "clear putrade minecraft:diamond");
+            ann.giveExperienceLevels(-3);
+            JsonObject r = undo(gm, id);
+            check(ann.getInventory().getItem(3).isEmpty() && ann.experienceLevel == 2, "levels spent, diamonds stay taken: " + r);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("held").getAsInt() == 1, "said: " + r);
+            // Diamonds for levels: the diamonds are gone.
+            ann.setExperienceLevels(20);
+            id = command(gm, "xp add putrade -10 levels", "give putrade minecraft:diamond 5");
+            check(ann.experienceLevel == 10, "taken");
+            ann.getInventory().clearContent();
+            r = undo(gm, id);
+            check(ann.experienceLevel == 10 && names(r, "kept").contains("experience"), "diamonds gone, levels stay taken: " + ann.experienceLevel + " " + r);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("held").getAsInt() == 1, "said: " + r);
+            // Both are there: both go back.
+            id = command(gm, "xp add putrade -10 levels", "give putrade minecraft:diamond 5");
+            r = undo(gm, id);
+            check(ann.experienceLevel == 10 && ann.getInventory().isEmpty(), "a whole trade goes back: " + ann.experienceLevel + " " + r);
+            // Another player got the levels and is away.
+            ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            id = command(gm, "clear putrade minecraft:diamond", "xp add putrader 5 levels");
+            leave(h, ben);
+            r = undo(gm, id);
+            check(ann.getInventory().isEmpty() && r.has("incomplete"), "the other half is away: " + r);
+        } finally {
+            leave(h, ann, ben);
+        }
+        h.succeed();
+    }
+
+    /** Whoever restores their own things gives back what they were paid for them, once: a full undo later takes nothing twice. */
+    @GameTest(template = "floor", batch = "gm_player_undo_paid", timeoutTicks = 100)
+    public static void aRestoreGivesBackThePay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pupaid", UUID.randomUUID());
+        try {
+            p.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "xp add pupaid 5 levels", "clear pupaid minecraft:diamond");
+            gm.undo().revert(id, null, null, 0, Affected.one(gm, p, id).part()).join();
+            check(p.experienceLevel == 0 && p.getInventory().getItem(3).getCount() == 5, "diamonds for levels: " + p.experienceLevel);
+            p.setExperienceLevels(7);
+            undo(gm, id);
+            check(p.experienceLevel == 7 && p.getInventory().getItem(3).getCount() == 5, "nothing twice: " + p.experienceLevel);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** Where somebody built since, nobody is put into the blocks. */
+    @GameTest(template = "floor", batch = "gm_player_undo_walled", timeoutTicks = 100)
+    public static void nobodyIsPutIntoAWall(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puwalled", UUID.randomUUID());
+        try {
+            BlockPos from = h.absolutePos(new BlockPos(2, 2, 2)), to = h.absolutePos(new BlockPos(9, 2, 9));
+            put(h, p, from);
+            long id = command(gm, "tp puwalled " + xyz(to));
+            h.setBlock(new BlockPos(2, 2, 2), Blocks.STONE);
+            JsonObject r = undo(gm, id);
+            check(p.blockPosition().equals(to) && names(r, "kept").contains("place"), "they stay where they are: " + p.position() + " " + r);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** A player's own effect is not taken for the change's, and a weaker one the taken effect hid comes back under it. */
+    @GameTest(template = "floor", batch = "gm_player_undo_effects", timeoutTicks = 100)
+    public static void effectsAreToldApart(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pueffect", UUID.randomUUID());
+        try {
+            long id = command(gm, "effect give pueffect minecraft:glowing 60");
+            // Milk, then a potion of their own, shorter than what was given.
+            p.removeEffect(MobEffects.GLOWING);
+            p.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600, 0));
+            JsonObject r = undo(gm, id);
+            check(p.hasEffect(MobEffects.GLOWING) && names(r, "kept").contains("effect minecraft:glowing"), "their own potion stays: " + r);
+
+            p.addEffect(new MobEffectInstance(Gt.JUMP, 6000, 0));
+            p.addEffect(new MobEffectInstance(Gt.JUMP, 600, 1));
+            String was = saved(p);
+            check(was.contains("hidden_effect"), "one hides the other: " + was);
+            id = command(gm, "effect clear pueffect minecraft:jump_boost");
+            undo(gm, id);
+            check(saved(p).equals(was), "both are back: " + saved(p) + ", were " + was);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    private static String saved(ServerPlayer p) {
+        return MobEffectInstance.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, p.getEffect(Gt.JUMP)).getOrThrow().toString();
+    }
+
+    /** A rule that does something to a player each tick fills no journal: after the first time all of it is one record, undone as one. */
+    @GameTest(template = "floor", batch = "gm_player_undo_often", timeoutTicks = 100)
+    public static void manyTimesAreTwoRecords(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puoften", UUID.randomUUID());
+        try {
+            var server = h.getLevel().getServer();
+            Journal.Change c = gm.journal().begin("gm", "command", null);
+            for (int i = 0; i < 200; i++) {
+                PlayerSnapshot.around(server, c, List.of(p), () -> {
+                    p.giveExperiencePoints(3);
+                    p.getInventory().add(new ItemStack(Items.DIAMOND));
+                    return 0;
+                });
+            }
+            c.release();
+            int records = gm.journal().read(c.id, t -> Blocks.AIR.defaultBlockState()).players().size();
+            check(records == 2, "records: " + records);
+            undo(gm, c.id);
+            check(p.experienceLevel == 0 && p.experienceProgress == 0 && p.getInventory().isEmpty(), "all of it went: " + p.experienceLevel + " " + p.getInventory().getItem(0));
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
     /** A fall they are in when they are fetched back ends there, not on that floor. */
     @GameTest(template = "floor", batch = "gm_player_undo_fall", timeoutTicks = 100)
     public static void aFallEndsWithTheWayBack(GameTestHelper h) throws Exception {

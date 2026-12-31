@@ -79,6 +79,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
@@ -99,3 +100,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
+- Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
+  food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
+  Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
+  first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.
+- Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
+  it carried, and hands it its work ([Bots](../features/bots.md)).
+- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
+  places closed to the mind are closed to its bots.

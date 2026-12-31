@@ -35,6 +35,9 @@ public final class Run<L> {
         default void keep(String name, JsonElement result) {
             fields().add(name, result);
         }
+
+        /** A loop is over, whether by its end or because the run was stopped or failed within it. */
+        default void left(Flow.Repeat<L> loop) {}
     }
 
     /** A leaf under way. */
@@ -118,6 +121,7 @@ public final class Run<L> {
                 if (f.at == f.steps.size()) {
                     if (f.loop == null || ++f.rounds == f.loop.times() || f.loop.until() != null && f.loop.until().holds(host.fields())) {
                         frames.pop();
+                        if (f.loop != null) host.left(f.loop);
                         continue;
                     }
                     f.at = 0;
@@ -141,6 +145,7 @@ public final class Run<L> {
                     case Flow.Repeat<L> r -> frames.push(new Frame<>(r.steps(), r));
                     case Flow.Wait<L> w -> {
                         if (w.until() != null && w.until().holds(host.fields())) continue;
+                        if (w.ticks() == 0) continue;
                         wait = w.ticks();
                         until = w.until();
                         return false;
@@ -156,10 +161,12 @@ public final class Run<L> {
 
     /** Ends it now; a leaf under way is cancelled. Again, or once it is over: nothing. */
     public void stop() {
+        List<Frame<L>> open = List.copyOf(frames);
         frames.clear();
         wait = 0;
         Doing d = doing;
         doing = null;
         if (d != null) d.cancel();
+        for (Frame<L> f : open) if (f.loop != null) host.left(f.loop);
     }
 }

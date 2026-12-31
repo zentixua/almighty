@@ -227,6 +227,11 @@ public final class Declarative {
             return when.isEmpty() && files.isEmpty() && kinds.equals(Set.of("script")) && !fills();
         }
 
+        /** Whether it may go on after its event: a step takes time. */
+        boolean goesOn() {
+            return !late.isEmpty() || kinds.contains("call");
+        }
+
         /** Whether something a fire does is filled from the event's fields: a file's path, a condition among its steps, what comes after the event, or any action but a cancel and a script. */
         boolean fills() {
             return !files.isEmpty() || !Set.of("cancel", "alter", "script").containsAll(kinds) || alters() || !late.isEmpty() || !then.conditions().isEmpty();
@@ -506,6 +511,11 @@ public final class Declarative {
         String s = ua.zentix.almighty.platform.JsonFields.string(o, key);
         if (s == null || s.isBlank() || s.length() > max) throw RpcException.badRequest(key + ": text of 1 to " + max + " characters");
         return s;
+    }
+
+    /** {@code template} with {@code value} for every field. */
+    static String filledWith(String template, String value) {
+        return FIELD.matcher(template).replaceAll(Matcher.quoteReplacement(value));
     }
 
     /**

@@ -32,7 +32,8 @@ nobody asked for, runs its commands at the event's place. A rule made below the 
 while its creator lacks a right it needs. What its commands change (blocks, items given,
 the time, game rules) is one undoable change.
 
-A rule that waits or repeats goes on after its event, one run at a time; while it does, further events only run what it
+A rule that waits or repeats goes on after its event, one run at a time for each player; while
+it does, further events about them only run what it
 cancels. So a raid in three waves, or a door that closes again after ten seconds, is one rule, made without the right to
 run scripts. It stops with its game, stands still while it is paused, and never asks anybody for a yes: what would need
 one is refused.
@@ -122,6 +123,14 @@ they are slow. A rule that only stops something (a protected place, a forbidden 
 failures too: it protects something, and what its files hold is read at most once a second. It turns off only when it
 alone takes all of the server's time.
 
+A rule that turned itself off stays off after a restart. It works again when the game master makes it anew or, for a
+script in one of your own rule files, when you change the rule in it. Your rule files without a script are on again
+after a restart. Messages that nobody could take because the game master was away do not switch a rule off.
+
+A rule that could never act is refused as it is made, with the reason: its condition needs something the event does
+not have, or its message has a wrong field. Where that cannot be known, the game master is told that no event so
+far had it.
+
 ## Who may use it
 
 | Node | Default role | Allows |
@@ -182,7 +191,8 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.
 - A `gm.sync` block: 50 ms by default, at most 1 second.
-- A rule's steps: 1 to 64. A rule runs one program at a time, for an hour at most, and a server restart ends it.
+- A rule's steps: 1 to 64. A rule runs one program at a time for each player its events are about, 16 together (past
+  that an event is skipped), each for an hour at most, and a server restart ends them.
 
 See also: [Zones, quotas and limits](../admin/limits.md#rules-made-for-players) · [Audit, undo and the stop
 button](../admin/audit-and-undo.md) · [Performance](../admin/performance.md) · [Tools](../reference/tools.md#rule)

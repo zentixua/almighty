@@ -24,8 +24,9 @@ A click lands on the block, point or creature the game master names, or is not m
 too far, turned away, behind something. It is told as well when a sign is not open for the bot, its hand is empty, it
 may not fly, or a right or a claim kept it from a block or a person. With nothing at all within reach, an item can
 still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
-by name from the creative inventory. Any item a creative bot picks or clones in a menu follows the rules for giving
-items: the same [never-given items and hourly quota](../admin/limits.md#quotas) apply.
+by name from the creative inventory; any other takes in hand what it carries. Any item a creative bot picks or clones
+in a menu follows the rules for giving items: the same [never-given items and hourly quota](../admin/limits.md#quotas)
+apply.
 
 Sent to a place, a bot finds the way as you would: round walls, up hills and stairs, over water, down ladders, and
 through doors and gates that a hand opens. It breaks and places nothing on the way, keeps out of lava, fire and portals,
@@ -38,6 +39,10 @@ takes the hole in the wall; one that steps higher, jumps higher or falls further
 slower still stops where it should. If its body changes on the way, it looks for a new one. Where there is no way for
 its size, the game master is told the size. On a horse, a mule or a camel the way is planned for the mount; in a boat,
 on a pig or on a strider the bot goes straight instead.
+
+A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
+zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between. It
+ends when it is done, when the game master stops it, or when the bot leaves.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
 vehicle, the open menu with what is written on its items, and the chat, whispers and titles it received.

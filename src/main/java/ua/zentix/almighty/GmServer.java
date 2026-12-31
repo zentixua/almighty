@@ -522,6 +522,7 @@ public final class GmServer {
         ticks.runQueued();
         bots.stop();
         rules.stop();
+        ruleActions.stop();
         jobs.cancelAll();
         searches.stop();
         ua.zentix.almighty.ui.UiChannel.programs(null);

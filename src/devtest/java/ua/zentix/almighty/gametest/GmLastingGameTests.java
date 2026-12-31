@@ -270,6 +270,36 @@ public final class GmLastingGameTests {
         h.succeed();
     }
 
+    /** A rule's {@code any} may ask one thing of the event and another of a file: either is enough, and nothing is lost by when each is read. */
+    @GameTest(template = "floor", batch = "gm_lasting_either", timeoutTicks = 100)
+    public static void aConditionAsksTheEventOrAFile(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String file = "games/ls/either.json";
+        call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"open\\\":false}\"}", file);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/ls_either\",\"name\":\"ls-either\",\"persist\":false,\"budget_ms\":50,\"files\":{\"s\":\"%s\"},"
+                + "\"when\":{\"n\":{\"gte\":1,\"lt\":9},\"any\":[{\"who\":\"ann\"},{\"files.s.open\":true}]},"
+                + "\"then\":[{\"say\":[{\"to\":\"out/ls-either\",\"text\":\"{who}{n}\"}]}]}", file);
+        long after = gm.streams().last();
+        java.util.function.BiConsumer<String, Integer> event = (who, n) -> gm.streams().append("game/ls_either", ua.zentix.almighty.stream.Streams.Source.SERVER,
+                params("{\"type\":\"ls_either\",\"who\":\"" + who + "\",\"n\":" + n + "}"));
+        event.accept("ann", 1);
+        event.accept("bob", 2);
+        event.accept("ann", 9);
+        h.startSequence().thenExecuteAfter(3, () -> {
+            try {
+                call(gm, Caller.INTERNAL, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"open\\\":true}\"}", file);
+            } catch (RpcException e) {
+                throw new GameTestAssertException(e.getMessage());
+            }
+            event.accept("bob", 3);
+        }).thenExecuteAfter(3, () -> {
+            java.util.List<String> said = gm.streams().stream("out/ls-either", after).stream().map(e -> e.get("text").getAsString()).toList();
+            remove(gm, "ls-either");
+            purge(gm, file);
+            check(said.equals(java.util.List.of("ann1", "bob3")), "said: " + said);
+        }).thenSucceed();
+    }
+
     /**
      * #853: an event's note opens the companion it is for, as the person's own line would: the owner's rule that of whom the
      * event is about, anyone else's only their own; never without a host, for a bot, or for somebody the game master does not hear.

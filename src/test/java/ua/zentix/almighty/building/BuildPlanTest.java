@@ -180,13 +180,13 @@ class BuildPlanTest {
             }
 
             @Override
-            public BuildPlan.Cells<String> template(String name, String rotation, String mirror) {
+            public BuildPlan.Cells<String> template(String name, int[] origin, String rotation, String mirror, boolean entities) {
                 return new BuildPlan.Cells<>(new int[] {2, 2, 1}, new long[] {BuildPlan.Cells.at(0, 0, 0), BuildPlan.Cells.at(1, 0, 0),
                         BuildPlan.Cells.at(1, 1, 0)}, List.of("a", "b", "c"));
             }
 
             @Override
-            public String save(String name, int[] lo, int[] hi) {
+            public String save(String name, int[] lo, int[] hi, boolean entities) {
                 return "save " + name;
             }
         }, -64, 319, 100);

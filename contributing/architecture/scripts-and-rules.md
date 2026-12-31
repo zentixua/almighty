@@ -123,8 +123,9 @@ tick, beyond it logged and dropped) and fired in the next server tick in `seq` o
 hears its own output. Clocks run in the same tick: `Schedule.due` counts the times due since the rule's next fire
 time; one under a minute late is on time, older ones are missed and fire as `missed` says (`skip`, `once`, `all` up
 to 100; default `once` for `at`, `skip` otherwise; the event carries `missed` and `scheduled`). Each clock rule's next
-time is kept in `rules.state.json` (`RuleState`, by rule name; an unnamed rule's only for this run), so a restart
-catches up from it (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
+time is kept in `rules.state.json` (`RuleState`, by rule name, which every rule has: `Rules.add` gives one to a rule without), so a restart
+catches up from it, beside it how often a rule with a `limit` has fired. A time that comes while the rule is paused or held is one it missed
+(`Rule.goes`), however short ago (`Rule.rested`), and a fire skipped because its creator is away counts toward no `limit` when nothing of it was done (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
 Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or Quartz would add far more than the
 150 lines it needs.
 
@@ -199,9 +200,10 @@ server, its players, the imported classes, Groovy's own way through a call) with
 `gm.sync` after a start held the server thread for 160 to 220 ms and was cut at its cap, now 30 to 45. Measured with 100 rules about
 something else, 1.21.1: a loader event 200 → 55 microseconds, a stream event 124 → 54.
 
-Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (conditions on the
-event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
-bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
+Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (a `query/Condition` on the
+event's fields, the one language of conditions on data: compared fields, `all`, `any`, `not`; divided into what asks the event,
+what asks the rule's files and what asks both, so files are read only for an event that may matter, `Decl.whenEvent`; a stream rule's
+fields are the event, its bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
 buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
@@ -241,7 +243,7 @@ cached per rule for a second or until the policy or a role changes (`Policies.CH
 (`Forgery.text`: no `[Almighty]`, no game master's name as a speaker; #593, `GmRuleGameTests.aRuleSayMayNotSpeakAsAGameMaster`); a say is a
 reply only as a chat line to the creator themself. A cancel tells the player it stopped which rule and whose, at most once a minute per rule
 (`almighty.rule.canceled`, or `almighty.rule.instead` when a command or script of the rule ran in its place, told once its
-actions ended, also when they first waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
+actions within the event ended, and those of its commands that waited for a player's name ([levers](levers.md)); `GameEvents.player`, `GmRuleGameTests.aRuleThatActsInsteadSaysSo`), and `/almighty whoami` lists the live rules that cancel
 (`Rules.cancelling`; `GmRuleGameTests`). Pause of one agent stops its rules; pause of all stops every rule an agent made. A rule is never made
 through an admin's one-call approval. Saved rules keep their file's `expires` verbatim; any rule's `ttl_hours`
 expires. Time counts toward `budget_ms` from the rights check on, a non-matching `when` included. Owner-approved scripts: `script {name, args}` (node
@@ -284,3 +286,31 @@ over 20 (`TimeBudget.wholeTicks`), is turned off: the server could not keep its 
 A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).
+
+## Programs of steps
+
+`flow/`: one interpreter for "in order, if, again until, wait", generic over what does the single steps. `Flow.parse(json, at,
+leaves)` reads a program: `if`/`then`/`else`, `repeat`/`until`/`times`, `wait` (with `until`), and hands every other step to the
+host's `Leaves`; `as` beside a leaf keeps its result as a field. `Run.tick` goes on once a tick: what waits for nothing happens
+within the first call, and at most one round of a loop ends per tick, so a tick costs no more than the steps as they are written.
+Conditions are `query/Condition`s on the fields the host gives at that moment. A leaf that takes time is a `Run.Doing`: asked
+`ended()` once a tick, `cancel()`led when the run stops before that. How long a run lasts, what it may cost and when it pauses
+(no `tick`: its waits stand still too) are the host's. Tests: `FlowTest`, `ConditionTest`.
+
+A rule's `then` is one (`Declarative.Decl.then`), `rules/Firing` its host. The first `tick` runs within the event, up to the first
+wait or call; `Declarative.late` knows which actions come after that, so a `cancel` there is refused as the rule is added. What is
+left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
+reaches (`Rule.cancels`, as for somebody who has not logged in) and counts as `busy`, so a rule that protects something has no gap.
+Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, replaced, off, expired, held, its scope
+stopped), a pause holds it. A rule over by its `limit` or its time stays in the list (`Rule.ending`) until what it began ends, takes no event and is
+not saved, so nothing goes on that cannot be seen and removed. A failed step ends the run and is one
+error of the rule. Every action records into the rule's change; waiting opens none.
+`rules/RuleCalls` makes a `call`: `Tools.route`, then `Dispatch.invoke` as the creator (`Caller.acts`, `Caller.standing`) on a thread of its own,
+as every call runs off the server thread, joined to the rule's change (`Change.joinsCalls`) as a script's calls are. A standing call asks
+nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
+(`RuleCalls.allowed`, a check of `Dispatch` on every standing call, so a script a rule started meets it too; `Undo.standing`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
+adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
+values from any field (`Declarative.fillArgs`). `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
+`cancel` may, under `Guard.cancel`; below the owner it only takes elements out of lists: each is a part of the event that does not happen, while a smaller number may be more harm
+(where a teleport goes, how much air comes back).
+Text has no way in: it would forge words. A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

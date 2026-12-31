@@ -5,6 +5,10 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
+- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
+  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
+  game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a
   copy of it that knows the whole conversation answers, and the work goes on ([While it
   works](../features/chat.md#while-it-works)).
@@ -13,6 +17,20 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
+- A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
+  `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
+  refused instead of never holding in silence.
+- A rule can decide, repeat and wait, and use any tool of the game master: `if`, `repeat … until`, `wait`, `call`.
+  What took a script, such as a raid in waves, a door that closes again or an answer that decides what comes next, is
+  one rule now, within the rights of whoever it was made for.
+- In a rule only the command that names a player the server does not know yet waits for the name; the steps after it go
+  on at once.
+- A rule's `limit` counts over restarts, and a firing skipped because its player is away, before it did anything, does
+  not use it up. A rule whose time comes while it is paused catches up as its `missed` says instead of ending without
+  having acted. A rule ends at its `ttl_hours`, not at the next event after them. A rule made without a name gets one,
+  by which it can be removed.
+- A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
+  (`alter`).
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -21,6 +39,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
   looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
@@ -34,6 +53,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
+  from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
+  items show their given names and lore.
 - **A box has one name for its corners, `from` and `to`,** in every tool, in `gm.call` and on `/rpc` (the tools said
   `start` and `end`). On `/rpc`: `player {player}`, `see {who | eye}`, `look {direction}`, `client.run {on}`. Scripts
   and rules you kept that use the old names need the new ones; a refusal now names what a call was given and what it

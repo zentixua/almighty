@@ -31,7 +31,9 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
   - Entities are not saved (item frames, armor stands, mobs): `entities_left_out` counts them. Tell your player.
   - Chests, signs and the like come back with their contents. For a player below the owner they come back without
     (`data_left_out`), or their items would be made twice; those still standing are left as they are.
-  - `template` lays down datapacks' and mods' structures too, always as they were saved (no rotation).
+  - `template` lays down datapacks' and mods' structures too. `"mirror": "front_back"|"left_right"` and then `"rotation":
+    "clockwise_90"|"180"|"counterclockwise_90"` turn it as `/place template` does, doors and stairs with it; `origin` is
+    the lowest corner of what then stands. The other half of a symmetrical arena is the first half saved and mirrored.
 - A build waits for its chunks by itself. To look at or read a place where no player is, first
   `area {action: "prepare", from: [x,z], to: [x,z], wait: 30}`; release it when done. One nobody has looked at or
   worked in for 5 minutes may give its chunks to other work that finds too few left: a note tells you, prepare it again.

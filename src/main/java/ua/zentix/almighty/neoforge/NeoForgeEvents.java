@@ -9,6 +9,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
+import net.neoforged.neoforge.event.level.ExplosionEvent;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.GameEvents;
 
@@ -96,6 +97,7 @@ final class NeoForgeEvents implements GameEvents {
         if (e instanceof PlayerInteractEvent pi && pi.getLevel() instanceof ServerLevel l) return new Place(l, pi.getPos());
         if (e instanceof BlockEvent b && b.getLevel() instanceof ServerLevel l) return new Place(l, b.getPos());
         if (e instanceof ContainerClickEvent c) return c.getPos() != null && c.getEntity().level() instanceof ServerLevel l ? new Place(l, c.getPos()) : null;
+        if (e instanceof ExplosionEvent x && x.getLevel() instanceof ServerLevel l) return new Place(l, net.minecraft.core.BlockPos.containing(x.getExplosion().center()));
         // An attack's place is its target. Any other player event is about the acting player, whose position is
         // not a place (as on Fabric): a cancel there would follow the player into any claim.
         if (e instanceof net.neoforged.neoforge.event.entity.player.AttackEntityEvent a) {
@@ -151,6 +153,7 @@ final class NeoForgeEvents implements GameEvents {
     @Override
     public boolean placed(Class<?> type) {
         if (type == ContainerClickEvent.class || PlayerInteractEvent.class.isAssignableFrom(type) || BlockEvent.class.isAssignableFrom(type)
+                || ExplosionEvent.class.isAssignableFrom(type)
                 || net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class.isAssignableFrom(type)) return true;
         return EntityEvent.class.isAssignableFrom(type) && !net.neoforged.neoforge.event.entity.player.PlayerEvent.class.isAssignableFrom(type);
     }

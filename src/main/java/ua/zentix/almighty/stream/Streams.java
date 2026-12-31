@@ -74,6 +74,8 @@ public final class Streams {
          * work, GameTest).
          */
         public static Source of(Caller caller) {
+            // As what the rule says itself: it never hears it.
+            if (caller.standing()) return rule(caller.rule());
             if (caller.mind() != null) return new Source("mind", caller.mind());
             if (caller.agent() == null) return SERVER;
             return new Source("agent", caller.agent().name());

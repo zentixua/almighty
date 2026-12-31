@@ -127,7 +127,7 @@ final class FunctionRun extends Job {
         ApiCommands.charge(gm, a, decided);
         CommandRunner runner = CommandRunner.call(gm.server(), call, decided.as(), null);
         // The lane and the journal: the line's global setting is numbered and recorded once it ran.
-        JsonArray one = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line)));
+        JsonArray one = gm.globalChanges().run(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line)));
         ApiCommands.undoable(decided.effects(), one);
         for (JsonElement result : one) {
             results.add(result);

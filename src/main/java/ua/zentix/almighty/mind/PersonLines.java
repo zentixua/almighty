@@ -43,27 +43,23 @@ public final class PersonLines {
      * A person's line to the GM's host agent (server thread, just appended at {@code lineSeq}): the one rule that claims
      * it takes it ({@code LineClaims#take}: a claiming rule, else the owner's default route to the person's companion mind,
      * whose turn then acts as them). Nobody: the person is told, in their
-     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. {@code then}: told who took it, at
-     * once unless the rule that claims it first waits for a player's name.
+     * language, that nobody is listening and why (never silent). Not for a GM bot's lines. Who took it.
      */
-    public void heard(ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via,
-                      Consumer<LineClaims.Taken> then) {
+    public LineClaims.Taken heard(ServerPlayer player, JsonObject d, long lineSeq, String ticket, String via) {
         String text = d.get("text") instanceof JsonPrimitive t ? t.getAsString() : "";
         String name = Mc.name(player.getGameProfile());
         JsonObject event = gm.streams().get(lineSeq);
         LineClaims.Line line = new LineClaims.Line(player.getUUID(), name, lineSeq, ticket, text, via, d);
-        Consumer<LineClaims.Taken> told = taken -> {
-            if (taken.rule() == null) {
-                gm.status().end(player.getUUID(), true);
-                GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
-                LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
-            } else if (taken.delivery() == null) {
-                gm.status().end(player.getUUID(), true);
-            }
-            then.accept(taken);
-        };
-        if (event == null) told.accept(new LineClaims.Taken(null, null, null, "error", "the line is gone"));
-        else gm.rules().claims().take("player/" + name, event, line, told);
+        LineClaims.Taken taken = event == null ? new LineClaims.Taken(null, null, null, "error", "the line is gone")
+                : gm.rules().claims().take("player/" + name, event, line);
+        if (taken.rule() == null) {
+            gm.status().end(player.getUUID(), true);
+            GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
+            LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
+        } else if (taken.delivery() == null) {
+            gm.status().end(player.getUUID(), true);
+        }
+        return taken;
     }
 
     /**

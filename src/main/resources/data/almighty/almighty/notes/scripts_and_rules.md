@@ -62,7 +62,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they
   repeat something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
-  players, entities spawned. Not recorded: entities killed, moved or rewritten and players' effects, experience, game
+  players, entities spawned, global settings (time, weather, game rules). Not recorded: entities killed, moved or rewritten and players' effects, experience, game
   mode and place, the ender chest; a mod's container edit makes the undo partial.
 
 ## Rules
@@ -72,10 +72,11 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
-  `missed: skip|once|all` for times that fell while the server was down (default: once for `at`, skip otherwise); or
+  `missed: skip|once|all` for times that fell while the server was down or the rule waited (default: once for `at`, skip otherwise); or
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
-- `when`: conditions on the event's fields, `{"path": value}` or `{"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}`,
-  dotted paths (`entity.name`, `pos.1`); on a person's line also `from` and `text`. A typed command (`game/command`, and
+- `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
+  (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
+  and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`. A typed command (`game/command`, and
   the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
   (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each
@@ -84,7 +85,24 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `file/games/{g}/score.json`). A file that is not there, or not theirs to read, is no field
   (`{"files.war": {"exists": true}}`). They are read only when the conditions on the event hold, and the time counts
   toward `budget_ms`. A note to a mind carries no file's text: name the file, the mind reads it.
-- `then`, in order: `"cancel"` (a loader event only), `{"command": "..."}`, `{"script": "groovy"}`,
+- `then`: up to 64 steps in order, and what no script is needed for:
+  - `{"call": {"tool": "...", "args": {...}}, "as": "r"}`: any of your tools with the arguments you would give it, as whoever the rule
+    acts for, decided when it runs. `as` keeps the answer: `{r.0.ok}` in later steps, `r` in their conditions. The next step waits
+    for the answer. A refused call ends the program and is an error of the rule; what would ask somebody for a yes is refused.
+    Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
+    another scope, by an undo either; below the owner no new rules, and `say` only as the step of that name.
+  - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
+  - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
+    `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
+    that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
+  - A program that waits goes on after its event, one at a time for each rule: events meanwhile only run the rule's `cancel`s and count
+    as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
+    restart: what must last is a rule on `clock:every`.
+  - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
+    `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the
+    elements a condition holds for (of a place, `"0"` is x). `ExplosionEvent.Detonate`: `affectedBlocks`, `affectedEntities`. A
+    wrong name is refused with those the event takes. Text is never changed; below the owner only `remove` works.
+  - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),
   `{"deliver": "mind/<m>", "note"?: "..."}` (a note with the event's fields wakes that mind; the companion of whoever
@@ -92,8 +110,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   as `game/join`), opens for it as for their own line, once the game master's host is connected; any other mind must be open),
   `{"file": {"path": "world/...", "set" | "append": "text"}}` (never the owner's tables, the manual, people's
   grants or `media/`: change a client program's `data`, path `client/<name>`). `{path}` fills text with any value, but addresses and commands only with plain names, ids and numbers.
-  A command that names a player the server does not know yet (`whitelist add`) waits for the lookup, and what comes with
-  it too; only a loader event's cancel and scripts run at once, within the event.
+  A command that names a player the server does not know yet (`whitelist add`) runs once the server has asked who that is;
+  the steps after it do not wait for it.
 - `claim: true` with `priority` (on `player/...`): the rule is the one taker of a person's line - it goes only where
   this rule delivers it, as the person's own line (the turn it wakes acts as them). Among claiming rules the highest priority whose
   `when` holds takes it (ties: the newest); a claim that fails passes it on. When no rule claims a line, the owner's

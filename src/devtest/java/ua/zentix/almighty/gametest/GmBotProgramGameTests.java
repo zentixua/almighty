@@ -162,6 +162,46 @@ public final class GmBotProgramGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * What the tool and the note say of long work: an act given meanwhile waits behind the running one, one that fails
+     * ends alone, the next begins in the tick the last ended; replace drops what runs and what waits; and each join and leave is a line in people's chat.
+     */
+    @GameTest(template = "field", batch = "gm_bot_queue", timeoutTicks = 300, skyAccess = true)
+    public static void theNextProgramWaitsItsTurn(GameTestHelper h) {
+        Bot reader = spawn(h, "GmTestReads", 20.5, 10.5);
+        Bot bot = spawn(h, "GmTestQueue", 10.5, 10.5);
+        List<CompletableFuture<JsonElement>> ends = new ArrayList<>();
+        List<Integer> at = new ArrayList<>();
+        for (String actions : List.of("[{\"wait\":10}]", "[{\"look_at\":\"GmNobodyHere\"}]", "[{\"slot\":3}]")) {
+            var end = call(h, "bot.act", params("{\"name\":\"GmTestQueue\",\"actions\":%s,\"wait\":50}", actions));
+            end.thenRun(() -> at.add(h.getLevel().getServer().getTickCount()));
+            ends.add(end);
+        }
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> check(bot.describe(0).get("programs_queued").getAsInt() == 2 && at.isEmpty(), "two wait: " + bot.describe(0)))
+                .thenWaitUntil(() -> check(at.size() == 3, "still going"))
+                .thenExecute(() -> {
+                    String states = ends.stream().map(e -> now(e).getAsJsonObject().get("state").getAsString()).toList().toString();
+                    check(states.equals("[done, failed, done]") && at.get(0).equals(at.get(2)), "each by itself, in one tick: " + states + " " + at);
+                    act(h, "GmTestQueue", "[{\"wait\":100}]");
+                    act(h, "GmTestQueue", "[{\"wait\":100}]");
+                    call(h, "bot.act", params("{\"name\":\"GmTestQueue\",\"actions\":[{\"slot\":5}],\"replace\":true,\"wait\":0}"));
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    check(last(bot).get("state").getAsString().equals("done") && bot.describe(0).get("programs_queued").getAsInt() == 0, "replace drops both: " + bot.describe(0));
+                    leave(h, "GmTestQueue");
+                })
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    String chat = reader.describe(0).get("inbox").toString();
+                    check(chat.contains("GmTestQueue joined the game") && chat.contains("GmTestQueue left the game"), "a line for each: " + chat);
+                    leave(h, "GmTestReads");
+                })
+                .thenSucceed();
+    }
+
     /** What a loop holds is let go with it: at its end, when a step in it fails, and when the program is replaced or its scope stopped. */
     @GameTest(template = "field", batch = "gm_bot_loop_keys", timeoutTicks = 300, skyAccess = true)
     public static void aLoopLetsGoOfItsKeys(GameTestHelper h) {

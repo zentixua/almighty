@@ -161,8 +161,8 @@ class FlowTest {
     void howManyStepsIsTheHosts() throws Exception {
         JsonElement three = JsonParser.parseString("[\"a\",{\"wait\":0},\"a\"]");
         Flow.Leaves<String> words = (e, at) -> e.getAsString();
-        assertEquals(3, Flow.parse(three, "x", words, 3).steps().size());
-        assertThrows(RpcException.class, () -> Flow.parse(three, "x", words, 2));
+        assertEquals(3, Flow.parse(three, "x", words, 3, "").steps().size());
+        assertThrows(RpcException.class, () -> Flow.parse(three, "x", words, 2, ""));
         assertEquals(List.of("a a"), ticks(new Host(), "[\"a\",{\"wait\":0},\"a\"]"), "no wait at all");
     }
 

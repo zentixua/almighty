@@ -16,7 +16,7 @@ again (a new click for `attack`/`use`).
   mail and programs), `ticks`, `last` and results kept with `as`; `{name.field}` in a step is filled from kept results
   only, with letters, digits and `_ : . -`, so nobody's words become a command. `Steps.Target` is a point, a name or
   UUID, or `nearest` with a condition on the fields of `world/EntityFields` that eyes tell (`Eye.ASKED`; of a player the caller may not know, `Eye.SEEN`); `Steps.Nobody` (nobody matches) is told in the step's result and does
-  not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
+  not end the program, unlike `Failed`. At most 256 steps (past that the refusal says to split: the next `act` queues, without a bound of its own) and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
   once between two steps (without bag, menu and crosshair unless a condition asks), and once 512 creatures were looked at the
   next step waits for the next tick (`aCrowdDoesNotHoldTheTick`: 40 searches among 300 creatures take 24 ticks, the worst 7 ms). Rights that depend on what a step holds read
   every object of the program (`Flow.objects`), so nothing nested passes unseen. What a loop

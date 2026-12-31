@@ -24,8 +24,8 @@ import java.util.function.UnaryOperator;
  * <p>
  * Results are serialised compactly (no pretty printing: indentation alone was a large share of nested results). A
  * result over its budget keeps its shape: the largest array keeps as many leading items as fit (the largest string
- * is cut where no array is), repeatedly, and the cut is said in the JSON ({@code truncated}, on an object) and in a
- * plain line after it, with the call that reads the rest. {@code events} keeps its cursor true: {@code next} becomes
+ * is cut where no array is), repeatedly, and the cut is said in the JSON ({@code truncated}, on an object; a list ends with
+ * an item that holds only that, so a script never takes the rest for all there is) and in a plain line after it, with the call that reads the rest. {@code events} keeps its cursor true: {@code next} becomes
  * the last kept event's seq, so reading on from it misses nothing (a page of the latest events keeps its end instead).
  * Pure.
  */
@@ -37,9 +37,10 @@ public final class ResultBudget {
     static final int MAX = 80_000;
     /** Budgets by bridge method, where the default is too small for the work (a box read to build from, a note), or too
      * large for its use (game 29.12: 16 pages of events filled 30,000 characters and were a third of all that events cost,
-     * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). */
+     * only 2 were read on; a list of 50 finished jobs was more than half of what jobs cost). Bots are listed to know who is
+     * there, about 200 characters each: room for some 240 of them, near the most that needs no declared size. */
     static final Map<String, Integer> BUDGETS = Map.of("blocks", 60_000, "file", 30_000, "history", 40_000, "rules", 30_000,
-            "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000, "map", 40_000);
+            "pack", 60_000, "client", 60_000, "events", 12_000, "jobs", 3_000, "map", 40_000, "bots", 48_000);
     /** What a job answered stays with it: it is read again, and the work with its effects is never run again for it. */
     private static final String JOB_WHOLE = "do not run it again; in a script gm.call('job', [id: <its id>]) reads the whole answer, to pick from or write to a file";
     /** A command may have changed something: a long answer is read where only what is needed of it comes back. */
@@ -52,6 +53,7 @@ public final class ResultBudget {
             Map.entry("entities", "narrow it: type, a smaller radius or box, fewer fields"),
             Map.entry("client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole"),
             Map.entry("file", "file list a deeper path, or file search {path, query}"),
+            Map.entry("bots", "in a script gm.call('bot', [action: 'list']) has every one; bot {action: \"state\", name} tells of one"),
             Map.entry("jobs", "job {id} reads one job, scope {action: \"list\"} names every running one"),
             Map.entry("pack", "in a script gm.call('file', [action: 'read', path: 'packs/<name>']) reads it whole; writing with keep: true needs no read"),
             Map.entry("rules", "rule {action: \"list\", query} lists the rules whose name holds query"),
@@ -200,17 +202,23 @@ public final class ResultBudget {
 
     /** {@code r} (changed in place) within {@code budget}: {@code cut} says what is gone already, {@code rest} how to read it. */
     private static Fitted cut(String method, JsonElement r, int whole, int budget, StringBuilder cut, String rest) {
-        for (int i = 0; i < MAX_CUTS && Bridge.GSON.toJson(r).length() > budget; i++) {
+        // What says the cut has its room, or the text of the JSON would be cut for it.
+        int room = budget - Bridge.GSON.toJson(rest).length();
+        for (int i = 0; i < MAX_CUTS && Bridge.GSON.toJson(r).length() > room; i++) {
             Largest big = largest(r, null, null, -1, null);
-            if (big == null || !shrink(r, big, budget, cut)) break;
+            if (big == null || !shrink(r, big, room, cut)) break;
         }
         if (method.equals("events") && !newest(r)) keepCursor(r);
         String note = "Truncated to " + budget + " of " + whole + " characters (" + cut + "); for the rest: " + rest + ".";
+        JsonObject t = new JsonObject();
+        t.addProperty("cut", cut.toString());
+        t.addProperty("rest", rest);
         if (r instanceof JsonObject o) {
-            JsonObject t = new JsonObject();
-            t.addProperty("cut", cut.toString());
-            t.addProperty("rest", rest);
             o.add("truncated", t);
+        } else if (r instanceof JsonArray list) {
+            JsonObject end = new JsonObject();
+            end.add("truncated", t);
+            list.add(end);
         }
         // A result of many mid-sized parts may still be over; the note says so.
         String json = bounded(Bridge.GSON.toJson(r), budget);

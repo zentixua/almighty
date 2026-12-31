@@ -7,7 +7,17 @@ description: Driving Almighty player bots - spawning, key and mouse steps, menus
 
 - A bot loads the world around itself, as a player does: it needs no `area prepare` to walk and work anywhere, and an area
   prepared for it only takes room from other work.
-- A step is one action: look, then click, is two steps; `hold` takes several keys, `["forward", "sprint"]`. A failed step stops the program; `replace: true` drops the running one.
+- A step is one action: look, then click, is two steps; `hold` takes several keys, `["forward", "sprint"]`. A failed step stops the program.
+- A program has at most 256 steps, those inside `if` and `repeat` counted once each; a longer list is refused whole. An `act`
+  given while a program runs waits behind it, as many as you send, in order, and begins as the one before ends, in the same tick.
+  So send long work in pieces, the next while the last still runs, and the bot never stands waiting for you or your script:
+  `programs_queued` in `state` says how many wait. With `wait: 0` the call answers at once and `bot_done` tells of each end;
+  else `wait` runs while it waits its turn too.
+  - One that fails ends alone, and those behind it still run: begin each piece so that it holds wherever the last one
+    ended (a `walk_to`, not a `turn`). What a step kept with `as` stays in its own program.
+  - `replace: true` is for a change of mind: it ends the running program in the middle of its step, drops those waiting and lets
+    go of the keys. It does so only to programs given for the same person as this call (or for nobody, as this one); another's go on, and this one waits
+    behind them.
 - `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
   blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over
   water, down ladders, through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
@@ -116,6 +126,8 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   spawn refused (`bots.max`, `bot_minutes`) ends its rule's steps. The rule goes with your scope and when your mind closes;
   below the owner it expires (`ttl_hours`, at most 7 days): renew it. With a permission plugin (LuckPerms) a rule somebody
   asked for does not run while they are offline at the start, as the plugin has not answered for them yet.
-- A bot costs the server as much as a player: remove bots you no longer need. It takes no player slot: `max-players`
+- A bot costs the server as much as a player: remove bots you no longer need. Each join and leave is also a line in
+  everybody's chat, as a player's is, and neither the game nor Almighty has a setting against it: a crew that leaves whenever it is idle and
+  comes back buries what people write. Keep a bot that will soon work again. It takes no player slot: `max-players`
   counts people only, so bots never keep a person out (`/list` counts both), and `bots.max` limits the bots. Whether a
   bot may take a real player's name or skin is the server's call: a refusal says so.

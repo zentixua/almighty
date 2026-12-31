@@ -30,6 +30,9 @@ import java.util.regex.Pattern;
  */
 final class Program implements Run.Host<Program.Leaf> {
     static final int MAX_STEPS = 256;
+    /** What to do with a longer list: a script that reads only the limit sends the same again, and its bots stand still meanwhile. */
+    private static final String SPLIT = " in one program (those inside if and repeat count too). Nothing of it was begun: split the list and send the rest as the next act,"
+            + " without replace; it waits behind this one and begins as this one ends";
     /** Steps begun in one tick. */
     static final int MAX_INSTANT = 64;
     /** Creatures looked at in one tick before the next step waits for another: with it the worst tick beside 300 of them took 7 ms (GmBotProgramGameTests). */
@@ -53,7 +56,7 @@ final class Program implements Run.Host<Program.Leaf> {
                 throw RpcException.badRequest(at + ": " + x.getMessage());
             }
             return new Leaf(o, at.substring("actions.".length()));
-        }, MAX_STEPS);
+        }, MAX_STEPS, SPLIT);
         for (String name : flow.kept()) {
             if (name.equals("ticks") || name.equals("last") || Bot.LIGHT.contains(name) || Bot.HEAVY.contains(name)) {
                 throw RpcException.badRequest("as: " + name + " is the bot's own field: another name");

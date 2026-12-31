@@ -69,7 +69,7 @@ final class Given {
     /** Did any program ever give anything? Till then a question is one read. */
     private static volatile boolean any;
 
-    private static final StackWalker STACK = StackWalker.getInstance();
+    private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE); // for the descriptors, since Java 25
     private static final String OURS = Guard.class.getPackageName() + ".", LOOP = "net.minecraft.client.Minecraft.";
     /** Between a caller and what it calls may stand any number of Java's own: a stream, a proxy. */
     private static final Pattern JAVA = Pattern.compile("(java|jdk|sun)\\..*|.*\\.\\$Proxy\\d+\\..*");

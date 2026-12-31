@@ -285,7 +285,7 @@ public final class Hooks {
     }
 
     private static final String OURS = "ua.zentix.almighty.", HERE_ITSELF = Hooks.class.getName();
-    private static final StackWalker STACK = StackWalker.getInstance();
+    private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE); // for the descriptors, since Java 25
 
     /**
      * Does the call come from Almighty's own code? The guard, the settings it keeps and the player's list of programs see the game as it

@@ -247,7 +247,7 @@ final class Revert {
      */
     private JsonObject globals() {
         JsonArray restored = new JsonArray(), conflicts = new JsonArray(), missing = new JsonArray();
-        // A score has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
+        // A setting has a record for each stretch of steps: it counts once, and once it is found changed its older steps are left.
         Map<String, Globals.Found> scores = new LinkedHashMap<>();
         List<JournalFiles.Global> others = new ArrayList<>();
         java.util.function.BiConsumer<String, Globals.Found> say = (kind, found) -> {
@@ -270,7 +270,13 @@ final class Revert {
             if (last != Globals.Found.KEPT && last != Globals.Found.MISSED) scores.put(g.kind(), global(g));
         }
         scores.forEach(say);
-        for (JournalFiles.Global g : others) say.accept(g.kind(), global(g));
+        Map<String, Globals.Found> settings = new LinkedHashMap<>();
+        for (JournalFiles.Global g : others) {
+            if (settings.get(g.kind()) == Globals.Found.KEPT) continue;
+            Globals.Found now = global(g);
+            if (now != Globals.Found.NOTHING || !settings.containsKey(g.kind())) settings.put(g.kind(), now);
+        }
+        settings.forEach(say);
         JsonObject out = new JsonObject();
         out.add("restored", restored);
         if (!conflicts.isEmpty()) out.add("conflicts", conflicts);

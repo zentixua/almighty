@@ -42,6 +42,8 @@ public final class Globals {
     public static String kind(String laneKind, String dim) {
         //? if >=26.1 {
         /*if (laneKind.equals("worldborder") && dim != null) return "worldborder " + dim;
+        // A dimension with a clock of its own (the End): nothing here sets that one back.
+        if (laneKind.equals("time") && dim != null && !dim.equals("minecraft:overworld")) return "time " + dim;
         *///?}
         return laneKind;
     }
@@ -118,6 +120,21 @@ public final class Globals {
         long[] a = time(after), n = time(now);
         long day = n[0] - a[0], game = n[1] - a[1];
         return day == 0 || day == game;
+    }
+
+    /**
+     * One record of two steps: {@code held}, what a change recorded of a setting so far ({@code restore} empty: its step before is
+     * a record of its own), and the step from {@code before} to {@code after}; null when somebody else changed it between them.
+     * A clock that only ran on between them has gone as far for the time that comes back.
+     */
+    public static Recorded then(Recorded held, Recorded before, String after) {
+        List<String> restore = held.restore().isEmpty() ? before.restore() : held.restore();
+        if (!held.kind().equals("time")) return held.after().equals(before.after()) ? new Recorded(held.kind(), after, restore) : null;
+        long[] left = time(held.after()), found = time(before.after());
+        long day = found[0] - left[0];
+        if (day != 0 && day != found[1] - left[1]) return null;
+        if (!held.restore().isEmpty()) restore = List.of("time set " + (Long.parseLong(restore.get(0).substring("time set ".length())) + day));
+        return new Recorded("time", after, restore);
     }
 
     /** The commands to run for an undo of {@code g} now: the time keeps the ticks the clock ran since the change. */

@@ -59,8 +59,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
-  players (items, place, game mode, effects, experience, health, food), entities spawned. Not recorded: entities killed,
-  moved or rewritten; a mod's container edit makes the undo partial.
+  players (items, place, game mode, effects, experience, health, food), entities spawned, global settings (time, weather,
+  game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the

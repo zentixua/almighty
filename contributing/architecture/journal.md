@@ -72,10 +72,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   new ones after (type 7; nothing ticks between); `PLAYERS` (an entry whose kind acts on players and whose table says some of it
   comes back: `give`, `clear`, `item … entity`, `loot give|replace entity`, `enchant`, `teleport`, `spreadplayers`, `rotate`, `gamemode`, `effect`,
   `experience`, `damage`) copies the online non-bot players its selectors match and who runs it (all online players for a
-  random selector) before and after (type 5); `SETTINGS` are the lane's (below) and, where a score holder argument names
+  random selector) before and after (type 5); `SETTINGS` are the shared settings (below) and, where a score holder argument names
   someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
-  (`Change.score`: a score's first step at once, all after it as one record at the end, so a rule's count stays small; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
-  before the objectives they are in; over 1000 scores (`Journal.SCORES_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
+  (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise (`Globals.then`: a time set again and again too, the ticks the clock ran in between kept); an undo that finds the last of them changed since leaves the older ones; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
+  before the objectives they are in; over 1000 scores (`Journal.SETTINGS_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
   partial) and `UNRECORDED` (journal with nothing named to record it, a mod's entry without a box) record nothing and
   mark the change partial. Where it runs is read as vanilla runs it: the parse's `execute` modifiers are applied to the
   source one by one (as brigadier's `ContextChain.runModifier`), a source a condition drops kept (a superset costs a
@@ -202,17 +202,16 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
-  Global settings (E3.2, `world/Globals`): a `command` or `function` line the global lane parses as time, weather, a game rule,
-  difficulty or the world border records (type 9) the fingerprint it left and the vanilla commands that restore the value
+  Global settings (E3.2, `world/Globals`): a command the effect tables name a shared setting of (time, weather, a game rule,
+  difficulty, the world border), whoever runs it (a call, a rule, a script), records (type 9, `CommandRecord.settings`) the fingerprint it left and the vanilla commands that restore the value
   before it (commands, not the settings' Java APIs, which differ between 1.21.1 and 26.x); an objective, a team or a boss bar it
   adds, whatever runs the command (`execute … run`, `return run`), records its removal (G17: `team add` and `bossbar add` are journal in the vanilla table); an undo runs them newest first while the setting still holds what the change left (`globals.restored`,
-  `conflicts`); other objective, team and boss bar edits make the change's undo partial (`unrecorded`). A command call that ran an
+  `conflicts`); other objective and team edits make the change's undo partial by their table entries (`effects`), as do a clock paused, sped up or named (26.x); other boss bar edits, whose kind is chat, and a setting `Globals` cannot set back (a mod's own of a shared kind, another dimension's clock) by `unrecorded`. A command call that ran an
   effect whose table `undoable` is none or partial (not a read or chat) marks its change partial too (`effects`, G59, `ApiCommands.markUnrestorable`;
-  the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). Rules' commands
-  and a `gm.sync` block's are not recorded, and one that changes a lane setting, objective, team or boss bar marks its change `unrecorded` (G51,
-  `GlobalChanges.unrecordedGlobal` on the lane's parse); a `script` call's commands are command calls (`gm.call`), so the
-  lane records them (`GmJournalGameTests.aScriptsGlobalSettingIsRecordedByTheLane`); a function the owner runs in one go records the settings its lines name, read around the whole run
-  (`GlobalChanges.recordAround`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
+  the receipt then says "not fully undoable"; `GmJournalGameTests.anUnrestorableEffectLeavesItsChangePartial`). A rule's
+  commands and a script's are recorded as a call's are (`GmRuleGameTests.aRulesSettingsAreUndone`,
+  `GmJournalGameTests.aScriptsGlobalSettingIsUndone`); a function the owner runs in one go records the settings its lines name, read around the whole run
+  (`CommandRecord.around`); the border is per dimension on 26.x (`worldborder <dim>`), its size the target it moves to
   (`GmJournalGameTests.undoRestoresGlobalSettings`, `undoRestoresAFunctionsGlobalSettings`).
   Block-entity-only edits (E3.3): a command whose box copy finds a block entity changed under the same state
   (`item replace block`, `data merge|modify block`, `loot insert`) keeps the entity's data before the change's first
@@ -306,7 +305,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   difficulty with a value, worldborder but get, tick, the world spawn, the default game mode, and a mod's or
   datapack's command its table classifies so; parsed, the command `execute … run` runs; an `execute` whose
   condition ran no branch, `ran: false`, changed nothing) run one at a time on the server thread and are numbered in
-  the lane as each line runs (`GlobalChanges.runRecorded`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
+  the lane as each line runs (`GlobalChanges.run`: a later line refused at run time loses none); each result gets `global {kind, lane, state}` and answers after
   `consistency.global_settle_ms` (1000, counted as server ticks: 20, run at tick end in the caller's scope, so a
   call queued before it always lands first, whatever the tick speed) with the state then and `then` (a later change of the same kind by another
   owner within `consistency.global_window_seconds`, 60); a feed event `global` names what it `overrides`; the earlier

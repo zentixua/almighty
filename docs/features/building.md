@@ -28,6 +28,8 @@ template and lays it down again, writing only the blocks that differ, with chest
 whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
 change, so it can be undone.
 
+- It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the other
+  side, facing ours".
 - Entities are not saved: item frames, paintings, armor stands and mobs. The answer counts them.
 - Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
   still standing are left as they are.

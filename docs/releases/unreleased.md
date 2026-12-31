@@ -60,6 +60,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
 - Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
-  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
-  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
-  changing their mode still does.
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. Levels
+  given to another player, which an undo now takes back whole, no longer ask the owner first; an effect on them, moving
+  them or changing their mode still does. The undo's answer names whom it moved.

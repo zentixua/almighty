@@ -18,9 +18,9 @@ See what the game master did and for whom, undo it, and stop it at once.
   the change's own part goes: what the player earned or lost since stays, and an undo never takes the last of
   someone's health; whoever is flying when creative mode goes back falls, as with `/gamemode`. What someone did
   meanwhile (walked on, took things out in creative) stays, so below the owner teleporting, pranking, harming or
-  taking an effect from another player, or changing their game mode, needs the owner's yes first; a helpful effect
-  (but for one that heals at once, which stays) or levels for them, your own teleport or effects, and going to another
-  player, do not. Attributes, advancements, recipes, tags, the respawn point and what a player rides are not put back.
+  taking levels from another player, giving or taking any effect (a helpful one too), or changing their game mode, needs
+  the owner's yes first; items or levels for them, your own teleport or effects, and going to another player, do not. The
+  answer to an undo names the players it moved (`moved`). Attributes, advancements, recipes, tags, the respawn point and what a player rides are not put back.
   Mobs and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
   `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
   Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns

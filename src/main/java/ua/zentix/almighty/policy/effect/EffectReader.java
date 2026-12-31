@@ -476,14 +476,18 @@ public final class EffectReader implements CommandWalk.Visitor {
             if (match != null && path.get(0).equals("worldborder") && path.size() > 1) border(w, path.get(1), level);
             burial(w, path, level);
         }
+        boolean levelsTaken = false;
         // Lowering another player's experience takes from them (set to any value, or add a negative amount).
         if (match != null && target == Target.OTHERS && kind.equals("others.give") && path.size() > 1 && path.get(0).equals("experience")
                 && (path.get(1).equals("set") || path.get(1).equals("add") && value(w, "amount") instanceof Integer n && n < 0)) {
             kind = "others.take";
+            levelsTaken = true;
         }
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
+        // They come back, but not what they were wanted for meanwhile.
+        if (levelsTaken) undo = EffectTable.Undoable.min(undo, EffectTable.Undoable.PARTIAL);
         if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
             undo = EffectTable.Undoable.min(undo, target == Target.OTHERS ? EffectTable.Undoable.NONE : EffectTable.Undoable.PARTIAL);
         }

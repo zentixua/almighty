@@ -153,7 +153,7 @@ public final class GmUndoKindGameTests {
             expected.put("gamemode creative e38not", "partial");
             expected.put("effect clear e38not", "none");
             expected.put("xp add e38not 7 levels", "journal");
-            expected.put("effect give e38not minecraft:speed 10", "journal");
+            expected.put("effect give e38not minecraft:speed 10", "partial");
             expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "none");
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");

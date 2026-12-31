@@ -3,6 +3,7 @@ package ua.zentix.almighty.audit;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 
 import java.util.List;
 
@@ -21,6 +22,9 @@ import static ua.zentix.almighty.platform.JsonFields.string;
  */
 public final class RevertReport {
     private RevertReport() {}
+
+    /** What a player's place is called in what came back to them ({@link PlayerState}). */
+    private static final JsonPrimitive PLACE = new JsonPrimitive("place");
 
     /**
      * @param result the revert's result ({@code entities}, {@code players}, {@code places}, {@code globals}, {@code files}, {@code rules},
@@ -54,6 +58,7 @@ public final class RevertReport {
         add(kept, "summoned", number(e, "kept", 0));
         add(missed, "summoned", number(e, "missing", 0));
         long back = 0, conflicts = 0;
+        JsonArray moved = new JsonArray();
         // places: those who went back to where they were by a job of its own.
         for (String of : new String[] {"players", "places"}) {
             if (!(result.get(of) instanceof JsonArray players)) continue;
@@ -61,6 +66,7 @@ public final class RevertReport {
                 if (!(p instanceof JsonObject o)) continue;
                 back += number(o, "restored", 0);
                 conflicts += number(o, "conflicts", 0);
+                if (array(o, "back") instanceof JsonArray parts && parts.contains(PLACE)) moved.add(o.get("player"));
             }
         }
         add(restored, "player_parts", back);
@@ -93,6 +99,8 @@ public final class RevertReport {
         out.add("kept", kept);
         out.add("missed", missed);
         if (!pending.isEmpty()) out.add("pending", pending);
+        // Whom the undo itself moved, by name: they stand somewhere else now, whoever asked for it.
+        if (!moved.isEmpty()) out.add("moved", moved);
         return out;
     }
 

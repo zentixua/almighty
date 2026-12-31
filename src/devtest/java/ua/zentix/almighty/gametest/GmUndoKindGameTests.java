@@ -126,7 +126,7 @@ public final class GmUndoKindGameTests {
 
     /**
      * What the journal does not record is never called journal: a player moved (only items are recorded of players), an
-     * effect on a player, a player's ender chest, a border setting other than its center and size.
+     * effect on a player, a border setting other than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
     public static void whatTheJournalCannotRestoreIsNotJournal(GameTestHelper h) {

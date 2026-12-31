@@ -82,7 +82,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `execute store`, `execute summon` or a dimension argument of the command itself (`clone from|to`) mark the change
   `unrecorded` instead. Bounds and costs: at most `2 × 131 072` positions per command (beyond, `unrecorded`); copying
   `131 072` positions before and after costs a few ms (`GmUndoGameTests.boxCopyCost` logs it), about 0.5 MB of state
-  ids plus block entity tags, transient; a summon costs one entity query per fork; an item command about 2–8 µs per
+  ids plus block entity tags, transient; a summon costs one entity query per fork; an item command about 20 µs per
   targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. The
   owner's function in one go (vanilla runs its lines) records around the whole run from its lines' plans
   (`CommandRecord.around`); a line whose places depend on an `execute` is not placeable before earlier lines ran, so
@@ -138,11 +138,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   and an undo never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
   putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
-  are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
+  are copied before and after (`audit/PlayerSnapshot`, about 20 µs per player), and an undo records its own slot
   changes the same way (`Revert.others`, so a redo gives them back); only item slots are copied, every one vanilla's
   `/item` reaches on a player and `clear` empties: the inventory, the ender chest, the cursor and the crafting grid (what an
   undo gives back there goes into the inventory once the screen is closed), and a stack that fell beside them for want of
-  room is a slot of its own, by its entity (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`) (the GM
+  room is a slot of its own, by its entity, known by whom `/give` keeps it for (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`) (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
   player, and the index lists `players`. A player's
   effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,

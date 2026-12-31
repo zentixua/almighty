@@ -381,6 +381,8 @@ final class Revert {
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
                 () -> PlayerSnapshot.restore(server, deltas, null, journal.takenSlots(id)));
+        Journal.Change own = Journal.current();
+        if (own != null) for (var d : outcome.fallen()) own.player(d, PlayerSnapshot.encoded(server, d));
         for (var r : outcome.players()) {
             players.add(r.json());
             if (r.online()) journal.markRestored(id, r.player());

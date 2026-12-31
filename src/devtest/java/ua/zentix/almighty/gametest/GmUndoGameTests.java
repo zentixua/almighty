@@ -62,8 +62,12 @@ public final class GmUndoGameTests {
     }
 
     private static long commandChange(GmServer gm, Caller by, long mark) {
+        return change(gm, by, mark, "command");
+    }
+
+    private static long change(GmServer gm, Caller by, long mark, String method) {
         com.google.gson.JsonArray own = gm.journal().list(Integer.MAX_VALUE, e -> e.get("id").getAsLong() > mark
-                && e.get("method").getAsString().equals("command") && e.get("agent").getAsString().equals(by.name()));
+                && e.get("method").getAsString().equals(method) && e.get("agent").getAsString().equals(by.name()));
         check(own.size() == 1, "the command opened one change of its own: " + own);
         return own.get(0).getAsJsonObject().get("id").getAsLong();
     }
@@ -313,9 +317,58 @@ public final class GmUndoGameTests {
         h.succeed();
     }
 
+    /**
+     * Each fallen gift is its receiver's alone: beside a neighbour who was given the same, two of one item that merged on the
+     * ground, and an item summoned there by the same function. Undoing the undo gives it back.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_fallen_neighbours", timeoutTicks = 200)
+    public static void fallenGiftsAreEachTheirReceivers(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6alex", UUID.randomUUID()), bob = player(h, "f6bobn", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        for (ServerPlayer p : List.of(alex, bob)) {
+            Mc.teleport(p, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            p.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            for (int i = 0; i < 36; i++) p.getInventory().setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+        }
+        bob.getInventory().setItem(3, ItemStack.EMPTY);
+        alex.getInventory().setItem(40, new ItemStack(Items.BREAD, 5));
+        // Bob has room; Alex's two gifts fall, and an item of nobody's is summoned beside them.
+        long mark = mark(gm);
+        gm.dispatch().invoke(GM, "function", params("{\"pos\":[%d,%d,%d],\"lines\":[\"clear f6alex bread\",\"give @a[distance=..3] diamond 3\",\"give f6alex diamond 2\","
+                + "\"summon item ~ ~ ~ {Item:{id:\\\"minecraft:emerald\\\",count:1}}\"]}", at.getX(), at.getY(), at.getZ())).join();
+        long id = change(gm, GM, mark, "function");
+        check(lying(h, at, Items.DIAMOND) == 5 && count(bob, Items.DIAMOND) == 3, "Alex's five lie there: " + lying(h, at, Items.DIAMOND));
+        JsonObject[] r = {null};
+        long[] undone = {0};
+        // Two of one item become one entity within a second or two.
+        h.succeedWhen(() -> {
+            try {
+                if (r[0] == null) {
+                    check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(3), e -> e.getItem().is(Items.DIAMOND)).size() == 1,
+                            "not merged yet");
+                    r[0] = undo(gm, id);
+                    undone[0] = change(gm, GM, id, "undo");
+                }
+                check(lying(h, at, Items.DIAMOND) == 0 && lying(h, at, Items.EMERALD) == 0 && count(bob, Items.DIAMOND) == 0, "all taken back: " + r[0]);
+                check(alex.getInventory().getItem(40).getCount() == 5, "the bread is back: " + r[0]);
+                check(!r[0].toString().contains("conflicts\":"), "nothing stayed: " + r[0]);
+                JsonObject again = undoAs(gm, Caller.INTERNAL, undone[0]);
+                check(count(alex, Items.DIAMOND) + lying(h, at, Items.DIAMOND) == 5 && count(bob, Items.DIAMOND) == 3 && alex.getInventory().getItem(40).isEmpty(),
+                        "undoing the undo: the gifts again, the bread gone: " + again);
+            } catch (GameTestAssertException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new GameTestAssertException(e.toString());
+            }
+            leave(h, alex, bob);
+        });
+    }
+
+    /** How many lie there, but what vanilla only shows being picked up for a tick (its age is at its end). */
     private static int lying(GameTestHelper h, BlockPos at, net.minecraft.world.item.Item item) {
         return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(3),
-                e -> e.getItem().is(item)).stream().mapToInt(e -> e.getItem().getCount()).sum();
+                e -> e.getAge() < 5000 && e.getItem().is(item)).stream().mapToInt(e -> e.getItem().getCount()).sum();
     }
 
     /** The ender chest is a player's as their inventory is: an undo puts its slots back. */

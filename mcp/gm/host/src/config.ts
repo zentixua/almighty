@@ -106,20 +106,23 @@ export class ConfigError extends Error {}
 /** Settings of earlier versions, and what holds in their place. */
 const GONE: Record<string, string> = {
   worker: 'it is gone, the host always calls itself `host`',
+  default_model: 'Claude Code\'s own default holds, or the model named in ANTHROPIC_MODEL in the host\'s environment',
+  models: 'Claude Code knows the names itself; ANTHROPIC_DEFAULT_OPUS_MODEL and its like in the host\'s environment pin one',
 };
 
-/** `file:line` of a key at the top of the file or in `table`, or the file alone where the line is not found. */
+/** `file:line` of a TOML key at the top of the file or in `table`: for the owner's eye alone. The parser tells no lines, so
+ * where the plain `key = value` stands not exactly once, it is the file alone. */
 function lineOf(file: string, text: string): (key: string, table?: string) => string {
-  const lines = text.split(/\r?\n/);
+  const lines = file.endsWith('.json') ? [] : text.split(/\r?\n/);
   return (key, table) => {
+    const found: number[] = [];
     let current: string | undefined;
     for (const [i, line] of lines.entries()) {
-      const header = /^\s*\[+\s*"?([\w-]+)/.exec(line)?.[1];
+      const header = /^\s*\[+\s*"?([\w-]+)"?\s*\]+\s*(#.*)?$/.exec(line)?.[1];
       if (header !== undefined) current = header;
-      const named = /^\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))\s*[=:.]/.exec(line);
-      if (header === key && !table || (named?.[1] ?? named?.[2] ?? named?.[3]) === key && (file.endsWith('.json') || current === table)) return `${file}:${i + 1}`;
+      if (header === key && !table || current === table && /^\s*"?([\w-]+)"?\s*=/.exec(line)?.[1] === key) found.push(i + 1);
     }
-    return file;
+    return found.length === 1 ? `${file}:${found[0]}` : file;
   };
 }
 

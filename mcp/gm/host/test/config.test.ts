@@ -31,6 +31,10 @@ test('a setting the host does not know, or no longer, is named and stops nothing
   assert.deepEqual(notes.map(n => n.slice(f.length).replace(/ is not used:.*/, '')),
     [':1: worker', ':3: max_lives', ':4: constructor', ':5: models', ':9: workspace.mem']);
   assert.match(notes[0], /always calls itself `host`/, 'what stands in its place');
+  assert.match(notes[3], /ANTHROPIC_DEFAULT_OPUS_MODEL/);
+  // Where the line is not plain, none is named: a wrong one is worse.
+  for (const [name, text] of [['host.toml', 'time_zone = """\nmax_live = 1\n"""\nmax_live = "many"\n'], ['host.toml', 'workspace.mem_mb = -1\n'], ['host.json', '{"max_live": "many"}']])
+    assert.throws(() => loadConfig(tmp(name, text), {}), /host\.(toml|json): (max_live|workspace\.mem_mb) must be/);
   assert.deepEqual(Object.keys(cfg).sort(), Object.keys(loadConfig(undefined, {})).sort(), 'none of them gets in');
 });
 

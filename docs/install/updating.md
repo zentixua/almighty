@@ -53,7 +53,7 @@ answers and the minds' sessions stay. As a service:
    With a clone, run in `/srv/almighty/mcp/gm/host`: `git checkout -- package-lock.json && git fetch origin tag
    v<version>`, then `git checkout v<version> && rm -rf dist && npm ci && npm run build`.
 3. Compare your `host.toml` with the release notes and the [GM host settings](../reference/gm-host.md). A setting
-   the host no longer knows does not stop it: at the start it names the line and what holds instead.
+   the host no longer knows does not stop it: at the start it names it, and what holds instead of one a release removed.
 4. If the release changed or added systemd units (`almighty-gm-host*.service`, `almighty-gm-host-update.timer`; the
    notes say so), copy them from there to `/etc/systemd/system/` again, check their paths as on
    [the install page](gm-host.md#run-it-as-a-service), and run `systemctl daemon-reload`. To have the host keep its

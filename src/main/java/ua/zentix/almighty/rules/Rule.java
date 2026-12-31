@@ -909,7 +909,13 @@ final class Rule {
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (mind/News).
         d.addProperty("unasked", true);
         post("system", "rule.off", d);
+        if (kept()) rules.state(spec).off(label(), spec, reason);
         settle();
+    }
+
+    /** Whether a restart finds it again: saved, or in one of the owner's files. */
+    private boolean kept() {
+        return spec.persist() || spec.file() != null;
     }
 
     /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */

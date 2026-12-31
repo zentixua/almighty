@@ -154,6 +154,18 @@ final class EventTypes {
         return out;
     }
 
+    /** The event types below {@code type} that load here. */
+    static java.util.stream.Stream<Class<?>> below(Class<?> type) {
+        return index().keySet().stream().<Class<?>>mapMulti((name, out) -> {
+            try {
+                Class<?> t = Class.forName(name, false, EventTypes.class.getClassLoader());
+                if (t != type && type.isAssignableFrom(t)) out.accept(t);
+            } catch (ClassNotFoundException | LinkageError e) {
+                // Not on this side: no event of it comes.
+            }
+        });
+    }
+
     private static String similar(String dotted, Map<String, String> all) {
         String tail = dotted.substring(dotted.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
         List<String> like = all.keySet().stream().filter(c -> c.toLowerCase(Locale.ROOT).contains(tail))

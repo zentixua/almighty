@@ -123,6 +123,12 @@ they are slow. A rule that only stops something (a protected place, a forbidden 
 failures too: it protects something, and what its files hold is read at most once a second. It turns off only when it
 alone takes all of the server's time.
 
+A rule that turned itself off stays off after a restart. It works again when the game master makes it anew or, for one
+of your own rule files, when you change the rule in it.
+
+A rule that could never act is refused as it is made, with the reason: its condition names something the event does
+not have, or its message has a wrong field. Where that cannot be known, the game master is told that no event so far had it.
+
 ## Who may use it
 
 | Node | Default role | Allows |

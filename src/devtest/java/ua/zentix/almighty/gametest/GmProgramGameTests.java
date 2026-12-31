@@ -315,6 +315,23 @@ public final class GmProgramGameTests {
         h.succeed();
     }
 
+    /** A {@code when} on what a loader event does not have is refused with what it has. */
+    @GameTest(template = "floor", batch = "gm_program_fields")
+    public static void aFieldTheEventLacksIsRefused(GameTestHelper h) {
+        GmServer gm = gm(h);
+        String rest = "\"then\":[" + say("pg-field", "x") + "]";
+        try {
+            add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{\"victim.name\":\"Ann\"}," + rest);
+            throw new GameTestAssertException("added");
+        } catch (GameTestAssertException e) {
+            check(e.getMessage().contains("has no field victim") && e.getMessage().contains("source"), e.getMessage());
+        }
+        add(gm, "pg-field", Gt.DAMAGE_EVENT, "\"when\":{\"source.by.name\":\"Ann\",\"entity.name\":\"Bob\"}," + rest);
+        add(gm, "pg-field", "tick", "\"when\":{\"server\":\"none\"}," + rest);
+        remove(gm, "pg-field");
+        h.succeed();
+    }
+
     /** What happens to a mob is about the player who did it: each one's program runs. */
     @GameTest(template = "floor", batch = "gm_program_hits")
     public static void aHitIsAboutWhoDealtIt(GameTestHelper h) {

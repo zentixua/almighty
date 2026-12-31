@@ -63,6 +63,80 @@ class KeptRulesTest {
         }
     }
 
+    /** Docs: "What the server turned off stays off after a restart"; made anew, or its file changed, it is on. */
+    @Test
+    void whatWasTurnedOffStaysOff(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one"), files = tmp.resolve("files");
+        String owners = "{\"on\":\"chat\",\"then\":[{\"command\":\"say %s\"}]}";
+        Files.createDirectories(files);
+        Files.writeString(files.resolve("own.json"), owners.formatted("a"));
+        Rules first = on(server, one);
+        add(first, "here", "true");
+        add(first, "always", "\"server\"");
+        first.files(null, files, 0);
+        for (Rule r : java.util.List.copyOf(first.ordered())) r.turnOff("ten errors");
+        first.stop();
+        Rules next = on(server, one);
+        next.files(null, files, 0);
+        assertEquals("always:off here:off own:off", sorted(next));
+        assertTrue(next.describe().toString().contains("ten errors"), "why: " + next.describe());
+        add(next, "here", "true");
+        remove(next, "own");
+        next.stop();
+        Rules after = on(server, one);
+        after.files(null, files, 0);
+        assertEquals("always:off here:on own:on", sorted(after), "made anew, or removed and read again");
+        for (Rule r : java.util.List.copyOf(after.ordered())) r.turnOff("again");
+        after.stop();
+        Files.writeString(files.resolve("own.json"), owners.formatted("b"));
+        Rules last = on(server, one);
+        try {
+            last.files(null, files, 0);
+            assertEquals("always:off here:off own:on", sorted(last), "a file that changed is another rule");
+        } finally {
+            last.stop();
+        }
+    }
+
+    private static String sorted(Rules r) {
+        return java.util.Arrays.stream(states(r).split(" ")).sorted().collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    /** What can never come true is refused as the rule is made; a saved one goes on as it was. */
+    @Test
+    void whatNeverFiresIsRefused() throws Exception {
+        String then = ",\"then\":[{\"command\":\"say x\"}]}";
+        for (String[] c : new String[][] {
+                {"{\"on\":\"tick:20\",\"when\":{\"player\":\"Ann\"}" + then, "tick:<n> has no field player; it has tick, type"},
+                {"{\"on\":\"clock:every 60s\",\"when\":{\"any\":[{\"missed\":1},{\"hour\":3}]}" + then, "a clock has no field hour"},
+                {"{\"on\":\"chat\",\"files\":{\"war\":\"war.json\"},\"when\":{\"files.wars.on\":true}" + then, "files names no such file; it has war"},
+                {"{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"txt\":\"x\"}]}]}", "say: deliveries[0]"},
+                {"{\"on\":\"chat\",\"then\":[{\"wait\":1},{\"say\":[{\"to\":\"to/@near({pos.0},{pos.1},{pos.2},9)\",\"text\":\"x\",\"style\":\"big\"}]}]}", "chat, title"}}) {
+            RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(c[0]))), c[0]);
+            assertTrue(e.status() == 400 && e.getMessage().contains(c[1]), e.getMessage());
+            RuleSpec.saved(json(c[0]), 0);
+        }
+        RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"then\":[{\"say\":[{\"to\":\"to/{player}\",\"text\":\"x\",\"style\":\"title\"},{\"to\":\"{to}\",\"text\":\"x\"}]}]}")));
+    }
+
+    /** A stream's events hold what whoever appends them says: what none has had is told, not refused. */
+    @Test
+    void aFieldNoEventHadIsTold() throws Exception {
+        Streams s = new Streams();
+        RuleSpec slip = RuleSpec.parse(new Args(json("{\"on\":\"game/duel\",\"when\":{\"winer\":\"Ann\",\"type\":\"duel\"},\"then\":[{\"command\":\"say x\"}]}")));
+        assertEquals(null, NeverFires.note(s, slip, Streams.ALL), "nothing came yet");
+        s.append("game/duel", Streams.Source.SERVER, json("{\"type\":\"duel\",\"winner\":\"Ann\"}"));
+        s.append("chat", Streams.Source.SERVER, json("{\"winer\":\"Ann\"}"));
+        String note = NeverFires.note(s, slip, Streams.ALL);
+        assertTrue(note.contains("none of the 1 events on game/duel so far has winer:"), note);
+        assertEquals(null, NeverFires.note(s, slip, e -> null), "nothing of what the caller may not read");
+        s.append("game/duel", Streams.Source.SERVER, json("{\"type\":\"duel\",\"winer\":\"Bob\"}"));
+        assertEquals(null, NeverFires.note(s, slip, Streams.ALL));
+        RuleSpec bound = RuleSpec.parse(new Args(json("{\"on\":\"player/{p}\",\"when\":{\"p\":\"ann\",\"from\":\"Ann\"},\"then\":[{\"command\":\"say x\"}]}")));
+        s.append("player/ann", Streams.Source.SERVER, json("{\"player\":\"Ann\"}"));
+        assertEquals(null, NeverFires.note(s, bound, Streams.ALL), "what the rule adds itself");
+    }
+
     @Test
     void aServersRuleIsOnEveryMap(@TempDir Path tmp) throws Exception {
         Path server = tmp.resolve("config"), one = tmp.resolve("one"), two = tmp.resolve("two");

@@ -318,7 +318,9 @@ public final class Rules {
         Rule rule = new Rule(this, next, spec);
         try {
             admit(spec, old, savedBefore, may);
-            rule.listen();
+            // What the server turned off stays off when it is read back unchanged; somebody who makes it anew turns it on.
+            if (loading) rule.off = state(spec).off(rule.label(), spec);
+            if (rule.off == null) rule.listen();
         } catch (RpcException e) {
             spec.close();
             throw e;
@@ -338,6 +340,7 @@ public final class Rules {
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
             state(spec).next(rule.label(), rule.nextFire);
         }
+        if (!loading) state(spec).on(rule.label());
         // A rule read back goes on counting towards its limit; a new one, also one that replaces another of the name, starts at none.
         if (loading && spec.persist()) rule.fired = state(spec).fired(rule.label());
         else if (spec.persist()) state(spec).fired(rule.label(), 0);
@@ -415,6 +418,7 @@ public final class Rules {
         takenOut(rule);
         // An owner's file rule comes back at the next read: people's releases of it stay.
         if (rule.spec.file() == null) state(rule.spec).forget(rule.label());
+        else state(rule.spec).on(rule.label());
         JsonObject out = new JsonObject();
         out.addProperty("removed", rule.id);
         if (rule.spec.keep() == RuleSpec.Keep.WORLD && unloaded(rule.spec.name(), true) != null) {

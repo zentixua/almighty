@@ -211,6 +211,14 @@ final class FabricEvents implements GameEvents {
     }
 
     @Override
+    public java.util.Set<String> fields(Found event) {
+        if (!(event.handle() instanceof Callback c)) return ua.zentix.almighty.script.Json.properties(event.type());
+        java.util.Set<String> out = new java.util.HashSet<>(ua.zentix.almighty.script.Json.properties(FabricEvent.class));
+        out.addAll(FabricEvent.names(c.method()));
+        return out;
+    }
+
+    @Override
     public Object subscribe(Found event, Priority priority, boolean receiveCanceled, Consumer<Object> listener) {
         if (!(event.handle() instanceof Callback c)) throw new IllegalArgumentException("not a Fabric callback: " + event.name());
         Dispatcher d = dispatchers.computeIfAbsent(c.field(), f -> new Dispatcher(c));

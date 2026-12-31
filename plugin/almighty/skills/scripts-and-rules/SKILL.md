@@ -75,7 +75,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
   (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
-  and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`. A typed command (`game/command`, and
+  and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`.
+  A field a loader event, a clock or a tick does not have is refused; on a stream a `note` in the answer says that no event so far had it: check the spelling with `events`. A typed command (`game/command`, and
   the one field of `CommandEvent`) is `command`: only one the server understood, its free text by the argument's name
   (`login <password>`), since it may be a password. A script reads the event itself; pass on `gm.fields(event)`, not the line.
 - `files`: `{name: path}`, at most 8 of your files (never the owner's tables or the catalog) the rule reads at each
@@ -141,7 +142,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `budget_ms` per tick on average (default 5, at most 2.5 below owner) for the third time, a run stopped for computing
   over 20 x budget counted (code that runs for the first time is slow), it keeps the server waiting past that budget 10 times, 10 errors in a row, it writes over 200 events in a second, or its event fires off the
   server thread. A pause of the whole server now and then does not count. Bots it drove stop. A turned-off rule keeps its
-  text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name.
+  text: `rule {action: "list", query, detail: true}`; fix it and add it again under the same name;
+  until then it stays off, over restarts too.
   The owner's rule files without a script (the default route) only say `rule.slow` past their budget and stay on. So does a
   rule that only cancels, and errors do not turn it off either: if it says so, narrow its `on` or `when`
   (at 50 ms a tick of its own it does turn off).

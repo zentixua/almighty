@@ -47,6 +47,17 @@ final class NeoForgeEvents implements GameEvents {
     }
 
     @Override
+    public java.util.Set<String> fields(Found event) {
+        return net.neoforged.neoforge.event.CommandEvent.class.isAssignableFrom(event.type()) ? java.util.Set.of("command")
+                : ua.zentix.almighty.script.Json.properties(event.type());
+    }
+
+    @Override
+    public boolean subtypeHas(Found event, String property) {
+        return EventTypes.below(event.type()).anyMatch(t -> ua.zentix.almighty.script.Json.properties(t).contains(property));
+    }
+
+    @Override
     public Object subscribe(Found event, Priority priority, boolean receiveCanceled, Consumer<Object> listener) {
         return add(event.type().asSubclass(Event.class), EventPriority.valueOf(priority.name()), receiveCanceled, listener);
     }

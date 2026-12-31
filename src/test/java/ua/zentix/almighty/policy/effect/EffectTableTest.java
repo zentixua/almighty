@@ -329,13 +329,15 @@ class EffectTableTest {
         // Of players items, effects given and experience: no move, creative, prank or harm kind is journal anywhere.
         assertEquals(java.util.Set.of("read", "blocks", "self.items", "self.state", "spawn", "world.shared", "others.give", "others.take", "others.observe",
                 "world.rules", "chat.all"), t.journalKinds().keySet());
-        // Whatever a server shares comes back value by value (world/SharedSettings); a sprint of the ticks and the harm of a border do not.
+        // Whatever a server shares comes back value by value (world/SharedSettings). What ran on meanwhile does not, though the setting does: hunger, mobs
+        // and crops at another tick rate or none, whoever first joined in another game mode, a border's harm. So these ask first.
         for (String[] p : List.of(new String[] {"team", "add"}, new String[] {"team", "join"}, new String[] {"team", "remove"}, new String[] {"bossbar", "add"},
-                new String[] {"bossbar", "set"}, new String[] {"data", "remove", "storage"}, new String[] {"setworldspawn"}, new String[] {"defaultgamemode"},
-                new String[] {"tick", "rate"}, new String[] {"worldborder", "warning"})) {
+                new String[] {"bossbar", "set"}, new String[] {"data", "remove", "storage"}, new String[] {"setworldspawn"},
+                new String[] {"worldborder", "warning"})) {
             assertEquals("journal", u(t, none, p), String.join(" ", p));
         }
-        for (String[] p : List.of(new String[] {"tick", "sprint"}, new String[] {"worldborder", "damage"})) assertEquals("none", u(t, none, p), String.join(" ", p));
+        for (String[] p : List.of(new String[] {"tick", "sprint"}, new String[] {"tick", "rate"}, new String[] {"tick", "freeze"}, new String[] {"tick", "unfreeze"},
+                new String[] {"defaultgamemode"}, new String[] {"worldborder", "damage"})) assertEquals("none", u(t, none, p), String.join(" ", p));
     }
 
     private static String u(EffectTable t, EffectTable.Target target, String... path) {

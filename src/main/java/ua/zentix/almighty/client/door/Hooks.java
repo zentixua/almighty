@@ -46,11 +46,13 @@ public final class Hooks {
         /** Another result, or null. */
         Result after(Object self, Object[] args, Object result);
 
-        /** The game waited so long, nanoseconds, only to know whether to ask. */
+        /** How long the game has waited for the program's functions so far, nanoseconds, and that it waited so long beside them. */
+        long waited();
+
         void cost(long nanos);
 
-        /** It did what the game cannot go on with: its program ends. */
-        void failed(String why);
+        /** Whose it is. */
+        Given.Program program();
     }
 
     record Result(Object of) {}
@@ -97,8 +99,20 @@ public final class Hooks {
     /** Once a frame, before the programs' turn. */
     public static void frame() {
         alive = System.nanoTime();
-        lifeline();
-        Guard.anew();
+        if (standing) lifeline();
+        Given.anew();
+    }
+
+    /** Does a program stand anywhere? */
+    private static volatile boolean standing;
+    private static int keys;
+
+    /** A key or the mouse. Its way is learned before anything stands: left out, no key would come to show it. */
+    static void key() {
+        if (standing || keys < 200) {
+            keys++;
+            lifeline();
+        }
     }
 
     private static String name(String owner, String method, String descriptor) {
@@ -109,7 +123,12 @@ public final class Hooks {
 
     /** Links the question of a method, the first time something stands in its class. */
     public static CallSite here(MethodHandles.Lookup in, String name, MethodType type, String method, MethodType of) throws ReflectiveOperationException {
-        return new ConstantCallSite(HERE.bindTo(point(in.lookupClass().getDeclaredMethod(method, of.parameterArray()))));
+        try {
+            return new ConstantCallSite(HERE.bindTo(point(in.lookupClass().getDeclaredMethod(method, of.parameterArray()))));
+        } catch (ReflectiveOperationException | LinkageError e) {
+            // A class that names one of a mod that is not here tells nobody its methods, and works all the same.
+            return new ConstantCallSite(MethodHandles.constant(boolean.class, false));
+        }
     }
 
     /** Links the call around it. {@code self}: it has a {@code this}, first of the arguments. */
@@ -142,7 +161,7 @@ public final class Hooks {
     }
 
     private static Object run(Point p, Object[] all) throws Throwable {
-        long from = System.nanoTime();
+        long from = System.nanoTime(), away = 0;
         boolean isStatic = Modifier.isStatic(p.method.getModifiers());
         Object self = isStatic ? null : all[0];
         List<Stand> hear = new ArrayList<>();
@@ -154,38 +173,55 @@ public final class Hooks {
             for (Stand s : hear) s.told(self, own.clone());
             return own(p, all);
         }
-        hear.getFirst().cost(System.nanoTime() - from);
         if (Guard.saying()) return own(p, all);
-        Object[] args = own;
-        Result result = null;
-        Stand by = null;
-        int asked = 0;
-        while (result == null && by == null && asked < hear.size()) { // after one that changes the call no other is asked: whose it is stays clear
-            Stand s = hear.get(asked++);
-            Object now = asking(passes, () -> s.before(self, own.clone()));
-            if (now instanceof Result r) {
-                if (LIFELINE.contains(p.name)) s.failed(p.name + " is what this client lives by: it may be heard and changed, not left out");
-                else {
-                    result = r;
-                    Guard.touch(r.of, 1, s::failed);
+        // Looking, asking and carrying values is the program's time like its functions; the method's own run is not.
+        long waited = waited(hear);
+        try {
+            Object[] args = own;
+            Result result = null;
+            Stand by = null;
+            int asked = 0;
+            while (result == null && by == null && asked < hear.size()) { // after one that changes the call no other is asked: whose it is stays clear
+                Stand s = hear.get(asked++);
+                Object now = asking(passes, () -> s.before(self, own.clone()));
+                if (now instanceof Result r) {
+                    if (LIFELINE.contains(p.name)) s.program().end(p.name + " is what this client lives by: it may be heard and changed, not left out");
+                    else {
+                        result = r;
+                        Guard.touch(r.of, 1, s.program());
+                    }
+                } else if (now != null || passes[WROTE] != null) {
+                    by = s;
+                    if (now instanceof Object[] other) args = other;
                 }
-            } else if (now != null || passes[WROTE] != null) {
-                by = s;
-                if (now instanceof Object[] other) args = other;
             }
+            int secrets = Guard.secrets();
+            long left = System.nanoTime(), then = waited(hear);
+            try {
+                if (result == null) result = new Result(by == null ? own(p, all) : changed(p, self, all, args, by));
+            } finally {
+                away = System.nanoTime() - left;
+                waited += waited(hear) - then; // by other hooks inside it, which count themselves
+            }
+            if (secrets != Guard.secrets()) return result.of;
+            for (int i = asked - 1; i >= 0; i--) {
+                Stand s = hear.get(i);
+                Object[] with = args;
+                Object now = result.of;
+                Result other = (Result) asking(passes, () -> s.after(self, with.clone(), now));
+                if (other != null) result = other;
+                if (other != null || passes[WROTE] != null) Guard.touch(result.of, 1, s.program());
+            }
+            return result.of;
+        } finally {
+            hear.getFirst().cost(System.nanoTime() - from - away - (waited(hear) - waited));
         }
-        int secrets = Guard.secrets();
-        if (result == null) result = new Result(by == null ? own(p, all) : changed(p, self, all, args, by));
-        if (secrets != Guard.secrets()) return result.of;
-        for (int i = asked - 1; i >= 0; i--) {
-            Stand s = hear.get(i);
-            Object[] with = args;
-            Object now = result.of;
-            Result other = (Result) asking(passes, () -> s.after(self, with.clone(), now));
-            if (other != null) result = other;
-            if (other != null || passes[WROTE] != null) Guard.touch(result.of, 1, s::failed);
-        }
-        return result.of;
+    }
+
+    private static long waited(List<Stand> all) {
+        long sum = 0;
+        for (Stand s : all) sum += s.waited();
+        return sum;
     }
 
     /** Places in {@link #PASSES}. */
@@ -223,7 +259,7 @@ public final class Hooks {
             Object made = own(p, with);
             Guard.release();
             try {
-                Guard.touch(made, 1, by::failed);
+                Guard.touch(made, 1, by.program());
             } finally {
                 Guard.hold();
             }
@@ -231,7 +267,7 @@ public final class Hooks {
         } catch (Throwable t) {
             String refusal = Guard.refusal(t);
             if (refusal == null) throw t;
-            by.failed(refusal);
+            by.program().end(refusal);
         } finally {
             Guard.release();
         }
@@ -267,6 +303,8 @@ public final class Hooks {
     }
 
     static void stand(Method m, Stand s) throws ReflectiveOperationException {
+        standing = true;
+        lifeline(); // the program asks in its turn
         Point p = point(m);
         List<Stand> all = new ArrayList<>(List.of(p.stands));
         all.add(s);
@@ -282,7 +320,7 @@ public final class Hooks {
 
     /** The player holds Esc: whatever stands in the game's methods goes. */
     public static void leaveAll(String why) {
-        for (Point p : POINTS.values()) for (Stand s : p.stands) s.failed(why);
+        for (Point p : POINTS.values()) for (Stand s : p.stands) s.program().end(why);
     }
 
     private static Point point(Method m) {

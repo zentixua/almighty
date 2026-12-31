@@ -63,11 +63,13 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   abstract, native and bridge methods, classes older than Java 8, methods that would grow past the 8000 bytes Java compiles, and each method that itself
   holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded.
   With nobody hooking, measured on 26.1.2 with 3,847 classes of the game: terrain noise, which is nothing but small methods, 4 % slower (254 ms for 244), 0.1 s more
-  of rewriting at start, 6 MB more of class metadata; in an empty loop 0.7 ns a call. A hook that asks the program costs some 0.1 ms a call, a `{result}` alone some 0.02 ms.
+  of rewriting at start, 6 MB more of class metadata; in an empty loop 0.7 ns a call.
 - **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
-  the one place for all: while the caller and the two above it run, every way out is refused to them and their lambdas are held; a text or an object
-  shuts processes and the clipboard till the frame ends, and speech till the player's key ends (`Near`). Refused, the program ends. A method with
-  arguments a program changed, or with a list it wrote into, runs held. Never given: closed classes, packets, reflection's objects (`Values.given`).
+  the one place for all, `Given` keeps it: while the asking method and the two of the game above it run (Java's own frames do not count), they are
+  refused at every way out what a held thread is, and their lambdas are held; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
+  nothing is said for the player until the player's key at work ends. A text is known until the program ends: as a command, on its way to the clipboard, or put
+  into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with a list it wrote into, runs held.
+  Not taken as an answer: closed classes, packets, reflection's objects, also one level deep in arrays and lists (`Values.given`); nor a stream to write into that the program did not make (`Values.writes`).
 - **Silent hooks** (`Hooks.run`): below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
   is being sent, after a method that read the clipboard, on a thread with the microphone, on the single-player server's threads. What the programs' turn,
   the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.

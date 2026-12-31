@@ -6,7 +6,12 @@ import net.minecraft.util.ArrayListDeque;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 
+import java.io.ByteArrayOutputStream;
+import java.io.CharArrayWriter;
 import java.io.File;
+import java.io.OutputStream;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.lang.invoke.MethodHandle;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
@@ -24,12 +29,14 @@ import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
@@ -88,7 +95,9 @@ final class Values {
         /** A line in the program's log. On the client thread. */
         void say(String line);
 
-        /** So long, nanoseconds, the game waited for the program beside its functions. On the client thread. */
+        /** How long the game has waited for the program's functions so far, nanoseconds, and that it waited so long beside them. On the client thread. */
+        long waited();
+
         void cost(long nanos);
 
         /** Ends the program. On the client thread. */
@@ -96,6 +105,8 @@ final class Values {
     }
 
     private final Host host;
+    /** As the giver of what the game asks for. Its end may be asked for on any thread. */
+    final Given.Program program;
     private final Set<String> secrets = new HashSet<>();
     private final Map<Class<?>, Static> statics = new HashMap<>();
     private final Map<Object, Known> refs = new IdentityHashMap<>();
@@ -115,11 +126,16 @@ final class Values {
 
     Values(Host host, Set<String> secrets) {
         this.host = host;
+        program = new Given.Program(why -> {
+            if (host.clientThread()) host.end(why);
+            else host.later(() -> host.end(why));
+        });
         for (String s : secrets) if (s.length() >= 8) this.secrets.add(s); // a development client has a token of one letter
     }
 
     void close() {
         closed = true;
+        program.close();
         refs.clear();
         stands.clear();
     }
@@ -180,6 +196,7 @@ final class Values {
                 if (o instanceof File || o instanceof Path || o instanceof URI || o instanceof URL || o instanceof InetAddress || o instanceof SocketAddress) {
                     throw new SecurityException("a file or an address: " + o.getClass().getSimpleName());
                 }
+                if (writes(o)) throw new SecurityException("a stream the game or a mod has open: " + o.getClass().getSimpleName());
                 // A text the game made of the program's values is the program's text.
                 if (o instanceof CharSequence s && as.isInstance(o)) text(s.toString(), String.class);
                 yield as.isInstance(o) ? o : NO;
@@ -194,6 +211,21 @@ final class Values {
             case Map<?, ?> m -> as.isInterface() && !m.isEmpty() && m.values().stream().allMatch(BoxFunction.class::isInstance) ? functions(as, m) : map(m, as);
             default -> NO;
         };
+    }
+
+    /** Streams the program made itself: they end in its own memory, as each was given only such a one. */
+    private final Set<Object> streams = Collections.newSetFromMap(new WeakHashMap<>());
+    private static final Set<Class<?>> IN_MEMORY = Set.of(ByteArrayOutputStream.class, StringWriter.class, CharArrayWriter.class);
+
+    /** What a program made by {@code new}. */
+    Object made(Object o) {
+        if (o instanceof OutputStream || o instanceof Writer) streams.add(o);
+        return o;
+    }
+
+    /** May what is written into it leave the game? */
+    boolean writes(Object o) {
+        return (o instanceof OutputStream || o instanceof Writer) && !IN_MEMORY.contains(o.getClass()) && !streams.contains(o);
     }
 
     private Object map(Map<?, ?> m, Class<?> as) {
@@ -349,7 +381,7 @@ final class Values {
         if (host.clientThread()) {
             Object v = answer(f, m, args);
             if (closed) return instead.get();
-            if (returns != void.class) Guard.touch(v, inside, host::end);
+            if (returns != void.class) Guard.touch(v, inside, program);
             return v;
         }
         if (Guard.deaf() || Hooks.deaf.getAsBoolean()) {
@@ -363,7 +395,7 @@ final class Values {
             if (!late) {
                 Object v = answer.get(WAIT_MS, TimeUnit.MILLISECONDS);
                 if (!closed) {
-                    Guard.touch(v, inside, why -> later("", () -> host.end(why)));
+                    Guard.touch(v, inside, program);
                     return v;
                 }
             }
@@ -401,7 +433,16 @@ final class Values {
             case Packet<?> p -> true;
             case CustomPacketPayload p -> true;
             case Object[] all -> {
-                for (Object o : all) if (!(o instanceof Object[])) given(o);
+                for (int i = 0; i < Math.min(all.length, 1000); i++) if (!(all[i] instanceof Object[])) given(all[i]);
+                yield false;
+            }
+            case Optional<?> o -> {
+                o.ifPresent(Values::given);
+                yield false;
+            }
+            // The program's own list, for the most part. One in another is not looked into.
+            case List<?> l when !(l.isEmpty() || l.getFirst() instanceof Iterable<?>) -> {
+                l.stream().limit(1000).forEach(Values::given);
                 yield false;
             }
             case null, default -> false;

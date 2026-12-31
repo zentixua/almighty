@@ -71,7 +71,7 @@ public final class Rewriter implements Opcodes {
     private static final Pattern WINDOW = Pattern.compile("net/minecraft/client/(Minecraft|gui/Gui)");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
     private static final int DEEPER = 6;
-    private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
+    private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize", "clipboard");
 
     private final ClassNode node;
     /** Methods with a question to the guard of their own: they lead out of the game or carry the player's name, and no program stands in one. */

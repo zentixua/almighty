@@ -24,9 +24,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -125,77 +123,21 @@ public final class Guard {
         }
     }
 
-    /**
-     * A program gave the game a value it asked for (a hook's answer, a function's, a method of an extended class), and nobody holds the one
-     * who asked. While the asking method and the two above it run, what they do is the program's doing: every way out is refused to them,
-     * nothing they say is the player's, their lambdas are held. A text or an object may travel further than a number: until the player's key
-     * that is at work ends nothing is said for the player, and until the frame ends no other program is started and the clipboard is shut.
-     * What the game keeps in a field and uses later is as with any field a program writes ({@link Words}, {@link #typed}).
-     *
-     * @param inside how many methods, the inmost first, are the asked one's own and not the asking
-     * @param by     ends the program, when what it gave is refused
-     */
-    static void touch(Object given, int inside, Consumer<String> by) {
+    /** A program gave the game a value it asked for ({@link Given}). {@code inside}: {@link Given#near(Given.Program, int)}. */
+    static void touch(Object given, int inside, Given.Program by) {
         if (held()) return;
-        Near n = Near.here(inside, by);
-        if (n != null && NEAR.size() < 1000) NEAR.add(n);
-        if (given == null || given instanceof Number || given instanceof Boolean || given instanceof Enum<?>) return;
+        Given.near(by, inside);
         int[] held = HELD.get();
-        if (held[KEYS] > 0) held[KEYS] = 2;
-        texts = by;
-        if (given instanceof Collection<?> all) all.stream().limit(1000).forEach(Guard::given);
-        else if (given instanceof Object[] all) Arrays.stream(all).limit(1000).forEach(Guard::given);
-        else given(given);
+        // More than a number, it may come far: till the player's key that is at work ends, nothing is said for the player.
+        if (Given.remember(by, given) && held[KEYS] > 0) held[KEYS] = 2;
     }
 
-    /** Texts programs gave, for {@link #typed}: one the game kept and typed into a line later is still the program's. */
-    private static void given(Object o) {
-        if (o instanceof CharSequence s && s.length() > 2 && GIVEN.size() < 10_000) GIVEN.add(s.toString());
-    }
-
-    private static final Set<String> GIVEN = ConcurrentHashMap.newKeySet();
-
-    /** A new frame. */
-    static void anew() {
-        NEAR.clear();
-        texts = null;
-    }
-
-    /** Who gave a text or an object in this frame, or null. */
-    private static volatile Consumer<String> texts;
-    private static final List<Near> NEAR = new CopyOnWriteArrayList<>();
     /** Places in {@link #HELD}. */
     private static final int KEYS = 3, SAYING = 4, SECRETS = 5, OWN = 6;
 
-    /** @param depth of the outermost method that counts, from the thread's first */
-    private record Near(Thread thread, int depth, String method, Consumer<String> by) {
-        private static final StackWalker STACK = StackWalker.getInstance();
-        private static final String OURS = Guard.class.getPackageName() + ".", LOOP = "net.minecraft.client.Minecraft.";
-
-        static Near here(int inside, Consumer<String> by) {
-            List<String> all = stack(inside);
-            int at = 0;
-            while (at + 1 < all.size() && at < 2 && !all.get(at + 1).startsWith(LOOP)) at++;
-            return all.isEmpty() ? null : new Near(Thread.currentThread(), all.size() - at, all.get(at), by);
-        }
-
-        private static List<String> stack(int inside) {
-            return STACK.walk(frames -> frames.map(f -> f.getClassName() + "." + f.getMethodName() + f.getDescriptor())
-                    .dropWhile(f -> f.startsWith(OURS)).skip(inside).toList());
-        }
-    }
-
-    /** Whose value decides what is done here, or null. */
-    private static Consumer<String> near() {
-        if (NEAR.isEmpty() || HELD.get()[OWN] > 0) return null;
-        List<String> all = null;
-        for (Near n : NEAR) {
-            if (n.thread != Thread.currentThread()) continue;
-            if (all == null) all = Near.stack(0);
-            if (all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method)) return n.by;
-            NEAR.remove(n); // it has returned
-        }
-        return null;
+    /** Whose value decides what is done here, or null: as what the box and the game do for themselves. */
+    private static Given.Program near() {
+        return HELD.get()[OWN] > 0 ? null : Given.near();
     }
 
     /** Is it a program's word that would be said here? */
@@ -203,14 +145,16 @@ public final class Guard {
         return HELD.get()[KEYS] == 2 || near() != null;
     }
 
-    /** An unheld way out: not with what a program gave. */
-    private static void steered(String kind, String what) {
-        if (kind.equals("start")) return;
-        Consumer<String> by = near();
-        if (by == null && (kind.equals("process") || kind.equals("clipboard"))) by = texts;
-        if (by == null) return;
-        by.accept("what it gave the game would lead out of it: " + kind + " (" + what + ")");
-        refuse(kind, what + ", by what a program gave");
+    /** Who steers an unheld thread at a way out, or null. A command or a copied text further from its giver is known by its words. */
+    private static Given.Program steers(String kind, Object[] args) {
+        if (kind.equals("start")) return null; // what the thread does was made here, and is held
+        Given.Program by = near();
+        return by == null && HELD.get()[KEYS] == 2 && (kind.equals("process") || kind.equals("clipboard")) ? Given.in(args) : by;
+    }
+
+    /** The guard's refusal of what a program steered ends that program; the game hears it as a failure of its own. */
+    private static void ends(Given.Program by, Throwable t) {
+        if (by != null && refusal(t) instanceof String why) by.end("what it gave the game led out of it: " + why);
     }
 
     /** A thread that has the microphone tells programs nothing. */
@@ -247,7 +191,7 @@ public final class Guard {
 
     /** After every lambda and method reference: one made while held stays held. */
     public static Object carry(Object made) {
-        if (ACTIVE.getPlain() == 0 && NEAR.isEmpty() || made == null || !held() && near() == null || starting()) return made;
+        if (ACTIVE.getPlain() == 0 && near() == null || made == null || starting()) return made;
         return carried(made, made.getClass().getInterfaces());
     }
 
@@ -316,11 +260,15 @@ public final class Guard {
         if ("".equals(text) ? !FIELDS.isEmpty() && FIELDS.remove(ref) : (held() ? !key() : touched() || brought(field, text)) && FIELDS.add(ref)) asked = null;
     }
 
-    /** Does more than one letter come into the field at once, with a text a program gave the game some time? */
+    /** Does a text come into the field that a program gave the game some time? By more than a letter: those the player types. */
     private static boolean brought(Object field, Object text) {
-        if (GIVEN.isEmpty() || !(text instanceof String now) || !(field instanceof EditBox box)) return false;
+        if (!(text instanceof String now) || !(field instanceof EditBox box)) return false;
         String was = box.getValue();
-        return now.length() > was.length() + 1 && GIVEN.stream().anyMatch(g -> now.contains(g) && !was.contains(g));
+        int from = 0, end = 0, most = Math.min(was.length(), now.length());
+        while (from < most && was.charAt(from) == now.charAt(from)) from++;
+        while (end < most - from && was.charAt(was.length() - 1 - end) == now.charAt(now.length() - 1 - end)) end++;
+        String came = now.substring(from, now.length() - end);
+        return came.length() > 1 && (Given.text(came) != null || Given.text(now) != null);
     }
 
     /** A window that makes its widgets anew, for another size, say: which of its fields held a program's words. */
@@ -446,7 +394,7 @@ public final class Guard {
     public static int screen(Object ignored) {
         // Held already, it is a program that presses the key, or the player's own key at work.
         if (held()) return 0;
-        Hooks.lifeline();
+        Hooks.key();
         int[] held = HELD.get();
         if (MARKED.isEmpty() && FIELDS.isEmpty() && !Extended.any || !programs(window.get())) {
             if (held[KEYS] > 0) return 0;
@@ -462,7 +410,7 @@ public final class Guard {
     /** What came out of a key or a click ({@link #screen}): a refusal ends it there, anything else goes on as thrown. */
     public static void refused(Throwable t, int entered) {
         leave(entered);
-        String refusal = entered > 0 ? refusal(t) : null;
+        String refusal = entered > 0 || entered == KEY ? refusal(t) : null; // in the player's own window only what a program gave is refused
         if (refusal != null) {
             GamePart.LOG.info("In a program's window, at the player's key or as it was laid out: {}", refusal);
             return;
@@ -471,10 +419,11 @@ public final class Guard {
     }
 
     /** What {@link #screen} answers for a key in a window of the player's own, and {@link #line} and {@link #packet} for the player's own words. */
-    private static final int KEY = -3, SAID = -4;
+    private static final int KEY = -3, SAID = -4, ALONE = -5;
 
     public static void leave(int entered) {
         if (entered == KEY) HELD.get()[KEYS] = 0;
+        if (entered == ALONE) HELD.get()[OWN]--;
         if (entered == SAID) HELD.get()[SAYING]--;
         if (entered <= 0) return;
         release();
@@ -486,9 +435,18 @@ public final class Guard {
     /** Before a call that is a way out whatever its arguments are. */
     public static void out(String kind, String what) {
         if (held()) refuse(kind, what);
-        steered(kind, what);
         secret(kind, what);
+        Given.Program by = steers(kind, NOTHING);
+        if (by == null) return;
+        try {
+            refuse(kind, what);
+        } catch (Throwable t) {
+            ends(by, t);
+            throw t;
+        }
     }
+
+    private static final Object[] NOTHING = {};
 
     /** Before a call into a class that may have been loaded before the guard came, and so asks nothing itself. */
     public static void unseen(String owner) {
@@ -497,12 +455,22 @@ public final class Guard {
 
     /** Before a call where the arguments decide. */
     public static void out(String kind, String what, Object[] args) {
+        Given.Program by = null;
         if (!held()) {
-            steered(kind, what);
             secret(kind, what);
             Words.check(kind, what, args);
-            return;
+            if ((by = steers(kind, args)) == null) return;
         }
+        try {
+            refusing(kind, what, args);
+        } catch (Throwable t) {
+            ends(by, t);
+            throw t;
+        }
+    }
+
+    /** What a held thread may not, with these arguments. */
+    private static void refusing(String kind, String what, Object[] args) {
         switch (kind) {
             case "read" -> read(what, args);
             case "reflect" -> {
@@ -557,6 +525,13 @@ public final class Guard {
         });
     }
 
+    /** Work of the game's own on an unheld thread, though a program's value brought it here. {@link #leave} ends it. */
+    private static int alone() {
+        if (near() == null) return -1;
+        HELD.get()[OWN]++;
+        return ALONE;
+    }
+
     private static int said() {
         HELD.get()[SAYING]++;
         return SAID;
@@ -587,7 +562,7 @@ public final class Guard {
 
     /** What the player's shift-click on a line types into the chat: a line a program makes types nothing. */
     public static String insertion(String text) {
-        return held() ? key() ? text : null : text != null && !NEAR.isEmpty() && near() != null ? null : text;
+        return held() ? key() ? text : null : text != null && near() != null ? null : text;
     }
 
     /** Whom a socket of the game or a mod has heard from: it may answer. */
@@ -612,7 +587,7 @@ public final class Guard {
             tell();
             return DROP;
         }
-        if (!held()) return packet != null && speaks(packet) ? said() : -1;
+        if (!held()) return packet != null && speaks(packet) ? said() : alone();
         if (packet != null && speaks(packet)) refuse("speech", "in the player's name: " + packet.getClass().getSimpleName());
         return own(packet);
     }
@@ -624,7 +599,7 @@ public final class Guard {
      * game without its textures or its sound. {@link #sent} ends it.
      */
     public static int own(Object ignored) {
-        if (!held()) return -1;
+        if (!held()) return alone();
         int[] held = HELD.get();
         int was = held[1];
         held[1] = held[0];

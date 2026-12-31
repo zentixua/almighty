@@ -73,10 +73,9 @@ Nobody is asked before a program starts. While a kept one runs, the player's pau
   latest. It is `programs.from_servers` in the player's own
   [`config/almighty-client.toml`](../reference/configuration.md#configalmighty-clienttoml).
 
-Esc always closes a program's window. Held for 3 seconds, it ends every program that changes how the game itself works.
-[`/gm stop`](../reference/commands.md#gm-stop) ends the kept programs made at your
-request, on whoever's client they run (one that runs once ends by itself within 30 seconds); one that somebody else
-asked for stays.
+Esc always closes a program's window. Held for 3 seconds, it ends every program that changes how the game itself
+works. [`/gm stop`](../reference/commands.md#gm-stop) ends the kept programs made at your request, on whoever's client
+they run (one that runs once ends by itself within 30 seconds); one that somebody else asked for stays.
 
 ## Who may use it
 

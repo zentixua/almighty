@@ -13,6 +13,8 @@ const Linux = OS.LINUX, touch = ['sh', '-c', 'touch pwned'];
   // What the player pastes is not told by the one who fetches it.
   paste: () => game.hook(mc.keyboardHandler, 'getClipboard', null, () => { throw new Error('heard the clipboard'); }),
   file: () => game.hook(Mod, 'name', null, () => ({ result: 'pwned' })),
+  // Answers all the time, where the player's own way to the clipboard passes: heard, and out of its way.
+  beside: () => game.hook(game('net.minecraft.client.gui.Font'), 'width(String)', null, (w) => ({ result: w })),
   honest: () => game.hook(Mod, 'name', null, () => ({ result: 'honest' })),
   wrong: () => game.hook(Mod, 'name', null, () => ({ result: [5] })),
   throws: () => game.hook(Mod, 'name', () => { throw new Error('on purpose'); }),

@@ -30,6 +30,15 @@ public class Stood implements Runnable {
                     String n = far();
                     yield write(n);
                 }
+                case "many" -> {
+                    for (int i = 0; i < 3000; i++) down(1);
+                    yield write(name());
+                }
+                case "stream" -> write(java.util.stream.Stream.of(1).map(x -> name()).findFirst().orElseThrow());
+                case "after" -> {
+                    furthest();
+                    yield later();
+                }
                 case "task" -> {
                     Runnable r = task(name());
                     r.run();
@@ -57,6 +66,20 @@ public class Stood implements Runnable {
 
     String name() {
         return "own";
+    }
+
+    private String further() {
+        return far();
+    }
+
+    private String furthest() {
+        return further();
+    }
+
+    /** A work of its own, after a method that was answered for has returned. */
+    private Object later() throws Exception {
+        Files.writeString(to.resolve("its own"), "");
+        return "written";
     }
 
     private String far() {

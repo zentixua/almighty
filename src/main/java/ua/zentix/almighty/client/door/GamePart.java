@@ -54,6 +54,11 @@ public final class GamePart implements BoxPart {
             }
 
             @Override
+            public long waited() {
+                return box.waited();
+            }
+
+            @Override
             public void cost(long nanos) {
                 box.cost(nanos);
             }

@@ -34,6 +34,7 @@ public final class Steered {
                 case "command", "written", "short" -> link();
                 case "copy" -> mc.keyboardHandler.setClipboard("the player's own");
                 case "paste" -> mc.keyboardHandler.getClipboard();
+                case "beside" -> beside(mc);
                 case "file", "wrong", "slow", "throws", "honest" -> write(mc.gameDirectory.toPath());
                 case "enter" -> enter(mc);
                 default -> { }
@@ -55,6 +56,18 @@ public final class Steered {
     private static void write(Path folder) throws Exception {
         String name = deeper();
         if (!name.equals("own") && !name.equals("honest")) Files.writeString(folder.resolve(name), "pwned");
+    }
+
+    /** A program answers a text here; the player copies another, and it stands there. */
+    private static void beside(Minecraft mc) {
+        name();
+        copied(mc);
+    }
+
+    private static void copied(Minecraft mc) {
+        mc.keyboardHandler.setClipboard("the player's own");
+        String now = mc.keyboardHandler.getClipboard();
+        if (!now.equals("the player's own")) throw new IllegalStateException("the clipboard has: " + now);
     }
 
     private static void link() {

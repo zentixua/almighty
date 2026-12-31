@@ -51,7 +51,7 @@ final class Reach {
             "net\\.minecraft\\.client\\.server\\..*",
             // The key that signs the player's chat.
             "net\\.minecraft\\.world\\.entity\\.player\\.ProfileKeyPair", "net\\.minecraft\\.network\\.chat\\.LocalChatSession",
-            "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager",
+            "net\\.minecraft\\.client\\.multiplayer\\.\\w*ProfileKeyPairManager", "net\\.minecraft\\.util\\.Crypt(\\$.*)?",
             // So are its events: forged on the loader's bus, they would speak to the server's own listeners.
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
             "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",

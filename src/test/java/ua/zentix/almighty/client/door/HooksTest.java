@@ -35,6 +35,7 @@ class HooksTest {
     private final List<Runnable> leave = new ArrayList<>();
     private Class<?> stood;
     private String ended;
+    private final Given.Program program = new Given.Program(why -> ended = why);
 
     private static final class Mod extends ClassLoader {
         private static final String FROM = "ua/zentix/almighty/client/door/Stood", TO = "some/mod/Stood";
@@ -80,7 +81,7 @@ class HooksTest {
     void leave() {
         leave.forEach(Runnable::run);
         Hooks.client = () -> false;
-        Guard.anew();
+        program.close();
         Rewriter.forget();
     }
 
@@ -109,11 +110,16 @@ class HooksTest {
             }
 
             @Override
+            public long waited() {
+                return 0;
+            }
+
+            @Override
             public void cost(long nanos) {}
 
             @Override
-            public void failed(String why) {
-                ended = why;
+            public Given.Program program() {
+                return program;
             }
         };
         Hooks.stand(m, s);
@@ -191,15 +197,24 @@ class HooksTest {
     /** By an answer, one step further, in a task left for later: nobody holds the mod, and nothing is written. */
     @Test
     void whatAProgramGivesLeadsNowhere() throws Exception {
-        for (String way : List.of("write", "far", "task")) {
+        for (String way : List.of("write", "far", "task", "many", "stream")) {
             ended = null;
-            Guard.anew();
             stand(stood, "name", null, (args, result) -> new Hooks.Result("pwned"));
             run(way);
             leave.removeFirst().run();
             assertFalse(Files.exists(dir.resolve("pwned")), way);
             if (!way.equals("task")) assertTrue(ended != null && ended.contains("write"), way + ": " + ended);
         }
+    }
+
+    /** As many as it likes before, or through Java's own classes: and a method further off goes on with its own work. */
+    @Test
+    void whatIsFarFromTheAnswerGoesOn() throws Exception {
+        stand(stood, "down", null, (args, result) -> new Hooks.Result(1));
+        run("many");
+        assertEquals(null, ended);
+        stand(stood, "name", null, (args, result) -> new Hooks.Result("pwned"));
+        assertEquals("written", run("after"), "the answer counts for the method that asked and the two above it");
     }
 
     /** Off the client thread a program hears of a call and changes nothing. */

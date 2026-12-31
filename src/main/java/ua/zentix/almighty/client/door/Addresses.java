@@ -107,7 +107,7 @@ final class Addresses {
 
     /** "owner.name" and what follows of the fields and methods whose numbers a raw class works with: a size, an offset, a table of them. */
     private static final Set<String> FEEDS = ConcurrentHashMap.newKeySet();
-    /** What those are made of in turn, and how many there were as it was worked out. */
+    /** What those are made of in turn, and how many there were as it was worked out: anew only after another raw class came, a few dozen small class files. */
     private static volatile Set<String> made = Set.of();
     private static volatile int madeOf;
 

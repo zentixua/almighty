@@ -1,0 +1,140 @@
+package ua.zentix.almighty.client.door;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
+
+/**
+ * What a program gave the game that asked for it: a hook's answer, a function's, a method's of an extended class. Nobody holds the one who
+ * asked. While the asking method and the two of the game above it run, what they do is the program's doing ({@link #near}): {@link Guard} refuses
+ * them what it refuses a held thread, nothing they say is the player's, their lambdas are held. A text travels further: it is known until the
+ * program ends ({@link #text}). What the game keeps in a field and uses later is as with any field a program writes ({@link Words}).
+ */
+final class Given {
+    private Given() {}
+
+    /** One program, as far as it gives. */
+    static final class Program {
+        private final Set<String> texts = ConcurrentHashMap.newKeySet();
+        private final java.util.function.Consumer<String> end;
+
+        Program(java.util.function.Consumer<String> end) {
+            this.end = end;
+            ALL.add(this);
+        }
+
+        void end(String why) {
+            end.accept(why);
+        }
+
+        void close() {
+            ALL.remove(this);
+        }
+    }
+
+    private static final Set<Program> ALL = ConcurrentHashMap.newKeySet();
+    /** Different texts of one program: past it, it ends, as a text nobody remembers would be the player's. */
+    private static final int MAX_TEXTS = 200_000;
+
+    /** @param depth of the outermost method that counts, from the thread's first */
+    private record Near(int depth, String method, Program by) {}
+
+    /** What still counts on this thread, never more than its stack is deep for each program: one whose method has returned goes with the next question. */
+    private static final ThreadLocal<List<Near>> NEAR = ThreadLocal.withInitial(ArrayList::new);
+    /** Did any program ever give anything? Till then a question is one read. */
+    private static volatile boolean any;
+
+    private static final StackWalker STACK = StackWalker.getInstance();
+    private static final String OURS = Guard.class.getPackageName() + ".", LOOP = "net.minecraft.client.Minecraft.";
+    /** Between a caller and what it calls may stand any number of Java's own: a stream, a proxy. */
+    private static final Pattern JAVA = Pattern.compile("(java|jdk|sun)\\..*");
+
+    /** @param inside how many methods of the game's, the inmost first, are the asked one's own and not the asking */
+    static void near(Program by, int inside) {
+        List<String> all = stack();
+        int first = Math.min(inside, all.size()), at = first;
+        while (at + 1 < all.size() && at < first + 2 && !all.get(at + 1).startsWith(LOOP)) at++;
+        if (at >= all.size()) return;
+        List<Near> near = NEAR.get();
+        near.removeIf(n -> !runs(n, all));
+        Near n = new Near(all.size() - at, all.get(at), by);
+        if (!near.contains(n)) near.add(n);
+        any = true;
+    }
+
+    /** Whose value decides what is done here, or null. */
+    static Program near() {
+        if (!any) return null;
+        List<Near> near = NEAR.get();
+        if (near.isEmpty()) return null;
+        List<String> all = stack();
+        near.removeIf(n -> !runs(n, all));
+        return near.isEmpty() ? null : near.getFirst().by;
+    }
+
+    /** A new frame of the client thread's: nothing of the last one runs any more. */
+    static void anew() {
+        if (any) NEAR.get().clear();
+    }
+
+    private static boolean runs(Near n, List<String> all) {
+        return all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method);
+    }
+
+    /** The methods of the game and its mods that run now, the inmost first. */
+    private static List<String> stack() {
+        return STACK.walk(frames -> frames.map(f -> f.getClassName() + "." + f.getMethodName() + f.getDescriptor())
+                .dropWhile(f -> f.startsWith(OURS)).filter(f -> !JAVA.matcher(f).matches()).toList());
+    }
+
+    /** Remembers the texts in what a program gave; whether it is more than a number. */
+    static boolean remember(Program by, Object given) {
+        return remember(by, given, 0);
+    }
+
+    private static boolean remember(Program by, Object o, int deep) {
+        if (o == null || o instanceof Number || o instanceof Boolean || o instanceof Enum<?>) return false;
+        if (deep > 4) return true;
+        switch (o) {
+            case CharSequence s -> {
+                if (by.texts.add(s.toString()) && by.texts.size() > MAX_TEXTS) by.end("it gave the game over " + MAX_TEXTS + " different texts");
+            }
+            case Character c -> by.texts.add(c.toString());
+            case Object[] all -> {
+                for (int i = 0; i < Math.min(all.length, 1000); i++) remember(by, all[i], deep + 1);
+            }
+            case Collection<?> all -> all.stream().limit(1000).forEach(x -> remember(by, x, deep + 1));
+            case Map<?, ?> all -> all.values().stream().limit(1000).forEach(x -> remember(by, x, deep + 1));
+            case Optional<?> x -> x.ifPresent(v -> remember(by, v, deep + 1));
+            default -> { }
+        }
+        return true;
+    }
+
+    /** Who gave this very text some time, or null. */
+    static Program text(String text) {
+        for (Program p : ALL) if (p.texts.contains(text)) return p;
+        return null;
+    }
+
+    /** Who gave one of the texts in these arguments, or null. */
+    static Program in(Object[] args) {
+        for (Object o : args) {
+            Program p = switch (o) {
+                case null -> null;
+                case CharSequence s -> text(s.toString());
+                case ProcessBuilder b -> in(b.command().toArray());
+                case Object[] all -> in(all);
+                case Collection<?> all -> in(all.toArray());
+                default -> null;
+            };
+            if (p != null) return p;
+        }
+        return null;
+    }
+}

@@ -32,10 +32,15 @@ let moved = null;
 works('other arguments', () => game.hook(LP, 'move', (self, type, by) => [type, new Vec(0, 0.125, 0)]));
 works('heard below', () => game.hook(E, 'move', (self, type, by) => { if (self === mc.player) moved = by.y; }));
 check('they arrive', await until(() => moved === 0.125), moved);
+// An answer where the game sends the player's place: the packet still goes, and its program goes on.
+works('an answer beside a packet', () => game.hook(LP, 'isControlledCamera', { result: true }));
+await wait(500);
+check('the connection stands', mc.player.connection.getConnection().isConnected());
 // Two overloads: the program says which. And what cannot be.
 const said = (name, f, by) => { try { f(); failed.push(name + ' was let through'); } catch (e) { check(name, by.test(e.message), e.message); } };
 said('one of several', () => game.hook(Vec, 'add', () => {}), /say which/);
 works('by its types', () => game.hook(Vec, 'add(double, double, double)', () => {}));
+works('the example of the notes', () => game.hook(mc.player, 'getJumpPower()', null, r => ({result: r * 2})));
 said('no such method', () => game.hook(LP, 'nothing', () => {}), /has no nothing/);
 said('a constructor', () => game.hook(LP, '<init>', () => {}), /has no <init>/);
 said('no function', () => game.hook(LP, 'tick'), /a function before/);

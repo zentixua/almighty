@@ -80,7 +80,7 @@ final class PageShownTest {
 
     @BeforeEach
     void screen() {
-        AuiServices.setResources(nothing(AuiResourceService.class, (on, m, args) -> m.getReturnType() == Optional.class
+        AuiServices.setResources(nothing(AuiResourceService.class, (on, m, args) -> m.getName().equals("locationOf") && !named.add((String) args[0]) ? null : m.getReturnType() == Optional.class
                 ? Optional.ofNullable(m.getName().equals("openResource") ? file((String) args[0]) : null) : null));
         AuiServices.setRender(nothing(AuiRenderService.class, (on, m, args) -> m.getName().equals("isOnRenderThread") ? true : m.getReturnType() == Matrix4f.class ? new Matrix4f() : null));
         Element.register(Html.TAG_NAME, (d, name) -> new Html(d));
@@ -89,6 +89,9 @@ final class PageShownTest {
         Element.register(Img.TAG_NAME, (d, name) -> new Img(d));
         HTML.putTemple("shown.html", "<!doctype html><html><head><meta name=\"aui-viewport\" content=\"mode=fixed,width=800,height=600,user-scalable=no\"></head><body></body></html>");
     }
+
+    /** The names textures got. */
+    private final java.util.Set<String> named = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /** The engine's own files, and pictures by their name: {@code t:200x100.jpg}. */
     private InputStream file(String name) {
@@ -188,6 +191,19 @@ final class PageShownTest {
         assertEquals(size(400, 225), picture("", none + ",'width':'400','height':'225'"));
         assertEquals(size(200, 112.5), picture("img{width:200px;height:auto}", none + ",'width':'400','height':'225'"));
         assertEquals(size(0, 0), picture("", none));
+    }
+
+    /** A mod that names textures for a debugger has 64 KB for the name (Veil, in Sable): a picture's own bytes are none. */
+    @Test
+    void aPictureOfManyLettersHasAShortName() throws InterruptedException, IOException {
+        BufferedImage noise = new BufferedImage(200, 200, BufferedImage.TYPE_INT_RGB);
+        java.util.Random random = new java.util.Random(1);
+        for (int i = 0; i < 40_000; i++) noise.setRGB(i % 200, i / 200, random.nextInt());
+        ByteArrayOutputStream png = new ByteArrayOutputStream();
+        ImageIO.write(noise, "png", png);
+        assertEquals(size(200, 200), picture("", "'src':'data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray()) + "'"));
+        assertEquals(1, named.size(), "it is there");
+        assertTrue(named.iterator().next().length() < 200, "and its name is short");
     }
 
     /** What is missing is what is missing now: one that comes after all, or is not asked for any more, is not. */

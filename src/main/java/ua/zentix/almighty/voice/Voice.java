@@ -35,11 +35,6 @@ public final class Voice {
     /** A cancelled utterance's token may still be on its way when the player speaks again. */
     static final int MINTING_PER_PLAYER = 2;
     private volatile VoiceKey.Loaded key;
-    /** The newest realtime Scribe model ElevenLabs listed (null: none listed, the usual case; see ScribeModels). */
-    private volatile String discovered;
-    private volatile long discoveredAt;
-    static final long DISCOVERY_MS = 24 * 3_600_000L;
-
     Voice(MinecraftServer server, Path keyFile, ElevenLabs provider) {
         this.server = server;
         this.keyFile = keyFile;
@@ -52,7 +47,6 @@ public final class Voice {
     public static void start(MinecraftServer server, Path configDir) {
         current = new Voice(server, configDir.resolve(VoiceKey.FILE), new ElevenLabs());
         if (current.key != null) LOG.info("Almighty voice: {} key loaded", current.key.provider());
-        current.discover();
     }
 
     /** Server start with another provider address (GameTest: a local stand-in for the provider). */
@@ -80,8 +74,6 @@ public final class Voice {
     public void key(String providerId, Secret secret) throws java.io.IOException {
         VoiceKey.write(keyFile, providerId, secret);
         key = new VoiceKey.Loaded(providerId, secret);
-        discoveredAt = 0;
-        discover();
         tick();
     }
 
@@ -91,26 +83,9 @@ public final class Voice {
         tick();
     }
 
-    /**
-     * Ask the provider's model listing, off the server thread, at most once a day (and when the key changes): if it
-     * ever lists a realtime Scribe model newer than the newest known, "auto" uses it. One log line either way.
-     */
-    void discover() {
-        VoiceKey.Loaded k = key;
-        long now = System.currentTimeMillis();
-        if (k == null || now - discoveredAt < DISCOVERY_MS) return;
-        discoveredAt = now;
-        provider.listModels(k.secret()).thenAccept(body -> {
-            String newest = body == null ? null : ScribeModels.newest(body);
-            discovered = newest;
-            LOG.info("Almighty voice: model {} ({})", model(), newest != null ? "the newest realtime model ElevenLabs lists"
-                    : body == null ? "model list unavailable; the newest known" : "ElevenLabs lists no realtime speech models; the newest known");
-        });
-    }
-
-    /** The realtime model a token is for now: {@code [voice] model}, or with "auto" the newest discovered or known. */
+    /** The realtime model a token is for now: {@code [voice] model}, or with "auto" the newest known. */
     public String model() {
-        return ScribeModels.resolve(VoiceConfig.MODEL.get(), discovered);
+        return ScribeModels.resolve(VoiceConfig.MODEL.get());
     }
 
     /** Whether voice is offered at all: enabled in the config and a key set. */
@@ -192,49 +167,26 @@ public final class Voice {
     public void requestToken(ServerPlayer player, long n, Consumer<String> reply) {
         UUID id = player.getUUID();
         VoiceKey.Loaded k = key;
-        Consumer<String> answer = reply;
-        reply = text -> {
-            if (text.contains("\"refusal\"")) {
-                try {
-                    String why = UiProtocol.parse(text).string("refusal");
-                    LOG.info(refusalLine(ua.zentix.almighty.platform.Mc.name(player.getGameProfile()), id, providerId(), why));
-                } catch (UiProtocol.Malformed ignored) {
-                    // Our own message: always well formed.
-                }
-            }
-            answer.accept(text);
-        };
-        Consumer<String> out = reply;
-        discover();
-        if (!VoiceConfig.ENABLED.get()) {
-            reply.accept(UiProtocol.tokenRefused(n, "disabled"));
-            return;
-        }
-        if (k == null) {
-            reply.accept(UiProtocol.tokenRefused(n, "no_key"));
-            return;
-        }
-        if (!allowed(player)) {
-            reply.accept(UiProtocol.tokenRefused(n, "rights"));
-            return;
-        }
-        if (n < 0) {
-            reply.accept(UiProtocol.tokenRefused(n, "busy"));
+        String why = offReason(player);
+        // The key may go between the two reads.
+        if (why == null && k == null) why = "no_key";
+        if (why == null && n < 0) why = "busy";
+        if (why != null) {
+            refuse(player, n, why, reply);
             return;
         }
         if (minting.merge(id, 1, Integer::sum) > MINTING_PER_PLAYER) {
             done(id);
-            reply.accept(UiProtocol.tokenRefused(n, "busy"));
+            refuse(player, n, "busy", reply);
             return;
         }
         VoiceQuota.Reservation r = quota.reserve(id, n, perHour(), perDay(), VoiceConfig.UTTERANCE_SECONDS.get());
         if (!r.granted()) {
             done(id);
-            reply.accept(UiProtocol.tokenRefused(n, r.refusal()));
+            refuse(player, n, r.refusal(), reply);
             return;
         }
         provider.mint(k.secret(), r.seconds()).whenComplete((token, error) -> server.execute(() -> {
-            Consumer<String> send = out;
             done(id);
             if (error != null) {
                 quota.refund(id, n);
@@ -243,12 +195,17 @@ public final class Voice {
                 // The exception's message never holds the key (ElevenLabs.MintException).
                 LOG.warn("Almighty voice: no token for {}: {}", ua.zentix.almighty.platform.Mc.name(player.getGameProfile()),
                         error.getCause() != null ? error.getCause().getMessage() : error.getMessage());
-                send.accept(UiProtocol.tokenRefused(n, reason));
+                refuse(player, n, reason, reply);
                 return;
             }
             quota.issued(id, n);
-            send.accept(UiProtocol.tokenResult(n, token, k.provider(), model(), ElevenLabs.TOKEN_MS, r.seconds()));
+            reply.accept(UiProtocol.tokenResult(n, token, k.provider(), model(), ElevenLabs.TOKEN_MS, r.seconds()));
         }));
+    }
+
+    private void refuse(ServerPlayer player, long n, String why, Consumer<String> reply) {
+        LOG.info(refusalLine(ua.zentix.almighty.platform.Mc.name(player.getGameProfile()), player.getUUID(), providerId(), why));
+        reply.accept(UiProtocol.tokenRefused(n, why));
     }
 
     private void done(UUID id) {

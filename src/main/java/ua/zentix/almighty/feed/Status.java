@@ -62,7 +62,7 @@ public final class Status {
     public enum Line {
         THINKING("almighty.status.thinking"), ON_IT("almighty.status.on_it"),
         QUEUED("almighty.status.queued"), QUEUED_BUDGET("almighty.status.queued_budget"),
-        QUEUED_MODEL("almighty.status.queued_model"), QUEUED_TPS("almighty.status.queued_tps"),
+        QUEUED_MODEL("almighty.status.queued_model"),
         QUEUED_CAPACITY("almighty.status.queued_capacity");
 
         final String key;
@@ -81,7 +81,6 @@ public final class Status {
             return switch (reason == null ? "" : reason) {
                 case "budget" -> QUEUED_BUDGET;
                 case "model_limit" -> QUEUED_MODEL;
-                case "tps" -> QUEUED_TPS;
                 case "capacity" -> QUEUED_CAPACITY;
                 default -> QUEUED;
             };

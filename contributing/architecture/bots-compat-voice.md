@@ -42,7 +42,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   (cap + 5) / 15 times its quota, 4× at the default; `[voice]` in
   `almighty-common.toml`, declared in `VoiceConfig`), then an ElevenLabs single-use token minted off the server
   thread (model: `[voice] model`, `auto` = `ScribeModels.NEWEST_KNOWN`, scribe_v3_live, since `/v1/models` lists no
-  speech-to-text models; a realtime Scribe model it ever lists wins, checked once a day off-thread); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
+  speech-to-text models to ask for a newer one); commits: the provider's (`ScribeModels.commitStrategy`: `turn_prediction` on scribe_v3_live and newer, `vad` before,
   1.0 s of silence), never `manual` (one growing segment is re-decoded on mic noise and its words keep flipping); the
   client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
   `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each

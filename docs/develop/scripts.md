@@ -240,9 +240,9 @@ program ends; its scope's stop reaches it.
 ### Altering an event
 
 `alter` changes what an event is about to do, by the names its fields have. A property the event has a setter for takes
-a number, `true` or `false`, a name of a fixed choice, or a position `[x, y, z]`. A list is shortened: `remove` takes out
-every element its condition holds for, where an element is seen as the fields show it (a place is a list, so `"0"` is its
-x). A refusal names what the event takes. Text, such as a chat line, is never changed.
+a number, `true` or `false`, a name of a fixed choice, or a position `[x, y, z]`. A list is shortened: `remove` takes
+out every element its condition holds for, where an element is seen as the fields show it (a place is a list, so `"0"`
+is its x). A refusal names what the event takes. Text, such as a chat line, is never changed.
 
 This blast on NeoForge leaves everything between x 100 and 140 standing:
 

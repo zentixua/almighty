@@ -32,6 +32,14 @@ public interface GameEvents {
     /** Events whose names contain {@code query}: name, class, mod, cancellable (and loader-specific flags). */
     List<Map<String, Object>> search(String query, int limit);
 
+    /** The names of the properties events of this type have ({@link ua.zentix.almighty.script.Json#fields}). */
+    java.util.Set<String> fields(Found event);
+
+    /** What the types of event below this one, which its listeners get too, have besides. */
+    default java.util.Set<String> fieldsBelow(Found event) {
+        return java.util.Set.of();
+    }
+
     /** Short name: class without its package, nested classes separated by dots ({@code BlockEvent.BreakEvent}). */
     static String shortName(String className) {
         return className.substring(className.lastIndexOf('.') + 1).replace('$', '.');

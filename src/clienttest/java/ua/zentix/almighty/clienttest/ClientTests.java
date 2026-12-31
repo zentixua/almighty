@@ -132,7 +132,7 @@ public final class ClientTests {
 
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
-        for (String name : List.of("values", "game", "events", "settings", "screens", "media")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes")) STEPS.add(() -> once(name, ""));
         STEPS.add(() -> {
             if (asks == 2) passed++;
             else fail("media", asks + " questions for two files");

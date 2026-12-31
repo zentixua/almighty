@@ -154,21 +154,24 @@ public final class GmLastingGameTests {
             next = nextMap(h, gm, world);
             check(rule(next, "ls-here") == null, "a world's rule stays with its world");
             next.tick();
+            // With a permission plugin (Ledger brings one on Fabric) their commands wait until they join once, as after any restart
+            // (act/Absent): such a fire did nothing and counts as none.
+            boolean waits = ua.zentix.almighty.platform.Platform.get().permissionPlugin();
+            int once = waits ? 0 : 1;
             JsonObject now = rule(next, "ls-always");
-            check(now != null && now.get("state").getAsString().equals("on") && now.get("fired").getAsInt() == 1 && now.get("errors").getAsInt() == 0,
+            check(now != null && now.get("state").getAsString().equals("on") && now.get("fired").getAsInt() == once && now.get("errors").getAsInt() == 0,
                     "it acts on the next map: " + now);
             var board = h.getLevel().getServer().getScoreboard();
             boolean set = board.listPlayerScores(board.getObjective("ls_score")).stream().anyMatch(s -> s.owner().equals("ls-red") && s.value() == 7);
-            // With a permission plugin (Ledger brings one on Fabric) their commands wait until they join once, as after any restart (act/Absent).
-            check(set != ua.zentix.almighty.platform.Platform.get().permissionPlugin(), "with what the file holds, or, with a plugin, not yet: " + set);
+            check(set != waits, "with what the file holds, or, with a plugin, not yet: " + set);
             // Whoever it acts for is no owner any more: it waits.
             owning(gm, h, UUID.randomUUID(), id);
             next.tick();
             now = rule(next, "ls-always");
-            check(now.get("state").getAsString().equals("held") && now.get("fired").getAsInt() == 1, "held without the right: " + now);
+            check(now.get("state").getAsString().equals("held") && now.get("fired").getAsInt() == once, "held without the right: " + now);
             owning(gm, h, id, id);
             next.tick();
-            check(rule(next, "ls-always").get("state").getAsString().equals("on") && rule(next, "ls-always").get("fired").getAsInt() == 2, "and on again: " + rule(next, "ls-always"));
+            check(rule(next, "ls-always").get("state").getAsString().equals("on") && rule(next, "ls-always").get("fired").getAsInt() == 2 * once, "and on again: " + rule(next, "ls-always"));
         } finally {
             if (next != null) next.stop();
             remove(gm, "ls-always", "ls-here");

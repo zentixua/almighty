@@ -65,6 +65,9 @@ public final class Condition {
         boolean holds(JsonElement data);
 
         void paths(Set<String> into);
+
+        /** Whether it may come out as {@code outcome} when the fields {@code absent} accepts are never there and the others hold anything. */
+        boolean may(boolean outcome, Predicate<String> absent);
     }
 
     /** One comparison of the field at {@code path}. */
@@ -92,6 +95,11 @@ public final class Condition {
         public void paths(Set<String> into) {
             into.add(path);
         }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return !absent.test(path) || holds(null) == outcome;
+        }
     }
 
     private record Any(List<Condition> of) implements Term {
@@ -105,6 +113,11 @@ public final class Condition {
         public void paths(Set<String> into) {
             for (Condition c : of) for (Term t : c.terms) t.paths(into);
         }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return outcome ? of.stream().anyMatch(c -> c.may(true, absent)) : of.stream().allMatch(c -> c.may(false, absent));
+        }
     }
 
     private record Not(Condition of) implements Term {
@@ -116,6 +129,11 @@ public final class Condition {
         @Override
         public void paths(Set<String> into) {
             for (Term t : of.terms) t.paths(into);
+        }
+
+        @Override
+        public boolean may(boolean outcome, Predicate<String> absent) {
+            return of.may(!outcome, absent);
         }
     }
 
@@ -196,6 +214,15 @@ public final class Condition {
     public boolean holds(JsonElement data) {
         for (Term t : terms) if (!t.holds(data)) return false;
         return true;
+    }
+
+    /** Whether it can ever hold when the fields {@code absent} accepts are never there; said of each field by itself, so a yes is no promise. */
+    public boolean mayHold(Predicate<String> absent) {
+        return may(true, absent);
+    }
+
+    private boolean may(boolean outcome, Predicate<String> absent) {
+        return outcome ? terms.stream().allMatch(t -> t.may(true, absent)) : terms.stream().anyMatch(t -> t.may(false, absent));
     }
 
     public boolean isEmpty() {

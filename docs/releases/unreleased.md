@@ -33,6 +33,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
   A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
   reading as "nobody is there".
+- A rule that could never act is refused as it is made, and the reason names the wrong field: a condition that needs
+  what its event does not have, a message that would be refused each time. On a stream, whose events may hold
+  anything, the game master is told when no event so far had the field.
+- A rule the server turned off, after ten errors for example, stays off after a restart, until it is made anew or, for a
+  script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
+  that hands them on.
+- A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -66,6 +73,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line
+  out of `almighty-common.toml` and did not say which.
 - **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
@@ -77,6 +86,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
   some seconds, the game master is told so and why (#986).
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees
+  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
+  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
+  of its reach.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).

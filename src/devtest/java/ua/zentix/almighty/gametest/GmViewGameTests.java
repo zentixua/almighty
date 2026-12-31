@@ -373,6 +373,25 @@ public final class GmViewGameTests {
             });
             JsonObject r = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", asked)).getAsJsonObject();
             check(!r.toString().contains("x7") && r.get("contents_withheld").toString().contains("test claims") && r.getAsJsonObject("contents_withheld").entrySet().stream().mapToInt(e -> e.getValue().getAsInt()).sum() == 2 && r.toString().contains("Keep out"), "the chests of a claim are its owner's to show, a sign is not: " + r);
+            // The one who may build there has it read; an admin who may not reads the job, not the chests.
+            boolean[] claimed = {false};
+            ua.zentix.almighty.world.Claims.testSource(new ua.zentix.almighty.world.Claims.Source() {
+                public String name() {
+                    return "test claims";
+                }
+
+                public boolean mayBuild(java.util.UUID player, ServerLevel level, int cx, int cz) {
+                    return !claimed[0];
+                }
+            });
+            long mine = ended(gm, gm.dispatch().invoke(gmCaller, "blocks", asked)).getAsJsonObject().get("id").getAsLong();
+            claimed[0] = true;
+            var policyThen = gm.policies().current();
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.other]\nceiling = \"admin\"\nfloor = \"admin\""));
+            var admin = new ua.zentix.almighty.bridge.Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("other", "o".repeat(32))).get("other"), "test");
+            check(!ended(gm, gm.dispatch().invoke(admin, "job", params("{\"id\":%d}", mine))).toString().contains("x7"), "an admin reads through the job what their own look is refused");
+            gm.policies().set(policyThen);
+            check(ended(gm, gm.dispatch().invoke(gmCaller, "job", params("{\"id\":%d,\"for\":\"%s\"}", mine, asked.get("for").getAsString()))).toString().contains("x7"), "who asked reads it again");
             // As many as one answer holds, each full of full boxes: more than a tick may take, so read one after another.
             var full = new ItemStack(Items.SHULKER_BOX);
             full.set(net.minecraft.core.component.DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.fromItems(java.util.Collections.nCopies(27, new ItemStack(Items.DIAMOND, 64))));

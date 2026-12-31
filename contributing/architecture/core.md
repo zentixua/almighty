@@ -74,7 +74,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text
   (`BlockText`) or, in a larger box, counted and found (`BlockCount`), what they hold (`BlockContents`: each asked as the `data get
-  block` that reads it, a claimed container left out), a place beside another or a template (`BlockCompare`), a map in numbers (`MapView`, `image: false`), PNG without AWT (`Png`). They read blocks through
+  block` that reads it, a claimed container left out; a job, as 64 barrels of full shulker boxes took 482 ms at once), a place beside another or a template (`BlockCompare`), a map in numbers (`MapView`, `image: false`), PNG without AWT (`Png`). They read blocks through
   `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its

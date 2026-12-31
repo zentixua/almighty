@@ -12,7 +12,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.world.Observe;
@@ -49,7 +48,7 @@ public final class BlockContents extends Job {
     private final Map<String, Integer> withheld = new LinkedHashMap<>();
     private List<BlockPos> found;
     private List<Kept> kept = new ArrayList<>();
-    private int next;
+    private int next, unloaded;
     private JsonObject text;
     private CompletableFuture<JsonArray> written;
 
@@ -118,7 +117,11 @@ public final class BlockContents extends Job {
     private void read(BlockPos at) throws RpcException {
         // It may have gone since the first look.
         LevelChunk chunk = level.getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4);
-        BlockEntity e = chunk == null ? null : chunk.getBlockEntity(at);
+        if (chunk == null) {
+            unloaded++;
+            return;
+        }
+        BlockEntity e = chunk.getBlockEntity(at);
         if (e == null) return;
         String refusal = allowed.refusal(at);
         if (refusal != null) {
@@ -150,18 +153,24 @@ public final class BlockContents extends Job {
         return unwatched();
     }
 
+    /** One that was stopped keeps nothing of what it read. */
     @Override
-    protected void release() {}
+    protected void release() {
+        if (state() == State.DONE) return;
+        kept = null;
+        text = null;
+        written = null;
+    }
 
     @Override
     protected void details(JsonObject out) {
         if (found != null) out.addProperty("blocks_with_data", found.size());
     }
 
-    /** It was read for one person, claims and zones included: anybody else's to read is an admin's. */
+    /** Claims and zones were asked for one person: anybody else asks for the box themselves. */
     @Override
-    public Node payloadNeeds() {
-        return Node.UNDO_ANY;
+    public boolean payloadOwn() {
+        return true;
     }
 
     @Override
@@ -173,6 +182,7 @@ public final class BlockContents extends Job {
             withheld.forEach(why::addProperty);
             out.add("contents_withheld", why);
         }
+        if (unloaded > 0) out.addProperty("contents_not_loaded", unloaded);
         if (found.size() > MAX_LISTED) out.addProperty("contents_more", (found.size() - MAX_LISTED) + " more: read a smaller box");
         text = null;
         written = null;

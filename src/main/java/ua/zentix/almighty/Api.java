@@ -190,11 +190,7 @@ public final class Api {
                 return job;
             }).thenCompose(job -> gm.await(job, wait)
                     // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
-                    .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
-                            || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
-                            // Another mind of the same opener may have had the right taken from it.
-                            && java.util.Objects.equals(ua.zentix.almighty.scope.ScopePaths.mind(job.scope()), a.caller().mind())
-                            || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
+                    .thenCompose(result -> gm.onMain(() -> mayRead(gm, a, job) ? result : job.describe()))
                     .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
@@ -659,6 +655,16 @@ public final class Api {
         } catch (RpcException e) {
             return false;
         }
+    }
+
+    /** Whether the caller may read what {@code job} answered: who started it, whoever has the right it was read by, the owner. */
+    private static boolean mayRead(GmServer gm, Args a, Job job) throws RpcException {
+        if (job.payloadNeeds() == null && !job.payloadOwn()) return true;
+        // Another mind of the same opener may have had the right taken from it.
+        if (ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
+                && java.util.Objects.equals(ua.zentix.almighty.scope.ScopePaths.mind(job.scope()), a.caller().mind())) return true;
+        if (job.payloadOwn()) return a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
+        return gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty();
     }
 
     /** Whether this call may see where other players are (observe.players); in-process calls may. */

@@ -235,6 +235,11 @@ public abstract class Job {
         if (done.isDone()) done.obtrudeValue(describe());
     }
 
+    /** Whether its {@link #payload} was decided for its starter place by place (claims, zones): then it is theirs and the owner's alone. */
+    public boolean payloadOwn() {
+        return false;
+    }
+
     /** The right a call other than its starter's needs to be answered its {@link #payload}; null: anyone's may. */
     public ua.zentix.almighty.policy.Node payloadNeeds() {
         return null;

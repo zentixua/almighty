@@ -168,15 +168,18 @@ final class ApiViews {
      * commands and their level, zones, and claims. One it refuses is left out with the refusal's own words.
      */
     private static BlockContents.Allowed readable(GmServer gm, Args a) throws RpcException {
-        var rights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
-        if (rights == null || rights.owner()) return pos -> null;
+        if (a.caller().agent() == null) return pos -> null;
         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
         return pos -> {
+            // As they are now: the job may have waited behind others.
+            var rights = gm.gate().rights(a.caller(), a.raw());
+            if (rights.owner()) return null;
             JsonObject there = a.raw().deepCopy();
             JsonArray at = new JsonArray();
             for (int v : new int[] {pos.getX(), pos.getY(), pos.getZ()}) at.add(v);
             there.add("pos", at);
             try {
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
                 var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", there,
                         List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
                 gm.effectDecisions().places().call(new Args(there, a.caller()), read);

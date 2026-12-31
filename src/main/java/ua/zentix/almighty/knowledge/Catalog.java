@@ -6,6 +6,7 @@ import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.tree.CommandNode;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -31,6 +32,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -49,8 +52,12 @@ import java.util.regex.Pattern;
  * mutates. Config values are as of the last reload, not a later file-watcher reload.
  */
 public final class Catalog {
+    /** The kinds with details of their own. Any other registry is a kind too, under its own name ({@link #name}). */
     public static final List<String> KINDS = List.of("mods", "blocks", "items", "entities", "effects", "enchantments",
-            "biomes", "dimensions", "tags", "recipes", "recipe_types", "loot_tables", "advancements", "commands", "events", "config");
+            "biomes", "dimensions", "tags", "recipes", "recipe_types", "loot_tables", "advancements", "commands", "events", "config", "registries");
+    /** The registries whose entries one of {@link #KINDS} shows. */
+    private static final Map<String, String> SHOWN_AS = Map.of("block", "blocks", "item", "items", "entity_type", "entities", "mob_effect", "effects",
+            "enchantment", "enchantments", "worldgen/biome", "biomes", "dimension", "dimensions", "recipe_type", "recipe_types", "loot_table", "loot_tables");
     /** Config keys whose values are never shown. */
     static final Pattern SECRET = Pattern.compile("(?i).*(token|secret|pass(word|wd|phrase)?|pwd|credential|key|webhook|auth(?!or)|cookie|session|jdbc|dsn|(database|db)[._-]?url).*");
     private static final int MAX_TEXT = 300;
@@ -78,7 +85,7 @@ public final class Catalog {
     }
 
     /** What a reload replaces, taken on the server thread; recipe entries are built later, off it. */
-    record Snapshot(Object key, Map<String, List<Entry>> kinds, RecipeManager recipes, RegistryAccess access) {}
+    record Snapshot(Object key, Map<String, List<Entry>> kinds, RecipeManager recipes, RegistryAccess access, Map<String, HolderLookup.RegistryLookup<?>> registries) {}
 
     private final MinecraftServer server;
     private final Map<String, List<Entry>> frozen = new ConcurrentHashMap<>();
@@ -103,7 +110,10 @@ public final class Catalog {
         if (fresh()) return;
         Object key = server.getResourceManager();
         Map<String, List<Entry>> kinds = new ConcurrentHashMap<>();
-        kinds.put("tags", tags(server.registryAccess()));
+        Map<String, HolderLookup.RegistryLookup<?>> registries = new TreeMap<>();
+        HolderLookup.Provider all = Mc.allRegistries(server);
+        for (ResourceKey<? extends Registry<?>> r : Mc.registryKeys(all)) registries.put(name(r), lookup(all, r));
+        kinds.put("tags", tags(server.registryAccess(), Mc.registryKeys(all)));
         kinds.put("commands", commands(ua.zentix.almighty.platform.CommandTree.of(server), server.createCommandSourceStack()));
         kinds.put("config", config());
         // Loot tables and advancements are data a reload replaces: their ids (and an advancement's title), taken here.
@@ -113,7 +123,7 @@ public final class Catalog {
         List<Entry> dimensions = new ArrayList<>();
         for (ResourceKey<?> level : server.levelKeys()) dimensions.add(new Entry("dimensions", Mc.id(level).toString(), "", JsonObject::new));
         kinds.put("dimensions", List.copyOf(dimensions));
-        reloadable = new Snapshot(key, kinds, server.getRecipeManager(), server.registryAccess());
+        reloadable = new Snapshot(key, kinds, server.getRecipeManager(), server.registryAccess(), registries);
     }
 
     /** Off the server thread after {@link #refresh}: entries of one kind. */
@@ -123,22 +133,33 @@ public final class Catalog {
         if (kind.equals("recipes")) {
             return s.kinds().computeIfAbsent(kind, k -> recipes(s.recipes().getRecipes(), s.access()));
         }
+        if (kind.equals("registries")) return s.kinds().computeIfAbsent(kind, k -> registries(s.registries()));
+        if (!KINDS.contains(kind)) return s.kinds().computeIfAbsent(kind, k -> ids(k, s.registries().get(k)));
         List<Entry> taken = s.kinds().get(kind);
         return taken != null ? taken : frozen.computeIfAbsent(kind, this::build);
     }
 
     /**
      * Entries matching every word of {@code query} (case-insensitive, on id and a short text; {@code create:} is a
-     * namespace), optionally of one kind, from {@code offset}; {@code total} counts all matches.
+     * namespace), optionally of one kind or registry, from {@code offset}; {@code total} counts all matches.
      */
     JsonObject search(String kind, String query, int offset, int limit) throws RpcException {
-        if (kind != null && !KINDS.contains(kind)) {
-            throw RpcException.badRequest("kind: one of " + String.join(", ", KINDS));
+        List<String> asked = new ArrayList<>(KINDS);
+        Set<String> others = new TreeSet<>(reloadable.registries().keySet());
+        others.removeAll(SHOWN_AS.keySet());
+        if (kind == null) {
+            asked.addAll(others);
+        } else {
+            String one = SHOWN_AS.getOrDefault(kind, kind);
+            if (!KINDS.contains(one) && !others.contains(one)) {
+                throw RpcException.badRequest("path: catalog/<kind>, one of " + String.join(", ", KINDS) + ", or any registry as catalog/registries lists them");
+            }
+            asked = List.of(one);
         }
         String[] words = query == null || query.isBlank() ? new String[0] : query.toLowerCase(Locale.ROOT).strip().split("\\s+");
         JsonArray shown = new JsonArray();
         int total = 0;
-        for (String k : kind == null ? KINDS : List.of(kind)) {
+        for (String k : asked) {
             for (Entry e : entries(k)) {
                 if (!e.matches(words)) continue;
                 if (total >= offset && shown.size() < limit) shown.add(e.show(kind == null));
@@ -211,6 +232,31 @@ public final class Catalog {
         return sorted(out);
     }
 
+    /** A registry's name in a path: its id with {@code /} for {@code :}, without {@code minecraft}. */
+    private static String name(ResourceKey<? extends Registry<?>> registry) {
+        ResourceLocation id = Mc.id(registry);
+        return id.getNamespace().equals("minecraft") ? id.getPath() : id.getNamespace() + "/" + id.getPath();
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static HolderLookup.RegistryLookup<?> lookup(HolderLookup.Provider all, ResourceKey<? extends Registry<?>> registry) {
+        return (HolderLookup.RegistryLookup<?>) all.lookupOrThrow((ResourceKey) registry);
+    }
+
+    /** What a registry without a kind of its own holds: ids alone. */
+    private static List<Entry> ids(String kind, HolderLookup.RegistryLookup<?> registry) {
+        List<Entry> out = new ArrayList<>();
+        registry.listElementIds().forEach(key -> out.add(new Entry(kind, Mc.id(key).toString(), "", JsonObject::new)));
+        return sorted(out);
+    }
+
+    private static List<Entry> registries(Map<String, HolderLookup.RegistryLookup<?>> registries) {
+        List<Entry> out = new ArrayList<>();
+        registries.forEach((name, r) -> out.add(new Entry("registries", name, "",
+                () -> fields("size", r.listElementIds().count(), "path", "catalog/" + SHOWN_AS.getOrDefault(name, name)))));
+        return sorted(out);
+    }
+
     private static JsonObject block(Block block) {
         StringBuilder states = new StringBuilder();
         for (Property<?> p : block.getStateDefinition().getProperties()) {
@@ -247,14 +293,13 @@ public final class Catalog {
         return sorted(out);
     }
 
-    /** Tags of the main registries with their sizes: taken on the server thread (a reload rebinds them). */
-    private static List<Entry> tags(RegistryAccess access) {
+    /** Tags of every registry with their sizes: taken on the server thread (a reload rebinds them). */
+    private static List<Entry> tags(RegistryAccess access, List<ResourceKey<? extends Registry<?>>> registries) {
         List<Entry> out = new ArrayList<>();
-        for (ResourceKey<? extends Registry<?>> key : List.of(Registries.BLOCK, Registries.ITEM, Registries.ENTITY_TYPE,
-                Registries.FLUID, Registries.BIOME, Registries.ENCHANTMENT)) {
+        for (ResourceKey<? extends Registry<?>> key : registries) {
             for (Map.Entry<ResourceLocation, Integer> tag : Mc.tagSizes(access, key)) {
                 int size = tag.getValue();
-                String registry = Mc.id(key).getPath();
+                String registry = name(key);
                 String id = "#" + tag.getKey();
                 out.add(new Entry("tags", id, registry, () -> fields("registry", registry, "size", size)));
             }

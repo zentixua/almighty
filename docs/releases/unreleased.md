@@ -14,6 +14,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
+- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
+  whatever a mod adds, not only blocks, items and creatures. So it no longer guesses such names.
 - A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
   `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
   refused instead of never holding in silence.

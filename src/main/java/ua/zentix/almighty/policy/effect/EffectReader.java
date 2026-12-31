@@ -134,7 +134,7 @@ public final class EffectReader implements CommandWalk.Visitor {
      * @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
      */
     private boolean othersChanged;
-    /** A slot outside a player's own inventory (the ender chest), which the journal does not record, and a player it is of. */
+    /** A slot the journal does not record (or this reader cannot resolve), and a player it is of. */
     private boolean oddSlot, playerTarget;
     /** Where it puts its target kills whoever comes there. */
     private boolean deadlyPlace;
@@ -218,7 +218,7 @@ public final class EffectReader implements CommandWalk.Visitor {
             return;
         }
         if (v instanceof GameType mode) segments.add(mode.getName());
-        // A slot outside a player's own inventory, or one this reader cannot resolve (26.3's slot sources).
+        // A slot no player has, or one this reader cannot resolve (26.3's slot sources).
         if ((name.equals("slot") || name.equals("slots")) && !(v instanceof Integer slot && snapshotSlot(slot))) oddSlot = true;
         if (v instanceof EntitySelector s) {
             targets(name, s, range, at);
@@ -761,11 +761,11 @@ public final class EffectReader implements CommandWalk.Visitor {
     }
 
     /**
-     * Whether an {@code item}/{@code loot} slot argument names a slot of a player's own inventory, which the journal's
-     * player snapshot records: container, hotbar and inventory slots, the hands and the armour.
+     * Whether an {@code item}/{@code loot} slot argument names a slot of a player, which the journal's player snapshot
+     * records: container, hotbar and inventory slots, the hands and the armour, the ender chest, the cursor and the crafting grid.
      */
     static boolean snapshotSlot(int slot) {
-        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103;
+        return slot >= 0 && slot < 36 || slot >= 98 && slot <= 103 || slot >= 200 && slot < 227 || slot >= 499 && slot < 504;
     }
 
     /**

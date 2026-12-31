@@ -1049,6 +1049,40 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
+    /** So are a team and a boss bar somebody set up since, whichever setting they changed. */
+    @GameTest(template = "floor", batch = "gm_journal_team_set_up")
+    public static void aTeamOrBossBarSetUpSinceIsKeptByTheUndo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        java.util.function.Consumer<String> somebody = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), c);
+        java.util.Map<String, List<String>> later = java.util.Map.of(
+                "team add pb2kept", List.of("collisionRule never", "nametagVisibility never", "deathMessageVisibility never",
+                        "seeFriendlyInvisibles false", "friendlyFire false", "color red", "prefix {\"text\":\"\",\"color\":\"red\"}"),
+                "bossbar add almighty:pb2kept \"Bar\"", List.of("color red", "style notched_6", "visible false", "name \"Mine\"", "max 200"));
+        try {
+            for (var e : later.entrySet()) {
+                boolean team = e.getKey().startsWith("team");
+                String name = team ? "pb2kept" : "almighty:pb2kept";
+                for (String set : e.getValue()) {
+                    var all = params("{}");
+                    all.add("commands", ua.zentix.almighty.script.Json.from(List.of(e.getKey())));
+                    GmGameTests.call(h, "command", all).get(1, java.util.concurrent.TimeUnit.SECONDS);
+                    long change = newest(gm);
+                    somebody.accept((team ? "team modify " : "bossbar set ") + name + " " + set);
+                    JsonObject result = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
+                    check((team ? ua.zentix.almighty.world.Globals.teams(server) : ua.zentix.almighty.world.Globals.bossbars(server)).contains(name),
+                            name + " stays after " + set + ": " + result);
+                    check(result.getAsJsonObject("globals").has("conflicts"), "said as a conflict: " + result);
+                    somebody.accept((team ? "team" : "bossbar") + " remove " + name);
+                }
+            }
+        } finally {
+            somebody.accept("team remove pb2kept");
+            somebody.accept("bossbar remove almighty:pb2kept");
+        }
+        h.succeed();
+    }
+
     /**
      * What a line adds is undone whatever runs it ({@code execute … run}, {@code return run}), also beside lines that run
      * nothing, in a command call and in a function; a line that is only a slash fails by itself and takes no other with it.

@@ -139,7 +139,10 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
   putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
   are copied before and after (`audit/PlayerSnapshot`, about 8 µs per player), and an undo records its own slot
-  changes the same way (`Revert.others`, so a redo gives them back); only inventory slots are copied (the GM
+  changes the same way (`Revert.others`, so a redo gives them back); only item slots are copied, every one vanilla's
+  `/item` reaches on a player and `clear` empties: the inventory, the ender chest, the cursor and the crafting grid (what an
+  undo gives back there goes into the inventory once the screen is closed), and a stack that fell beside them for want of
+  room is a slot of its own, by its entity (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`) (the GM
   gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
   player, and the index lists `players`. A player's
   effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
@@ -219,7 +222,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible (`GmJournalGameTests.blockEntityEditsAreUndone`). Not recorded: a
-  script's own Java edits, a mod's container edited by a command without a box, the ender chest. A command records each
+  script's own Java edits, a mod's container edited by a command without a box. A command records each
   position once, with the state it left when it finished (a block that rewrites itself while placed, such as redstone
   wire, reverts exactly: any state of the same block passes). The index is saved at most every 5 s
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:

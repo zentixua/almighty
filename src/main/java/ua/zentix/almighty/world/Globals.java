@@ -74,7 +74,7 @@ public final class Globals {
             default -> {
                 if (!kind.startsWith("gamerule ")) return null;
                 String rule = kind.substring("gamerule ".length());
-                Integer value = query(server, rule);
+                Integer value = query(server, kind);
                 if (value == null) return null;
                 restore.add("gamerule " + rule + " " + (isBoolean(server, rule) ? String.valueOf(value != 0) : String.valueOf(value)));
             }
@@ -97,7 +97,7 @@ public final class Globals {
                 // The size it is set to (a border moving over time is at its target already, for undo).
                 yield plain(b.getCenterX()) + "," + plain(b.getCenterZ()) + "," + plain(b.getLerpTarget());
             }
-            default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind.substring("gamerule ".length())))
+            default -> kind.startsWith("gamerule ") ? String.valueOf(query(server, kind))
                     : kind.startsWith("objective ") ? (objectives(server).contains(kind.substring("objective ".length())) ? "exists" : "absent")
                     // A team or boss bar a line added is undone by removing it while it still exists.
                     : kind.startsWith("team ") ? team(server, kind.substring("team ".length()))
@@ -159,17 +159,18 @@ public final class Globals {
     }
 
     /**
-     * A team as it stands: its members and settings, so one someone joined or changed since is a conflict
+     * A team as it stands: its members and every setting of {@code /team modify}, so one someone joined or changed since is a conflict
      * an undo leaves, never removes; "absent" when there is none.
      */
     static String team(MinecraftServer server, String name) {
         var t = server.getScoreboard().getPlayerTeam(name);
         if (t == null) return "absent";
-        return "exists:" + new TreeSet<>(t.getPlayers()) + "|" + t.getColor() + "|" + t.getDisplayName().getString() + "|"
-                + t.getPlayerPrefix().getString() + "|" + t.getPlayerSuffix().getString() + "|" + t.isAllowFriendlyFire();
+        return "exists:" + new TreeSet<>(t.getPlayers()) + "|" + t.getColor() + "|" + t.getDisplayName() + "|" + t.getPlayerPrefix() + "|"
+                + t.getPlayerSuffix() + "|" + t.isAllowFriendlyFire() + "|" + t.canSeeFriendlyInvisibles() + "|" + t.getNameTagVisibility() + "|"
+                + t.getDeathMessageVisibility() + "|" + t.getCollisionRule();
     }
 
-    /** A boss bar as it stands: its players, value, maximum, visibility and name; "absent" when there is none. */
+    /** A boss bar as it stands: its players, value, maximum, visibility, name, colour and style; "absent" when there is none. */
     static String bossbar(MinecraftServer server, String id) {
         for (var key : server.getCustomBossEvents().getIds()) {
             if (!key.toString().equals(id)) continue;
@@ -177,8 +178,8 @@ public final class Globals {
             if (b == null) return "absent";
             Set<String> players = new TreeSet<>();
             for (var p : b.getPlayers()) players.add(p.getUUID().toString());
-            // The base BossEvent's own getters (the custom bar's value and maximum are named differently on 26.3).
-            return "exists:" + players + "|" + b.getProgress() + "|" + b.isVisible() + "|" + b.getName().getString();
+            // The base BossEvent's own getters; the custom bar's value and maximum are named differently on 26.3.
+            return "exists:" + players + "|" + query(server, "bossbar get " + id + " value") + "|" + query(server, "bossbar get " + id + " max") + "|" + b.isVisible() + "|" + b.getName() + "|" + b.getColor() + "|" + b.getOverlay();
         }
         return "absent";
     }
@@ -271,9 +272,9 @@ public final class Globals {
         return new long[] {Long.parseLong(fingerprint.substring(0, slash)), Long.parseLong(fingerprint.substring(slash + 1))};
     }
 
-    /** A game rule's value through vanilla's own query (its result is the value; a boolean as 1 or 0); null if none. */
-    private static Integer query(MinecraftServer server, String rule) {
-        JsonArray r = CommandRunner.runInternal(server, server.overworld(), Vec3.ZERO, List.of("gamerule " + rule));
+    /** What vanilla's own query answers ({@code gamerule <rule>}: a boolean as 1 or 0); null if nothing. */
+    private static Integer query(MinecraftServer server, String command) {
+        JsonArray r = CommandRunner.runInternal(server, server.overworld(), Vec3.ZERO, List.of(command));
         if (r.size() == 0 || !(r.get(0) instanceof JsonObject o) || !o.get("ok").getAsBoolean() || !o.has("result")) return null;
         return o.get("result").getAsInt();
     }

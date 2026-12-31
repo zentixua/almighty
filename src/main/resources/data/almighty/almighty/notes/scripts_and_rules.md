@@ -60,7 +60,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
   players, entities spawned. Not recorded: entities killed, moved or rewritten and players' effects, experience, game
-  mode and place, the ender chest; a mod's container edit makes the undo partial.
+  mode and place; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the

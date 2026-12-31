@@ -8,7 +8,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   the blocks its builds and block commands (`fill`, `setblock`, `clone`, block data and loot) write, with what was
   there before, recorded on disk so a change can be undone even after a crash. An undo puts back only positions that
   still hold what the change put there; anything changed since stays. A change also records the items it gave online
-  players or took from them (their inventory slots) and the mobs and other entities it summoned, tagged
+  players or took from them (every slot: the inventory, the ender chest, the cursor and the crafting grid, and a gift
+  that fell beside a player with no room) and the mobs and other entities it summoned, tagged
   `almighty.c<change>`: an undo takes a gift back (only the gift's own count, if more of the item came since), gives
   taken items back and removes the summoned entities that are loaded, except those a player changed since
   ([Undo](../features/building.md#undo)). Nothing else about a player is undone: a teleported player stays where they
@@ -34,7 +35,7 @@ See what the game master did and for whom, undo it, and stop it at once.
   anyone to pick up (where they break another player's blocks, below the owner they need the owner's yes first). A
   game master's bot acts as a player does: what it mines, builds or takes out of a chest is not in the change journal
   and no undo takes it back (hitting another player, lighting explosives, setting fire or pouring a fluid needs the
-  owner's yes first, as above). Dropped items, the ender chest and players who died in the call are not recorded. An
+  owner's yes first, as above). Items that `loot spawn` or a broken block dropped and players who died in the call are not recorded. An
   attached block (a door half, a torch) that a build, an undo or a recorded block command breaks drops no item only
   where undo puts it back; anywhere else (a lantern someone hung under a ceiling an undo removes) it drops as usual,
   so nothing is lost and nothing is doubled.

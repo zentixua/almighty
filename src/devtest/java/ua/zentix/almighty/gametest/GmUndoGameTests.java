@@ -256,6 +256,86 @@ public final class GmUndoGameTests {
         h.succeed();
     }
 
+    /**
+     * {@code clear} empties the cursor and the crafting grid beside the inventory: an undo gives those items back too, into
+     * the inventory, since what is held with no screen open is out of reach.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_hands", timeoutTicks = 100)
+    public static void whatAClearTookFromTheCursorAndTheCraftingGridComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6hands", UUID.randomUUID());
+        try {
+            alex.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 4));
+            alex.containerMenu.setCarried(new ItemStack(Items.DIAMOND, 3));
+            alex.inventoryMenu.getCraftSlots().setItem(1, new ItemStack(Items.DIAMOND, 2));
+            long id = command(gm, "clear f6hands minecraft:diamond");
+            check(count(alex, Items.DIAMOND) == 0 && alex.containerMenu.getCarried().isEmpty()
+                    && alex.inventoryMenu.getCraftSlots().getItem(1).isEmpty(), "all three cleared");
+            JsonObject r = undo(gm, id);
+            check(count(alex, Items.DIAMOND) == 9, "nine diamonds again: " + count(alex, Items.DIAMOND) + " " + r);
+            check(alex.containerMenu.getCarried().isEmpty(), "none of them out of reach on the cursor");
+        } finally {
+            leave(h, alex);
+        }
+        h.succeed();
+    }
+
+    /**
+     * A gift without room falls beside its player: an undo takes it from there. Once somebody has it, it stays theirs and is
+     * said, and what the same change took stays away, as with any half of a trade.
+     */
+    @GameTest(template = "floor", batch = "gm_undo_fallen_gift", timeoutTicks = 100)
+    public static void aGiftThatFellIsTakenBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6full", UUID.randomUUID());
+        try {
+            BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+            Mc.teleport(alex, h.getLevel(), at.getX() + 0.5, at.getY(), at.getZ() + 0.5, 0, 0);
+            // In creative what does not fit is simply gone.
+            alex.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            for (int i = 0; i < 36; i++) alex.getInventory().setItem(i, new ItemStack(Items.COBBLESTONE, 64));
+            long id = command(gm, "give f6full minecraft:diamond 3", "give f6full minecraft:emerald 2");
+            check(lying(h, at, Items.DIAMOND) == 3 && lying(h, at, Items.EMERALD) == 2, "both gifts lie there");
+            JsonObject r = undo(gm, id);
+            check(lying(h, at, Items.DIAMOND) == 0 && lying(h, at, Items.EMERALD) == 0, "both are gone: " + r);
+            check(!r.getAsJsonArray("players").get(0).getAsJsonObject().has("conflicts"), "nothing stayed: " + r);
+
+            // A trade: the slot the cobblestone left is filled before the gift comes.
+            long trade = command(gm, "clear f6full minecraft:cobblestone 64", "item replace entity f6full container.0 with minecraft:dirt 64",
+                    "give f6full minecraft:elytra");
+            for (var e : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(3))) e.discard();
+            r = undo(gm, trade);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("conflicts").getAsInt() >= 1, "somebody has the elytra, and it is said: " + r);
+            check(count(alex, Items.COBBLESTONE) == 35 * 64, "no cobblestone back for an elytra kept: " + r);
+        } finally {
+            leave(h, alex);
+        }
+        h.succeed();
+    }
+
+    private static int lying(GameTestHelper h, BlockPos at, net.minecraft.world.item.Item item) {
+        return h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.ItemEntity.class, new AABB(at).inflate(3),
+                e -> e.getItem().is(item)).stream().mapToInt(e -> e.getItem().getCount()).sum();
+    }
+
+    /** The ender chest is a player's as their inventory is: an undo puts its slots back. */
+    @GameTest(template = "floor", batch = "gm_undo_ender_chest", timeoutTicks = 100)
+    public static void theEnderChestComesBack(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "f6ender", UUID.randomUUID());
+        try {
+            alex.getEnderChestInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "item replace entity f6ender enderchest.3 with minecraft:stone 2");
+            check(alex.getEnderChestInventory().getItem(3).is(Items.STONE), "replaced");
+            JsonObject r = undo(gm, id);
+            check(alex.getEnderChestInventory().getItem(3).is(Items.DIAMOND) && alex.getEnderChestInventory().getItem(3).getCount() == 5,
+                    "the diamonds are back: " + r);
+        } finally {
+            leave(h, alex);
+        }
+        h.succeed();
+    }
+
     /** Undo twice: the second is refused, and a slot's count is never taken back twice. */
     @GameTest(template = "floor", batch = "gm_undo_twice", timeoutTicks = 100)
     public static void playerPartRevertsOnce(GameTestHelper h) throws Exception {

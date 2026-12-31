@@ -12,6 +12,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.utils.BetterBlockPos;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
@@ -43,6 +44,7 @@ public final class Room {
     /** Spots tried on each axis of a cell besides its middle. */
     private static final int SPOTS = 4;
     private static final Place NOWHERE = new Place(0, 0, Double.NaN, Hold.GROUND);
+    private static final Vec3 NO_AIR = new Vec3(0, Double.NaN, 0);
     private static final Kind[] KINDS = new Kind[Block.BLOCK_STATE_REGISTRY.size()];
 
     /** What keeps the body where it is. */
@@ -74,6 +76,7 @@ public final class Room {
     private final Start from;
     private final List<AABB> others;
     private final Long2ObjectOpenHashMap<Place> places = new Long2ObjectOpenHashMap<>();
+    private final Long2ObjectOpenHashMap<Vec3> airs = new Long2ObjectOpenHashMap<>();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
 
     /**
@@ -314,6 +317,87 @@ public final class Room {
             if (Double.isNaN(top(Mth.lerp(part, a.x, b.x), Mth.lerp(part, a.z, b.z), low, high + TOUCH, 0, false))) return false;
         }
         return true;
+    }
+
+    /** Where a body in flight fits in a cell, its feet in it and as low as they go: its middle, else the nearest spot flush with what is in the way; null for nowhere. */
+    public Vec3 air(int x, int y, int z) {
+        long key = BetterBlockPos.longHash(x, y, z);
+        Vec3 place = airs.get(key);
+        if (place == null) airs.put(key, place = hang(x, y, z));
+        return place == NO_AIR ? null : place;
+    }
+
+    private Vec3 hang(int x, int y, int z) {
+        Kind own = kind(x, y, z);
+        if (own.full || own.hurts) return NO_AIR;
+        double cx = x + 0.5, cz = z + 0.5;
+        if (free(cx, y, cz)) return berth(new Vec3(cx, y, cz));
+        // On top of what is low in the cell: a slab, a carpet.
+        List<Double> tops = new ArrayList<>();
+        tops.add((double) y);
+        each(cx - half, y, cz - half, cx + half, y + 1 - TOUCH, cz + half, (box, kind) -> {
+            if (box.maxY > y && box.maxY < y + 1 && !tops.contains(box.maxY)) tops.add(box.maxY);
+            return true;
+        });
+        tops.sort(null);
+        for (double top : tops) if (free(cx, top, cz)) return berth(new Vec3(cx, top, cz));
+        Vec3 best = NO_AIR;
+        double nearest = Double.MAX_VALUE;
+        for (double px : spots(x, y, z, true)) for (double pz : spots(x, y, z, false)) for (double top : tops) {
+            double off = Math.hypot(px - cx, pz - cz);
+            if (off >= nearest || !free(px, top, pz)) continue;
+            best = new Vec3(px, top, pz);
+            nearest = off;
+        }
+        return best;
+    }
+
+    /** The middle of a cell, or a little beside it where something thin is close by (an open door), so that nobody has to fly by to the hair. */
+    private Vec3 berth(Vec3 middle) {
+        if (between(middle, middle, BERTH, 0, 0)) return middle;
+        for (double dx : new double[] {0, BERTH, -BERTH}) for (double dz : new double[] {0, BERTH, -BERTH}) {
+            Vec3 beside = middle.add(dx, 0, dz);
+            if (between(beside, beside, BERTH, 0, 0)) return beside;
+        }
+        return middle;
+    }
+
+    /** Whether the column is there to be read: what is not there reads as air. */
+    public boolean known(int x, int z) {
+        return bsi.isLoaded(x, z);
+    }
+
+    /**
+     * Whether the body gets from one point to another in any order of the axes, all the room between the two being free.
+     *
+     * @param aside,down,up that much more to each side, below and above
+     */
+    public boolean between(Vec3 a, Vec3 b, double aside, double down, double up) {
+        double by = half + aside;
+        return clear(Math.min(a.x, b.x) - by, Math.min(a.y, b.y) - down, Math.min(a.z, b.z) - by, Math.max(a.x, b.x) + by, Math.max(a.y, b.y) + body.height() + up, Math.max(a.z, b.z) + by);
+    }
+
+    /**
+     * Whether the straight line from one point to another is free, looked at in pieces of half a block.
+     *
+     * @param aside,level room to each side, and above and below, a quarter of a block more for each block from the nearer end: a flight leaves
+     *         its line only on the way
+     */
+    public boolean line(Vec3 a, Vec3 b, double aside, double level) {
+        int parts = Math.max(1, Mth.ceil(a.distanceTo(b) * 2));
+        Vec3 from = a;
+        for (int i = 1; i <= parts; i++) {
+            Vec3 to = i == parts ? b : a.lerp(b, (double) i / parts);
+            double off = Math.min(Math.max(from.distanceTo(a), to.distanceTo(a)), Math.max(from.distanceTo(b), to.distanceTo(b))) / 4;
+            if (!between(from, to, Math.min(aside, off), Math.min(level, off), Math.min(level, off))) return false;
+            from = to;
+        }
+        return true;
+    }
+
+    /** Whether something right under the body holds it at this point. */
+    public boolean floor(Vec3 at) {
+        return !clear(at.x - half, at.y - 0.05, at.z - half, at.x + half, at.y, at.z + half);
     }
 
     /** Whether nothing solid is in this box and nothing that hurts beside it. */

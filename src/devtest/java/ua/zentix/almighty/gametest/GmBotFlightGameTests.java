@@ -383,10 +383,10 @@ public final class GmBotFlightGameTests {
         }).thenSucceed();
     }
 
-    /** A wall in the way ends in {@code stuck}, a short time limit says so; both are read at rest, and nothing stays held. */
+    /** A point walled in ends in {@code no way found}, a short time limit says so; both are read at rest, and nothing stays held. */
     @GameTest(template = "field", batch = "gm_bot_flight_ends", timeoutTicks = 2000, skyAccess = true)
     public static void flightThatCannotArriveSaysWhy(GameTestHelper h) {
-        for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
+        box(h, 27, 34);
         Bot bot = spawn(h, "GmFlyStuck");
         CompletableFuture<JsonElement> wall = act(h, "GmFlyStuck", "{\"fly\":true}," + walkTo(h, new double[] {30.5, 4.5, 10.5}, ""));
         @SuppressWarnings({"unchecked", "rawtypes"})
@@ -394,8 +394,8 @@ public final class GmBotFlightGameTests {
         Vec3[] at = new Vec3[1];
         h.startSequence().thenWaitUntil(() -> results(wall)).thenExecute(() -> {
             JsonObject r = results(wall).get(1).getAsJsonObject();
-            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().startsWith("stuck"), "a wall: " + r);
-            check(r.get("distance_left").getAsDouble() > 10, "a wall: " + r);
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("no way found"), "walled in: " + r);
+            check(r.get("distance_left").getAsDouble() > 10, "walled in: " + r);
             f[0] = act(h, "GmFlyStuck", walkTo(h, new double[] {5.5, 6.5, 50.5}, ",\"sprint\":true,\"max_ticks\":25"));
         }).thenWaitUntil(() -> {
             results(f[0]);
@@ -503,10 +503,10 @@ public final class GmBotFlightGameTests {
         }).thenSucceed();
     }
 
-    /** Someone behind a wall, the bot itself, nobody, someone who leaves: each ends with its reason, at rest. */
+    /** Someone walled in, the bot itself, nobody, someone who leaves: each ends with its reason, at rest. */
     @GameTest(template = "field", batch = "gm_bot_flight_whom", timeoutTicks = 3000, skyAccess = true)
     public static void flightToNobodySaysWhy(GameTestHelper h) {
-        for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
+        box(h, 27, 34);
         Bot bot = spawn(h, "GmFlyWhom", 5.5, 10.5);
         spawn(h, "GmFlyGoes", 30.5, 10.5);
         CompletableFuture<JsonElement> f = act(h, "GmFlyWhom", "{\"fly\":true},{\"walk_to\":\"GmNobody\"},{\"walk_to\":\"GmFlyWhom\"},{\"walk_to\":\"GmFlyGoes\"},"
@@ -516,7 +516,7 @@ public final class GmBotFlightGameTests {
                     JsonArray r = results(f);
                     Vec3 v = bot.player().getDeltaMovement();
                     leave(h, "GmFlyWhom");
-                    String[] why = {"is online", "the bot itself", "stuck", "stuck", null, "is online"};
+                    String[] why = {"is online", "the bot itself", "no way found", "no way found", null, "is online"};
                     for (int i = 0; i < why.length; i++) {
                         JsonObject step = r.get(i + 1).getAsJsonObject();
                         if (why[i] == null) continue;
@@ -527,10 +527,10 @@ public final class GmBotFlightGameTests {
                 }).thenSucceed();
     }
 
-    /** Someone who keeps moving behind a wall: the bot that gets no further says so, though the goal is a new one each tick. */
+    /** Someone who keeps moving, walled in: the bot tries again for a while and says so, though the goal is a new one each tick. */
     @GameTest(template = "field", batch = "gm_bot_flight_held", timeoutTicks = 3000, skyAccess = true)
     public static void heldBackFromSomeoneOnTheMove(GameTestHelper h) {
-        for (int y = 2; y <= 11; y++) for (int z = 2; z <= 18; z++) h.setBlock(new BlockPos(20, y, z), Blocks.STONE);
+        box(h, 27, 54);
         spawn(h, "GmFlyHeld", 5.5, 10.5);
         spawn(h, "GmFlyPaces", 30.5, 10.5);
         StringBuilder paces = new StringBuilder("{\"wait\":1}");
@@ -541,7 +541,7 @@ public final class GmBotFlightGameTests {
             JsonObject r = results(f).get(1).getAsJsonObject();
             leave(h, "GmFlyHeld");
             leave(h, "GmFlyPaces");
-            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().startsWith("stuck") && r.get("ticks").getAsInt() < 300, "held by the wall: " + r);
+            check(!r.get("reached").getAsBoolean() && r.get("reason").getAsString().equals("no way found") && r.get("ticks").getAsInt() < 300, "they are walled in: " + r);
         }).thenSucceed();
     }
 
@@ -643,6 +643,13 @@ public final class GmBotFlightGameTests {
             return now(gm(h).dispatch().invoke(who, method, params("%s", json)));
         } catch (ua.zentix.almighty.bridge.RpcException e) {
             throw new GameTestAssertException(method + ": " + e.getMessage());
+        }
+    }
+
+    /** A closed room round z 10, from x to x, 6 high. */
+    private static void box(GameTestHelper h, int from, int to) {
+        for (int x = from; x <= to; x++) for (int y = 2; y <= 7; y++) for (int z = 7; z <= 14; z++) {
+            if (x == from || x == to || y == 7 || z == 7 || z == 14) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);
         }
     }
 

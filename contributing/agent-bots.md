@@ -120,6 +120,22 @@ again (a new click for `attack`/`use`).
   - The body's numbers come from the game each tick (`Flight.of`): a key's push from its flying speed, and the part of the
     speed kept: 0.91 across (26.4: by `air_drag_modifier`) and 0.6 up or down. Let go at speed `v`, an ordinary bot glides
     `v / 0.09` and `v / 0.4` further, and one press moves the end of its glide by 0.54 blocks across and 0.375 up or down.
+  - The way (`Airway`, `AirSearch`, #1111): straight while that is free, which is asked of the live world and costs no search;
+    else from corner to corner of a way searched off the tick (`Lookout`, the same copy, worker and queue as walking; a flier
+    takes columns another bot copied within the last second: 100 bots in one town held 0.9 MB of copies instead of 10).
+    - The search has its own loop. The core's ends by a clock and with a way to anywhere, and makes each step a movement of
+      feet. This one takes the core's nodes and open set and asks `Room` where a body of any size fits in the air.
+    - Two searches take turns, from the bot and from the goal, and the way is where they meet. One that runs dry without
+      meeting ground it cannot read proves `no way found`: a closed house in a few hundred cells, where the air outside
+      would take seconds. Together they give up after 60,000 cells. A way that leads only to the edge of what is loaded is
+      flown, and looked for again there.
+    - Steps a straight line can replace are joined with room to spare, since a slanting flight leaves its line by up to half
+      a block. At a corner in the open the bot runs on past it as far as it is free; into a narrow place it goes from rest.
+    - A gap lower than the body and a press (a window two blocks high) is entered pressed against the wall above or below
+      it, by single presses: a tick moves the body less than the gap leaves it, so it slips in as it passes the height.
+      Where a press moves it more than that, the gap counts as shut.
+    - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
+      the second time on without joined steps round that place; after eight times it says `stuck`.
   - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the
     stop). Up and down the air itself stops a body within a few ticks, so there the key only goes up in time.
   - The end of a glide moves by whole presses, whenever they are made, so presses along one line end only at every 0.54

@@ -37,6 +37,7 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
@@ -97,7 +98,7 @@ public final class GmBotWalkGameTests {
 
     /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
     static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -289,7 +290,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
@@ -531,7 +532,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
@@ -788,7 +789,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {

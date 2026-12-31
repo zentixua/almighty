@@ -285,3 +285,13 @@ over 20 (`TimeBudget.wholeTicks`), is turned off: the server could not keep its 
 A rule joins its creator's scope (`Creator.scope`): `scope stop` removes it (`GmScopeGameTests`).
 A persisted rule that could not load at startup (scripts disabled, event missing) stays in `rules` as `unloaded`
 and in the file until removed by name; move an unreadable rules file aside (`rules.json.bad`).
+
+## Programs of steps
+
+`flow/`: one interpreter for "in order, if, again until, wait", generic over what does the single steps. `Flow.parse(json, at,
+leaves)` reads a program: `if`/`then`/`else`, `repeat`/`until`/`times`, `wait` (with `until`), and hands every other step to the
+host's `Leaves`; `as` beside a leaf keeps its result as a field. `Run.tick` goes on once a tick: what waits for nothing happens
+within the first call, and at most one round of a loop ends per tick, so a tick costs no more than the steps as they are written.
+Conditions are `query/Condition`s on the fields the host gives at that moment. A leaf that takes time is a `Run.Doing`: asked
+`ended()` once a tick, `cancel()`led when the run stops before that. How long a run lasts, what it may cost and when it pauses
+(no `tick`: its waits stand still too) are the host's. Tests: `FlowTest`, `ConditionTest`.

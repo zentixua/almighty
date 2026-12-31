@@ -105,12 +105,13 @@ public final class RoleChanges {
                         : a.caller().agent() != null ? Roles.boundBy(a.caller().requester(), granter) : null, by);
         if (why != null) throw new RpcException(403, "policy", why);
         Nodes.refresh(gm.server());
+        String note = RoleCalls.noEffect(role, id);
         // A grant on a ticket applies at once (an owner or admin asked), and the requester gets the server's own
         // rendering of it with [Undo], as grant's receipt: the GM's reading of their words, which others' text could steer.
         if (a.caller().agent() != null && a.caller().requester() != null && !ownerApproved
                 && RoleCalls.grants(before, role, until)) {
             String words = "the " + roleName + " role for " + Mc.name(profile) + (until == 0 ? ", always" : ", until "
-                    + minute(until).toString().replace('T', ' '));
+                    + minute(until).toString().replace('T', ' ')) + (note == null ? "" : " (" + note + ")");
             gm.decisions().grantReceipt(List.of(a.caller().requester()), words, by);
         }
         if (a.caller().agent() != null && a.caller().requester() == null && !ownerApproved) {
@@ -129,6 +130,8 @@ public final class RoleChanges {
             out.addProperty("previous_until", at(before.until()).toOffsetDateTime().toString());
         }
         out.addProperty("previous", before == null ? "none" : before.role().id());
+        if (Nodes.known(id)) out.addProperty("holds", Nodes.role(id).id());
+        if (note != null) out.addProperty("note", note);
         out.add("undo", undo);
         return out;
     }

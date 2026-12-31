@@ -8,6 +8,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
   score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
   and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
+- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
+  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
+  ([/almighty role](../reference/commands.md#almighty-role)).
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the

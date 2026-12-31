@@ -190,7 +190,8 @@ the asks that wait for them.
 
 Raise a verified player to a role (`member`, `builder`, `admin`) below your own, for a duration such as `30m`, `3h`,
 `2d` or `1h30m`, or until cleared; `clear` takes a given role back. `<player>` is a name or a UUID, as for
-[`/almighty owner`](#almighty-owner). It never lowers what the preset or operator level gives.
+[`/almighty owner`](#almighty-owner). It never lowers what the preset or operator level gives; when the player's role
+stays another one, the answer says which and why.
 
 **Example:** `/almighty role Alex builder 3h`
 

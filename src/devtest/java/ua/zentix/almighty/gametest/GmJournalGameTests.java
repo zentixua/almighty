@@ -185,15 +185,16 @@ public final class GmJournalGameTests {
     }
 
     /**
-     * A script's command that changes a global setting (here the time) is a command call like any other,
-     * so the global lane records it: its change is not marked unrecorded, nor is a script writing blocks alone.
+     * A script's commands that change global settings are recorded as a call's: its change is whole and its undo puts them back.
      */
     @GameTest(template = "floor", batch = "gm_journal_script_global", timeoutTicks = 4000)
-    public static void aScriptsGlobalSettingIsRecordedByTheLane(GameTestHelper h) throws Exception {
+    public static void aScriptsGlobalSettingIsUndone(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         BlockPos p = h.absolutePos(new BlockPos(5, 2, 5));
-        var f = gm.dispatch().invoke(GM, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set noon'); 1\"}",
+        var f = gm.dispatch().invoke(Caller.INTERNAL, "script", params("{\"code\":\"gm.command('setblock %d %d %d minecraft:stone'); gm.command('time set 6000'); gm.command('worldborder set 1234'); 1\"}",
                 p.getX(), p.getY(), p.getZ()));
+        String border = ua.zentix.almighty.world.Globals.fingerprint(h.getLevel().getServer(), "worldborder");
+        JsonObject[] undone = {null};
         h.succeedWhen(() -> {
             check(f.isDone(), "the script is still running");
             JsonObject r = f.join().getAsJsonObject();
@@ -201,6 +202,14 @@ public final class GmJournalGameTests {
             check(!r.has("undo_partial"), "the result says nothing is lost to undo: " + r);
             JsonObject d = gm.journal().describe(r.get("change").getAsLong());
             check(d.get("method").getAsString().equals("script") && !d.has("unrecorded") && !d.has("script"), "the change is whole: " + d);
+            if (undone[0] == null) check(h.getLevel().getWorldBorder().getLerpTarget() == 1234, "the border was set");
+            try {
+                if (undone[0] == null) undone[0] = GmGameTests.now(gm.undo().revert(r.get("change").getAsLong(), null, new JsonObject(), 0)).getAsJsonObject();
+            } catch (RpcException e) {
+                throw new GameTestAssertException("undo: " + e.getMessage());
+            }
+            check(ua.zentix.almighty.world.Globals.fingerprint(h.getLevel().getServer(), "worldborder").equals(border)
+                    && undone[0].getAsJsonObject("globals").toString().contains("time"), "both are back: " + undone[0]);
         });
     }
 
@@ -1015,8 +1024,8 @@ public final class GmJournalGameTests {
             }
         }
         JsonObject g = result.getAsJsonObject("globals");
-        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 11,
-                "globals.restored (time, weather, 3 rules, difficulty, 2 border lines, objective, team, boss bar): " + result);
+        check(g != null && !g.has("conflicts") && g.getAsJsonArray("restored").size() == 10,
+                "globals.restored (time, weather, 3 rules, difficulty, border, objective, team, boss bar): " + result);
         for (String k : kinds) {
             if (k.equals("time")) continue;
             check(ua.zentix.almighty.world.Globals.fingerprint(server, k).equals(before.get(k)), k + " not restored: "
@@ -1063,7 +1072,7 @@ public final class GmJournalGameTests {
         // A mod's command whose own last word is "run": not execute's.
         var mods = new com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack>();
         mods.register(net.minecraft.commands.Commands.literal("arena").then(net.minecraft.commands.Commands.literal("run").executes(c -> 1)));
-        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods, mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
+        var arena = ua.zentix.almighty.policy.CommandZones.shape(mods.parse("arena run", server.createCommandSourceStack()), gm.effects().table());
         check(arena.path().equals(List.of("arena", "run")), "the command itself: " + arena.path());
         try {
             JsonObject all = params("{\"commands\":[\"/\",\"return run team add pw_a\",\"execute positioned 0 64 0 run return run team add pw_b\",\"team add pw_c\","
@@ -1085,6 +1094,26 @@ public final class GmJournalGameTests {
             for (String n : others.get()) {
                 server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), (n.contains(":") ? "bossbar remove " : "scoreboard objectives remove ") + n);
             }
+        }
+        h.succeed();
+    }
+
+    /** A setting stepped more than once that somebody set since stays, though it is now what the change's first step left. */
+    @GameTest(template = "floor", batch = "gm_journal_setting_kept")
+    public static void aSettingSomebodySetSinceStays(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        String kind = "gamerule " + Gt.RULES[1], before = ua.zentix.almighty.world.Globals.fingerprint(server, kind);
+        java.util.function.Consumer<String> set = v -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), kind + " " + v);
+        try {
+            GmGameTests.call(h, "command", params("{\"commands\":[\"%s 7\",\"%s 8\"]}", kind, kind)).get(1, java.util.concurrent.TimeUnit.SECONDS);
+            long change = newest(gm);
+            set.accept("7");
+            JsonObject g = gm.undo().revert(change, null, new JsonObject(), 0).get(1, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject().getAsJsonObject("globals");
+            check(ua.zentix.almighty.world.Globals.fingerprint(server, kind).equals("7"), "theirs stays: " + g);
+            check(g.getAsJsonArray("restored").isEmpty() && g.getAsJsonArray("conflicts").size() == 1, "said once, as kept: " + g);
+        } finally {
+            set.accept(before);
         }
         h.succeed();
     }

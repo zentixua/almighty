@@ -32,15 +32,15 @@ Which files agents may change, friction by origin, the document store with histo
   quotas); otherwise it becomes an admin confirmation that a holder of `almighty.policy.approve` decides (202; the owner
   sees a summary with the text's hash, the exact text runs when allowed, and only while `policy.toml` is still the file it
   was proposed against, else 409; owners online are told of the agent's own restricting changes). An undo is a write of the saved text
-  (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version stays in `policy.history/undone/`. One
+  (`undo_of`, honoured only for the newest history entry), so its approval is bound to that text; the undone version comes back by undoing that change. One
   lock (`PolicyFile.LOCK`) covers compare, history, write and reload. An agent raised to an owner ceiling only by the console editing the file. The last owner cannot be
   removed. Every write is validated (`Policy.parse`, then `PolicyFile.write`, atomic); the old file goes to
   `policy.history/` (50 kept); `/almighty policy undo` or `file {action: "undo"}` walks back. Scripts are read
   and written only by the owner. Hand edits with `/almighty reload` keep no history, and an undo after one is 409
   (the hand edit stays). Documents (E4.1, ADR-7, `documents/DocumentStore`): one store per root (`config/almighty/`,
   `<world>/almighty/`): validate → compare-and-swap (a base hash) → atomic write → the document's reloader; history by
-  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>`); undo restores the newest entry, keeps the
-  replaced text in `undone/`, and refuses (409) while a hand edit is pending (the file differs from the store's own
+  count (50) beside the document (`<name>.history/`, entries `<stamp>.<ext>`); undo restores the newest entry (the
+  replaced text comes back by undoing that change, below) and refuses (409) while a hand edit is pending (the file differs from the store's own
   last text, `last.<ext>.sha`). Every document writer goes through it: `policy.toml` (`file`, `/almighty owner`, sign-in's
   first owner, the owner app), `norms.md` and `world.toml` of either root (`Setup.write`; its reload rereads the profile), world notes
   (`notes/<name>.md`), the owner's notes and scripts (`file`), `scripts/approved.json` (the SHA pin stays),
@@ -89,8 +89,8 @@ Which files agents may change, friction by origin, the document store with histo
 
 ## The file tree
 
-One method and tool, `file {action: read|write|append|list|search|history|undo|purge, path, text?, base?, readers?, writers?,
-subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
+One method and tool, `file {action: read|write|append|edit|list|search|history|undo|purge, path, text?, set?, old?, base?, readers?,
+writers?, subject?, query?, offset?}` is everything that outlives a conversation: memory about people,
 agreements, game state, saved games and skills, notes, and the owner's tables. `documents/FileTree` routes a path;
 `documents/FileAccess` holds who may read, change and purge.
 
@@ -112,7 +112,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **Owner tables are paths of the same tool.** `policy.toml`, `settings.toml`, `norms.md`, `world.toml`, `rights/`,
   `effects/`, `profiles/`, `scripts/`, `roles/`, `datapacks/` (`FileTree.table`) go to `ConfigFiles` (the
   `FileTree.Tables` seam, routed by `FileTables`), with their own rights rows, validation and friction; `read` adds the version, `write` takes
-  `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
+  `base` (compared again as the store writes; for `world.toml` only before), `history` reads the table's store (`ConfigFiles.stored`;
   none for `world.toml` and `datapacks/`). `world/norms.md` and `world/world.toml` are this world's own of the two
   ([knowledge](knowledge.md)). `readers`/`writers`/`subject` and `purge` are 400 on a table.
 - **Grants are this world's files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
@@ -154,6 +154,18 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   that beginning such a version is gone, and an undo to it is 409. An undo of a change's additions is a conflict once
   others added more, as after any later write. The file itself is still replaced whole (`AtomicFiles`), so a crash never
   leaves half a line. The owner's tables keep every text whole.
+- **A part of a file.** `edit` is a write whose text is worked out from the file's at that moment, under the tree's lock
+  (`TextEdit`, `FileTree.Text`), so two minds that change two fields both win without a `base`; rights, checks, metadata,
+  history, journal and undo are a write's (event `action: edit`). `set {path: value}` changes fields of strict JSON: dotted
+  paths as in a rule's `when`, or a JSON Pointer (RFC 6901) for names with a dot, `-` after a list's last item, null takes
+  a field out; numbers and the order of fields stay, one line stays one line. `old` with `text` replaces a passage that
+  occurs once. An edit of an owner's table goes to the table's own writer as the
+  whole text it makes, so its checks, friction and approvals are a write's. The text it was made from goes with it as a
+  whole `base` (as does a write's own `base`): the store compares it as it writes, an approval given later still does, and
+  an edit whose table changed in between is worked out again on the new text (`FileTables.written`). `settings.toml` merges
+  what it is given, so a setting taken out of its text keeps its value. The audit gets neither `set` nor `old`, and no
+  refusal quotes the file or a field in its words. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
+  from `twoWhoChangeTwoFieldsBothWin` on, `PolicyFilesTest.theOwnersTablesAreFilesOfTheTree`.
 - **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:
   2 ms at 64,000 bytes, 7 ms at the limit and 14 in Cyrillic, which is slower to decode; while every line kept copies of the
   whole, 15 ms at a million Latin letters, and 60 lines left 112 MB. What is left is reading, hashing and writing the file: its version is its hash, and at the limit a rule that

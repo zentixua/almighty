@@ -37,7 +37,7 @@ public final class VoiceConfig {
                 "its own limit is treated the same: what was heard is sent. A modified client that under-reports pays 15 s per message",
                 "while the provider may run each session to this cap: raising it raises that bound on the bill ((cap + 5) / 15 times the minutes).");
         MODEL = b.string("model", ScribeModels.AUTO, "ElevenLabs realtime speech-to-text model. auto: the newest known to this release ("
-                + ScribeModels.NEWEST_KNOWN + "), or a newer realtime Scribe model if ElevenLabs ever lists one; or a model id to pin it.");
+                + ScribeModels.NEWEST_KNOWN + "); or a model id to pin it.");
         ALL = b.all();
     }
 

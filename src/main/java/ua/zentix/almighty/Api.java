@@ -215,7 +215,7 @@ public final class Api {
                     new int[]{(Math.max(from[0], to[0]) & ~15) + 15, Mc.maxBuildHeight(al) - 1, (Math.max(from[1], to[1]) & ~15) + 15});
             return gm.onMain(() -> {
                 // A loop of area.prepare piled up leases the tick walks.
-                int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
+                long maxAreas = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_AREAS_PER_AGENT);
                 if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
                     throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
                             + " prepared areas: release some (area {action: \"release\", id}); one with a time also frees itself when it runs out");
@@ -447,9 +447,12 @@ public final class Api {
             if (spec.decl().cancels() && spec.trigger() instanceof ua.zentix.almighty.rules.Trigger.Bus b
                     && !ua.zentix.almighty.rules.Declarative.placed(b.event().type())) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_EVERYWHERE,
-                        spec.on() + " has no place in the world: a rule that cancels it does so everywhere");
+                        spec.on() + " has no place in the world: a rule that cancels or alters it does so everywhere");
             }
-            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels acts where its creator may build");
+            if (spec.decl().sets()) {
+                throw new RpcException(403, "policy", "alter: a rule made below the owner only takes elements out of an event's lists ({\"remove\": condition}); giving a property a value is the owner's");
+            }
+            if (spec.decl().cancels()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.BUILD, "a rule that cancels or alters an event acts where its creator may build");
             if (spec.decl().saysToAll(creator)) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_ALL, "a rule that speaks to anyone but its creator");
             if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
@@ -499,7 +502,7 @@ public final class Api {
         // gm.sync, its calls decided as every call is), since what it read could be anyone's words.
         ua.zentix.almighty.policy.Gate.Rights scriptRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
         boolean ownerCall = scriptRights == null || scriptRights.owner() && !gm.effectDecisions().unaskedOwner(scriptRights);
-        int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
+        int belowOwner = (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.SCRIPT_MS_BELOW_OWNER);
         boolean capped = named && !ownerCall && syncMs > belowOwner;
         if (capped) syncMs = belowOwner;
         if (!ownerCall && !named && ua.zentix.almighty.script.ScriptGuard.syncs(code)) {

@@ -170,7 +170,7 @@ public final class GmServer {
         this.jobs = new Jobs(streams, Ticks::jobNanos);
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
-        jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
+        jobs.bounds(GmConfig.JOBS_PER_SCOPE.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.maxChunks());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
                 worldAlmighty.resolve("rules.json"),
@@ -195,17 +195,6 @@ public final class GmServer {
                 configDir.resolve("effects"));
         this.journal = new Journal(worldAlmighty.resolve("changes"),
                 journalBytes(), journalAge());
-        // What an edited block entity holds when its change ends: read on the server thread, in a loaded chunk only.
-        Journal.reader(dim -> {
-            net.minecraft.server.level.ServerLevel level = ua.zentix.almighty.audit.PlayerSnapshot.level(server, dim);
-            return at -> {
-                if (level == null) return null;
-                net.minecraft.core.BlockPos p = net.minecraft.core.BlockPos.of(at);
-                if (level.getChunkSource().getChunkNow(p.getX() >> 4, p.getZ() >> 4) == null) return null;
-                net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(p);
-                return be == null ? null : be.saveWithFullMetadata(level.registryAccess());
-            };
-        });
         rules.declareDocument();
         // Document writes become file pointers of the change that made them: undo {change} restores files too.
         this.documents = new ua.zentix.almighty.documents.DocumentChanges(journal,
@@ -460,7 +449,10 @@ public final class GmServer {
         receiptSender.tick();
         decisions.tick(tick);
         if (tick % 20 == 0) everySecond();
-        if (tick % 72_000 == 0) usage.prune();
+        if (tick % 72_000 == 0) {
+            usage.prune();
+            decisions.confirmations().asked().prune();
+        }
     }
 
     /** What follows files, settings, rights and end times: a second late is soon enough. */
@@ -527,6 +519,7 @@ public final class GmServer {
         ticks.runQueued();
         bots.stop();
         rules.stop();
+        ruleActions.stop();
         jobs.cancelAll();
         searches.stop();
         ua.zentix.almighty.ui.UiChannel.programs(null);

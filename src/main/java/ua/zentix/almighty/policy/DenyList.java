@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.blocks.BlockInput;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
@@ -38,7 +37,7 @@ import static ua.zentix.almighty.platform.JsonFields.strings;
  * Built-in deny list: calls and commands known to crash, freeze or stop the server, refused for every agent and every
  * harness (formerly the Claude-only {@code mcp/gm/crash_guard.py}). An accident guard, not security: a determined
  * script can always reach the JVM, which is why the engine is owner-only. Commands are read on vanilla's
- * parse ({@link CommandWalk#read}): the command that finally runs ({@code execute … run} and {@code return run}
+ * parse ({@link CommandWalk#parts}): the command that finally runs ({@code execute … run} and {@code return run}
  * followed, aliases named by their target), its numbers and coordinates as parsed, so no spelling, case or alias passes
  * and no text that only mentions a command is refused. Checked for every bridge call before anyone is asked
  * ({@link #check} on the bridge thread, {@link #commands} on the server thread) and again for every GM command at run
@@ -204,7 +203,7 @@ public final class DenyList {
                     // A forceload add line loads its box in the background first (world/ForcedChunks).
                     if (ForcedChunks.asked(parsed) != null) continue;
                     // A search line leaves the tick (act/Searches).
-                    if (Searches.asked(dispatcher, parsed)) continue;
+                    if (Searches.asked(parsed)) continue;
                     String why = command(dispatcher, c, parsed);
                     if (why != null) return why;
                 }
@@ -248,7 +247,7 @@ public final class DenyList {
         // With blanks around it a line has more readings than the parsed one.
         if (!Forgery.trim(command).equals(command)) return command(dispatcher, parsed.getContext().getSource(), command, false);
         String stop = spelledStop(command);
-        return stop != null ? stop : parsed(dispatcher, parsed, false);
+        return stop != null ? stop : parsed(parsed, false);
     }
 
     private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
@@ -263,7 +262,7 @@ public final class DenyList {
         String stop = spelledStop(command);
         if (stop != null) return stop;
         for (String text : readings) {
-            String why = parsed(dispatcher, dispatcher.parse(text, CommandWalk.full(source)), botGm);
+            String why = parsed(dispatcher.parse(text, CommandWalk.full(source)), botGm);
             if (why != null) return why;
         }
         return null;
@@ -284,26 +283,47 @@ public final class DenyList {
     }
 
     /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
-    private static String parsed(CommandDispatcher<CommandSourceStack> dispatcher, ParseResults<CommandSourceStack> parsed, boolean botGm) {
+    private static String parsed(ParseResults<CommandSourceStack> parsed, boolean botGm) {
         if (!CommandWalk.complete(parsed)) return null;
         String text = parsed.getReader().getString();
-        Reading r = new Reading(parsed.getContext().getSource(), text);
-        CommandWalk.read(dispatcher, parsed, r);
-        String shown = "\"" + clip(text) + "\": ";
-        if (r.tooLong) return shown + TEXT_WHY;
-        for (int n = 1; n <= Math.min(2, r.path.size()); n++) {
-            String why = DENIED.get(r.path.subList(0, n));
+        CommandSourceStack at = parsed.getContext().getSource();
+        var registries = at.getServer().registryAccess();
+        String shown = "\"" + clip(parsed.getReader().getString()) + "\": ";
+        // Of the command that finally runs: its literals, its numbers, and the places its coordinates resolve to from where
+        // execute positioned moved it (entities are never resolved).
+        List<String> path = new ArrayList<>();
+        Map<String, Double> numbers = new HashMap<>();
+        List<Vec3> places = new ArrayList<>();
+        for (CommandWalk.Part p : CommandWalk.parts(parsed)) {
+            if (!p.literal() && !ContentLimits.sendable(registries, p.text(), p.value())) return shown + TEXT_WHY;
+            if (p.restarts()) {
+                path.clear();
+                numbers.clear();
+                places.clear();
+            } else if (p.literal()) {
+                path.add(p.name());
+            // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
+            } else if (p.value() instanceof Coordinates co && !p.name().equals("rotation") && !p.name().equals("rot")) {
+                Vec3 v = co.getPosition(at);
+                if (p.inExecute() && !path.isEmpty() && path.get(path.size() - 1).equals("positioned")) at = at.withPosition(v);
+                else places.add(v);
+            } else if (p.value() instanceof Number n) {
+                numbers.put(p.name(), n.doubleValue());
+            }
+        }
+        for (int n = 1; n <= Math.min(2, path.size()); n++) {
+            String why = DENIED.get(path.subList(0, n));
             if (why != null && !(botGm && why == GM_WHY)) return shown + why;
         }
-        String root = r.path.isEmpty() ? "" : r.path.get(0);
-        if (root.equals("gamerule") && r.path.size() > 1) {
-            Cap c = RULE_CAPS.get(rule(r.path.get(1)));
-            if (c != null && r.number("value") > c.max) return c.what + " above " + (long) c.max + ": " + c.why;
+        String root = path.isEmpty() ? "" : path.get(0);
+        if (root.equals("gamerule") && path.size() > 1) {
+            Cap c = RULE_CAPS.get(rule(path.get(1)));
+            if (c != null && numbers.getOrDefault("value", Double.NEGATIVE_INFINITY) > c.max) return c.what + " above " + (long) c.max + ": " + c.why;
         }
         if (FAR.contains(root)) {
-            for (Vec3 at : r.places) {
-                UnsafeRegions.Region region = UnsafeRegions.at(at.x);
-                if (region == null) region = UnsafeRegions.at(at.z);
+            for (Vec3 v : places) {
+                UnsafeRegions.Region region = UnsafeRegions.at(v.x);
+                if (region == null) region = UnsafeRegions.at(v.z);
                 if (region != null) return region.command();
             }
         }
@@ -315,52 +335,6 @@ public final class DenyList {
         String r = literal.toLowerCase(Locale.ROOT);
         if (r.startsWith("minecraft:")) r = r.substring("minecraft:".length());
         return r.replace("_", "").replace("-", "");
-    }
-
-    /**
-     * What a parse names, as the deny list reads it: the literals and numbers of the command that finally runs, and the
-     * places its coordinates resolve to from where {@code execute positioned} moved it (entities are never resolved).
-     */
-    private static final class Reading implements CommandWalk.Reader {
-        final List<String> path = new ArrayList<>();
-        final Map<String, Double> numbers = new HashMap<>();
-        final List<Vec3> places = new ArrayList<>();
-        final String text;
-        CommandSourceStack at;
-        boolean tooLong;
-
-        Reading(CommandSourceStack source, String text) {
-            this.at = source;
-            this.text = text;
-        }
-
-        @Override
-        public void literal(String literal, boolean inExecute, boolean restarts) {
-            path.add(literal);
-            if (restarts) {
-                path.clear();
-                numbers.clear();
-                places.clear();
-            }
-        }
-
-        @Override
-        public void argument(String name, Object value, StringRange range, boolean inExecute) {
-            tooLong |= !ContentLimits.sendable(at.getServer().registryAccess(), range.get(text), value);
-            // Places only: a rotation is Coordinates too (yaw, pitch: tp's rotation, execute rotated's rot), never a place.
-            if (value instanceof Coordinates co && !name.equals("rotation") && !name.equals("rot")) {
-                Vec3 v = co.getPosition(at);
-                if (inExecute && !path.isEmpty() && path.get(path.size() - 1).equals("positioned")) at = at.withPosition(v);
-                else places.add(v);
-            } else if (value instanceof Number n) {
-                numbers.put(name, n.doubleValue());
-            }
-        }
-
-        double number(String name) {
-            Double v = numbers.get(name);
-            return v == null ? Double.NEGATIVE_INFINITY : v;
-        }
     }
 
     /**

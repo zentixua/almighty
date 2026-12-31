@@ -35,18 +35,19 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   of three bounded pools (`bridge/Lanes`, `Methods.LANES`; VISION V21, E1): calls (8 threads; every pool's threads and queue are owner defaults in `[bridge]`, E8.5), waits for jobs and answers
   (64: `command` (its searches and settled settings), `build`, `picture`, `map`, `look`, `see`, `undo`, `area.prepare`, `bot.act`, `bot.spawn`, `job`, `pending`)
   and parked polls (128: `events`, `host.poll`), so standing polls never starve a build's wait (`BridgeTest.pollersCannotStarveJobWaits`);
-  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per worker (32, `Jobs.MAX_PER_WORKER`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
+  threads start on demand; a full queue (64; feed polls 128, so an event re-sending every standing poll at once fits) → 503 `busy`; jobs waiting or running are bounded per share (32, `Jobs.MAX_PER_SCOPE`) and per agent (256); `status` has `bridge` (`Bridge.saturation`: per pool
   busy, queued, and 503/504/429 since start); at stop, queued requests are answered 503 `stopping` without running
-  (stop runs on the server thread). A client names its worker with `X-Almighty-Worker` (on `/mcp` also `?worker=`;
-  `Caller.worker`, 1–64 of `[A-Za-z0-9._:-]`, else 400): it only keys the call rate. Without it, the call rate is
-  keyed by `Caller.scope` (a mind's host stamps each subagent's calls with a scope of its own; game 08.12: one looping
-  worker's script starved its siblings and its own `job cancel`), a mind's own calls by `mind:<name>`; cleanup (`Methods.Trait.CLEANS`) and the
+  (stop runs on the server thread). The call rate and the
+  job bound count per `Caller.share`: the scope a call acts in (a mind's host stamps each subagent's calls with a scope
+  of its own; game 08.12: one looping worker's script starved its siblings and its own `job cancel`), a mind's own calls
+  by `mind:<name>`, an agent's that name none together; cleanup (`Methods.Trait.CLEANS`) and the
   GM host's `host.*` count only under the agent's ceiling (#743).
   Agents (`Agents`): one bearer token per agent; `gm` is `config/almighty/token`, others
   `config/almighty/agents/<name>.token` (32 bytes in hex, permissions 600; never logged or printed), compared in
   constant time; `/almighty agent add|remove`, `revoke` (rotate), `reload`, `agents` (presence). A present `Origin`
-  header must be in `bridge.allowed_origins` (403; browsers, DNS rebinding); 5 failed authentications in a minute lock
-  the address out (429) for 5 s, doubling to 5 min. `Caller` (agent, address) comes from the request, never from
+  header must be in `bridge.allowed_origins` (403; browsers, DNS rebinding); 5 wrong tokens in a minute lock
+  the address out (429) for 5 s, doubling to 5 min (a request without a token is never counted or locked out: its 401 leads an app to the sign-in; the
+  lockout stays because an owner may write a token of their own). `Caller` (agent, address) comes from the request, never from
   parameters; every transport calls `Dispatch.invoke` (the one choke point for the gate, deny list and audit); other
   endpoints mount with `Bridge.context` and authenticate with `Bridge.authenticate`. The bridge waits 60 s for a
   method's response (stalled server thread → 504).
@@ -67,7 +68,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
 `ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
-`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|list|search|history|undo|purge, path?, text?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
+`changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|edit|list|search|history|undo|purge, path?, text?, set?, old?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
 `grant {kind, role (member|builder|admin), until? ("HH:MM" | "tonight") | duration? | always?}`,
 `mind.open {name, brief, model?, effort?, drop?, budget_usd?, ttl_hours?, delivery?, batch_s?}`, `mind.set {name, …}`,
@@ -76,8 +77,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `host.minds`, `host.session {mind, session_id}`, `host.ack {mind, delivery, reply?}`, `host.report {mind, tasks?, spend_usd?}`,
 `host.stopped {mind, stop}`, `host.limit {reason (budget|model_limit|limit|failed|workspace), mind?, detail?, until?}`,
 `pack {action: add|remove|read|list, name, files | zip_base64, keep?, players?, required?, prompt?}`. Any call may carry `for` (a mind names the person
-whose line it serves; another agent passes the ticket of the person's line) and, on `/rpc`, a top-level idempotency
-`key`. A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).
+whose line it serves; another agent passes the ticket of the person's line). A mind's bearer token authenticates as the host agent with that mind ([minds](minds.md)).
 
 All accept `dimension` (Overworld by default); long operations accept `wait` (default 30 s, up to 50): if the job
 has not finished, return its description and continue with `job`. A snapshot image is returned once (`png_base64`);
@@ -85,7 +85,7 @@ the job then releases it. The 15 MCP tools (`assets/almighty/mcp/tools.json`, ro
 all the way down": nine world tools, `status` (+ player), `entities`, `command` (commands or function lines), `script`,
 `view` (map/look/blocks/eye), `build` (+ undo), `area`, `job` (+ cancel), `bot`
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
-(read/write/append/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
+(read/write/append/edit/list/search/history/undo/purge), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
 JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
@@ -93,7 +93,11 @@ JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` 
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
 effects only (a read passes a given `for` through). Before adding something, consider a script or rule;
-add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.
+add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there. Nothing given is left out
+in silence: `Tools` refuses an argument its action or view does not take (one that equals its schema's default passes:
+some clients fill those in), `arguments` that is no object, and an object inside a call (an op, a step, a delivery, a
+button) refuses the fields nobody read (`Args.nothingElse`). `/rpc` itself does not yet refuse a method's unknown
+parameters.
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
@@ -103,7 +107,7 @@ cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to 
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
-rest; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
+rest (a script, job or command is never told to run again for it); a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
 events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when

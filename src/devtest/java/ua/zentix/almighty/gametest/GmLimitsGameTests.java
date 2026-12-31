@@ -220,9 +220,7 @@ public final class GmLimitsGameTests {
             check(over.status() == 429, "calls a minute: " + over.getMessage());
             // Another agent is not limited by the first one's calls.
             gm.dispatch().invoke(new Caller(Agents.of(Map.of("ratetest2", "s".repeat(32))).get("ratetest2"), "test"), "jobs", new JsonObject()).join();
-            // The limit is per worker; another worker on the same token goes on.
-            gm.dispatch().invoke(rate.withWorker("w2"), "jobs", new JsonObject()).join();
-            // Game 08.12: without a worker name the window is the scope's, so a mind's subagent acting in a scope of its
+            // Game 08.12: the window is the scope's, so a mind's subagent acting in a scope of its
             // own goes on while a sibling loops; and cleaning up is never counted, so the looping caller can still cancel.
             gm.dispatch().invoke(rate.withScope("agent:ratetest/worker-a"), "jobs", new JsonObject()).join();
             try {

@@ -48,9 +48,9 @@ public final class Journal {
     public static final long MAX_POSITIONS = 4_000_000;
     /** Block entities one change saves before edits at most; beyond, its undo is partial. */
     static final int EDITED_MAX = 4096;
-    /** Scores one change records at most ({@link Change#score}): an undo sets them back in one tick, by a few commands
+    /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
-    static final int SCORES_MAX = 1000;
+    static final int SETTINGS_MAX = 1000;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
     public static final String DOCUMENTS = ".files.json";
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -124,15 +124,17 @@ public final class Journal {
         if (fresh == null) return false;
         level.setBlockEntity(fresh);
         fresh.setChanged();
+        Change c = CURRENT.get();
+        if (c != null) {
+            try {
+                c.afterEdit(Mc.id(level.dimension()).toString(), pos, fresh.saveWithFullMetadata(level.registryAccess()));
+            } catch (RuntimeException e) {
+                c.unrecorded();
+                LOG.warn("Almighty journal: could not keep a block entity at {} after its edit: {}", pos, e.toString());
+            }
+        }
         level.sendBlockUpdated(pos, state, state, net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
         return true;
-    }
-
-    /** How to read a block entity's data now (dimension → position → data or null), set by the server. */
-    private static volatile Function<String, Function<Long, CompoundTag>> reader;
-
-    public static void reader(Function<String, Function<Long, CompoundTag>> read) {
-        reader = read;
     }
 
     /** Run with {@code change} recording on this thread (null: nothing recorded), restoring the previous one. */
@@ -240,7 +242,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (objectives, teams, boss bars; what execute store or summon wrote, a write too large to copy; a script's or rule's global setting): its undo is partial. */
+        /** It changed what the journal does not record (a boss bar's settings; what execute store or summon wrote; a write too large to copy; a setting nothing sets back): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -262,33 +264,34 @@ public final class Journal {
             if (recording()) out.rule(action);
         }
 
-        /** Scores its commands changed, as they left them; {@code restore}: what the first record does not hold, empty: nothing. */
-        private final Map<String, ua.zentix.almighty.world.Globals.Recorded> scores = new LinkedHashMap<>();
+        /** Settings and scores its commands changed, as they left them; {@code restore}: what the first record does not hold, empty: nothing. */
+        private final Map<String, ua.zentix.almighty.world.Globals.Recorded> settings = new LinkedHashMap<>();
 
         /**
-         * A command of this change turned one score ({@code before}: its value and what sets it back) into {@code after}
+         * A command of this change turned one setting or score ({@code before}: its value and what sets it back) into {@code after}
          * (#576). A rule counts one score over and over: the first step is recorded at once (a crash leaves a score that went on
-         * as a conflict, never unsaid), all that follow it as one record at the end. Past {@link #SCORES_MAX} scores the change
+         * as a conflict, never unsaid), all that follow it as one record at the end. Past {@link #SETTINGS_MAX} of them the change
          * is partial.
          */
-        public void score(ua.zentix.almighty.world.Globals.Recorded before, String after) {
+        public void setting(ua.zentix.almighty.world.Globals.Recorded before, String after) {
             String kind = before.kind();
-            var held = scores.get(kind);
-            if (held != null && held.after().equals(before.after())) {
-                scores.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, held.restore().isEmpty() ? before.restore() : held.restore()));
+            var held = settings.get(kind);
+            var both = held == null ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
+            if (both != null) {
+                settings.put(kind, both);
                 return;
             }
-            if (held == null && scores.size() >= SCORES_MAX) {
+            if (held == null && settings.size() >= SETTINGS_MAX) {
                 unrecorded();
                 return;
             }
             // The first step, or the first since somebody else changed it.
             rest(held);
             global(kind, after, before.restore());
-            scores.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
+            settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
         }
 
-        /** The steps of a score after its first, as one record. */
+        /** The steps of one of them after its first, as one record. */
         private void rest(ua.zentix.almighty.world.Globals.Recorded score) {
             if (score != null && !score.restore().isEmpty()) global(score.kind(), score.after(), score.restore());
         }
@@ -318,22 +321,14 @@ public final class Journal {
             return p != null && (p.edited.containsKey(pos.asLong()) || p.wrote(pos));
         }
 
-        /** The block entities it edited, for their after-records at its end. */
-        private void afterEdits() {
-            Function<String, Function<Long, CompoundTag>> read = Journal.reader;
-            if (editedCount == 0 || read == null) return;
-            for (Place p : places.values()) {
-                Function<Long, CompoundTag> inDim = read.apply(p.dim);
-                for (long at : p.edited.keySet()) {
-                    CompoundTag now;
-                    try {
-                        now = inDim.apply(at);
-                    } catch (RuntimeException x) {
-                        now = null;
-                    }
-                    out.editedAfter(p.dim, at, now);
-                }
-            }
+        /**
+         * A block entity this change edited holds {@code after} now, right after the edit (record type 11, the last one at the
+         * change's end): an undo puts the data before back only while exactly that still stands there. Taken here, not when
+         * the change ends: a rule's stays open for a minute, in which a hopper or a player may empty the chest.
+         */
+        void afterEdit(String dim, BlockPos pos, CompoundTag after) {
+            Place p = places.get(dim);
+            if (p != null && p.edited.get(pos.asLong()) != null) p.left.put(pos.asLong(), after);
         }
 
         /** Kept in the index though it wrote no record: what it did is listed beside it (documents, a rollback's marks). */
@@ -423,10 +418,8 @@ public final class Journal {
 
         public synchronized void release() {
             if (--refs > 0 || closed) return;
-            scores.values().forEach(this::rest);
-            // What each block entity it edited holds at its end: an undo puts the data before back only while that
-            // still stands there, so nothing taken or added since is duplicated or lost.
-            afterEdits();
+            settings.values().forEach(this::rest);
+            for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
             ended(this);
@@ -527,6 +520,8 @@ public final class Journal {
          * there takes it as its own data before (then the write's undo restores it).
          */
         final Long2ObjectOpenHashMap<CompoundTag> edited = new Long2ObjectOpenHashMap<>();
+        /** What its last edit left in each of them ({@link Change#afterEdit}). */
+        final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         /** The section written last. */
@@ -665,7 +660,7 @@ public final class Journal {
     }
 
     /** How {@link #summonTag} begins. */
-    static final String SUMMON_TAG = "almighty.c";
+    public static final String SUMMON_TAG = "almighty.c";
 
     /** The scoreboard tag of entities summoned by change {@code id}. */
     public static String summonTag(long id) {
@@ -899,9 +894,9 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed what the journal does not record (objectives, teams, boss bars, what execute store or execute summon wrote, a write too large to copy, or a script's or rule's global setting such as time, weather or a game rule): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (a boss bar's settings, what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
-            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, a placed structure or feature; each command's undoable says which): undo restores the rest";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, an objective's or a team's settings, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

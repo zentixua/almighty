@@ -37,8 +37,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
 - **The mod's protocol, nothing else.** The host is the mod's host agent (`[minds] host_agent`, `gm` by default) and
   speaks only the host methods on `/rpc` ([the host protocol](https://github.com/zentixua/almighty/blob/main/contributing/architecture/minds.md#the-host-protocol)): `host.minds` at start, then a long poll `host.poll {after,
-  wait}` that yields `open`, `set`, `close`, `line`, `note` and `stop` items. The mod keeps the cursor; the host also
-  keeps the last one in its state file, so a crash re-reads nothing it already handled.
+  wait}` that yields `open`, `set`, `close`, `line`, `note` and `stop` items. The mod numbers the items; the host
+  keeps the last number in its state file, so a crash re-reads nothing it already handled.
 - **One session per mind.** Each mind is one `query()` with streaming input, started on its first delivery (or
   resumed by its session id, which the host reports with `host.session` and the mod keeps). Its MCP server is the
   bridge's `/mcp` with the mind's own token from the mod, so every call it and its subagents make is the mind's,
@@ -51,11 +51,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
   mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
   `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
-  boundary (`priority: "next"`). A person's line does not wait for work that can step aside: a shell command or
-  subagent the mind waits on moves to the background (`backgroundTasks`) as soon as Claude Code can move it (a command
-  about 3 s after it started). A bridge call that has run for a second moves, and the host's own `/compact` is
-  cancelled, by handing the line over as `priority: "now"`. A line still waits for the step the model is writing, for
-  a bridge call that starts after it, and for Claude Code's own automatic compaction. Each carries the envelope the
+  boundary (`priority: "next"`). A person's line does not wait for whatever the mind is busy with (a long
+  answer, a call, a command, a compaction): one still unread after three seconds, or at once during a compaction, is
+  taken back out of Claude Code's queue and answered by a copy of the conversation (`aside.ts`), while the running work
+  goes on untouched. See "Copies" below. Each carries the envelope the
   base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
   judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
@@ -64,10 +63,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   The host acks a delivery (`host.ack`) with
   the turn that read it: Claude Code says of every message when a turn took it and when it is done with
   (`command_lifecycle`), and the turn is over once its result is here and nothing it read is open. A Claude Code that
-  does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. When
-  `now` cannot move the call cleanly (a note was queued first, the call had just ended), Claude Code cuts the turn
-  off: that turn acks nothing, the line gets a turn of its own, and a short host note then sends the mind back to the
-  unfinished request, which is acked by the turn that read that note. A turn that read one person's line alone sends
+  does not say it is told in `host.jsonl` (`no_message_frames`); there each result's own list says what its turn read. A turn that read one person's line alone sends
   its last text with the ack (`reply`): the mod says it to that person when the turn said and did nothing for them, so
   an answer written as text still reaches them (a turn that read several lines names no addressee and sends none; the
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
@@ -100,6 +96,13 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
+- **Copies.** A copy is Claude Code's own fork of the session (`resume` with `forkSession`, not kept on disk): a second
+  process with the same instruction, tools, rights and history, in a box of its own beside the mind's, told that the
+  other work is not its own. It answers the line, acks it, and lives until what it started in the background has ended.
+  The conversation is told which line a copy took (so that it follows a "stop" or a change, or passes it on to its
+  subagents, which a copy cannot reach), then, in words that start no turn, what the copy said and did. Claude Code says whether it still had the line, so a line has one reader; a
+  copy that fails gives the line back, with what it had already done for it. Copies hear of each other's lines. A stop, a crash or a stopped box ends the copies too. Each counts toward
+  `max_live` (with no room the line waits for the conversation); no copy starts while a limit or the budget holds turns.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
   no turn running and no background task is parked (its process ends; its next delivery resumes the session). When
   every live mind is busy, a new one waits for the first to go idle and the mod hears `host.limit limit`, so the
@@ -237,7 +240,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#box
 
 ## Settings
 
-Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is an error), its environment
+Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is named and not used), its environment
 variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
 **Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)

@@ -30,7 +30,7 @@ class CeilingsTest {
     /** Caps the owner sets: constant → {@code section.key} in the settings file. */
     static final Map<String, String> OWNERS = Map.of(
             "stream/Streams.MAX_EVENTS", "streams.max_events",
-            "work/Jobs.MAX_PER_WORKER", "work.jobs_per_worker",
+            "work/Jobs.MAX_PER_SCOPE", "work.jobs_per_scope",
             "work/Jobs.MAX_PER_AGENT", "work.jobs_per_agent");
 
     private static final String INPUT = "input bound: the size of what one caller sends is checked before it is read";
@@ -69,8 +69,9 @@ class CeilingsTest {
             Map.entry("audit/Journal.EDITED_MAX", HEAP + " (block entities one change saves; beyond, its undo says partial)"),
             Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),
             Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),
-            Map.entry("audit/Journal.SCORES_MAX", TICK + " (scores one change records: its undo sets them back in one tick; beyond, it says partial)"),
+            Map.entry("audit/Journal.SETTINGS_MAX", TICK + " (settings and scores one change records: its undo sets them back in one tick; beyond, it says partial)"),
             Map.entry("bot/Aim.MAX_TRIES", TICK + " (points one click looks at)"),
+            Map.entry("bot/Bot.MAX_LORE", OUTPUT + " (lore lines of one item in a menu a bot has open)"),
             Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),
             Map.entry("bot/Eye.MAX_ENTITIES", OUTPUT + " (entities a bot's look lists)"),
             Map.entry("bot/Program.MAX_INSTANT", TICK + " (instant bot steps in one tick)"),
@@ -80,9 +81,6 @@ class CeilingsTest {
             Map.entry("bridge/AuthGuard.MAX_ADDRESSES", HEAP + " (addresses tracked for wrong tokens)"),
             Map.entry("bridge/AuthGuard.MAX_LOCK_MS", "a guard: the longest lockout after wrong tokens"),
             Map.entry("bridge/Bridge.MAX_BODY", INPUT + " (an HTTP body)"),
-            Map.entry("bridge/Dispatch.MAX_KEY_LENGTH", INPUT + " (an idempotency key)"),
-            Map.entry("bridge/Dispatch.MAX_KEYS", HEAP + " (idempotency keys kept)"),
-            Map.entry("bridge/Dispatch.MAX_KEYS_PER_AGENT", HEAP + " (idempotency keys kept per agent)"),
             Map.entry("bridge/Dispatch.MAX_PARAMS_TEXT", INPUT + " (parameters before the parse)"),
             Map.entry("building/BuildPlan.MAX_LAYERS", GAME + " (the height a world can have)"),
             Map.entry("building/BuildPlan.MAX_SIDE", INPUT + " (blocks along a template's side: what a position in it can hold)"),
@@ -185,8 +183,16 @@ class CeilingsTest {
             Map.entry("policy/OfflineAnswers.MAX", HEAP + " (permission answers cached)"),
             Map.entry("policy/Summary.MAX", OUTPUT + " (a GM's summary in a question)"),
             Map.entry("policy/Tickets.MAX", HEAP + " (tickets kept; held tickets are dropped last)"),
-            Map.entry("rules/Declarative.MAX_ACTIONS", INPUT + " (actions in one rule)"),
-            Map.entry("rules/Declarative.MAX_CONDITIONS", INPUT + " (conditions in one rule)"),
+            Map.entry("flow/Flow.MAX_STEPS", INPUT + " (steps in one program; a tick runs each at most once)"),
+            Map.entry("flow/Flow.MAX_DEPTH", INPUT + " (if and repeat within one another: read and walked by recursion)"),
+            Map.entry("flow/Flow.MAX_WAIT", "a guard: one wait, an hour of ticks; longer is a time (clock:), which a restart does not lose"),
+            Map.entry("flow/Flow.MAX_TIMES", INPUT + " (rounds of one loop, at most one a tick; its host ends it long before)"),
+            Map.entry("rules/Rule.MAX_LIFE", "a guard: a rule's program nobody watches ends after an hour of ticks; longer is a rule on clock:every"),
+            Map.entry("rules/RuleCalls.MAX_ANSWER", HEAP + " (an answer a program keeps, walked by its conditions on the server thread)"),
+            Map.entry("rules/Declarative.MAX_ALTERED", INPUT + " (properties of an event one step changes)"),
+            Map.entry("rules/Declarative.MAX_ARGS", INPUT + " (a rule's call, as text)"),
+            Map.entry("query/Condition.MAX_TERMS", INPUT + " (comparisons in one condition, asked on the server thread for every event; more go into a second rule)"),
+            Map.entry("query/Condition.MAX_DEPTH", INPUT + " (all, any and not within one another: read and asked by recursion)"),
             Map.entry("rules/Declarative.MAX_FILES", INPUT + " (files one rule reads at a fire, on the server thread: its time counts toward the rule's budget_ms)"),
             Map.entry("rules/Declarative.MAX_DEPTH", "a guard: copying or writing deeper JSON overflows the server thread's stack (8,000 levels do; a file can hold far more)"),
             Map.entry("rules/Declarative.MAX_TEXT", INPUT + " (a rule's text)"),
@@ -267,8 +273,6 @@ class CeilingsTest {
             Map.entry("voice/Voice.MINTING_PER_PLAYER", "a guard: voice tokens one player is minted at once"),
             Map.entry("engine/behavior/PathingBehavior.SEARCH_LIMIT_MS", "the worker all bots share: one bot's search without a way ends, so the others get theirs"),
             Map.entry("engine/pathing/calc/openset/BinaryHeapOpenSet.INITIAL_CAPACITY", "not a cap: the open set's first size (vendored)"),
-            Map.entry("engine/pathing/path/SprintJump.MAX_RUNWAY", "not a cap: the shape of one sprint jump (vendored)"),
-            Map.entry("engine/pathing/path/SprintJump.MAX_TICKS", "not a cap: the length of one simulated jump (vendored)"),
             Map.entry("world/Areas.RELEASE_PER_TICK", TICK + " (chunk tickets released per tick)"),
             Map.entry("world/ForcedChunks.MAX_PER_COMMAND", GAME + " (vanilla's forceload add limit per command)"));
 

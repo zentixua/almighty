@@ -162,24 +162,48 @@ NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place),
 (`CustomClickActionEvent`, on Fabric `CustomClickCallback`, with what was filled in under `payload`) and `game/pack`, a
 player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
 
-A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
-to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
-`at` and `skip` otherwise.
+A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what to
+do with times that fell while the server was down or the rule paused or held: `skip`, `once` or `all` (up to 100); the
+default is `once` for `at` and `skip` otherwise.
 
 ### `when`
 
-Conditions on the event's fields, all of which must hold (up to 16): `{"path": value}` or
-`{"path": {"ne" | "lt" | "gt" | "in" | "contains" | "exists": x}}`. Paths are dotted (`source.name`, `pos.1`). On a
-person's line the fields also include `from` and `text`. Read a few events of the stream with `events` first to see
-their fields.
+Conditions on the event's fields, all of which must hold (up to 64 comparisons; `all`, `any` and `not` at most 8 deep):
+
+| Entry | Holds when |
+|---|---|
+| `"path": value` | the field equals the value |
+| `"path": {"gte": 0, "lt": 60}` | every operator holds: `ne`, `lt`, `lte`, `gt`, `gte`, `in` (a list), `contains`, `exists` (`true` or `false`) |
+| `"all": [conditions]` | each of them holds |
+| `"any": [conditions]` | at least one of them holds |
+| `"not": condition` | it does not hold |
+
+Paths are dotted (`source.name`, `pos.1`); `all`, `any` and `not` are no field names. A field that is not there equals
+only `null` and is neither less nor more; `ne` a value and `exists: false` hold for it. An operator given the wrong kind
+of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`.
+Read a few events of the stream with `events` first to see their fields.
+
+```json
+{"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}
+```
 
 ### `then`
 
-1 to 8 actions, run in order:
+A program of up to 64 steps, run in order. These steps decide and wait:
 
-| Action | What it does |
+| Step | What it does |
 |---|---|
-| `"cancel"` | The loader event does not happen (event rules only; below the owner, only where the creator may build) |
+| `{"if": condition, "then": [steps], "else": [steps]}` | Runs one of the two lists; conditions as in `when`, `else` may be left out |
+| `{"repeat": [steps], "until": condition, "times": n}` | Runs the steps, then asks `until`; at least one of the two. At most one round a tick |
+| `{"wait": ticks, "until": condition}` | Goes on after that many ticks (1 to 72,000), or as soon as the condition holds |
+
+These act:
+
+| Step | What it does |
+|---|---|
+| `{"call": {"tool": "…", "args": {…}}, "as": "r"}` | Calls any tool with the arguments the game master would give it, as the creator. `as` keeps the answer as the field `r` for the steps after it |
+| `"cancel"` | The loader event does not happen (event rules only, before the first `wait`, `call` or `repeat`; below the owner, only where the creator may build) |
+| `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` | Changes the loader event while it happens ([Altering an event](#altering-an-event)); where and when a `cancel` may stand |
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
@@ -190,13 +214,55 @@ their fields.
 commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as
 a last `{"script"}` action.
 
+A call is decided when it runs, by the same rights, limits and deny list as any call of the creator's, and its writes
+belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
+the program and is an error of the rule. A rule asks nobody: a call that needs a yes is refused. No call of a rule
+writes the owner's tables or a player's consent or puts them back by an undo, changes roles or moves to another scope. A
+rule made below the owner makes no rules, and speaks only by its own `say` step. Fields fill a call's arguments only
+with plain names, ids and numbers, inside lists and objects too.
+
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each rule: while
+it does, further events run only the rule's cancels and are counted as `busy` in the list. A program stands still while
+the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart
+or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
+until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after the
+program ends; its scope's stop reaches it.
+
+```json
+{"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
+  {"repeat": [
+    {"call": {"tool": "command", "args": {"commands": ["execute positioned 100 70 200 run function raid:wave"]}}},
+    {"wait": 1200, "until": {"files.raid.cleared": true}},
+    {"say": [{"to": "to/@all", "text": "The next wave is coming"}]}
+  ], "times": 3}], "files": {"raid": "games/raid.json"}}}
+```
+
+### Altering an event
+
+`alter` changes what an event is about to do, by the names its fields have. A property the event has a setter for takes
+a number, `true` or `false`, a name of a fixed choice, or a position `[x, y, z]`. A list is shortened: `remove` takes
+out every element its condition holds for, where an element is seen as the fields show it (a place is a list, so `"0"`
+is its x). A refusal names what the event takes. Text, such as a chat line, is never changed.
+
+This blast on NeoForge leaves everything between x 100 and 140 standing:
+
+```json
+{"on": "ExplosionEvent.Detonate", "name": "spare-the-house", "then": [
+  {"alter": {"affectedBlocks": {"remove": {"0": {"gte": 100, "lte": 140}}}}}]}
+```
+
+A rule needs the same rights and places for it as for `cancel`. Below the owner only `remove` works; giving a property a
+value is the owner's. All changes of a step are checked before the first is made, and the steps after it see the event
+as it is then. Fabric's events mostly have nothing to change: their fields are the arguments of a callback, and only a
+list among them that can be shortened is.
+
 ### Other keys
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | none | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
+| `name` | one the server makes, in the answer | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
 | `every` | 0 | At most once per this many ticks |
-| `limit` | 0 (none) | Remove the rule after this many fires |
+| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts (for a rule file, since the files were last read); one skipped within its event because its creator is away, before it did anything, is none |
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
 | `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |

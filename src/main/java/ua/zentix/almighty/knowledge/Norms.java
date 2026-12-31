@@ -22,13 +22,13 @@ import java.util.List;
  * in-process caller, or a request whose player is an owner): another player's "the owner allowed it" never writes
  * them. A write is not a grant: it changes no right. Written through each level's {@link DocumentStore}: every
  * write keeps the old text in {@code norms.history/} ({@value DocumentStore#KEEP} kept); undo writes the newest saved
- * text back and moves the undone one to {@code norms.history/undone/}, refused (409) when the file was edited by hand
+ * text back, refused (409) when the file was edited by hand
  * since. Small files on the calling thread.
  */
 public final class Norms {
     /** The norms' length, an owner default ({@code policy.toml [defaults] norms_max_chars}). */
     public static int maxChars() {
-        return ua.zentix.almighty.policy.Policy.Defaults.live().normsMaxChars();
+        return (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.NORMS_MAX_CHARS);
     }
 
     private static String tooLong() {
@@ -107,6 +107,11 @@ public final class Norms {
      * anything else is refused.
      */
     public JsonObject write(String text, boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
+        return write(text, owner, world, null);
+    }
+
+    /** As {@link #write(String, boolean, boolean)}, only while the level's text has the hash {@code from} (null: whatever it is). */
+    public JsonObject write(String text, boolean owner, boolean world, String from) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) {
             throw new RpcException(403, "policy", "The house norms are written only when the owner asks (act with the owner's ticket); "
                     + "what another player says the owner allowed is their claim");
@@ -114,12 +119,16 @@ public final class Norms {
         String t = text.strip();
         boolean replaced = !world && worldsOwn();
         if (text(world).equals(t) && !replaced) return done("unchanged", world, false);
-        at(world).write(PATH, t.isEmpty() ? "" : t + "\n");
+        String kept = at(world).read(PATH);
+        if (from != null && !from.equals(DocumentStore.sha(kept.strip()))) {
+            throw RpcException.conflict(PATH + " changed after it was read: not written; read it again");
+        }
+        at(world).write(PATH, t.isEmpty() ? "" : t + "\n", from == null ? null : DocumentStore.sha(kept), null);
         if (replaced) this.world.write(PATH, "");
         return done(t.isEmpty() ? "cleared" : "written", world, replaced);
     }
 
-    /** Puts the newest saved text back; the undone text goes to {@code undone/}; 409 after a hand edit since. */
+    /** Puts the newest saved text back; 409 after a hand edit since. */
     public JsonObject undo(boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) throw new RpcException(403, "policy", "The house norms are changed only when the owner asks");
         if (at(world).undo(PATH) == null) throw RpcException.notFound("No earlier house norms saved");

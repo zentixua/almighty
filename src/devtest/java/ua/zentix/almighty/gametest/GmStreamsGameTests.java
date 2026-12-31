@@ -319,10 +319,10 @@ public final class GmStreamsGameTests {
             for (JsonElement e : own) streams.add(e.getAsJsonObject().get("stream").getAsString());
             check(streams.contains("to/wp1-alice") && streams.contains("player/wp1-alice") && streams.contains("mind/scout"),
                     "the sender reads what it sent and its own lines: " + streams);
-            Caller scout = new Caller(AGENTS.get("spy"), "test", null, null, "scout");
+            Caller scout = new Caller(AGENTS.get("spy"), "test", null, "scout");
             JsonArray inbox = gm.dispatch().invoke(scout, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events");
             check(inbox.size() == 2 && inbox.get(0).getAsJsonObject().get("stream").getAsString().equals("mind/scout") && inbox.get(1).getAsJsonObject().get("stream").getAsString().equals("mind/scout"), "the mind reads its inbox: " + inbox);
-            Caller other = new Caller(AGENTS.get("spy"), "test", null, null, "other");
+            Caller other = new Caller(AGENTS.get("spy"), "test", null, "other");
             check(gm.dispatch().invoke(other, "events", params(ask)).join().getAsJsonObject().getAsJsonArray("events").isEmpty(),
                     "another mind does not");
             // file/<path>: a change only to those who may read the file.
@@ -498,7 +498,7 @@ public final class GmStreamsGameTests {
             say(gm, name, "said while they stand there");
             ua.zentix.almighty.ui.UiChannel.receive(stranger, ASK);
             check(ua.zentix.almighty.feed.GmCommand.refusal(stranger, "let me in", "gm") != null, "a line of theirs is taken");
-            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, null).contains(name), "they count as an owner online");
+            check(!Nodes.onlineDeciders(ua.zentix.almighty.policy.Node.COMMAND, ua.zentix.almighty.policy.Role.ADMIN, null).contains(name), "they count as an owner online");
             server.getPlayerList().remove(stranger);
             check(heard.stream().noneMatch(c -> c.getString().contains("code") || c.getString().contains("said while")), "they read: " + heard);
             check(told(gm, after, name, "player/" + name, "game/join", "game/leave") == 0, "their line, join or leave was told");

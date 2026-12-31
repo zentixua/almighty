@@ -29,6 +29,8 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
   what the new way makes dead (code, settings, docs, tests).
 - **Mechanism, not policy** (VISION principle 1). Widen a general mechanism (a row in the rights table, a kind in the
   effect tables, a lever an agent already has) instead of adding a narrow special case for one scenario or mode.
+  A new special case, where a general mechanism exists or could be widened, blocks a PR like a serious error; a lever onto one
+  mod's content (`compat/`) and a guarded form of a primitive that names the error it prevents are none.
 - **Quality over speed:** build, unit tests, GameTest and a diff review before delivery. Merge your own ready PR after
   green CI and one review round by a fresh agent that did not write the code (only serious errors block).
 - **Public steps need Artem's own word:** GitHub releases, Modrinth, CurseForge, and anything posted outside this
@@ -75,7 +77,7 @@ Task → branch → code → build and tests → PR → CI → one review round 
   chunks, rules disabled on budget overrun) needs a unit test or GameTest, and every test supports a promise
   in a comment, tool description or README; what cannot be tested says so beside it.
 - **One review round** by a fresh agent that did not write the code (in Claude Code: the `reviewer` subagent), from the diff and the surrounding code, not the PR
-  body. Only serious errors block (wrong behavior, crashes, a blown tick budget, an unproven hard ban or cap, a visible change without its docs); the author fixes the rest.
+  body. Only serious errors block (wrong behavior, crashes, a blown tick budget, an unproven hard ban or cap, a new special case, a visible change without its docs); the author fixes the rest.
   The one exception: Dependabot's patch bumps of `@anthropic-ai/claude-agent-sdk` merge themselves on green CI (`.github/dependabot.yml`).
 - **Docs and changelog in the same PR.** A change that alters what an owner, a player or an agent sees (a command, a
   setting, a default, a message, a right, a requirement, a limit) updates the page that explains it and its reference
@@ -140,7 +142,7 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `client/program/`, `ui/` | the game master's programs on players' clients: the box, its parts, its host, the messages | [clients](contributing/architecture/clients.md) |
 | `diagnose/`, `client/diagnose/` | what makes a client or the server slow, by mod | [clients](contributing/architecture/clients.md) |
 | `packs/`, `act/Reloads`, `work/Restart` | reload, restart, GM datapacks, resource packs | [levers](contributing/architecture/levers.md) |
-| `script/`, `rules/` | Groovy scripts and event rules | [scripts-and-rules](contributing/architecture/scripts-and-rules.md) |
+| `script/`, `rules/`, `query/`, `flow/` | Groovy scripts, event rules, conditions on data, programs of steps | [scripts-and-rules](contributing/architecture/scripts-and-rules.md) |
 | `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code

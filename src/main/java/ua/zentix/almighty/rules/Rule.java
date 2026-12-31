@@ -26,8 +26,8 @@ import java.util.concurrent.CompletionException;
  * order: off, pauses (all, its agent, its scope), the thread, {@code every}, expiry, the creator's rights (cached a
  * second), who may read a stream event, {@code when}; then runs {@code then} ({@link Firing}) inside the rule's journal change.
  *
- * <p>A program that waits goes on after its event ({@link #goOn}), one at a time: while it does, a further event only runs the
- * rule's cancels, so a rule that protects something always does. It stands still while the rule is paused, and ends with
+ * <p>A program that waits goes on after its event ({@link #goOn}), one at a time for each player events are about: while it does, a further event
+ * about them only runs the rule's cancels, so a rule that protects something always does. It stands still while the rule is paused, and ends with
  * the rule (removed, off, expired, its creator's rights gone, its scope stopped), or after {@link #MAX_LIFE} ticks. Fields
  * are server-thread only.
  */
@@ -59,8 +59,10 @@ final class Rule {
     private long slowTick = -SLOW_EVERY;
     int windowEmits;
     boolean running;
-    /** The run that goes on after its event, or null; how many events came meanwhile. */
-    private Firing going;
+    /** The runs that go on after their events, by the player the event was about ("": none). */
+    private final Map<String, Firing> going = new java.util.LinkedHashMap<>();
+    /** Runs of one rule at a time: each may hold a thread for its call and an answer it keeps. */
+    static final int MAX_RUNS = 16;
     /** Its commands that wait for a player's name ({@link Firing}). */
     private int waiting;
     /**
@@ -68,6 +70,10 @@ final class Rule {
      * so it can be seen, removed and replaced, but takes no event and is not saved.
      */
     String ending;
+    /** The programs of earlier events go on now, and when a failure of one last counted towards {@link Rules#ERRORS_OFF}. */
+    private boolean after;
+    private long rowTick = -Rules.WINDOW;
+    /** How many events were not acted on, as a run about the same player went on or {@link #MAX_RUNS} did. */
     private long busy;
     /** Ticks a program may go on for (an hour): one meant to go on for longer is a rule on {@code clock:}, which a restart does not end. */
     static final int MAX_LIFE = 72_000;
@@ -105,17 +111,30 @@ final class Rule {
         spec.close();
     }
 
-    /** Ends what goes on after its event, if anything does. */
+    /** Ends what goes on after its events, if anything does. */
     void stopGoing() {
-        Firing f = going;
-        if (f == null) return;
-        going = null;
-        f.run.stop();
+        List<Firing> all = List.copyOf(going.values());
+        going.clear();
+        for (Firing f : all) f.run.stop();
+    }
+
+    /** Whom an event is about, so that one player's run does not hold up another's; "" when it names nobody. */
+    private String about(Object event, JsonObject fields) {
+        if (event != null) {
+            var p = rules.bus.player(event);
+            if (p != null) return p.getUUID().toString();
+            var people = rules.bus.people(event);
+            if (!people.isEmpty()) return people.getFirst().getUUID().toString();
+            // A mob's death or hurt is about the player who did it.
+            var by = rules.bus.behind(event);
+            return by == null ? "" : by.getUUID().toString();
+        }
+        return fields.get("uuid") instanceof com.google.gson.JsonPrimitive id ? id.getAsString() : "";
     }
 
     /** One that is over ends once nothing it began goes on. */
     private void settle() {
-        if (ending != null && going == null && waiting == 0 && rules.has(id)) end(ending);
+        if (ending != null && going.isEmpty() && waiting == 0 && rules.has(id)) end(ending);
     }
 
     /**
@@ -185,7 +204,8 @@ final class Rule {
             if (off == null) overBudget(tick);
             return unread == null ? Fired.SKIPPED : new Fired(true, false, null, null, null, unread);
         }
-        if (going != null) {
+        String about = spec.decl().goesOn() ? about(event, seen) : "";
+        if (going.containsKey(about) || going.size() >= MAX_RUNS) {
             busy++;
             if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
             time.charge(start, true);
@@ -200,7 +220,7 @@ final class Rule {
         if (!f.away) fired++;
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
-        if (went == Go.ON) going = f;
+        if (went == Go.ON) going.put(about, f);
         f.tell();
         // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer must not
         // get it too (exactly one taker).
@@ -224,21 +244,34 @@ final class Rule {
         if (told) f.tell();
     }
 
-    /** The program of an earlier event goes on, once a tick (server thread). */
+    /** The programs of earlier events go on, once a tick (server thread). */
     void goOn(long tick) {
-        Firing f = going;
-        // Paused: it stands still, its waits and its life too.
-        if (f == null || paused()) return;
+        // Paused: they stand still, their waits and their life too.
+        if (going.isEmpty() || paused()) return;
+        after = true;
+        try {
+            for (var e : List.copyOf(going.entrySet())) {
+                // One of them may have ended or paused the rest.
+                if (paused()) break;
+                if (going.get(e.getKey()) == e.getValue()) goOn(e.getKey(), e.getValue(), tick);
+            }
+        } finally {
+            after = false;
+        }
+        settle();
+    }
+
+    private void goOn(String about, Firing f, long tick) {
         String rests = rests();
         if (rests == null && spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) rests = "the rule expired (ttl_hours)";
         if (rests == null && ++f.lived > MAX_LIFE) {
             rests = "it went on for an hour (" + MAX_LIFE + " ticks): what goes on for longer is a rule on clock:every, which also outlives a restart";
         }
         if (rests != null) {
-            stopGoing();
+            if (f.lived > MAX_LIFE) drop(about, f);
+            else stopGoing();
             // A rule that was turned off, removed or is held says so itself.
             if (off == null && heldFor == null) error("its program was stopped: " + rests, null, 0, false, tick);
-            settle();
             return;
         }
         time.window(tick);
@@ -253,9 +286,14 @@ final class Rule {
             error(e.getMessage(), quotes(e), 0, false, tick);
             went = Go.FAILED;
         }
-        if (went != Go.ON) stopGoing();
+        if (went != Go.ON) drop(about, f);
         if (off == null) overBudget(tick);
-        settle();
+    }
+
+    /** One run is over. */
+    private void drop(String about, Firing f) {
+        going.remove(about, f);
+        f.run.stop();
     }
 
     /**
@@ -423,6 +461,19 @@ final class Rule {
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
         String rests = rests();
+        // The commands of many programs that wait for a name fail side by side too.
+        boolean outer = after;
+        after |= spec.decl().late().contains(a);
+        try {
+            lateNow(f, a, e, work, rests, tick, start);
+        } finally {
+            after = outer;
+        }
+        if (off == null && rules.has(id)) overBudget(tick);
+        settle();
+    }
+
+    private void lateNow(Firing f, Declarative.Action a, Throwable e, Late work, String rests, long tick, TimeBudget.Start start) {
         if (rests == null && e == null) {
             running = true;
             try {
@@ -445,8 +496,6 @@ final class Rule {
             f.failure = rests != null ? rests : String.valueOf(e.getMessage());
             error(rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage(), null, 0, false, tick);
         }
-        if (off == null && rules.has(id)) overBudget(tick);
-        settle();
     }
 
     interface Late {
@@ -505,7 +554,7 @@ final class Rule {
     /** It is over by itself (its limit, its time): what it began still goes on to its end, then it is gone. */
     void ranOut(String reason) {
         if (ending != null) return;
-        if (going == null && waiting == 0) {
+        if (going.isEmpty() && waiting == 0) {
             end(reason);
             return;
         }
@@ -723,7 +772,11 @@ final class Rule {
      */
     private void error(String message, String brief, int line, boolean computedTooLong, long tick) {
         errors++;
-        errorsInRow++;
+        // Runs that go on side by side meet one passing fault together: that is one failure in the row, not one for each player.
+        if (!after || tick - rowTick >= Rules.WINDOW) {
+            errorsInRow++;
+            if (after) rowTick = tick;
+        }
         if (errorsInRow == 1) toldThis = false;
         // A guard stays on, as past its budget, and says so below.
         if (errorsInRow >= Rules.ERRORS_OFF && !spec.decl().guards()) {
@@ -951,7 +1004,7 @@ final class Rule {
         if (spec.keep() == RuleSpec.Keep.SERVER) out.addProperty("persist", RuleSpec.Keep.KEY);
         else if (spec.persist()) out.addProperty("persist", true);
         out.addProperty("fired", fired);
-        if (going != null) out.addProperty("running", true);
+        if (!going.isEmpty()) out.addProperty("running", going.size());
         if (busy > 0) out.addProperty("busy", busy);
         if (emitted > 0) out.addProperty("emitted", emitted);
         out.addProperty("errors", errors);

@@ -28,6 +28,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was

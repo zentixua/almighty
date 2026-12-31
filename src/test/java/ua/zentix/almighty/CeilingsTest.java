@@ -200,6 +200,7 @@ class CeilingsTest {
             Map.entry("flow/Flow.MAX_WAIT", "a guard: one wait, an hour of ticks; longer is a time (clock:), which a restart does not lose"),
             Map.entry("flow/Flow.MAX_TIMES", INPUT + " (rounds of one loop, at most one a tick; its host ends it long before)"),
             Map.entry("rules/Rule.MAX_LIFE", "a guard: a rule's program nobody watches ends after an hour of ticks; longer is a rule on clock:every"),
+            Map.entry("rules/Rule.MAX_RUNS", HEAP + " (programs one rule has under way, each with the answers it keeps and a thread for its call)"),
             Map.entry("rules/RuleCalls.MAX_ANSWER", HEAP + " (an answer a program keeps, walked by its conditions on the server thread)"),
             Map.entry("rules/Declarative.MAX_ALTERED", INPUT + " (properties of an event one step changes)"),
             Map.entry("rules/Declarative.MAX_ARGS", INPUT + " (a rule's call, as text)"),

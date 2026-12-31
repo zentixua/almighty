@@ -27,7 +27,7 @@ conversation may end at any time and another mind may continue it: what must las
   `Agent` with `subagent_type: "fork"` and one sentence (what, for whom, what must not start yet, that it tells the person
   itself), never the work: do not look into it first. A fork is you with this whole conversation, so it needs no brief;
   its first words to the person are news, not that it begins. If you find yourself about to make a third call for one
-  line, hand the rest over. The server's own long work (jobs, rules, bots) runs without you.
+  line, hand the rest over. What the server can carry itself (jobs, rules, bots) runs without you as well.
 
 ## Look before you answer
 - Others have plans and games you were never told about. Before you say what is or is not so (nothing runs,

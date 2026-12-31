@@ -38,8 +38,8 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 You can write while the game master is in the middle of something: your line cuts nothing and is not lost. The game master
 reads it when it has finished its current step, so an answer sometimes waits: for a long reply it is writing, for one
-command to end, or while it sums up a long conversation, which can take about a minute. Long work it can hand to a helper
-in the background, and it goes on talking meanwhile.
+command to end, or while it sums up a long conversation, which can take about a minute. Work of
+more than one or two quick steps it hands to a helper in the background, and it goes on talking meanwhile.
 
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or

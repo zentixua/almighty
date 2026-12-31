@@ -23,9 +23,9 @@ public final class RevertReport {
     private RevertReport() {}
 
     /**
-     * @param result the revert's result ({@code entities}, {@code players}, {@code globals}, {@code files}, {@code rules},
+     * @param result the revert's result ({@code entities}, {@code players}, {@code places}, {@code globals}, {@code files}, {@code rules},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
-     * @param jobs its block jobs' descriptions, in any order
+     * @param jobs its block jobs' descriptions, in the order they run
      * @param partial the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
      *                 {@code failed}); null if whole
      */
@@ -33,36 +33,43 @@ public final class RevertReport {
         JsonObject restored = new JsonObject(), kept = new JsonObject(), missed = new JsonObject(), pending = new JsonObject();
         long positions = number(result, "positions", 0);
         if (positions > 0) {
-            long back = 0, conflicts = 0, done = 0;
+            long written = 0, changed = 0, done = 0;
             boolean finished = !jobs.isEmpty();
             for (JsonObject j : jobs) {
-                back += number(j, "changed", 0) + number(j, "unchanged", 0);
-                conflicts += number(j, "conflicts", 0);
+                written += number(j, "changed", 0) + number(j, "unchanged", 0);
+                changed += number(j, "conflicts", 0);
                 done += number(j, "done", 0);
                 String state = string(j, "state", "");
                 if (!state.equals("done") && !state.equals("failed") && !state.equals("cancelled")) finished = false;
             }
-            add(restored, "blocks", back);
-            add(kept, "blocks", conflicts);
+            add(restored, "blocks", written);
+            add(kept, "blocks", changed);
             // A piece that failed or was stopped leaves its positions as they are now.
             if (finished) add(missed, "blocks", positions - done);
-            else add(pending, "blocks", positions - back - conflicts);
+            else add(pending, "blocks", positions - written - changed);
         }
         add(missed, "blocks_of_missing_mods", number(result, "skipped", 0));
         JsonObject e = object(result, "entities");
         add(restored, "summoned_removed", number(e, "removed", 0));
         add(kept, "summoned", number(e, "kept", 0));
         add(missed, "summoned", number(e, "missing", 0));
-        if (result.get("players") instanceof JsonArray players) {
-            long back = 0, conflicts = 0;
+        long back = 0, conflicts = 0;
+        // places: those who went back to where they were by a job of its own.
+        for (String of : new String[] {"players", "places"}) {
+            if (!(result.get(of) instanceof JsonArray players)) continue;
             for (JsonElement p : players) {
                 if (!(p instanceof JsonObject o)) continue;
                 back += number(o, "restored", 0);
                 conflicts += number(o, "conflicts", 0);
             }
-            add(restored, "player_parts", back);
-            add(kept, "player_parts", conflicts);
         }
+        add(restored, "player_parts", back);
+        add(kept, "player_parts", conflicts);
+        // Who goes back once their place is ready, counted down as they do.
+        long left = number(result, "places_pending", 0) - (result.get("places") instanceof JsonArray there ? there.size() : 0);
+        // The job that takes them back is the last one.
+        boolean over = !jobs.isEmpty() && List.of("done", "failed", "cancelled").contains(string(jobs.getLast(), "state", ""));
+        add(over ? missed : pending, "players", left);
         if (result.get("incomplete") instanceof JsonArray offline) add(missed, "players_offline", offline.size());
         JsonObject g = object(result, "globals");
         add(restored, "globals", size(g, "restored"));

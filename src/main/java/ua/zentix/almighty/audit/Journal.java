@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -200,7 +201,7 @@ public final class Journal {
         private long blocks;
         private int entities;
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
-        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
+        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
@@ -419,6 +420,7 @@ public final class Journal {
         public synchronized void release() {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
+            for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) out.player(PlayerSnapshot.encoded(server, d));
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -474,11 +476,30 @@ public final class Journal {
             blocks++;
         }
 
-        /** What this change's call did to one player ({@link PlayerSnapshot}), encoded. Server thread. */
-        public void player(PlayerSnapshot.Delta delta, CompoundTag encoded) {
+        /** What this change did to each player after the first time, as one delta: written at its end. */
+        private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
+        private MinecraftServer server;
+
+        /**
+         * What this change's call did to one player ({@link PlayerSnapshot}). A rule may do it each tick: as with a score
+         * ({@link #setting}), the first is recorded at once and all that follow as one at the end. Past {@link #SETTINGS_MAX} slots
+         * (gifts that fell beside them) the change is partial. Server thread.
+         */
+        public void player(MinecraftServer server, PlayerSnapshot.Delta delta) {
             if (!recording()) return;
-            out.player(encoded);
-            players.add(delta.player());
+            this.server = server;
+            if (players.add(delta.player())) {
+                out.player(PlayerSnapshot.encoded(server, delta));
+            } else {
+                var held = since.get(delta.player());
+                var both = held == null ? delta : PlayerSnapshot.merge(List.of(held, delta));
+                if (both.slots().size() > SETTINGS_MAX) {
+                    unrecorded();
+                    return;
+                }
+                since.put(delta.player(), both);
+            }
+            if (!delta.slots().isEmpty()) items.add(delta.player());
         }
 
         /**
@@ -854,6 +875,10 @@ public final class Journal {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
+            // Whose items it touched: theirs to restore (Affected). Of anyone else in players it changed only their state.
+            JsonArray items = new JsonArray();
+            for (UUID u : c.items) items.add(u.toString());
+            e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
         e.addProperty("bytes", c.out.size() + e.toString().length());

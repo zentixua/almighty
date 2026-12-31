@@ -399,6 +399,25 @@ public final class GmDecideGameTests {
             check(returns(gm, t, many).getAsJsonArray("results").size() == many.length, "the owner's runs whole in its call");
             JsonObject broken = GmGameTests.params("{\"lines\":[\"tp @s %s\",\"setblok ~ ~ ~ stone\"],\"for\":\"%s\"}", xyz(h.absolutePos(new BlockPos(6, 2, 6))), t);
             check(refused(gm, "function", broken).status() == 400 && !art.blockPosition().equals(h.absolutePos(new BlockPos(6, 2, 6))), "a line that does not parse: none runs");
+            // A macro's value runs as it was checked.
+            JsonObject macro = GmGameTests.params("{\"lines\":[\"$give @s minecraft:stone $(n)\"],\"args\":{\"n\":5.0},\"for\":\"%s\"}", t);
+            check(run(gm, "function", macro).getAsJsonObject().get("ok").getAsBoolean() && art.getInventory().countItem(Items.STONE) == 5, "5.0 is 5");
+            // A line that forks and fails in its last branch did what the others did: it says so, and its change is not wholly undoable.
+            BlockPos one = h.absolutePos(new BlockPos(1, 2, 7)), two = h.absolutePos(new BlockPos(3, 2, 7));
+            String cow = "{NoAI:1b,Tags:[\"dc-ret-cow\"]}";
+            returns(gm, t, "summon cow " + xyz(one) + " " + cow, "summon cow " + xyz(two) + " " + cow.replace("NoAI", "Invulnerable:1b,NoAI"));
+            JsonObject forked = returns(gm, t, "execute positioned " + xyz(one) + " as @e[tag=dc-ret-cow,sort=nearest] run damage @s 1").getAsJsonArray("results").get(0).getAsJsonObject();
+            check(!forked.get("ok").getAsBoolean() && forked.has("partly") && !forked.get("undoable").getAsString().equals("journal"), "one cow was hurt: " + forked);
+            JsonObject change = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            check(change.toString().contains("effects"), "its undo is partial: " + change);
+            returns(gm, t, "kill @e[tag=dc-ret-cow]");
+            // A line moved by execute is recorded like any other.
+            BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));
+            returns(gm, t, "tp @s " + xyz(moved), "execute at @s run setblock ~ ~3 ~ minecraft:gold_block");
+            check(h.getLevel().getBlockState(moved.above(3)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK), "it wrote");
+            JsonObject wrote = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
+            gm.undo().revert(wrote.get("id").getAsLong(), null, new JsonObject(), 0);
+            check(h.getLevel().getBlockState(moved.above(3)).isAir(), "undone: " + wrote);
         } finally {
             restore(h, gm, before);
             remove(h, art, alex);

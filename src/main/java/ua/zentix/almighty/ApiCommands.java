@@ -70,7 +70,7 @@ final class ApiCommands {
             }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
-            if (a.caller().agent() != null && a.has("args") && !a.raw().get("args").isJsonObject()) {
+            if (a.has("args") && !a.raw().get("args").isJsonObject()) {
                 throw RpcException.badRequest("args: an object of macro values");
             }
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
@@ -137,7 +137,7 @@ final class ApiCommands {
         java.util.Set<String> ran = new java.util.HashSet<>();
         if (out instanceof JsonArray list) {
             for (JsonElement r : list) {
-                if (r instanceof JsonObject o && o.has("command") && o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean()) {
+                if (r instanceof JsonObject o && o.has("command") && (o.has("partly") || o.get("ok") instanceof com.google.gson.JsonPrimitive ok && ok.getAsBoolean())) {
                     ran.add(bare(o.get("command").getAsString()));
                 }
             }

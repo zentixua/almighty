@@ -22,9 +22,7 @@ import ua.zentix.almighty.work.Job;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -136,17 +134,25 @@ final class FunctionRun extends Job {
      * A function read before its first line: whom it runs as, each line's shape and effects. Its boxes are held from the
      * start; the owner's own work is not refused by others'.
      */
-    private record Whole(CommandRunner runner, List<CommandZones.Shape> shapes, Map<String, List<Effect>> effects) {
+    private record Whole(CommandRunner runner, List<CommandZones.Shape> shapes, List<List<Effect>> effects) {
         static Whole read(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
             EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
             CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
             CommandRunner.checkFunction(gm.server(), a, as);
             var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
                     decided == null ? gm.effects().parse(CommandRunner.sourceFor(gm.server(), a, as), lines) : decided.lines(), true);
-            Map<String, List<Effect>> effects = new HashMap<>();
+            List<List<Effect>> effects = new ArrayList<>(Collections.nCopies(lines.size(), List.of()));
             if (decided != null) {
                 gm.effectDecisions().record(decided);
-                for (Effect e : decided.effects()) effects.computeIfAbsent(ApiCommands.bare(e.command()), k -> new ArrayList<>()).add(e);
+                // Each line's own, in their order: the same line many times over is not read against all its copies.
+                int i = 0;
+                for (Effect e : decided.effects()) {
+                    int at = i;
+                    while (at < lines.size() && !ApiCommands.bare(lines.get(at)).equals(ApiCommands.bare(e.command()))) at++;
+                    if (at == lines.size()) continue;
+                    effects.set(at, List.of(e));
+                    i = at + 1;
+                }
             }
             return new Whole(CommandRunner.call(gm.server(), a, as, null, true), shapes, effects);
         }
@@ -154,7 +160,7 @@ final class FunctionRun extends Job {
 
     private void line(String line) throws RpcException {
         if (whole != null) {
-            run(line, whole.runner, Collections.singletonList(whole.shapes.get(ran)), whole.effects.getOrDefault(ApiCommands.bare(line), List.of()));
+            run(line, whole.runner, Collections.singletonList(whole.shapes.get(ran)), whole.effects.get(ran));
             return;
         }
         Args call = oneLine(a, line);

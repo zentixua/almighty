@@ -39,7 +39,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
+| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another | `command {commands}` | `command` |
 | `function` | `lines`, `args?` (macro values), `pos?`, `override?` | `ok`, `results` as `command`'s, per line; `returned` for a `return` that ended it (`ok`, `result`, `line`, `ran_lines`); `stopped` for a line refused (`ran_lines`, `line`, `error`); the job when it still runs after 30 s | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `picture` | `picture` (a file under `media/`), `at` (its top left as its viewer sees it), `facing` (`north`, `south`, `east`, `west`), `wide?` (1), `dimension?` | `hung` (frames up), `failed` (the first reason, when some are not), `wide`, `high`, `from`, `to`, `maps` (their ids, row by row), `tag`, `change`, and `png_base64`, as it hangs | `build {picture}` | `build` (and what `command` asks for its frames) |

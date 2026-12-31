@@ -81,6 +81,8 @@ public final class CommandRunner {
         final List<String> output = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
         Boolean success;
+        /** Whether any branch of a line that forks succeeded: {@link #success} is its last one's. */
+        boolean any;
         int result;
 
         @Override
@@ -107,6 +109,7 @@ public final class CommandRunner {
         CommandResultCallback callback() {
             return (ok, value) -> {
                 success = ok;
+                any |= ok;
                 result = value;
             };
         }
@@ -295,14 +298,16 @@ public final class CommandRunner {
         CommandSourceStack from = source;
         JsonObject result;
         try {
-            if (returned != null && CommandWalk.complete(parsed) && CommandWalk.roots(parsed).contains("return")) {
-                outsideCurrentExecution(() -> returning(from, text, returned));
+            if (returned != null && CommandWalk.roots(parsed).contains("return")) {
+                // One whose command answered nothing (no branch of it ran) returns a failure.
+                if (returns(from, parsed, text)) returned.onResult(Boolean.TRUE.equals(capture.success), capture.result);
             } else {
                 outsideCurrentExecution(() -> CommandTree.run(server, from, parsed, text, search == null ? null : search::instead));
             }
         } finally {
             result = capture.describe("command", command, capture.success == null && capture.errors.isEmpty() && mayRunNothing(server, parsed));
-            if (recording != null) recording.after(ran(result), capture.success != null);
+            if (!ran(result) && capture.any) result.addProperty("partly", true);
+            if (recording != null) recording.after(ran(result) || capture.any, capture.success != null);
         }
         if (search != null && search.reached()) return searches.add(search);
         if (!ran(result)) hint(result, source, text);
@@ -368,8 +373,8 @@ public final class CommandRunner {
 
     /**
      * What a function is checked for as a whole before its first line runs, as vanilla does when it loads one: every line parses
-     * and passes the deny list. {@code lines}: function lines; {@code args}: an object (numbers without a fractional part
-     * are integers) or an SNBT string for {@code $(...)} macros.
+     * and passes the deny list. {@code lines}: function lines; {@code args}: an object of values for
+     * {@code $(...)} macros (numbers without a fractional part are integers).
      */
     public static void checkFunction(MinecraftServer server, Args args, As who) throws RpcException {
         List<String> lines = args.strings("lines");
@@ -387,12 +392,18 @@ public final class CommandRunner {
         LOG.info("GM: function of {} lines", lines.size());
     }
 
-    private void returning(CommandSourceStack from, String text, CommandResultCallback returned) {
-        try {
-            CommandTree.line(server, from, INLINE, text, returned);
-        } catch (FunctionInstantiationException e) {
-            from.sendFailure(e.messageComponent());   // a line without a macro has nothing to fill in
-        }
+    /** Whether the line's {@code return} was reached. What a mod's command throws is this line's failure, as vanilla has it. */
+    private boolean returns(CommandSourceStack from, ParseResults<CommandSourceStack> parsed, String text) {
+        boolean[] out = {false};
+        outsideCurrentExecution(() -> {
+            try {
+                out[0] = CommandTree.returns(server, from, parsed, text);
+            } catch (RuntimeException e) {
+                LOG.warn("GM: /{} threw an exception", text, e);
+                from.sendFailure(Component.translatable("command.failed"));
+            }
+        });
+        return out[0];
     }
 
     private static void outsideCurrentExecution(Runnable run) {
@@ -450,15 +461,26 @@ public final class CommandRunner {
     }
 
     static CompoundTag macroArgs(JsonElement json) throws RpcException {
-        if (json.isJsonPrimitive() && json.getAsJsonPrimitive().isString()) {
-            try {
-                return Mc.parseCompound(json.getAsString());
-            } catch (CommandSyntaxException e) {
-                throw RpcException.badRequest("args: " + e.getMessage());
-            }
-        }
-        if (!json.isJsonObject()) throw RpcException.badRequest("args: expected an object or an SNBT string");
+        if (!json.isJsonObject()) throw RpcException.badRequest("args: an object of macro values");
         return (CompoundTag) tag(json);
+    }
+
+    /** A macro argument's text in a line, as {@code MacroFunction} writes it: 5.0 is 5, true is 1, no exponents. */
+    public static String macroValue(JsonElement json) {
+        if (json instanceof JsonPrimitive p) {
+            if (p.isBoolean()) return p.getAsBoolean() ? "1" : "0";
+            if (p.isString()) return p.getAsString();
+            double d = p.getAsDouble();
+            if (d == Math.rint(d) && Math.abs(d) < 1e15) return String.valueOf((long) d);
+            var format = new java.text.DecimalFormat("#", java.text.DecimalFormatSymbols.getInstance(java.util.Locale.US));
+            format.setMaximumFractionDigits(15);
+            return format.format(d);
+        }
+        try {
+            return tag(json).toString();
+        } catch (RpcException e) {
+            return json.toString();   // no value vanilla takes: the call is refused for it
+        }
     }
 
     /** JSON to NBT for macros: integers remain integers ({@code 5}, rather than {@code 5.0} in substitutions). */

@@ -17,7 +17,8 @@ export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options:
 
 /** A message the host gave this mind, until the result of the turn that read it. */
 export interface Pending {
-  kind: 'delivery' | 'stop' | 'notice';
+  /** `work`: the host's word that only sends the mind on with its own work (`Mind.due`). */
+  kind: 'delivery' | 'stop' | 'notice' | 'work';
   /** The delivery id, the stop id, or the notice's own name. */
   id: string;
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
@@ -77,7 +78,7 @@ export interface MindEvents {
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
-   * host's note that starts the turn again, when it read anything. */
+   * host's note that starts the turn again, when it read anything but the host's word to go on (`due` serves that). */
   failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
@@ -89,7 +90,7 @@ export interface MindEvents {
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
   /** The host ended the process, and these background tasks with it: the note that tells the conversation. */
-  lost(mind: Mind, tasks: Task[]): Pending[];
+  lost(mind: Mind, tasks: Task[]): void;
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -223,6 +224,8 @@ export class Mind {
   shape?: Shape;
   /** Given to the mind, not yet handed to Claude Code (held for room, budget or the provider's limit). */
   backlog: Pending[] = [];
+  /** The note that sends the mind on with its own work, one at most: handed over alone, once nothing else is left to read. */
+  due?: Pending;
   /** Handed to Claude Code, no result yet (in order). */
   readonly outstanding = new Map<string, Pending>();
   failures = 0;
@@ -291,6 +294,23 @@ export class Mind {
 
   /** No message waits for a result and none is held. */
   get idle() { return this.outstanding.size === 0 && this.input.length === 0; }
+  /** No turn runs and nothing is left to read. */
+  get free() { return this.idle && !this.inTurn && !this.backlog.length; }
+  /** Its own work waits for the word to go on, here or in Claude Code's queue. */
+  get hasDue() { return !!this.due || [...this.outstanding.values()].some(p => p.kind === 'work'); }
+
+  /** Takes back the note that sends the mind on unless a turn has read it, which an interrupt ends. False when it is in Claude
+   * Code's queue: an interrupt leaves it there, only the end of the process does not. */
+  recall(): boolean {
+    const p = [...this.outstanding.values()].find(o => o.kind === 'work');
+    if (!p || this.reading.has(p) || this.done.includes(p) || p.resumedBy) return true;
+    const i = this.input.indexOf(p);
+    if (i < 0) return false;
+    this.input.splice(i, 1);
+    this.outstanding.delete(p.msg.uuid);
+    this.due = p;
+    return true;
+  }
 
   /** Hand messages to Claude Code (the process must be starting or live). */
   push(items: Pending[]) {
@@ -460,7 +480,8 @@ export class Mind {
     this.outstanding.clear();
     this.input = [];
     for (const p of unanswered) p.resumedBy = undefined;
-    this.backlog.unshift(...unanswered);
+    this.due = unanswered.find(p => p.kind === 'work') ?? this.due;
+    this.backlog.unshift(...unanswered.filter(p => p.kind !== 'work'));
   }
 
   private ended(gen: number, error: string | undefined) {
@@ -667,7 +688,7 @@ export class Mind {
     this.store.ev('mind_kill', { mind: this.name });
     const tasks = [...this.tasks];
     this.takeBack();
-    if (!told) this.backlog.push(...this.events.lost(this, tasks));
+    if (!told) this.events.lost(this, tasks);
     this.store.mind(this.name).tasks = [];
     this.store.save();
     this.stopProcess();

@@ -103,12 +103,12 @@ it either still here, where reading the stop drops it, or in its own turn, which
 such word. While it waits the report names it as a task (`waits-to-go-on`) without `busy`: the mod keeps the work for whom it was,
 and a limit it was told of still holds, since nothing runs.
 
-Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, and after the first
-poll (`goOn`) that word to each mind with work under way (`MindState.working`: busy, or the word was due; or tasks). It says
-(`endedNote`) since when the process was gone, which tasks ended with it, that what runs on the server itself went
-on, and that what a command of the mind's own drove (bots led by a script in its shell) stopped with it. What is left of each task Claude Code says itself on resuming (a helper's transcript is kept and it goes on when
-written to; a command's output file), so the note must not call them gone (`engine.test.ts`). A dead process is resumed with
-backoff (`host.limit failed` after
+Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, and after the
+first poll (`goOn`) that word to each mind with work under way (`MindState.working`: busy, or the word was due; or tasks). It
+says (`endedNote`) since when the process was gone, which tasks ended with it, that what runs on the server itself went on, and
+that what a command of the mind's own drove (bots led by a script in its shell) stopped with it. What is left of each task
+Claude Code says itself on resuming (a helper's transcript is kept and it goes on when written to; a command's output file), so
+the note must not call them gone (`engine.test.ts`). A dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit or overload holds new turns from

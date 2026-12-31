@@ -25,9 +25,9 @@ WITNESS = """let frames = 0, worst = 0;
 on('frame', (dt) => { frames++; worst = Math.max(worst, dt); });
 setInterval(() => { emit({ frames, worst: Math.round(worst) }); frames = worst = 0; }, 500);"""
 # How long an attack may take to end or to say what it should: so many seconds, and at least so many frames. The client answers a
-# program in a share of each frame, so one that asks for much gets on by the frame: 150 of them, in 3 s at a player's and in 25 s on a
-# machine that draws six a second.
-SECONDS, FRAMES = 25, 300
+# program in a share of each frame, so one that asks for much gets on by the frame: page-blobs ended after 130 to 320 of them, on
+# machines where that was 12 s and where it was 97. The rest is room for a slower one.
+SECONDS, FRAMES = 25, 560
 # A client that has drawn nothing for so long gets no more time for its frames.
 STILL_S = 10
 # What the client says is kept in the server's memory until it is asked for.

@@ -59,11 +59,11 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - "Java cannot list the methods of X": X names a client-only class. What it inherits, its interfaces' methods and its
   public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
-- A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they
-  repeat something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
-  change journal (`undo {change}` reverts them): block writes, container edits, items given or taken from online
-  players, entities spawned, global settings (time, weather, game rules). Not recorded: entities killed, moved or rewritten and players' effects, experience, game
-  mode and place, the ender chest; a mod's container edit makes the undo partial.
+- A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they repeat
+  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
+  change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
+  players (items, place, game mode, effects, experience, health, food), entities spawned, global settings (time, weather,
+  game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the

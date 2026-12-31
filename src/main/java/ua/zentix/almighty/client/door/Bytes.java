@@ -13,6 +13,14 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * What the game keeps in bulk (the pixels of an image, an array of numbers, a stream) as bytes, and back. Always a copy, and every place in it is
@@ -36,14 +44,14 @@ final class Bytes {
         private int last;
 
         /** The bytes, or where they are too many for one go their number for {@link #piece} and their length. */
-        Object whole(byte[] b) {
+        synchronized Object whole(byte[] b) {
             if (b.length <= PIECE) return b;
             if (all.size() >= READINGS) all.remove(all.keySet().iterator().next());
             all.put(++last, b);
             return List.of(last, b.length);
         }
 
-        byte[] piece(int number, int from) {
+        synchronized byte[] piece(int number, int from) {
             byte[] b = all.get(number);
             if (b == null) throw new IllegalStateException("too many readings at once: read one after the other");
             if (from < 0 || from >= b.length) throw new IllegalArgumentException("past the end");
@@ -51,11 +59,11 @@ final class Bytes {
             return Arrays.copyOfRange(b, from, Math.min(b.length, from + PIECE));
         }
 
-        int size() {
+        synchronized int size() {
             return all.size();
         }
 
-        void clear() {
+        synchronized void clear() {
             all.clear();
         }
     }
@@ -82,15 +90,7 @@ final class Bytes {
             }
         }
         if (at != null) throw new IllegalArgumentException("only an image has parts");
-        if (o instanceof InputStream in) {
-            try (in) {
-                byte[] all = in.readNBytes(MOST + 1);
-                enough(all.length);
-                return all;
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
-            }
-        }
+        if (o instanceof InputStream in) return read(in, READ_MS);
         int size = size(o.getClass());
         if (size == 0) throw new IllegalArgumentException("no bytes in " + o.getClass().getName() + ": an image, an array of numbers or a stream has them");
         int n = Array.getLength(o);
@@ -106,6 +106,46 @@ final class Bytes {
             default -> to.asDoubleBuffer().put((double[]) o);
         }
         return to.array();
+    }
+
+    /** Longest wait of the game for a stream: a large file of a pack comes within a few hundredths of a second. */
+    private static final long READ_MS = 1000;
+    private static final AtomicInteger READS = new AtomicInteger();
+
+    /**
+     * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Such a one is left to that
+     * thread, held as a program's work is, which closes it when it comes back.
+     */
+    static byte[] read(InputStream in, long ms) {
+        if (READS.getAndUpdate(n -> Math.min(n + 1, AT_ONCE)) >= AT_ONCE) throw new IllegalStateException(AT_ONCE + " streams are still being read");
+        CompletableFuture<byte[]> all = new CompletableFuture<>();
+        Thread reader = new Thread(() -> {
+            Guard.hold();
+            try (in) {
+                all.complete(in.readNBytes(MOST + 1));
+            } catch (Throwable t) {
+                all.completeExceptionally(t);
+            } finally {
+                Guard.release();
+                READS.decrementAndGet();
+            }
+        }, "almighty-program-stream");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            byte[] b = all.get(ms, TimeUnit.MILLISECONDS);
+            enough(b.length);
+            return b;
+        } catch (TimeoutException e) {
+            reader.interrupt();
+            throw new IllegalStateException("the stream gave no end within " + ms + " ms");
+        } catch (InterruptedException e) {
+            reader.interrupt();
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("interrupted");
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof IOException io ? new UncheckedIOException(io) : new IllegalStateException(e.getCause());
+        }
     }
 
     private static void enough(long bytes) {
@@ -177,33 +217,67 @@ final class Bytes {
         }
     }
 
-    /** An image as a PNG file, its longer side at most {@code side}, each pixel the mean of what it covers; without its transparency. */
-    static byte[] png(Object o, int side) {
+    /**
+     * An image as a PNG file, its longer side at most {@code side}, each pixel the mean of what it covers; without its transparency. Its pixels
+     * are taken now, in one go, and the picture is made of them on a thread of its own: that takes up to a second.
+     */
+    static CompletionStage<byte[]> png(Object o, int side) {
         if (!(o instanceof NativeImage image)) throw new IllegalArgumentException("png takes an image, not " + o.getClass().getName());
         if (side < 1) throw new IllegalArgumentException("the longer side is at least 1 pixel");
         int[] in = inside(image, null);
         int w = in[2], h = in[3], longer = Math.max(w, h);
+        if ((long) w * h > PICTURE) throw new IllegalArgumentException("an image of " + w + " x " + h + " is too large for a picture: at most " + PICTURE + " pixels");
         double k = Math.min(1, (double) side / longer);
         int wide = Math.max(1, (int) Math.round(w * k)), high = Math.max(1, (int) Math.round(h * k));
         if (3L * wide * high > MOST) throw new IllegalArgumentException("a picture of " + wide + " x " + high + " is too large: ask for a shorter side");
-        Png to = new Png(wide, high);
-        synchronized (image) {
-            for (int y = 0; y < to.height(); y++) {
-                int y0 = (int) ((long) y * h / to.height()), y1 = Math.max(y0 + 1, (int) ((long) (y + 1) * h / to.height()));
-                for (int x = 0; x < to.width(); x++) {
-                    int x0 = (int) ((long) x * w / to.width()), x1 = Math.max(x0 + 1, (int) ((long) (x + 1) * w / to.width()));
-                    long red = 0, green = 0, blue = 0, n = (long) (x1 - x0) * (y1 - y0);
-                    for (int b = y0; b < y1; b++) for (int a = x0; a < x1; a++) {
-                        int p = get(image, a, b);
-                        red += p & 255;
-                        green += p >> 8 & 255;
-                        blue += p >> 16 & 255;
-                    }
-                    to.set(x, y, (int) (red / n) << 16 | (int) (green / n) << 8 | (int) (blue / n));
+        if (PICTURES.getAndUpdate(n -> Math.min(n + 1, AT_ONCE)) >= AT_ONCE) throw new IllegalStateException(AT_ONCE + " pictures are in the making: await one first");
+        try {
+            int[] pixels;
+            synchronized (image) {
+                pixels = all(image);
+            }
+            return CompletableFuture.supplyAsync(() -> picture(pixels, w, h, new Png(wide, high)), WORK).whenComplete((b, e) -> PICTURES.decrementAndGet());
+        } catch (Throwable t) {
+            PICTURES.decrementAndGet();
+            throw t;
+        }
+    }
+
+    /** A frame of a 4K screen: its copy takes 32 MB until the picture is made. */
+    private static final int PICTURE = 1 << 23;
+    /** Pictures in the making and streams being read at once, of all programs together. */
+    private static final int AT_ONCE = 4;
+    private static final AtomicInteger PICTURES = new AtomicInteger();
+    private static final ExecutorService WORK = Executors.newCachedThreadPool(work -> {
+        Thread t = new Thread(work, "almighty-program-bytes");
+        t.setDaemon(true);
+        return t;
+    });
+
+    static byte[] picture(int[] pixels, int w, int h, Png to) {
+        for (int y = 0; y < to.height(); y++) {
+            int y0 = (int) ((long) y * h / to.height()), y1 = Math.max(y0 + 1, (int) ((long) (y + 1) * h / to.height()));
+            for (int x = 0; x < to.width(); x++) {
+                int x0 = (int) ((long) x * w / to.width()), x1 = Math.max(x0 + 1, (int) ((long) (x + 1) * w / to.width()));
+                long red = 0, green = 0, blue = 0, n = (long) (x1 - x0) * (y1 - y0);
+                for (int b = y0; b < y1; b++) for (int a = x0; a < x1; a++) {
+                    int p = pixels[b * w + a];
+                    red += p & 255;
+                    green += p >> 8 & 255;
+                    blue += p >> 16 & 255;
                 }
+                to.set(x, y, (int) (red / n) << 16 | (int) (green / n) << 8 | (int) (blue / n));
             }
         }
         return to.encode();
+    }
+
+    /** Every pixel, row by row, the lowest byte red: the game's own copy in one go. It checks whether the image still has its memory. */
+    private static int[] all(NativeImage image) {
+        //? if >=26.1 {
+        /*return image.getPixelsABGR();
+        *///?} else
+        return image.getPixelsRGBA();
     }
 
     // The lowest byte red. Each checks its place and whether the image still has its memory.

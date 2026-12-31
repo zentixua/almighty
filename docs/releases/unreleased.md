@@ -154,8 +154,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   some seconds, the game master is told so and why (#986).
 - A program on a player's client can read and paint pictures of the running game: the frame the player sees
   (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
-  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
-  of its reach.
+  picture file, and the game does not stand still meanwhile. It may use 32 MB of memory, twice as much as before.
+  Files and other programs of the computer stay out of its reach.
 - On NeoForge 26.1 and newer a program on a player's client can read textures and other files of the game
   and its mods, as on the other versions; it was refused.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
@@ -241,3 +241,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Work the game master had handed to a background helper no longer stands still after the model provider's usage limit or
   a restart of the GM host: the mind learns what happened, that its helpers can go on from where they were and that what
   runs on the server did not end, and goes on by itself ([Minds](../features/game-master.md)).
+- Rolling back the world's history (with a logging mod such as Ledger) no longer fails now and then while another rollback
+  is being undone.

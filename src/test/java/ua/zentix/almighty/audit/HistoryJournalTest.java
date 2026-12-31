@@ -65,6 +65,17 @@ class HistoryJournalTest {
         assertEquals("taking", after.describe(other.id).getAsJsonObject("history").get("state").getAsString());
     }
 
+    /** The end of an undo goes on writing in what it handed over, off the server thread, while others read every entry: the journal has a copy of its own. */
+    @Test
+    void whatWasHandedOverStaysTheCallers() {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "undo", null);
+        JsonObject mine = history("giving");
+        j.history(c.id, mine, false);
+        mine.addProperty("state", "done");
+        assertEquals("giving", j.describe(c.id).getAsJsonObject("history").get("state").getAsString());
+    }
+
     /** Waiting until it is on disk is the caller's alone: the server thread, which takes the journal every tick, never waits with it. */
     @Test
     void aSlowDiskHoldsOnlyWhoWaits() throws Exception {

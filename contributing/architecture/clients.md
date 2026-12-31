@@ -19,6 +19,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
   program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
+  A call into the game that goes on asking such a function for 2 s ends with its program: the function throws from then on.
 - **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
   10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
@@ -73,8 +74,14 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
   call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
   and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
+  A class that keeps a handle of a native library is one of them: where a number given to native code comes from is followed back through the method, and the field it stood in is
+  shut (`Addresses.handles`: the window from 26.3 on, the sound library, fonts). An array of numbers that a raw class goes by reaches a program as a copy (`Reach.given`).
+- **The memory of a mesh**: its writer goes by a layout and a place that others can change, so `Rewriter.memory` and `mesh` put questions there, for the game's own meshes too: each part lies in
+  its vertex, the memory has not moved since the vertex was begun, there is such a piece. A held thread gives back or empties only what the same call made (`Guard.back`), and
+  takes no piece where another thread works. What a held call does not give back stays taken until the game does it itself. Other mods' own writers over raw memory are not covered.
 - **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
-  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it
+  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. A stream is read on a thread of its own, held, and waited for
+  1 s at most. `png` copies the pixels (at most 8 million) and makes the picture on another thread: a promise. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused, one of raw memory also as a value given to the game: the game may have freed it, and nothing in it
   says so. An image's memory is given back by `close` only if a program's call made it (`Guard.marked`): another may be in use on another thread. Reading and
   giving back take one lock (`NativeImage.close` is made synchronized): it frees first and forgets the place after. Where the game itself trusts numbers that a program can have set, `Rewriter`
   asks before the native call (`Guard.whole`, `part`): a frame larger than its image, the card's row settings, a part outside an image.

@@ -237,7 +237,7 @@ public final class GmWordsGameTests {
                     check(by.size() == 1 && guest.equals(by.getFirst().person()) && by.getFirst().drop().equals(Set.of("command")), "the guest's, with that mind's limits: " + by);
                     check(!notes(gm, name, from).getLast().getAsJsonObject("event").has(ua.zentix.almighty.stream.Words.AUTHORS), "the record is the server's: " + notes(gm, name, from));
                     try {
-                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"then\":[{\"script\":\"gm.emit('%s')\"}]}", SAID);
                     } catch (RpcException e) {
                         throw new GameTestAssertException("rule.add: " + e);
                     }
@@ -334,7 +334,7 @@ public final class GmWordsGameTests {
                     keepsItsOwn(gm, mind, name, file, "wd-round-0", areas[0], "agent gm on its own");
                     try {
                         call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/emit\",\"name\":\"wd-watch\",\"then\":[{\"deliver\":\"mind/%s\"}]}", name);
-                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"then\":[{\"script\":\"gm.emit('%s')\"}]}", SAID);
                     } catch (RpcException e) {
                         throw new GameTestAssertException("rule.add: " + e);
                     }

@@ -700,6 +700,7 @@ public final class Rules {
         }
         long now = clockMillis.getAsLong();
         for (Rule r : List.copyOf(ordered)) {
+            r.startAgain(tick);
             // No copy of a purged file stays.
             r.forgetStaleFiles();
             if (!rules.containsKey(r.id) || r.expired(now) || r.off != null) continue;
@@ -858,7 +859,7 @@ public final class Rules {
         try {
             for (var e : found.entrySet()) {
                 try {
-                    add(RuleSpec.parse(new Args(e.getValue()), Declarative.Creator.OWNER, true, now, true));
+                    add(RuleSpec.parse(new Args(Declarative.today(e.getValue())), Declarative.Creator.OWNER, true, now, true));
                 } catch (RpcException | RuntimeException ex) {
                     LOG.warn("Almighty rules: {} ({}) did not load: {}", e.getKey(), e.getValue().get("file"), ex.getMessage());
                     JsonObject d = new JsonObject();

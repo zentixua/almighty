@@ -112,6 +112,24 @@ class KeptRulesTest {
         return java.util.Arrays.stream(states(r).split(" ")).sorted().collect(java.util.stream.Collectors.joining(" "));
     }
 
+    /** A rule saved in the form before: its script beside then runs last, its file step's set is the whole text. Given so today, both are refused with the way that works. */
+    @Test
+    void aRuleOfBeforeStillLoads() throws Exception {
+        String old = "{\"on\":\"chat\",\"script\":\"1 + 1\",\"then\":[{\"if\":{\"a\":1},\"then\":[{\"file\":{\"path\":\"a.md\",\"set\":\"x\"}}]},{\"file\":{\"path\":\"client/p\",\"set\":{\"data\":{}}}}]}";
+        RuleSpec s = RuleSpec.saved(json(old), 0);
+        assertEquals("[{\"if\":{\"a\":1},\"then\":[{\"file\":{\"path\":\"a.md\",\"text\":\"x\"}}]},{\"file\":{\"path\":\"client/p\",\"text\":{\"data\":{}}}},{\"script\":\"1 + 1\"}]", s.params().get("then").toString());
+        assertFalse(s.params().has("script"));
+        s.close();
+        assertTrue(assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(old)))).getMessage().contains("a step of then"));
+        for (String[] c : new String[][] {{"\"set\":\"x\"", "text is the whole text"}, {"\"text\":\"x\",\"edit\":{\"a\":1}", "exactly one"}, {"\"edit\":{}", "file.edit"}, {"\"edit\":\"x\"", "file.edit"}}) {
+            RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json("{\"on\":\"chat\",\"then\":[{\"file\":{\"path\":\"a.json\"," + c[0] + "}}]}"))), c[0]);
+            assertTrue(e.getMessage().contains(c[1]), e.getMessage());
+        }
+        assertEquals("{\"teams.red\":5,\"by\":\"Ann says <hi>\"}", Declarative.fillEdit(json("{\"teams.{team}\":\"{n}\",\"by\":\"{who} says {what}\"}"),
+                json("{\"team\":\"red\",\"n\":5,\"who\":\"Ann\",\"what\":\"<hi>\"}")).toString().replace("\\u003c", "<").replace("\\u003e", ">"));
+        assertThrows(Declarative.Unsafe.class, () -> Declarative.fillEdit(json("{\"teams.{team}\":1}"), json("{\"team\":\"a b\"}")), "a field's name is plain");
+    }
+
     /** Docs: "It is kept over a restart"; the mark of a rule that is off does not ask whether it rests. */
     @Test
     void aRuleAtRestStaysSo(@TempDir Path tmp) throws Exception {

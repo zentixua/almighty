@@ -122,7 +122,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
     static RuleSpec saved(JsonObject params, long now) throws RpcException {
         Declarative.Creator creator = Declarative.Creator.from(params.get("creator"));
         // Parsed as the owner would (no TTL computed, no TTL limit): the expiry is the file's, verbatim.
-        RuleSpec s = parse(new Args(params), creator, true, now, true);
+        RuleSpec s = parse(new Args(Declarative.today(params)), creator, true, now, true);
         long expires = params.has("expires") ? params.get("expires").getAsLong() : 0;
         s.params().remove("expires");
         if (expires > 0) s.params().addProperty("expires", expires);
@@ -174,8 +174,9 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
 
     /** {@code kept}: {@code on} was given long ago, so its time may have passed. */
     private static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved, boolean kept) throws RpcException {
+        if (a.has("script")) throw RpcException.badRequest("script: a script is a step of then, [{\"script\": \"…\"}]; where it stood beside then it ran last");
         JsonObject params = new JsonObject();
-        for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
+        for (String key : List.of("on", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
                 "claim", "missed", "file", "files", "paused")) {
             if (a.has(key)) params.add(key, a.raw().get(key));
         }
@@ -185,18 +186,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         if (!kept && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
             throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
         }
-        // One rule lever: a script is an action of the declarative rule ({"script": code} in then); the
-        // top-level script runs alone, or last after then.
         JsonElement then = a.raw().get("then");
-        if (a.has("script")) {
-            JsonArray list = new JsonArray();
-            if (then != null && then.isJsonArray()) list.addAll(then.getAsJsonArray().deepCopy());
-            else if (then != null) list.add(then.deepCopy());
-            JsonObject s = new JsonObject();
-            s.addProperty("script", a.string("script"));
-            list.add(s);
-            then = list;
-        }
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
         if (!saved) NeverFires.check(trigger, decl, a.caller());
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");

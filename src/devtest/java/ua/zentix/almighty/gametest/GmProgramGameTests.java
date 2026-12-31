@@ -342,6 +342,75 @@ public final class GmProgramGameTests {
         h.succeed();
     }
 
+    /** Notes: "claim: true makes it the one taker of a person's line": also of the lines said while its program for an earlier one still goes on. */
+    @GameTest(template = "floor", batch = "gm_program_claims")
+    public static void aGameThatWaitsStillTakesEveryLine(GameTestHelper h) throws Exception {
+        java.util.List<String> did = new java.util.ArrayList<>();
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                new Streams(), new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("deliver")) {
+                did.add(args[2] + ":" + ((JsonObject) args[4]).get("text").getAsString());
+                return "d" + did.size();
+            }
+            if (m.getName().equals("say")) did.add(((com.google.gson.JsonArray) args[2]).get(0).getAsJsonObject().get("text").getAsString());
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        try {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"route\",\"then\":[{\"deliver\":\"mind/companion-{p}\"}]}"))));
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"priority\":5,\"name\":\"game\",\"budget_ms\":1000,\"then\":["
+                    + say("x", "heard") + ",{\"deliver\":\"mind/game\"}," + say("x", "next") + ",{\"wait\":3}," + say("x", "later") + "]}"))));
+            for (int i = 1; i <= 3; i++) {
+                var line = new ua.zentix.almighty.rules.LineClaims.Line(new UUID(7, 1), "Ann", i, "t", "line " + i, "chat", null);
+                JsonObject said = params("{\"stream\":\"player/ann\",\"player\":\"Ann\",\"uuid\":\"" + new UUID(7, 1) + "\",\"text\":\"line " + i + "\"}");
+                var taken = rules.claims().take("player/ann", said, line);
+                check("game".equals(taken.rule()) && taken.delivery() != null, "line " + i + " went to " + taken);
+            }
+            check(did.equals(List.of("heard", "game:line 1", "next", "heard", "game:line 2", "heard", "game:line 3")), "handed on, and no more than that: " + did);
+            did.clear();
+            for (int i = 0; i < 5; i++) rules.tick();
+            check(did.equals(List.of("later")), "the first one's program goes on: " + did);
+        } finally {
+            rules.stop();
+        }
+        h.succeed();
+    }
+
+    /** The server's start comes once: a rule whose creator nobody can answer for yet acts on it when that is known; and a rule changes one field of a file. */
+    @GameTest(template = "floor", batch = "gm_program_start", timeoutTicks = 200)
+    public static void aStartWaitsForItsCreator(GameTestHelper h) throws Exception {
+        boolean[] away = {true};
+        java.util.List<String> did = new java.util.ArrayList<>();
+        Streams streams = new Streams();
+        ua.zentix.almighty.rules.Rules rules = new ua.zentix.almighty.rules.Rules(h.getLevel().getServer(), ua.zentix.almighty.platform.Platform.get().events(),
+                streams, new java.util.HashMap<>(), null);
+        rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+            if (m.getName().equals("command")) {
+                if (away[0]) throw ua.zentix.almighty.act.Absent.away("Ann", "the permission plugin has not answered for them yet");
+                did.add((String) args[3]);
+                return true;
+            }
+            if (m.getName().equals("file")) {
+                did.add(args[3] + " " + args[4]);
+                return null;
+            }
+            return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
+        }), System::currentTimeMillis);
+        for (String on : List.of("server/restart", "game/x")) {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"" + on + "\",\"name\":\"" + on.replace('/', '-') + "\",\"then\":[{\"command\":\"say " + on.charAt(0) + "\"},{\"file\":{\"path\":\"a.json\",\"edit\":{\"by.{type}\":\"{n}\"}}}]}"))));
+        }
+        streams.append("server", Streams.Source.SERVER, params("{\"type\":\"start\",\"n\":7}"));
+        streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
+        h.onEachTick(rules::tick);
+        h.startSequence().thenExecuteAfter(45, () -> {
+            check(did.isEmpty(), "nobody knows yet: " + did);
+            away[0] = false;
+        }).thenExecuteAfter(45, () -> {
+            check(did.equals(List.of("say s", "edit {\"by.start\":7}")), "once, and only the start: " + did);
+            rules.stop();
+        }).thenSucceed();
+    }
+
     /** A {@code when} on what a loader event does not have is refused with what it has. */
     @GameTest(template = "floor", batch = "gm_program_fields")
     public static void aFieldTheEventLacksIsRefused(GameTestHelper h) {

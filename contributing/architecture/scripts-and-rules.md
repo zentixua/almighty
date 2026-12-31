@@ -205,7 +205,7 @@ event's fields, the one language of conditions on data: compared fields, `all`, 
 what asks the rule's files and what asks both, so files are read only for an event that may matter, `Decl.whenEvent`; a stream rule's
 fields are the event, its bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
-buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
+buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, text|append|edit}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to
 a brief past 4000 characters; `speak.reply` below owner; `Minds.note`); from a rule a person's request made, the
 note mints that person's ticket so the mind may act `for` them, capped by their rights
@@ -213,7 +213,7 @@ note mints that person's ticket so the mind may act `for` them, capped by their 
 the owner's own rules, never the owner's tables, the manual, `media/`, the catalog or `rights/grants/` (a rule writing as the
 server could forge a person's consent: refused at add on the given path and at each fire on the filled one).
 One rule lever: a Groovy
-script is the `script` action of a declarative rule (`rule.add {script}` alone is `then: [{script}]`; with `then` it runs last), so `when` stands beside it, every action runs as the creator through the
+script is the `script` action of a declarative rule (the only way to give one; `Declarative.today` reads saved rules and rule files of before, where it stood beside `then` or a file's text was `set`), so `when` stands beside it, every action runs as the creator through the
 same per-fire rights check (`engine` for a script) inside the rule's journal change (its commands are recorded each
 at the command; a script's own Java edits are not, so a fire that ran a script marks the change partial, `script`;
 a `script` call's `gm.sync` block likewise), and a script alone builds no

@@ -30,6 +30,8 @@ final class Firing implements Run.Host<Declarative.Action> {
     /** Only its cancels: another run of the rule is still going, or nobody has logged in yet. */
     private final boolean cancels;
     final Run<Declarative.Action> run;
+    /** Its line is only handed on: an earlier program of the same person still goes on. */
+    boolean handsOn;
     /** Within the event: only then can it be stopped or changed. */
     boolean within = true;
     /** Ticks it has gone on for. */
@@ -155,7 +157,7 @@ final class Firing implements Run.Host<Declarative.Action> {
             case "say" -> guard.say(c, rule.label(), filled(a.deliveries(), !decl.files().isEmpty()), decl.saysFile() || answers ? Words.withUnknown(fields) : fields);
             case "command" -> command(a, Declarative.fill(a.text(), fields, true));
             case "deliver" -> deliver(a);
-            case "file" -> guard.file(c, rule.label(), Declarative.fill(a.target(), fields, true), a.mode(),
+            case "file" -> guard.file(c, rule.label(), Declarative.fill(a.target(), fields, true), a.mode(), a.args() != null ? Declarative.fillEdit(a.args(), fields).toString() :
                     a.target().startsWith(Declarative.CLIENT) ? Declarative.fillJson(a.text(), fields) : Declarative.fill(a.text(), fields, false));
             case "script" -> {
                 // Its own Java edits are not recorded (undo reverts what the GM's own operations recorded:
@@ -204,6 +206,7 @@ final class Firing implements Run.Host<Declarative.Action> {
         if (line != null && delivery == null) {
             delivery = d;
             mind = to;
+            if (handsOn) run.stop();
         }
     }
 

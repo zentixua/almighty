@@ -105,7 +105,7 @@ class RightsTableDiffTest {
         out.add(new String[]{"say", "{\"deliveries\":[{\"to\":\"to/" + ticketName + "\",\"text\":\"hi\"}]}"});
         out.add(new String[]{"script", "{\"code\":\"1\"}"});
         out.add(new String[]{"script", "{\"name\":\"approved\"}"});
-        out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});
+        out.add(new String[]{"rule.add", "{\"then\":[{\"script\":\"1\"}]}"});
         out.add(new String[]{"bot.spawn", "{\"gamemode\":\"creative\"}"});
         out.add(new String[]{"bot.act", "{\"actions\":[{\"payload\":\"x\"}]}"});
         out.add(new String[]{"file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"x\"}"});

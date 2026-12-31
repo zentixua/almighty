@@ -175,7 +175,10 @@ final class Rule {
         TimeBudget.Start start = TimeBudget.Start.now();
         // Bound to its creator: the creator's rights, asked again at most once a second.
         if (!ownerMade()) {
-            if (!mayStill(tick)) return Fired.SKIPPED;
+            if (!mayStill(tick)) {
+                if (creator.player() != null && !ua.zentix.almighty.policy.Nodes.known(creator.player())) keepStart(event, fields, tick);
+                return Fired.SKIPPED;
+            }
             // A stream event only as the creator could read it with events.
             if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
         } else if (heldFor != null && !heldSticky) {
@@ -207,20 +210,31 @@ final class Rule {
             return unread == null ? Fired.SKIPPED : new Fired(true, false, null, null, null, unread);
         }
         String about = spec.decl().goesOn() ? about(event, seen) : "";
+        boolean handsOn = false;
         if (going.containsKey(about) || going.size() >= MAX_RUNS) {
             busy++;
-            if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
-            time.charge(start, true);
-            if (off == null) overBudget(tick);
-            return Fired.SKIPPED;
+            if (line == null) {
+                if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
+                time.charge(start, true);
+                if (off == null) overBudget(tick);
+                return Fired.SKIPPED;
+            }
+            // Who takes a person's lines takes this one too: it is handed on, and nothing after that is done.
+            handsOn = true;
         }
         lastRun = tick;
         Firing f = new Firing(this, event, seen, line, false);
+        f.handsOn = handsOn;
         Go went = go(f, Part.EVENT, tick, start);
         f.within = false;
+        if (handsOn && went == Go.ON) {
+            f.run.stop();
+            went = Go.DONE;
+        }
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
         firedAway = f.away;
+        if (f.away) keepStart(event, fields, tick);
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
         if (went == Go.ON) going.put(about, f);
@@ -232,6 +246,32 @@ final class Rule {
         if (off != null) return out;
         if (!overBudget(tick) && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
         return out;
+    }
+
+    /** The server's start, not acted on yet as nobody could say what its creator may, or as they are away, and when it is given up. */
+    private JsonObject start;
+    private long startUntil;
+
+    /** A start comes once: unlike other events it is not over by the time the permission plugin has answered. */
+    private void keepStart(Object event, JsonObject fields, long tick) {
+        if (event != null || fields == null || start != null || !"server".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "stream"))) return;
+        start = fields;
+        if (startUntil == 0) startUntil = tick + MAX_LIFE;
+    }
+
+    /** Once a second: a start that waits is offered again, for an hour. */
+    void startAgain(long tick) {
+        if (start == null || tick % Rules.WINDOW != 0 || !rules.has(id) || off != null || ending != null) return;
+        JsonObject fields = start;
+        start = null;
+        if (tick >= startUntil) {
+            outage("the server's start was not acted on: " + spec.creator().describe() + " was away for an hour, or the permission plugin did not answer for them", tick);
+            return;
+        }
+        // At rest or held it keeps.
+        if (paused() || heldFor != null) start = fields;
+        else fire(null, fields, null);
+        if (start == null) startUntil = 0;
     }
 
     /** Runs only the cancels a firing on {@code event} would reach: all a rule does of an event while it is not to act on it. {@code told}: as any cancel is. */
@@ -1137,8 +1177,7 @@ final class Rule {
         if (off != null) out.addProperty("reason", off);
         else if (ending != null) out.addProperty("reason", ending + "; its program goes on to its end");
         else if (heldFor != null) out.addProperty("reason", heldFor);
-        if (detail && spec.params().get("script") instanceof com.google.gson.JsonPrimitive code) out.add("script", code);
-        else out.addProperty("script", spec.scripts());
+        out.addProperty("script", spec.scripts());
         if (spec.params().has("when")) out.add("when", spec.params().get("when"));
         if (spec.params().has("files")) out.add("files", spec.params().get("files"));
         if (spec.params().get("then") instanceof JsonArray then) out.add("then", detail ? then : withoutScripts(then));

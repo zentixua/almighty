@@ -435,7 +435,7 @@ public final class Api {
     }
 
     /** The fields {@code rule.set} may change: those of a rule but its name. */
-    private static final java.util.Set<String> RULE_FIELDS = java.util.Set.of("on", "when", "then", "files", "script", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
+    private static final java.util.Set<String> RULE_FIELDS = java.util.Set.of("on", "when", "then", "files", "claim", "priority", "every", "limit", "missed", "budget_ms", "persist",
             "ttl_hours", "paused");
 
     /** {@code rule.set}: the rule {@code name} with some fields given anew, null taking one away; the rest, its count and its time stay. {@code paused} alone leaves its programs under way. */
@@ -527,7 +527,7 @@ public final class Api {
             if (!spec.decl().actions("deliver").isEmpty() || !spec.decl().actions("say").isEmpty()) {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.SPEAK_REPLY, "a rule that hands events to a mind or speaks");
             }
-            // The method's row sees a script of its own; one among the steps would be held at its first fire.
+            // Also of a change that leaves the script it has: it would be held at its first fire.
             if (spec.scripts()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.ENGINE, "a rule with a script");
             if (!spec.decl().files().isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.KNOWLEDGE, "a rule that reads files");
             if (!spec.decl().actions("file").isEmpty()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.FILES_WRITE, "a rule that writes files");

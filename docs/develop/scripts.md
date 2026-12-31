@@ -136,7 +136,7 @@ the tick, with its creator's rights as they are when it fires.
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
 | `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
-| `server/restart` | The server's start, with `down_since` |
+| `server/restart` | The server's start, with `down_since`. A rule whose creator the permission plugin has not answered for yet, or whose commands wait for them, acts on it once they can, for up to an hour |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
 | `clock:every 180s` (`s`, `m`, `h`, `d`) | Repeatedly |
@@ -157,7 +157,7 @@ fire no rule but a script's, which reads the event itself.
 Events on `client/<program>` come from a [program on players' clients](../features/client-programs.md): `running`,
 `event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
 `player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
-data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
+data: `{"file": {"path": "client/<program>", "text": {"data": {…}}}}`.
 
 Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
 NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x
@@ -238,11 +238,11 @@ These act:
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method; one it would refuse is refused as the rule is made |
 | `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
-| `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual, people's grants or `media/`: a rule changes a client program's `data` through `client/<name>`) |
+| `{"file": {"path": "…", "text" \| "append": "…"}}`, `{"file": {"path": "…", "edit": {"teams.red": 5}}}` | Writes a file whole, adds to its end or changes fields of a JSON file as `file {action: "edit"}` does (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual, people's grants or `media/`: a rule changes a client program's `data` through `client/<name>`) |
 
 `{path}` in an action fills in the event's field of that path. In `say` text any value is filled; in addresses and
-commands only plain names, ids and numbers, so chat text never becomes a command. A top-level `script` is the same as
-a last `{"script"}` action.
+commands only plain names, ids and numbers, so chat text never becomes a command. An `edit`'s
+value that is a single `{path}` is the field as it is, a number or a list.
 
 A call is decided when it runs, by the same rights, limits and deny list as any call of the creator's, and its writes
 belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
@@ -252,14 +252,16 @@ rule made below the owner makes no rules, opens and changes no minds, and speaks
 list that left players out, because the creator may not see where they are, is an error: it does not say that nobody is
 there. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects too.
 
-What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player the
-rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody share
-one), 16 together: while it does, further events about them run only the rule's cancels and are counted as `busy` in the
-list, and so is an event about another player while 16 go on. The list's `running` is how many do. A program stands
-still while the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a
-server restart or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes
-what it began: until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes
-on after the program ends; its scope's stop reaches it.
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player
+the rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody
+share one), 16 together: while it does, further events about them run only the rule's cancels (a claimed line is
+still handed on, without the steps after the `deliver`) and are counted as `busy` in the list, and so is an event
+about another player while 16 go on. The list's `running` is how many do. A program stands still while the rule is
+paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart or when
+the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
+until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after
+the program ends; its scope's stop reaches it.
+
 
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
@@ -392,7 +394,8 @@ A rule's script runs on the server thread, inside its per-fire budget. Its varia
 Its return value is ignored.
 
 ```json
-{"method": "rule.add", "params": {"name": "count-ticks", "on": "tick:20", "script": "state.n = (state.n ?: 0) + 1"}}
+{"method": "rule.add", "params": {"name": "count-ticks", "on": "tick:20",
+  "then": [{"script": "state.n = (state.n ?: 0) + 1"}]}}
 ```
 
 ### Changing a rule

@@ -30,6 +30,13 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A game that takes a player's messages keeps every one: a second message, while the game still worked on the first,
+  went to the player's own companion.
+- A rule on the server's start whose player the permission plugin had not answered for yet acts once it has, instead of
+  being skipped in silence.
+- A rule can change one field of a file (`edit`). In a rule the whole text of a file is now `text`, as in the `file`
+  tool, instead of `set`, and a script is always one of its steps, no longer beside them. Saved rules and rule files
+  in the old form still load.
 - One rule can be paused and go on later, and one thing about it changed without sending the whole again; how often it
   has fired and its lifetime stay (`rule {action: "set"}`).
 - A rule can wait for something to become so, without a script that keeps looking: a score reached, a player in a place,

@@ -148,7 +148,7 @@ public class GateTest {
     void nodesFollowParameters() throws Exception {
         assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"name\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
         assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"name\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"then\":[{\"script\":\"x\"}]}"), n -> false));
         assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));

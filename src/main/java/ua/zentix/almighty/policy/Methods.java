@@ -105,8 +105,8 @@ public final class Methods {
         row("function", Node.COMMAND, Trait.WAITS);
         row("script", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", Node.OBSERVE_WORLD, Trait.READS);
-        row("rule.add", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
-        row("rule.set", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
+        row("rule.add", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
+        row("rule.set", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
         row("rule.remove", Node.RULES, Trait.ENDS, Trait.CLEANS);
         // Bots.
         row("bots", Node.OBSERVE_WORLD, Trait.READS);
@@ -154,6 +154,11 @@ public final class Methods {
         for (String m : new String[]{"host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit"}) {
             row(m, Node.KNOWLEDGE, Trait.READS);
         }
+    }
+
+    /** Whether a rule given so runs code: a script among its steps. */
+    private static boolean scripted(com.google.gson.JsonObject a) {
+        return !ua.zentix.almighty.rules.Declarative.scripts(a.get("then")).isEmpty();
     }
 
     private static void row(String name, Node node, Trait... traits) {

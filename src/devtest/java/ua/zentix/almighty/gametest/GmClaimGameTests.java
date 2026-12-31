@@ -140,7 +140,7 @@ public final class GmClaimGameTests {
                     "the line carries the claims on Alex's lines: " + touching);
             // A claimer that handed the line on and then failed (a file it may not write) has still taken it: nobody else gets it.
             call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-half\",\"claim\":true,\"priority\":70,"
-                    + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"set\":\"x\"}}]}");
+                    + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"text\":\"x\"}}]}");
             check(gm.inbox().gm(alex, "half a duel", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-arena").size() == 3 && lines(gm, "cl-judge").size() == 1, "taken once, by the half-failed claimer");
             check(!gm.minds().isLive(companion) || lines(gm, companion).isEmpty(), "the companion got nothing");

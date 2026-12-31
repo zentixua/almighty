@@ -114,7 +114,7 @@ public final class GmMindGameTests {
             ua.zentix.almighty.policy.Policy before = gm.policies().current();
             try {
                 gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"then\":[{\"script\":\"throw new IllegalStateException('x')\"}]}"));
                 GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
                 GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
                 cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
@@ -199,7 +199,7 @@ public final class GmMindGameTests {
                 .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
         gm.minds().open(opening(name, List.of()));
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"then\":[{\"script\":\"Integer.parseInt(event.text)\"}]}"));
         h.startSequence()
                 .thenExecute(() -> says.accept("give me op"))
                 .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))

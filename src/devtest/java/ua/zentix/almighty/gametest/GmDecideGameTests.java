@@ -813,6 +813,39 @@ public final class GmDecideGameTests {
         h.succeed();
     }
 
+    /**
+     * limits.md, Quotas: any effect kind may have an amount, by every path: commands (each run of an execute), speech to
+     * others, the answer to whoever asked never counted; a kind without one is free, and what is refused counts nothing.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_kind_amounts")
+    public static void anyKindMayHaveAnAmount(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "dc-often", UUID.randomUUID()), bea = player(h, "dc-often-b", UUID.randomUUID());
+        try {
+            byEffect(h, gm, "survival-friends", UUID.randomUUID(), "[quotas]\n\"self.state\" = 3\n\"chat.all\" = 1");
+            String t = ticket(h, gm, alex, "faster");
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 10", "effect give @s minecraft:haste 10"))), "two of three");
+            RpcException over = refused(gm, "command", commands(t, "effect give @s minecraft:speed 10", "effect give @s minecraft:haste 10"));
+            check(over.status() == 429 && over.code().equals("quota") && over.details().get("counter").getAsString().equals("self.state")
+                    && over.details().get("used").getAsInt() == 2 && over.details().get("who_can_allow") != null, "over it: " + over.getMessage());
+            check(allOk(run(gm, commands(t, "effect give @s minecraft:speed 10"))), "the refused call took nothing");
+            check(allOk(run(gm, commands(t, "give @s minecraft:bread 1"))), "another kind is free");
+            JsonObject all = params("{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hear\"}],\"for\":\"%s\"}", t);
+            JsonObject answer = params("{\"deliveries\":[{\"to\":\"to/dc-often\",\"text\":\"done\"}],\"for\":\"%s\"}", t);
+            gm.dispatch().invoke(GM, "say", all.deepCopy()).join();
+            check(refused(gm, "say", all.deepCopy()).details().get("counter").getAsString().equals("chat.all"), "said once");
+            gm.dispatch().invoke(GM, "say", answer).join();
+            String b = ticket(h, gm, bea, "me too");
+            check(allOk(run(gm, commands(b, "effect give @s minecraft:speed 10"))), "each player has their own");
+        } finally {
+            restore(h, gm, before);
+            remove(h, alex);
+            remove(h, bea);
+        }
+        h.succeed();
+    }
+
     /** A later line over a quota, or in a place a zone closes, ends a function as any refused line does: the call says which lines ran. */
     @GameTest(template = "floor", batch = "gm_decide_function_later")
     public static void aLaterLineOverAQuotaOrInAZoneSaysWhatRan(GameTestHelper h) throws Exception {

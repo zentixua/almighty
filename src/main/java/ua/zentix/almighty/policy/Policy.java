@@ -664,6 +664,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 give_items = 128
                 # Entities summoned (summon, execute summon).
                 summons = 300
+                # Any effect kind too, how many times (in quotes): "others.move" = 20, "chat.all" = 30, "world.shared" = 10.
                 # Per agent: bridge calls per minute of each of its workers (a client names its worker with the header
                 # X-Almighty-Worker; 0: no limit; a runaway loop gets 429; a feed poll that waits is not counted), of all its
                 # workers together (agent_calls_per_minute; unset: 20 times calls_per_minute), and how many minutes its

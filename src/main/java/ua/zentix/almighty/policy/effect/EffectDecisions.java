@@ -38,6 +38,7 @@ import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Profiles;
+import ua.zentix.almighty.policy.Taken;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
 import ua.zentix.almighty.policy.rights.RightsTable;
@@ -158,8 +159,7 @@ public final class EffectDecisions {
     }
 
     /** A rule's command decided by effect: who it runs as, what it takes, what it does. */
-    public record RuleDecision(CommandRunner.As as, ContentLimits.Amounts takes,
-                        List<Effect> effects, long explosions, double size) {}
+    public record RuleDecision(CommandRunner.As as, Taken takes, List<Effect> effects) {}
 
     /**
      * A rule's (filled) command decided by effect as its creator below the owner, at add time and at each fire: the
@@ -210,15 +210,7 @@ public final class EffectDecisions {
             }
             throw e;
         }
-        ContentLimits.Amounts takes = ContentLimits.Amounts.NONE;
-        long explosions = 0;
-        double size = 0;
-        for (var x : list) {
-            takes = takes.plus(x.amounts());
-            explosions += x.explosions();
-            size += x.size();
-        }
-        return new RuleDecision(who.at(d.level()), takes, list, explosions, size);
+        return new RuleDecision(who.at(d.level()), Taken.of(list), list);
     }
 
     /**
@@ -258,9 +250,9 @@ public final class EffectDecisions {
      * anyone's consent), what they take from the quotas, and the decision.
      */
     public record ByEffect(CommandRunner.As as, List<ParseResults<CommandSourceStack>> lines,
-                           List<Effect> read, ContentLimits.Amounts takes,
+                           List<Effect> read, Taken takes,
                            List<Effect> effects,
-                           Decide.Decision decision, long explosions, double size,
+                           Decide.Decision decision,
                            String requesterName) {}
 
     /** Kinds that act only on a person's own request, never on the agent's initiative. */
@@ -398,20 +390,13 @@ public final class EffectDecisions {
             case RUN -> {}
         }
         confirmFirst(caller, r, method, params, list, mayAsk);
-        ContentLimits.Amounts takes = ContentLimits.Amounts.NONE;
-        long explosions = 0, live = 0;
-        double size = 0;
+        Taken takes = Taken.NONE;
         if (role != Role.OWNER) {
             // Every command runs at the decided level: one it does not reach refused the call above.
-            for (var e : list) {
-                takes = takes.plus(e.amounts());
-                explosions += e.explosions();
-                size += e.size();
-                live += e.liveSummons();
-            }
-            if (live > 0) liveMobs.check(requester, caller.name(), list, source);
+            takes = Taken.of(list);
+            if (list.stream().mapToLong(Effect::liveSummons).sum() > 0) liveMobs.check(requester, caller.name(), list, source);
         }
-        return new ByEffect(probe.at(d.level()), lines, read, takes, list, d, explosions, size, requesterName);
+        return new ByEffect(probe.at(d.level()), lines, read, takes, list, d, requesterName);
     }
 
     /**
@@ -721,7 +706,7 @@ public final class EffectDecisions {
         try {
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var takes = ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
-            gm.charges().charge(agent, requester, takes);
+            gm.charges().charge(agent, requester, Taken.once(kind, takes, 0));
             return null;
         } catch (RpcException e) {
             return e.getMessage();

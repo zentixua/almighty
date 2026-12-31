@@ -5,6 +5,8 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
+- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
+  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the

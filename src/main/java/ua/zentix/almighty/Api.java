@@ -507,7 +507,10 @@ public final class Api {
                     + " the world through gm.call('<tool>', [...]) and gm.command('...'), or ask the owner to approve the script"
                     + " (/almighty script approve <name>) and run it by name");
         }
-        if (!ownerCall) liveScripts(gm, a);
+        if (!ownerCall) {
+            liveScripts(gm, a);
+            gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
+        }
         Object args = a.has("args") ? Json.toJava(a.raw().get("args")) : new LinkedHashMap<String, Object>();
         Scripts.Compiled compiled;
         try {

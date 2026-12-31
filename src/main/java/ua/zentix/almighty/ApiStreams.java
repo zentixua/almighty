@@ -49,6 +49,13 @@ final class ApiStreams {
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
         List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
         Streams.Source source = Streams.Source.of(a.caller());
+        if (a.caller().agent() != null) {
+            var rights = gm.gate().rights(a.caller(), a.raw());
+            // Speech to others is chat.all as a command's is; an answer to whoever asked is never counted.
+            if (!rights.owner() && !ua.zentix.almighty.policy.MethodNodes.replyToRequester(a.raw(), rights.ticket())) {
+                gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("chat.all", 1L));
+            }
+        }
         return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));
     }
 

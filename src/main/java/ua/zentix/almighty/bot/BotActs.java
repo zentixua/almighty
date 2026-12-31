@@ -24,6 +24,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.ContentLimits;
+import ua.zentix.almighty.policy.Taken;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
@@ -155,9 +156,9 @@ public final class BotActs {
      */
     private String charge(String agent, UUID requester, Act act, String kind, ItemStack held) {
         boolean blast = "world.explosive".equals(kind) && act != Act.PLACE && !(act == Act.USE_BLOCK && held.getItem() == Items.END_CRYSTAL);
-        if (act != Act.PLACE && !blast) return null;
         try {
-            gm.charges().charge(agent, requester, new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0, 0);
+            gm.charges().charge(agent, requester, Taken.once("world.explosive".equals(kind) && !blast ? null : kind,
+                    new ContentLimits.Amounts(0, act == Act.PLACE ? 1 : 0, 0), blast ? 1 : 0));
             return null;
         } catch (RpcException e) {
             return e.getMessage();

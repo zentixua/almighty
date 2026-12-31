@@ -178,7 +178,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   their arrows, its TNT, decided as that change's requester's blow, `SummonedDamage.refusal`; G124: a bot's placement and explosive use charge the same quotas and limits a command's would, `BotActs.refusal`; G118: also what a summoned mob made (a vex's owner, an arrow's shooter), `GmServer.attributed`; a mob the GM only moved or angered is not attributed; an untagged blast is nobody's); a block use that
   explodes (a bed where beds do not work, an anchor where anchors do not, `Mc.explodesWhenUsed`) and hitting an
   `#almighty:explosive` entity are `world.explosive`, axes, hoes, shovels and bone meal `blocks` (G111); a refusal's inbox line names who can allow it and the player the bot works
-  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items` per player per hour
+  for hears it once a minute (G64, `almighty.bot.refused`; `GmBotGameTests.aBotsItemUseAndDamageAreDecided`). `[quotas] build_blocks, give_items`, and any effect kind in quotes (`Taken`: how many times, by every path; the same key in a profile's `[limits]`; `TakenTest`, `GmDecideGameTests.anyKindMayHaveAnAmount`), per player per hour
   below owner (`policy/rights/Usage` holds what was used, the table's `rate` row decides; 429; a permission plugin's integer node `almighty.quota.build_blocks|give_items`, LuckPerms
   meta, sets one verified online player's own limit, `Nodes.quota`); F15 on profile worlds: the option
   `almighty.role` (meta; never owner, never for an unverified player, `Nodes.role`), `almighty.max_level` (0–3,

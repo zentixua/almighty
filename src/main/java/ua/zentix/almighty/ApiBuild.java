@@ -100,7 +100,8 @@ final class ApiBuild {
         // A player's request below owner is charged to that player's hourly block quota.
         // The agent's own initiative below owner is charged to the agent (dropping the ticket must not lift the quota).
         java.util.UUID requester = a.caller().requester();
-        ContentLimits.Amounts takes = new ContentLimits.Amounts(read.carried().items(), plan.size(), read.carried().summons());
+        ua.zentix.almighty.policy.Taken takes = ua.zentix.almighty.policy.Taken.of(List.of(read.effect()))
+                .with(new ContentLimits.Amounts(read.carried().items(), plan.size(), read.carried().summons()));
         return gm.submit(() -> {
             // Claims: below owner, as the requester (or a stranger, unasked), on the server thread.
             if (limited) {
@@ -110,7 +111,7 @@ final class ApiBuild {
                 // back (shared with setblock, fill and clone): the owner's to decide.
                 if (cells.any(Cell::kills)) {
                     // The look costs a walk of the operations per player, on this thread: never for a plan the quota refuses.
-                    gm.charges().affords(a.caller().name(), requester, takes, explosiveBlocks, 0);
+                    gm.charges().affords(a.caller().name(), requester, takes);
                     int[] lo = {b[0], b[1], b[2]}, hi = {b[3], b[4], b[5]};
                     java.util.Set<Long> stand = new java.util.HashSet<>();
                     ua.zentix.almighty.policy.effect.Hazards.buried(level, requester, gm.bots()::isBotName, lo, hi, q -> stand.add(q.asLong()));
@@ -150,7 +151,7 @@ final class ApiBuild {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
-            if (limited) gm.charges().charge(a.caller().name(), requester, takes, explosiveBlocks, 0);
+            if (limited) gm.charges().charge(a.caller().name(), requester, takes);
             return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities());
         }, Api.waitSeconds(a));
     }

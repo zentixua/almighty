@@ -461,6 +461,19 @@ final class Rule {
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
         String rests = rests();
+        // The commands of many programs that wait for a name fail side by side too.
+        boolean outer = after;
+        after |= spec.decl().late().contains(a);
+        try {
+            lateNow(f, a, e, work, rests, tick, start);
+        } finally {
+            after = outer;
+        }
+        if (off == null && rules.has(id)) overBudget(tick);
+        settle();
+    }
+
+    private void lateNow(Firing f, Declarative.Action a, Throwable e, Late work, String rests, long tick, TimeBudget.Start start) {
         if (rests == null && e == null) {
             running = true;
             try {
@@ -483,8 +496,6 @@ final class Rule {
             f.failure = rests != null ? rests : String.valueOf(e.getMessage());
             error(rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage(), null, 0, false, tick);
         }
-        if (off == null && rules.has(id)) overBudget(tick);
-        settle();
     }
 
     interface Late {

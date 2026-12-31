@@ -838,12 +838,12 @@ public final class GmBotGameTests {
         try {
             ann.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
             var night = new net.minecraft.server.players.SleepStatus();
-            ann.startSleeping(ann.blockPosition());
+            ann.setSleepingPos(ann.blockPosition());
             night.update(java.util.List.of(ann, bot.player()));
             check(night.sleepersNeeded(100) == 1 && night.areEnoughSleeping(100), "only she must sleep: " + night.sleepersNeeded(100));
             night.update(java.util.List.of(bot.player()));
             check(!night.areEnoughSleeping(0) && !night.areEnoughSleeping(100), "bots alone, all up, skip no night");
-            bot.player().startSleeping(bot.player().blockPosition());
+            bot.player().setSleepingPos(bot.player().blockPosition());
             night.update(java.util.List.of(ann, bot.player()));
             check(night.sleepersNeeded(100) == 2 && night.amountSleeping() == 2, "a bot in a bed counts: " + night.amountSleeping());
         } finally {

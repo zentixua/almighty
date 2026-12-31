@@ -92,7 +92,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `append`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
+| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
 | `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role; `holds`: the role the player acts with now (absent until a permission plugin has answered for them), and `note` when it is another one | `file {path: "rights/roles/<player>"}` | `policy` |
 | `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
 

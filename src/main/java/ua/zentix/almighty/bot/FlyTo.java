@@ -143,6 +143,11 @@ final class FlyTo implements Steps.Walking {
             sinceBetter = 0;
             if (to == null && goal != null) shortOf(p.position(), flight.tapUp());
         }
+        if (to == null && airway.end() != null) {
+            x = airway.end().x;
+            y = airway.end().y;
+            z = airway.end().z;
+        }
         corner = to;
         if (corner != null) {
             x = corner.at().x;

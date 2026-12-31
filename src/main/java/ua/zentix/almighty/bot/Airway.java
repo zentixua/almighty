@@ -59,7 +59,7 @@ final class Airway {
     private final Lookout<AirSearch.Way> lookout = new Lookout<>();
     private List<AirSearch.Corner> corners;
     private int next, ticks, since, lost, edges, waits, click, clicks, pause;
-    private boolean whole, wide, last, straight = true, lifts, tight;
+    private boolean small, whole, wide, last, straight = true, lifts, tight;
     private double nearest = Double.MAX_VALUE;
     private Vec3 aimed, lostAt;
     /** The straight way was shut: until the bot is this near to the goal it is past nothing yet, however free it is so far as one sees. */
@@ -67,11 +67,17 @@ final class Airway {
     /** What hurts and it is in already, or is sent into. */
     private final LongSet spared = new LongOpenHashSet();
     private BlockPos door;
+    private Vec3 end;
     private String why;
 
     /** The corner to fly to now. */
     AirSearch.Corner corner() {
         return corners.get(next);
+    }
+
+    /** Where to rest in place of the point: beside a portal, not in it; null: at the point. */
+    Vec3 end() {
+        return end;
     }
 
     String why() {
@@ -95,7 +101,10 @@ final class Airway {
         Vec3 here = p.position();
         Room room = room(p, new BlockStateInterface(level, null));
         if (ticks == 1) into(room, here, goal);
-        room.spare(room.hurting(here)).spare(spared);
+        room.spare(room.hurting(here, true)).spare(spared).beside(here);
+        // Right beside a portal it stops a little off the point.
+        end = room.brushes(goal) ? room.aside(goal, within) : null;
+        if (end != null) aim = end;
         double far = Math.max(FAR_LEAST, FAR / Math.max(1, room.bulk() / 5)), left = here.distanceTo(goal);
         if (aimed != null && aimed.distanceTo(goal) > 1 && (last || !lookout.searching())) {
             // They went on: what was found or did not work was for where they were.
@@ -128,6 +137,7 @@ final class Airway {
             lookout.forget();
             return Go.STRAIGHT;
         }
+        room.sameElsewhere();
         while (next < corners.size() && reached(room, here, v, flight, corners.get(next), next + 1 < corners.size() ? corners.get(next + 1).at() : null)) next++;
         if (next == corners.size()) {
             corners = null;
@@ -151,8 +161,8 @@ final class Airway {
 
     private void into(Room room, Vec3 here, Vec3 goal) {
         spared.clear();
-        spared.addAll(room.hurting(here));
-        spared.addAll(room.hurting(goal));
+        spared.addAll(room.hurting(here, true));
+        spared.addAll(room.hurting(goal, false));
     }
 
     /** The bot gets no further on the way it is on: another one is looked for, and none it has tried. */
@@ -181,14 +191,14 @@ final class Airway {
     /** The copy, the search, what it found; null when there is a way to fly meanwhile. */
     private Go look(ServerPlayer p, ServerLevel level, Flight flight, Vec3 here, Vec3 goal, double within) {
         if (!lookout.searching()) {
-            boolean small = !wide && here.distanceTo(goal) <= CLOSE;
+            if (!lookout.copying()) small = !wide && here.distanceTo(goal) <= CLOSE;
             BlockStateInterface.Copy copy = lookout.copy(level, p.getBlockX() >> 4, p.getBlockZ() >> 4, small ? 2 : BlockStateInterface.RADIUS, lost > 0 ? 0 : AGE);
             if (copy != null) {
                 aimed = goal;
                 var wings = new AirSearch.Wings(1 / flight.tap(), 1 / flight.tapUp(), flight.pushUp(), flight.tapUp());
                 Room there = room(p, new BlockStateInterface(level, copy));
                 into(there, here, goal);
-                AirSearch search = new AirSearch(there.spare(spared), here, goal, within, wings, lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
+                AirSearch search = new AirSearch(there.spare(spared).beside(here), here, goal, within, wings, lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
                 lookout.search(search::find, search::cancel);
             }
             return null;
@@ -196,14 +206,14 @@ final class Airway {
         if (!lookout.done()) return null;
         AirSearch.Way way = lookout.take();
         if (way == null) return failed("the search for a way failed");
-        if (!way.whole() && !wide && !way.none()) {
+        if (small && !way.whole() && !way.none()) {
             // Perhaps the way is longer than the small copy.
             wide = true;
             begin(goal);
             return null;
         }
         if (way.corners() == null || !way.whole() && way.corners().isEmpty()) {
-            if (way.none()) return failed("no way found" + body(p));
+            if (way.none()) return failed("no way found" + body(p) + (way.gated() ? " that keeps out of the portal" : ""));
             if (way.corners() == null) return failed("no way found in " + way.cells() + " places looked at" + body(p));
             // At the edge of what is loaded: it waits for the rest.
             if (++waits >= WAITS) return failed("no way found: the ground further on does not load");

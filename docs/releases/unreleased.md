@@ -6,5 +6,5 @@ What `main` has that the latest release does not. Every pull request that change
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
 - A bot in creative flight finds its way: round and over what is in the way, in and out by doorways, windows and
-  holes in a roof, for a body of any size, and it opens doors as on foot. It says when there is no way
-  ([Bots](../features/bots.md)).
+  holes in a roof, and it opens doors as on foot. A bot made bigger goes by what it fits through; a very big one
+  finds its way only round smaller things. It says when there is no way ([Bots](../features/bots.md)).

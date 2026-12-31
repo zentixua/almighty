@@ -25,10 +25,10 @@ import java.util.List;
 public final class AirSearch {
     /**
      * Cells looked at by both searches together before they give up: half a second for an ordinary body. A big one is laid against
-     * many more blocks in each, and all bots share the one worker, so it gets as many fewer, up to {@link #FEWEST}: at most 2 s.
+     * many more blocks in each, and all bots share the one worker, so it gets as many fewer, down to {@link #FEWEST}: about 1 s, at size 16 up to 2 s.
      */
     public static final int MOST = 60_000;
-    private static final int FEWEST = 2_000;
+    private static final int FEWEST = 1_200;
     /** The way left counts for more than the way made, as in vanilla's own path finder: some per cent longer ways for a fraction of the cells. */
     private static final double HASTE = 1.5;
     /** Room to each side a straightened leg has, and above and below: a slanting flight leaves its line by up to half a block, a level one rests half a press off. */
@@ -65,8 +65,9 @@ public final class AirSearch {
      * @param whole it leads to the goal, not only to the edge of what is known
      * @param none there is no way: proven, not given up
      * @param cells looked at
+     * @param gated a portal was in the way of some
      */
-    public record Way(List<Corner> corners, boolean whole, boolean none, int cells) {}
+    public record Way(List<Corner> corners, boolean whole, boolean none, int cells, boolean gated) {}
 
     private final Room room;
     private final Vec3 from, to;
@@ -238,6 +239,7 @@ public final class AirSearch {
     }
 
     public Way find() {
+        room.spread();
         Side out = new Side(to), back = new Side(from);
         int fx = Mth.floor(from.x), fy = Mth.floor(from.y + 0.001), fz = Mth.floor(from.z);
         int tx = Mth.floor(to.x), ty = Mth.floor(to.y + 0.001), tz = Mth.floor(to.z);
@@ -260,24 +262,24 @@ public final class AirSearch {
             if (out.open.isEmpty()) return end(out, cells, !out.unknown);
             PathNode at = out.step();
             cells++;
-            if (there(place(at.x, at.y, at.z))) return new Way(corners(chain(at, true)), true, false, cells);
-            if (back.closed(at)) return new Way(corners(joined(out, back, at)), true, false, cells);
+            if (there(place(at.x, at.y, at.z))) return new Way(corners(chain(at, true)), true, false, cells, room.gated());
+            if (back.closed(at)) return new Way(corners(joined(out, back, at)), true, false, cells, room.gated());
             // Straight at ground that is not known: it is flown to and looked at from there.
-            if (out.edge == at && at.estimatedCostToGoal <= out.nearest) return new Way(corners(chain(at, true)), false, false, cells);
+            if (out.edge == at && at.estimatedCostToGoal <= out.nearest) return new Way(corners(chain(at, true)), false, false, cells, room.gated());
             if (back.open.isEmpty()) {
-                if (!back.unknown) return new Way(null, false, true, cells);
+                if (!back.unknown) return new Way(null, false, true, cells, room.gated());
                 continue;
             }
             at = back.step();
             cells++;
-            if (at.x == fx && at.y == fy && at.z == fz) return new Way(corners(chain(at, false)), true, false, cells);
-            if (out.closed(at)) return new Way(corners(joined(out, back, at)), true, false, cells);
+            if (at.x == fx && at.y == fy && at.z == fz) return new Way(corners(chain(at, false)), true, false, cells, room.gated());
+            if (out.closed(at)) return new Way(corners(joined(out, back, at)), true, false, cells, room.gated());
         }
         return end(out, cells, false);
     }
 
     private Way end(Side out, int cells, boolean none) {
-        return new Way(out.edge == null ? null : corners(chain(out.edge, true)), false, none, cells);
+        return new Way(out.edge == null ? null : corners(chain(out.edge, true)), false, none, cells, room.gated());
     }
 
     private boolean there(Vec3 place) {

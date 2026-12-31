@@ -1,6 +1,7 @@
 package ua.zentix.almighty.engine.utils;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 import net.minecraft.core.BlockPos;
@@ -10,6 +11,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.Portal;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
@@ -20,6 +22,7 @@ import ua.zentix.almighty.engine.api.utils.BetterBlockPos;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -45,6 +48,8 @@ public final class Room {
     private static final double GRIP = 0.06;
     /** Spots tried on each axis of a cell besides its middle. */
     private static final int SPOTS = 4;
+    /** Cells of one lake that are flown through at most. */
+    private static final int SPREAD = 30_000;
     private static final Place NOWHERE = new Place(0, 0, Double.NaN, Hold.GROUND);
     private static final Vec3 NO_AIR = new Vec3(0, Double.NaN, 0);
     private static final Kind[] KINDS = new Kind[Block.BLOCK_STATE_REGISTRY.size()];
@@ -62,8 +67,9 @@ public final class Room {
      * @param full that shape is the whole cell
      * @param hurts not to be touched
      * @param stood may be stood on
+     * @param gate a portal, which takes the body elsewhere
      */
-    private record Kind(List<AABB> boxes, boolean full, boolean hurts, boolean stood, boolean water, boolean climbed) {}
+    private record Kind(List<AABB> boxes, boolean full, boolean hurts, boolean stood, boolean water, boolean climbed, boolean gate) {}
 
     /** One move from cell to cell that was tried on this walk and did not work, whatever the reason. */
     public record Step(BetterBlockPos from, BetterBlockPos to) {}
@@ -80,6 +86,9 @@ public final class Room {
     private final Long2ObjectOpenHashMap<Place> places = new Long2ObjectOpenHashMap<>();
     private final Long2ObjectOpenHashMap<Vec3> airs = new Long2ObjectOpenHashMap<>();
     private final BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+    private final Set<Block> harmless = new HashSet<>();
+    private boolean gated;
+    private final LongOpenHashSet brushed = new LongOpenHashSet();
     /** Cells whose harm is no reason to keep off ({@link #spare}). */
     private final LongOpenHashSet spared = new LongOpenHashSet();
 
@@ -122,10 +131,10 @@ public final class Room {
         boolean endless = moves || shape.max(Direction.Axis.Y) > 16;
         List<AABB> boxes = endless ? List.of(new AABB(0, 0, 0, 1, 1, 1)) : List.copyOf(shape.toAabbs());
         // Snow gives way under a body without the right boots.
-        boolean hurts = WalkNodeEvaluator.isBurningBlock(state) || block == Blocks.POWDER_SNOW || Baritone.settings().blocksToAvoid.value.contains(block)
+        boolean hurts = block instanceof Portal || WalkNodeEvaluator.isBurningBlock(state) || block == Blocks.POWDER_SNOW || Baritone.settings().blocksToAvoid.value.contains(block)
                 || (state.getFluidState().isEmpty() ? MovementHelper.avoidWalkingInto(state) : !water || block == Blocks.BUBBLE_COLUMN);
         boolean stood = !hurts && !moves && block.getJumpFactor() >= 1 && block != Blocks.BIG_DRIPLEAF;
-        return new Kind(boxes, !endless && Block.isShapeFullBlock(shape), hurts, stood, water, climbed);
+        return new Kind(boxes, !endless && Block.isShapeFullBlock(shape), hurts, stood, water, climbed, block instanceof Portal);
     }
 
     /** A door or a gate that a click of the hand opens. */
@@ -323,24 +332,94 @@ public final class Room {
         return true;
     }
 
-    /** The cells of what hurts that a body at this point touches: a portal it has come out of, a cobweb. */
-    public LongSet hurting(Vec3 feet) {
+    /**
+     * The cells of what hurts that a body in flight is in already, or is sent into: they are no reason to keep off. A cobweb, a fire or lava
+     * counts by a touch; a portal only when the body is in it ({@code start}), or its point is.
+     */
+    public LongSet hurting(Vec3 feet, boolean start) {
         LongSet out = new LongOpenHashSet();
-        double by = half + BERTH;
+        double by = half + BERTH, in = half - TOUCH;
+        boolean gate = kind(Mth.floor(feet.x), Mth.floor(feet.y + TOUCH), Mth.floor(feet.z)).gate || start && within(feet, in, true);
         for (BlockPos p : BlockPos.betweenClosed(Mth.floor(feet.x - by), Mth.floor(feet.y), Mth.floor(feet.z - by), Mth.floor(feet.x + by), Mth.floor(feet.y + body.height()), Mth.floor(feet.z + by))) {
-            if (kind(p.getX(), p.getY(), p.getZ()).hurts) out.add(p.asLong());
+            Kind kind = kind(p.getX(), p.getY(), p.getZ());
+            if (kind.hurts && (!kind.gate || gate)) out.add(p.asLong());
         }
         return out;
     }
 
-    /** These may be flown through: the body is in them already, or was sent into them. Before anything else is asked. */
+    /** Whether a body at this point would be in a portal, or, not only {@code in} it, within a hair of one. */
+    private boolean within(Vec3 feet, double by, boolean in) {
+        double up = in ? TOUCH : 0;
+        for (BlockPos p : BlockPos.betweenClosed(Mth.floor(feet.x - by), Mth.floor(feet.y + up), Mth.floor(feet.z - by), Mth.floor(feet.x + by), Mth.floor(feet.y + body.height() - up), Mth.floor(feet.z + by))) {
+            if (kind(p.getX(), p.getY(), p.getZ()).gate) return true;
+        }
+        return false;
+    }
+
+    /** Whether a portal that is to be kept out of is so near to this point that a body there would brush it. */
+    public boolean brushes(Vec3 feet) {
+        return within(feet, half + BERTH, false) && !clear(feet.x - half, feet.y, feet.z - half, feet.x + half, feet.y + body.height(), feet.z + half);
+    }
+
+    /** The nearest point straight to a side of this one where the body is clear; null for none so near. */
+    public Vec3 aside(Vec3 feet, double most) {
+        for (double off = BERTH / 2; off < most; off += BERTH / 2) for (Direction side : Direction.Plane.HORIZONTAL) {
+            Vec3 at = feet.add(side.getStepX() * off, 0, side.getStepZ() * off);
+            if (between(at, at, 0, 0, 0)) return at;
+        }
+        return null;
+    }
+
+    /** The body is so near to a portal now, not in it: from here it may go by without the berth. */
+    public Room beside(Vec3 feet) {
+        if (!within(feet, half + BERTH, false) || within(feet, half - TOUCH, true)) return this;
+        double by = half + BERTH;
+        for (BlockPos p : BlockPos.betweenClosed(Mth.floor(feet.x - by), Mth.floor(feet.y), Mth.floor(feet.z - by), Mth.floor(feet.x + by), Mth.floor(feet.y + body.height()), Mth.floor(feet.z + by))) {
+            if (kind(p.getX(), p.getY(), p.getZ()).gate) brushed.add(p.asLong());
+        }
+        return this;
+    }
+
+    /** These may be flown through. Before anything else is asked. */
     public Room spare(LongSet cells) {
         spared.addAll(cells);
         return this;
     }
 
+    /** All that hangs together with the cells spared and is the same: out of the depth of a lava lake each next cell is lava too. Not on a server tick. */
+    public void spread() {
+        LongArrayFIFOQueue open = new LongArrayFIFOQueue();
+        for (long cell : spared) if (!kind(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)).gate) open.enqueue(cell);
+        while (!open.isEmpty() && spared.size() < SPREAD) {
+            long cell = open.dequeueLong();
+            Block of = bsi.get0(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)).getBlock();
+            for (Direction side : Direction.values()) {
+                long next = BlockPos.offset(cell, side);
+                if (!spared.contains(next) && bsi.get0(BlockPos.getX(next), BlockPos.getY(next), BlockPos.getZ(next)).is(of)) {
+                    spared.add(next);
+                    open.enqueue(next);
+                }
+            }
+        }
+    }
+
+    /** What the cells spared hold may be flown through wherever it is, for a way that was searched already: only what was set since is looked for. */
+    public void sameElsewhere() {
+        for (long cell : spared) {
+            Block of = bsi.get0(BlockPos.getX(cell), BlockPos.getY(cell), BlockPos.getZ(cell)).getBlock();
+            if (!(of instanceof Portal)) harmless.add(of);
+        }
+    }
+
+    /** Whether a portal was in the way of anything asked. */
+    public boolean gated() {
+        return gated;
+    }
+
     private boolean hurts(Kind kind, int x, int y, int z) {
-        return kind.hurts && (spared.isEmpty() || !spared.contains(BlockPos.asLong(x, y, z)));
+        if (!kind.hurts || !spared.isEmpty() && spared.contains(BlockPos.asLong(x, y, z)) || !harmless.isEmpty() && harmless.contains(bsi.get0(x, y, z).getBlock())) return false;
+        gated |= kind.gate;
+        return true;
     }
 
     /** Where a body in flight fits in a cell, its feet in it and as low as they go: its middle, else the nearest spot flush with what is in the way; null for nowhere. */
@@ -367,13 +446,31 @@ public final class Room {
         for (double top : tops) if (free(cx, top, cz)) return berth(new Vec3(cx, top, cz));
         Vec3 best = NO_AIR;
         double nearest = Double.MAX_VALUE;
-        for (double px : spots(x, y, z, true)) for (double pz : spots(x, y, z, false)) for (double top : tops) {
+        for (double px : clear(x, y, z, true)) for (double pz : clear(x, y, z, false)) for (double top : tops) {
             double off = Math.hypot(px - cx, pz - cz);
             if (off >= nearest || !free(px, top, pz)) continue;
             best = new Vec3(px, top, pz);
             nearest = off;
         }
-        return best == NO_AIR ? best : off(best, cx, cz);
+        return best == NO_AIR || between(best, best, BERTH / 4, 0, 0) ? best : off(best, cx, cz);
+    }
+
+    /** The same spots, and those a berth off what hurts. */
+    private double[] clear(int x, int y, int z, boolean alongX) {
+        double[] flush = spots(x, y, z, alongX);
+        int from = alongX ? x : z, reach = Mth.ceil(half);
+        List<Double> out = new ArrayList<>();
+        for (double at : flush) out.add(at);
+        for (int off = -reach; off <= reach; off++) {
+            boolean harm = false;
+            for (int by = -reach; by <= reach && !harm; by++) for (int up = 0; up <= body.height() && !harm; up++) {
+                int cx = alongX ? x + off : x + by, cz = alongX ? z + by : z + off;
+                harm = hurts(kind(cx, y + up, cz), cx, y + up, cz);
+            }
+            if (!harm) continue;
+            for (double at : new double[] {from + off + 1 + half + BERTH + SPARE, from + off - half - BERTH - SPARE}) if (at >= from && at < from + 1 && !out.contains(at)) out.add(at);
+        }
+        return out.stream().mapToDouble(Double::doubleValue).toArray();
     }
 
     /** As {@link #away}, in the air: pressed flush along a wall, a hair too near it would hang on its edge. */
@@ -469,7 +566,10 @@ public final class Room {
         int bottom = Mth.floor(y0), top = Mth.floor(y1);
         for (int x = Mth.floor(x0); x <= Mth.floor(x1); x++) for (int z = Mth.floor(z0); z <= Mth.floor(z1); z++) for (int y = bottom - 1; y <= top; y++) {
             Kind kind = kind(x, y, z);
-            if (unhurt && y >= bottom && hurts(kind, x, y, z)) return false;
+            if (unhurt && y >= bottom && hurts(kind, x, y, z)) {
+                boolean beside = brushed.contains(BlockPos.asLong(x, y, z)) && (x + 1 <= x0 + BERTH + TOUCH || x >= x1 - BERTH - TOUCH || z + 1 <= z0 + BERTH + TOUCH || z >= z1 - BERTH - TOUCH);
+                if (!beside) return false;
+            }
             for (AABB box : kind.boxes) {
                 if (y < bottom && box.maxY <= 1) continue;
                 if (!seen.box(box.move(x, y, z), kind)) return false;

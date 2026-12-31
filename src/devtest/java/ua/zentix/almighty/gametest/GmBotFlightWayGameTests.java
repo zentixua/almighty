@@ -122,7 +122,7 @@ public final class GmBotFlightWayGameTests {
                 Vec3 at = h.absoluteVec(t.from);
                 bot.player().getAttribute(Attributes.SCALE).setBaseValue(t.size);
                 bot.player().refreshDimensions();
-                bot.player().setPortalCooldown(300);
+                bot.player().setPortalCooldown(t.name.startsWith("PORTAL") ? 0 : 300);
                 bot.player().setDeltaMovement(Vec3.ZERO);
                 bot.player().teleportTo(at.x, at.y, at.z);
                 bot.player().getAbilities().setFlyingSpeed(t.speed);
@@ -170,6 +170,23 @@ public final class GmBotFlightWayGameTests {
             trips.add(new Trip("down into what hurts", new Vec3(x, 9, 9.5), new Vec3(x, 2, 5.5), null));
         }
         trips.add(new Trip("up off a campfire", new Vec3(24.5, 2.4375, 5.5), new Vec3(24.5, 9, 9.5), null));
+        // Deep in it: more than the body touches is the same.
+        for (int x = 40; x <= 48; x++) for (int z = 40; z <= 48; z++) for (int y = 2; y <= 9; y++) {
+            boolean rim = x == 40 || z == 40 || x == 48 || z == 48 || y == 2;
+            place(h, x, y, z, rim ? "minecraft:glass" : "minecraft:lava");
+            place(h, x + 10, y, z, rim ? "minecraft:glass" : "minecraft:cobweb");
+        }
+        for (double x : new double[] {44.5, 54.5}) {
+            trips.add(new Trip("up from the depth of what hurts", new Vec3(x, 3, 44.5), new Vec3(x, 14, 44.5), null));
+            trips.add(new Trip("down to the depth of what hurts", new Vec3(x, 14, 44.5), new Vec3(x, 3, 44.5), null));
+            trips.add(new Trip("out over the rim of what hurts", new Vec3(x, 3, 44.5), new Vec3(x, 4, 36.5), null));
+        }
+        // Past a portal and beside it, not through it; into it where that is what was asked.
+        trips.add(new Trip("PORTAL to where one stands in the line", new Vec3(12, 2, 1.5), new Vec3(12, 2.2, 9.5), null));
+        trips.add(new Trip("PORTAL to right beside it from behind it", new Vec3(12, 2, 1.5), new Vec3(12, 2, 6.3), null));
+        trips.add(new Trip("PORTAL from right beside it to behind it", new Vec3(12, 2, 6.3), new Vec3(12, 2, 1.5), null));
+        trips.add(new Trip("PORTAL a big one to the block before it from behind it", new Vec3(12, 2, 2.6), new Vec3(12, 2, 6.5), 2, 0.05F, false, null));
+        trips.add(new Trip("PORTAL into it", new Vec3(12, 2, 9.5), new Vec3(12.5, 2, 5.5), "the bot is in another dimension"));
         fly(h, "GmFlyHarm", trips);
     }
 

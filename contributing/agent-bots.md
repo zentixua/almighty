@@ -134,7 +134,9 @@ again (a new click for `attack`/`use`).
     - A gap lower than the body and a press (a window two blocks high) is entered pressed against the wall above or below
       it, by single presses: a tick moves the body less than the gap leaves it, so it slips in as it passes the height.
       Where a press moves it more than that, the gap counts as shut.
-    - What the body touches as it starts, or at the goal, may hurt (`Room.spare`): each change of dimension ends in a portal.
+    - What hurts and the body touches as it starts, or at the goal, is flown through, with all that hangs together with it: a
+      lava lake (`Room.spare`, `spread`). A portal only when the body is in it at the start or its point is: beside one it stops
+      a little off (`Room.aside`).
     - A way is left for the straight line only where that is seen free to its end, or past what shut it (`Airway.past`).
     - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
       the second time on without joined steps round that place; after eight times it says `stuck`.

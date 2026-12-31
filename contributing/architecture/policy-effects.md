@@ -86,7 +86,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   below the owner; `particle` `count` 10 000, its kind by who sees it), `box` (the two coordinate arguments of the box it
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
-  by target win; an unnamed kind is none; shown in `/almighty check`, the effect JSON and each command's result line;
+  by target win; an unnamed kind is none; shown in `/almighty check` and each command's result line;
   `world.explosive` is none; of a player only the items the GM gives or takes are recorded, so `self.move`,
   `self.state`, `self.creative`, `others.move` and `others.prank` default to none and `teleport`, `spreadplayers`,
   `rotate`, `ride`, `effect`, `gamemode`, `experience` and `trigger` are none for every target: below the owner,
@@ -146,7 +146,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   GameTest `GmEffectsGameTests`, `GmDecideGameTests`.
 
 - `policy/DenyList`: built-in deny list, refused for every agent and harness. Commands are read on vanilla's parse
-  (`CommandWalk.read`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
+  (`CommandWalk.parts`, nothing resolved): the command that finally runs after `execute … run` and `return run`,
   aliases named by their target, its numbers and coordinates as parsed; a text vanilla does not parse as a whole
   command never runs and is not refused (`minecraft:save-off`; but any spelling of the bare word `stop`, `STOP` too, is
   refused rather than left to fail, E6.1), and words that only mention a command (`say

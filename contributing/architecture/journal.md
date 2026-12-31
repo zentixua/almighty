@@ -33,7 +33,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`Job.agent`) and bot programs know which agent acts; the future completes inside the caller's scope, so
   continuations on the server thread act as the same caller.
 
-- `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/BlockMixin`: a
+- `mixin/PlayerListMixin`: respawning a bot with its own class (see Bots and vision for why). `mixin/SleepStatusMixin`: a bot that is up is not among those who must sleep. `mixin/BlockMixin`: a
   block that a build, undo or recorded command breaks through its knock-on updates (a lantern or torch losing its support, a rail or
   redstone wire popping off) drops nothing where an undo would put
   it back (`CommandRecord.restores`: the open change covers it or a running command's copied box holds it; N9);

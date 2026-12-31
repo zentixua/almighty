@@ -830,6 +830,29 @@ public final class GmBotGameTests {
                 .thenSucceed();
     }
 
+    /** Nobody waits for a bot to go to bed: one that is up is not among those who must sleep, one in a bed counts. */
+    @GameTest(template = "floor", batch = "gm_bot_sleep", timeoutTicks = 100, skyAccess = true)
+    public static void theNightDoesNotWaitForABot(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestAwake", 10.5, 10.5, ",\"gamemode\":\"survival\"");
+        ServerPlayer ann = GmGameTests.player(h, "sleeper", java.util.UUID.randomUUID());
+        try {
+            ann.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            var night = new net.minecraft.server.players.SleepStatus();
+            ann.startSleeping(ann.blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 1 && night.areEnoughSleeping(100), "only she must sleep: " + night.sleepersNeeded(100));
+            night.update(java.util.List.of(bot.player()));
+            check(!night.areEnoughSleeping(0) && !night.areEnoughSleeping(100), "bots alone, all up, skip no night");
+            bot.player().startSleeping(bot.player().blockPosition());
+            night.update(java.util.List.of(ann, bot.player()));
+            check(night.sleepersNeeded(100) == 2 && night.amountSleeping() == 2, "a bot in a bed counts: " + night.amountSleeping());
+        } finally {
+            h.getLevel().getServer().getPlayerList().remove(ann);
+            leave(h, "GmTestAwake");
+        }
+        h.succeed();
+    }
+
     /** Death: the bot respawns automatically (new entity in the same connection), then walks again. */
     @GameTest(template = "floor", batch = "gm_bot_life", timeoutTicks = 300, skyAccess = true)
     public static void botDiesAndRespawns(GameTestHelper h) {

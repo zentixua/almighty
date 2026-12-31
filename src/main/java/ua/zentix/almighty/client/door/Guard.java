@@ -18,6 +18,7 @@ import java.lang.reflect.Type;
 import java.nio.file.FileSystems;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
@@ -553,6 +554,68 @@ public final class Guard {
     public static long still(long place, int moved, int then) {
         if (place != -1 && moved != then) throw new IllegalStateException("the memory of this mesh has moved since its last vertex was begun");
         return place;
+    }
+
+    /** {@code Math.multiplyExact} for a shift. */
+    public static int shifted(int n, int by) {
+        return Math.multiplyExact(n, 1 << (by & 31));
+    }
+
+    /** Longer than any card takes a vertex; the longest of the game's own has under a hundred bytes. */
+    private static final int LONGEST_VERTEX = 1 << 16;
+
+    /** In the making of a vertex' layout: where its parts lie, or the parts themselves, and how long it is. */
+    public static void layout(List<?> parts, int size) {
+        if (size < 0 || size > LONGEST_VERTEX) throw new IllegalArgumentException("a vertex of " + size + " bytes");
+        for (Object p : parts) within(p instanceof Integer at ? at : place(p), size);
+    }
+
+    private static int place(Object part) {
+        //? if >=26.4 {
+        /*if (part instanceof com.mojang.blaze3d.vertex.VertexFormatElement e) return e.offset();
+        *///?} elif >=26.3 {
+        /*if (part instanceof com.mojang.renderpearl.api.vertex.VertexFormatElement e) return e.offset();
+        *///?}
+        throw new IllegalArgumentException("no part of a vertex: " + part);
+    }
+
+    /**
+     * What a sorter answers: as many numbers as there are points, each the number of one. Another answer is an error of the program's that asks;
+     * where the game asks by itself the points stay in their own order, for nobody there would handle an error.
+     */
+    public static int[] sorted(int[] order, Object points) {
+        int n = points instanceof Object[] a ? a.length : count(points);
+        String wrong = order == null ? "no order" : order.length != n ? order.length + " in order, of " + n : null;
+        for (int i = 0; wrong == null && i < n; i++) if (order[i] < 0 || order[i] >= n) wrong = "number " + order[i] + " of " + n;
+        if (wrong == null) return order;
+        if (held()) throw new IllegalArgumentException(wrong);
+        int[] own = new int[n];
+        for (int i = 0; i < n; i++) own[i] = i;
+        return own;
+    }
+
+    private static int count(Object points) {
+        //? if >=26.1 {
+        /*if (points instanceof com.mojang.blaze3d.vertex.CompactVectorArray a) return a.size();
+        *///?}
+        throw new IllegalArgumentException("no points");
+    }
+
+    /** Images whose pixels are being walked through by the thread that asks a function about each. */
+    private static final ThreadLocal<List<Object>> WALKED = ThreadLocal.withInitial(ArrayList::new);
+
+    public static int walk(Object image) {
+        WALKED.get().add(image);
+        return 0;
+    }
+
+    public static void walked(int ignored) {
+        WALKED.get().removeLast();
+    }
+
+    /** Before an image gives its memory back. */
+    public static void closing(Object image) {
+        for (Object walked : WALKED.get()) if (walked == image) throw new IllegalStateException("its pixels are being read");
     }
 
     /** Where in a vertex a part of it lies. */

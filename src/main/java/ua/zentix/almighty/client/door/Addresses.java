@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -146,6 +147,37 @@ final class Addresses {
         public SourceValue copyOperation(AbstractInsnNode copy, SourceValue value) {
             return value;
         }
+    }
+
+    /** Whatever reckons, through locals and one after another, the last argument of such a call. */
+    static Set<AbstractInsnNode> reckoned(String owner, MethodNode m, Predicate<MethodInsnNode> call) {
+        Set<AbstractInsnNode> found = new HashSet<>();
+        Deque<AbstractInsnNode> next = new ArrayDeque<>();
+        for (AbstractInsnNode i : m.instructions) if (i instanceof MethodInsnNode c && call.test(c)) next.add(i);
+        if (next.isEmpty()) return found;
+        try {
+            Frame<SourceValue>[] frames = new Analyzer<>(new Origins()).analyze(owner, m);
+            while (!next.isEmpty()) {
+                AbstractInsnNode i = next.poll();
+                Frame<SourceValue> before = frames[m.instructions.indexOf(i)];
+                if (before == null) continue;
+                int operands = i instanceof MethodInsnNode || i.getOpcode() == Opcodes.L2I ? 1 : 2;
+                for (int k = 1; k <= operands; k++) {
+                    for (AbstractInsnNode x : before.getStack(before.getStackSize() - k).insns) if (reckons(x) && found.add(x)) next.add(x);
+                }
+            }
+        } catch (AnalyzerException | RuntimeException | LinkageError e) {
+            // Not to be followed: then every product in it counts.
+            for (AbstractInsnNode x : m.instructions) if (x.getOpcode() == Opcodes.IMUL) found.add(x);
+        }
+        return found;
+    }
+
+    private static boolean reckons(AbstractInsnNode i) {
+        return switch (i.getOpcode()) {
+            case Opcodes.IMUL, Opcodes.IADD, Opcodes.ISUB, Opcodes.ISHL, Opcodes.L2I -> true;
+            default -> false;
+        };
     }
 
     private static void measures(ClassNode raw) {

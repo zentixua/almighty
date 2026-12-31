@@ -911,7 +911,7 @@ public final class GmClientGameTests {
         h.succeed();
     }
 
-    private static final String ROW = "[%s,5,8,9,%s,80,0,1,3,0,20,1,0,12,45,10,'chat']";
+    private static final String ROW = "[%s,5,8,9,%s,80,0,1,3,0,20,1,0,12,45,20,'chat']";
 
     private static JsonObject record(GmServer gm, ServerPlayer p, long after) {
         List<JsonObject> told = gm.streams().stream("seen/" + Mc.name(p.getGameProfile()), after);

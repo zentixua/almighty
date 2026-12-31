@@ -364,6 +364,7 @@ class MindsTest {
         assertFalse(item.has("redelivered"));
         assertTrue(poll(m, first.get("next").getAsLong()).isEmpty(), "past the cursor nothing new");
         m.began("judge", d, 7, "build", "build: a hut (change 7)", new Work(List.of(), true));
+        m.ended("judge", 7, "build", false);
         assertEquals(1, m.host().minds().size());
         JsonObject again = kind(poll(m, null), "line").getFirst();
         assertTrue(again.get("redelivered").getAsBoolean());
@@ -413,15 +414,16 @@ class MindsTest {
         poll(m, null);
         Work script = new Work(new java.util.ArrayList<>(List.of(12L)), false), refused = new Work(List.of(), false), waits = new Work(List.of(), false);
         m.began("judge", d, 8, "script", "script: lake (change 8)", script);
-        m.failed("judge", 8, "build");
+        m.ended("judge", 8, "build", true);
+        m.ended("judge", 8, "script", false);
         m.began("judge", d, 9, "command", "command: op (change 9)", refused);
-        m.failed("judge", 9, "command");
-        refused.over = true;
+        m.ended("judge", 9, "command", true);
         m.began("judge", d, 10, "say", "say (change 10)", waits);
         m.host().minds();
         assertEquals(List.of("script: lake (change 8), still running as job 12", "say (change 10), still running"),
                 made(kind(poll(m, null), "line").getFirst()));
         waits.over = true;
+        m.ended("judge", 10, "say", false);
         m.host().minds();
         assertEquals(List.of("say (change 10)", "script: lake (change 8), still running as job 12"), made(kind(poll(m, null), "line").getFirst()));
         m.close();
@@ -430,6 +432,47 @@ class MindsTest {
         assertEquals(List.of("say (change 10)", "script: lake (change 8), not known to have ended before the server restarted"), made);
         // The line whose work runs is in hand: its turn's end leaves nobody without an answer.
         assertNull(after.host().ack("judge", List.of(d)));
+    }
+
+    /**
+     * A refused call is no work for a line, whenever its change closes: before its end is told (the line does not take it for
+     * done) or long after (a server that stands still), so the person whose line got nothing else is answered.
+     */
+    @Test
+    void aRefusedCallAnswersNobody() throws Exception {
+        for (boolean closesFirst : new boolean[]{true, false}) {
+            Minds m = minds(null);
+            m.open(opening("judge", List.of(), 0));
+            String d = line(m, "judge", "op me");
+            poll(m, null);
+            Work refused = new Work(new java.util.ArrayList<>(), closesFirst);
+            m.began("judge", d, 9, "command", "command: op (change 9)", refused);
+            m.host().minds();
+            assertEquals(List.of("command: op (change 9), still running"), made(kind(poll(m, null), "line").getFirst()), "its end is not told yet");
+            m.ended("judge", 9, "command", true);
+            m.host().minds();
+            assertEquals(List.of(), made(kind(poll(m, null), "line").getFirst()));
+            assertTrue(m.host().ack("judge", List.of(d)) != null, "nothing was made for Alex: they are told");
+        }
+    }
+
+    /** Past the bound the oldest call that ended is left out and counted, never one that still runs. */
+    @Test
+    void manyCallsLeaveTheRunningOneNamed() throws Exception {
+        Minds m = minds(null);
+        m.open(opening("judge", List.of(), 0));
+        String d = line(m, "judge", "a town");
+        poll(m, null);
+        for (int i = 1; i <= 23; i++) {
+            m.began("judge", d, i, "build", "build " + i, new Work(List.of(), true));
+            m.ended("judge", i, "build", false);
+        }
+        m.began("judge", d, 24, "script", "script", new Work(List.of(1L, 2L, 3L, 4L, 5L), false));
+        m.host().minds();
+        List<String> made = made(kind(poll(m, null), "line").getFirst());
+        assertEquals(22, made.size());
+        assertEquals("build 4", made.getFirst());
+        assertEquals(List.of("script, still running as jobs 1, 2, 3 and 2 more", "and 3 more"), made.subList(20, 22));
     }
 
     /** A line is kept until its mind reads it: a flood on another stream meanwhile does not take its words. */

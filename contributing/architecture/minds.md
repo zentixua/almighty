@@ -208,8 +208,10 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   delivery a call serves (the principal's newest handed delivery, `Minds.deliveryOf`) is stamped on the call's audit
   and journal entry (`Dispatch.Delivery`, `Journal.begin`), and each call with effects is remembered on it
   from its beginning (`MindWiring.began`, `Minds.began`, at most 20): a redelivery names those that ended and, with their jobs,
-  those that still run (a call is over with its change: when it and every job of it have ended). A refused or failed call is not
-  named; what a script calls belongs to the script. After a restart of the server, whose jobs are gone, a call that had not ended
+  those that still run (a call is over with its change: when it and every job of it have ended). Only a call that ended in an error is left out
+  (refused, waiting for a yes, failed; a job of it that goes on keeps it); a script that does not compile, a job that failed and
+  one a stop cancelled are named without their outcome, which `job` and the journal tell. Past the bound the oldest that ended
+  give way and are counted; what a script calls belongs to the script. After a restart of the server, whose jobs are gone, a call that had not ended
   at the last save is named as not known to have ended. Other agents still pass a line's ticket as `for`.
 
 ## The host protocol

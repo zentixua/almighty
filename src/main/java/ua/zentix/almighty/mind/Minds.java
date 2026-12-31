@@ -827,7 +827,12 @@ public final class Minds {
         synchronized (lock) {
             Mind m = live.get(mind);
             Mind.Delivery d = m == null ? null : m.inbox.get(delivery);
-            if (d == null || d.begun.size() >= Mind.Delivery.MAX_EFFECTS) return;
+            if (d == null) return;
+            d.settle();
+            if (d.begun.size() >= Mind.Delivery.MAX_EFFECTS) {
+                d.more++;
+                return;
+            }
             Mind.Begun b = new Mind.Begun();
             b.change = change;
             b.method = method;
@@ -838,14 +843,17 @@ public final class Minds {
         }
     }
 
-    /** The call of {@code change} was refused or failed; {@code method} tells it from one that a script made within its own. */
-    public void failed(String mind, long change, String method) {
+    /** The call of {@code change} ended, in an error or not; {@code method} tells it from one that a script made within its own. */
+    public void ended(String mind, long change, String method, boolean failed) {
         synchronized (lock) {
             Mind m = live.get(mind);
             if (m == null) return;
-            for (Mind.Delivery d : m.inbox.values()) for (Mind.Begun b : d.begun)
-                if (b.change == change && b.method.equals(method)) b.failed = true;
-            saveSoon();
+            for (Mind.Delivery d : m.inbox.values()) for (Mind.Begun b : d.begun) {
+                if (b.change != change || !b.method.equals(method)) continue;
+                b.ended = true;
+                b.failed = failed;
+                saveSoon();
+            }
         }
     }
 

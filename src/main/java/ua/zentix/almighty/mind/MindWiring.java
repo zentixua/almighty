@@ -76,7 +76,7 @@ public final class MindWiring {
                 !ua.zentix.almighty.policy.Methods.readOnly(method, params) && !ua.zentix.almighty.policy.Methods.passesFence(method)));
         gm.dispatch().delivery((caller, params) -> caller.mind() == null ? null : gm.minds().deliveryOf(caller.mind(), caller.requester()));
         gm.dispatch().listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (error != null && change > 0 && caller.mind() != null) gm.minds().failed(caller.mind(), change, method);
+            if (change > 0 && caller.mind() != null) gm.minds().ended(caller.mind(), change, method, error != null);
         });
         gm.status().waiting(p -> gm.minds().host().waiting(p));
         gm.minds().told(new Minds.Told() {

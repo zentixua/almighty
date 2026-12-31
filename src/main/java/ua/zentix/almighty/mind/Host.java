@@ -264,6 +264,7 @@ public final class Host {
             JsonArray fx = new JsonArray();
             List<String> made = new ArrayList<>(d.effects);
             d.begun.forEach(b -> made.add(b.said()));
+            if (d.more > 0) made.add("and " + d.more + " more");
             for (String s : made) {
                 JsonObject f = new JsonObject();
                 f.addProperty("summary", s);

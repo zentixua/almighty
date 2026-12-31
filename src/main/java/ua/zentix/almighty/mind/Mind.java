@@ -121,17 +121,26 @@ final class Mind {
         /** Calls with effects made for it that have not ended yet, as far as known: a call's jobs belong to it. */
         List<Begun> begun = new ArrayList<>();
 
-        /** What ended since goes to the effects; a call that was refused or failed did nothing for it. */
+        /** Calls past the bound: how many are not named. */
+        int more;
+
+        /** What ended since goes to the effects; a call that ended in an error did nothing for it once no job of it goes on. */
         void settle() {
             begun.removeIf(b -> {
-                if (!b.run.over()) return false;
-                if (!b.failed) did(b.what);
+                if (b.failed) return b.run.jobs().isEmpty();
+                // Its change may close a moment before its end is told: until then it is not known whether it failed.
+                if (!b.ended || !b.run.over()) return false;
+                did(b.what);
                 return true;
             });
         }
 
+        /** The oldest gives way: what was made last says most of where the work stands. */
         void did(String what) {
-            if (effects.size() < MAX_EFFECTS) effects.add(what);
+            effects.add(what);
+            if (effects.size() <= MAX_EFFECTS) return;
+            effects.removeFirst();
+            more++;
         }
 
         /** Whether a call was made for it that did something or still may. */
@@ -169,7 +178,9 @@ final class Mind {
         long change;
         String method;
         String what;
-        /** The call itself was refused or failed; a job of it may go on. */
+        /** The call itself has ended; its jobs may go on. */
+        boolean ended;
+        /** It ended in an error: refused, waiting for a yes, or failed. */
         boolean failed;
         transient Run run;
 

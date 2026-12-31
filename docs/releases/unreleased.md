@@ -16,8 +16,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   word, such as an `autoCompactWindow` under 100,000, and uses its own default instead.
 - What you change about work a helper has begun reaches the helper when its running command ends; the command is no longer
   moved to the background for it.
-- Every line of a player that reaches the game master carries all that touches them (`in:`, the scopes and claims they are
-  in) and what they lack (`speaker lacks`), not only what changed since their last line.
+- Every line of a player that reaches the game master carries its whole `in:`, the scopes and claims that touch the player
+  now, not only when it changed since their last line. A line without one means that nothing touches them.
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a

@@ -147,7 +147,7 @@ public final class Methods {
         row("client.run", "on code path version args wait", Node.CLIENT, Trait.WAITS, Trait.NO_RECEIPT);
         // One's own scopes: opening, using, listing, pausing and stopping them only orders or reduces what one does; undoing
         // them reverts changes, as undo does (each change still with the caller's own right to revert it).
-        row("scopes", "name", Node.KNOWLEDGE, Trait.READS);
+        row("scopes", "name select", Node.KNOWLEDGE, Trait.READS);
         for (String m : new String[]{"scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop"}) {
             row(m, m.equals("scope.open") ? "name budget_usd" : "name", Node.KNOWLEDGE, Trait.PASSES_FENCE, Trait.NO_RECEIPT);
         }

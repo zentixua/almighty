@@ -16,6 +16,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
   such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
   to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
+- You can ask to undo only part of what the game master did, by person, place and time: "take back what you did for
+  Petya in the arena before nine" ([Games](../features/games.md#how-to-use-it)).
 - An objective the game master added stays after an undo when others have scores in it by then.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.

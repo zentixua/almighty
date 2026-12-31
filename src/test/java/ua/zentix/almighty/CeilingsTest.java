@@ -223,6 +223,7 @@ class CeilingsTest {
             Map.entry("rules/Rule.TOLD_WAIT_MAX", OUTPUT + " (how rarely a rule that keeps failing wakes its mind: once a day)"),
             Map.entry("rules/Schedule.MAX_CATCH_UP", TICK + " (missed clock times one fire catches up with missed: all)"),
             Map.entry("rules/Schedule.MAX_WALK", TICK + " (due clock times walked one by one before the rest are counted)"),
+            Map.entry("scope/ScopeMethods.MAX_CHOSEN", OUTPUT + " (changes one list names; its count is of all)"),
             Map.entry("scope/ScopePaths.MAX_DEPTH", INPUT + " (levels of one scope path)"),
             Map.entry("scope/Scopes.MAX", HEAP + " (scopes the tree keeps; the oldest stopped leaf goes first)"),
             Map.entry("script/Json.MAX_DEPTH", OUTPUT + " (nesting a script's result shows)"),

@@ -430,6 +430,60 @@ public final class GmScopeGameTests {
     }
 
     /**
+     * "Take back what was done for Petya in the arena": of four changes the one built for him there and the one that gave something to
+     * him there go back; what he had built outside, though in the arena's own chunk, and what another had there stay. The list with the
+     * same words says so before.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_undo_choice", timeoutTicks = 20_000)
+    public static void anUndoTakesWhatWasDoneForOneInOnePlace(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        Caller c = new Caller(AGENTS.get("gm"), "test");
+        loadNow(h, 0, 0, 8, 8);
+        ServerPlayer petya = player(h, "uc-petya", UUID.randomUUID()), olya = player(h, "uc-olya", UUID.randomUUID());
+        BlockPos stands = h.absolutePos(new BlockPos(2, 2, 2));
+        petya.teleportTo(stands.getX() + 0.5, stands.getY(), stands.getZ() + 0.5);
+        BlockPos in = h.absolutePos(new BlockPos(1, 2, 1)), out = h.absolutePos(new BlockPos(6, 2, 6)), hers = h.absolutePos(new BlockPos(3, 2, 3));
+        Runnable end = () -> {
+            for (BlockPos at : List.of(in, out, hers)) h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
+            for (ServerPlayer p : List.of(petya, olya)) h.getLevel().getServer().getPlayerList().remove(p);
+            GmDecideGameTests.restore(h, gm, before);
+        };
+        String build = "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"for\":\"%s\",\"wait\":0,\"scope\":\"uc\"}";
+        String select = String.format(java.util.Locale.ROOT, "\"select\":{\"from\":%s,\"to\":%s,\"since\":600,\"where\":{\"any\":[{\"for\":\"uc-petya\"},{\"players\":{\"contains\":\"uc-petya\"}}]}}",
+                at(h, 0, 1, 0), at(h, 4, 5, 4));
+        AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>();
+        try {
+            GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
+            for (String n : List.of("uc-petya", "uc-olya")) GmGameTests.call(h, "role", params("{\"player\":\"%s\",\"role\":\"builder\"}", n)).join();
+            String his = ticket(h, gm, petya, "a house"), her = ticket(h, gm, olya, "a house");
+            as(gm, c, "build", build, at(h, 1, 2, 1), his);
+            as(gm, c, "build", build, at(h, 6, 2, 6), his);
+            as(gm, c, "build", build, at(h, 3, 2, 3), her);
+            as(gm, c, "command", "{\"commands\":[\"give uc-petya minecraft:apple 3\"],\"scope\":\"uc\"}").join();
+        } catch (Exception | Error e) {
+            end.run();
+            throw new GameTestAssertException(String.valueOf(e));
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(List.of(in, out, hers).stream().allMatch(b -> h.getLevel().getBlockState(b).is(Blocks.GOLD_BLOCK))
+                        && gm.jobs().active().stream().noneMatch(j -> j.scope() != null && j.scope().startsWith("agent:gm/uc")), "built"))
+                .thenExecute(() -> list.set(as(gm, Caller.INTERNAL, "scopes", "{\"name\":\"agent:gm\"," + select + "}")))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(list.get().isDone(), "listed"))
+                .thenExecute(() -> undo.set(as(gm, Caller.INTERNAL, "scope.undo", "{\"name\":\"agent:gm\"," + select + "}")))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
+                    List<Boolean> gold = List.of(in, out, hers).stream().map(b -> h.getLevel().getBlockState(b).is(Blocks.GOLD_BLOCK)).toList();
+                    boolean apples = petya.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.APPLE));
+                    end.run();
+                    check(gold.equals(List.of(false, true, true)) && !apples, "his in the arena goes, the rest stays: " + gold + ", apples " + apples + ": " + r);
+                    check(said.get("count").getAsInt() == 2 && r.getAsJsonArray("reverted").size() == 2 && !said.toString().contains("spots"), "said before: " + said + ", " + r);
+                })
+                .thenSucceed();
+    }
+
+    /**
      * "What stayed because it changed since is counted in conflicts, and kept says which" (#753): a sword the scope gave and
      * the player has used stays with them, and the scope's undo says so, as an undo of that one change does.
      */

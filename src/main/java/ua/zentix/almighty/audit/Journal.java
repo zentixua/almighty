@@ -338,6 +338,7 @@ public final class Journal {
             }
             if (!recording()) return;
             p.edited.put(pos.asLong(), before);
+            p.spot(pos);
             editedCount++;
             out.edited(dim, pos.asLong(), before);
         }
@@ -517,6 +518,9 @@ public final class Journal {
             if (!recording()) return;
             this.server = server;
             players.add(delta.player());
+            if (server.getPlayerList().getPlayer(delta.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
+                place(Mc.id(Mc.level(p).dimension()).toString()).spot(p.blockPosition());
+            }
             if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
                 write(server, delta);
             } else {
@@ -553,6 +557,7 @@ public final class Journal {
             UUID at = nearest(entity);
             int held = Fingerprints.held(entity);
             out.summoned(dim, entity.getUUID(), held, at);
+            place(dim).spot(entity.blockPosition());
             if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
             if (at != null && near.size() < 64) near.add(at);
             entities++;
@@ -584,12 +589,18 @@ public final class Journal {
         final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** Where it did what is no block write (a block's data edited, a summon, a player changed), for {@link ChangeChoice}: the first {@link #SPOTS}. */
+        final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet spots = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
         /** The section written last. */
         private long section;
         private java.util.BitSet inSection;
 
         Place(String dim) {
             this.dim = dim;
+        }
+
+        void spot(BlockPos pos) {
+            if (spots.size() < SPOTS) spots.add(pos.asLong());
         }
 
         void write(BlockPos pos) {
@@ -629,6 +640,8 @@ public final class Journal {
 
     /** Chunks per dimension a change's index entry lists one by one; more are listed as their box. */
     static final int AREA_CHUNKS = 64;
+    /** Places per dimension of what is no block write that its entry lists ({@code spots}); a change with more is found by these. */
+    static final int SPOTS = 256;
 
     /**
      * Where a change wrote blocks, from its index entry: per dimension, either its chunks or (more than
@@ -918,6 +931,17 @@ public final class Journal {
         }
         JsonArray area = area(c);
         if (area != null) e.add("area", area);
+        JsonArray spots = new JsonArray();
+        for (Place p : c.places.values()) {
+            if (p.spots.isEmpty()) continue;
+            JsonObject s = new JsonObject();
+            s.addProperty("dim", p.dim);
+            JsonArray at = new JsonArray();
+            for (long pos : p.spots) at.add(pos);
+            s.add("at", at);
+            spots.add(s);
+        }
+        if (!spots.isEmpty()) e.add("spots", spots);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -1104,6 +1128,7 @@ public final class Journal {
             JsonObject e = c.deepCopy();
             // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
             e.remove("area");
+            e.remove("spots");
             e.remove("named");
             out.add(e);
         }
@@ -1115,6 +1140,29 @@ public final class Journal {
         List<JsonObject> out = new ArrayList<>();
         for (JsonObject e : index.descendingMap().values()) if (which.test(e)) out.add(e.deepCopy());
         return out;
+    }
+
+    /** Entries {@link #search} reads at once: two or three ms, however long the test of each. */
+    private static final int AT_A_TIME = 1000;
+
+    /**
+     * As {@link #entries}, a piece at a time, so that the server never waits for a whole journal's test (40 to 70 ms of a full one):
+     * for another thread than the server's. A change that begins meanwhile is not among them.
+     */
+    public List<JsonObject> search(java.util.function.Predicate<JsonObject> which) {
+        List<JsonObject> out = new ArrayList<>();
+        long below = Long.MAX_VALUE;
+        while (true) {
+            synchronized (this) {
+                int read = 0;
+                for (var e : index.headMap(below, false).descendingMap().entrySet()) {
+                    if (which.test(e.getValue())) out.add(e.getValue().deepCopy());
+                    below = e.getKey();
+                    if (++read == AT_A_TIME) break;
+                }
+                if (read < AT_A_TIME) return out;
+            }
+        }
     }
 
     /**

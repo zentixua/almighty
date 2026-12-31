@@ -390,8 +390,11 @@ class ToolsTest {
         call("scope", "{}", "scopes", "{}");
         call("scope", "{\"action\":\"list\",\"name\":\"war\"}", "scopes", "{\"name\":\"war\"}");
         call("scope", "{\"action\":\"open\",\"name\":\"war\",\"for\":\"t1\"}", "scope.open", "{\"name\":\"war\",\"for\":\"t1\"}");
-        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"kind\":\"build\"}}", "scope.undo",
-                "{\"name\":\"war\",\"select\":{\"kind\":\"build\"}}");
+        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"since\":600}}", "scope.undo",
+                "{\"name\":\"war\",\"select\":{\"since\":600}}");
+        call("scope", "{\"action\":\"undo\",\"select\":{\"where\":{\"for\":\"Petya\"}}}", "scope.undo", "{\"select\":{\"where\":{\"for\":\"Petya\"}}}");
+        call("scope", "{\"action\":\"list\",\"select\":{}}", "scopes", "{\"select\":{}}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"undo\"}"), "an undo says of what");
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));

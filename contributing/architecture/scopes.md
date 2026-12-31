@@ -98,11 +98,15 @@ paused, stopped or undone as a whole. Package `scope/`.
   of what it ran is tried again after a policy or role change (or as its adopter) and released only once it runs,
   so a change that did not help holds it without a second notice. A `work.adopted` event lists what moved and what
   was refused. Known limit: a build admitted other than by the `build` node is not re-checked while it runs.
-- **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts (`kind`:
-  the change's method, `rule` for any rule's fires; `since`: epoch ms), not undone and not itself an undo, newest
+- **Undo** (`Undo.undoScope`): every change whose index `scope` is in the subtree and that `select` accepts
+  (`audit/ChangeChoice`, `ChangeChoiceTest`: a box or a dimension and `since`, `until` in seconds back as `view history` takes them,
+  and a `query/Condition` on `kind` (`rule` for any rule's fires), `name`, `for`, `players`, `mind`, `agent`, `scope`, `id`), not undone and not itself an undo, newest
   first through the chain `/almighty undo since` uses (`Undo.chain`), each with the caller's own right to revert it
   (another requester's change still needs `undo.any`: a scope never widens rights; refused ones are listed in
-  `failed`). The answer: `changes`, `reverted`, `failed`, `open`, and the changes' reports summed (`RevertReport.sum`,
+  `failed`). A place is asked of the index first (`area`, the chunks written; `spots`, up to 256 places per dimension of
+  what is no block write: a block's data edited, a summon, where a player it changed stood), then of the records of the changes near it,
+  read off the server thread; a change that did anything in the box goes back whole
+  (`GmScopeGameTests.anUndoTakesWhatWasDoneForOneInOnePlace`). `scopes {select}` lists the same changes and undoes nothing. The answer: `changes`, `reverted`, `failed`, `open`, and the changes' reports summed (`RevertReport.sum`,
   #753): `kept` and `missed` by part (`missed.unrecorded`: the changes recorded only in part), `conflicts` all of `kept`.
 - **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`: scopes opened `for`
   them, their `for-` children, companion roots), fenced until their next line; feed `gm_stop {scopes, removed}`.

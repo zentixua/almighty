@@ -90,6 +90,7 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 - "Run a 20-minute build battle in the arena, with a fair judge."
 - "Make a raid at my base in 5 minutes for everyone who joins, 3 waves."
 - "Stop the raid" or "undo everything the build battle did."
+- "Take back what you did for Petya in the arena before nine."
 - Players: click `[Join]`, then `/gm leave` or `/gm stop` when they are done.
 
 Commands: [/gm who](../reference/commands.md#gm-who) · [/gm leave](../reference/commands.md#gm-leave) ·

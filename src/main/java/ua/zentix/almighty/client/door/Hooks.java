@@ -1,0 +1,297 @@
+package ua.zentix.almighty.client.door;
+
+import java.lang.invoke.CallSite;
+import java.lang.invoke.ConstantCallSite;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
+import java.lang.reflect.InaccessibleObjectException;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Programs in the middle of the game's own methods. {@link Rewriter} starts each method with a question that costs one read of a field while
+ * nobody stands in its class ({@code almighty$hooked}, {@link #interfaces} for the interfaces); else the call goes through
+ * {@link #around}: the program is asked, the same method runs past its own question, the program is asked again. So the original
+ * runs as ever, on the thread and with the hold it had, and none of it is the program's time. No agent and no second copy
+ * of a method: what a debugger or a mod sees of the class stays the same.
+ */
+public final class Hooks {
+    private Hooks() {}
+
+    /** The field {@link Rewriter} adds to a class. */
+    static final String FIELD = "almighty$hooked";
+    /** For all interfaces together: an interface can have no field that changes. */
+    public static boolean interfaces;
+
+    /** What stands in a method for one program. On the thread that called the method. */
+    interface Stand {
+        /** Off the client thread: it is told of the call a moment later and changes nothing. */
+        void told(Object self, Object[] args);
+
+        /** Is this call one it stands in? */
+        boolean hears(Object self);
+
+        /** New arguments (an {@code Object[]}), a {@link Result} to leave the method out, or null to go on. */
+        Object before(Object self, Object[] args);
+
+        /** Another result, or null. */
+        Result after(Object self, Object[] args, Object result);
+
+        /** It did what the game cannot go on with: its program ends. */
+        void failed(String why);
+    }
+
+    record Result(Object of) {}
+
+    private static final Stand[] NOBODY = {};
+
+    private static final class Point {
+        final Method method;
+        final Class<?> in;
+        volatile Stand[] stands = NOBODY;
+        volatile MethodHandle own;
+        final String name;
+
+        Point(Method method) {
+            name = name(method.getDeclaringClass().getName(), method.getName(), MethodType.methodType(method.getReturnType(), method.getParameterTypes()).descriptorString());
+            this.method = method;
+            in = method.getDeclaringClass();
+        }
+    }
+
+    private static final Map<Method, Point> POINTS = new ConcurrentHashMap<>();
+    /** The point whose method runs next on this thread past its question, and whether a program is being asked. */
+    private static final ThreadLocal<Object[]> PASSES = ThreadLocal.withInitial(() -> new Object[3]);
+
+    /** Is this the client's own thread? Only there does a program change what a method does. */
+    static volatile BooleanSupplier client = () -> false;
+    /** Is this a thread where programs hear nothing: the single-player server's? */
+    static volatile BooleanSupplier deaf = () -> false;
+
+    /** Methods the programs' own turn, the player's keys and the server's word come through ("class.name(descriptor)"): none is ever left out. */
+    private static final Set<String> LIFELINE = ConcurrentHashMap.newKeySet();
+    private static volatile long alive = System.nanoTime();
+    /** Without a frame for so long, nothing stands anywhere until the next. */
+    private static final long SILENT = 3_000_000_000L;
+
+    /** Whatever runs above this call is what the programs' host lives by. */
+    public static void lifeline() {
+        STACK.walk(frames -> {
+            frames.forEach(f -> LIFELINE.add(name(f.getClassName(), f.getMethodName(), f.getDescriptor())));
+            return null;
+        });
+    }
+
+    /** Once a frame, before the programs' turn. */
+    public static void frame() {
+        alive = System.nanoTime();
+        lifeline();
+        Guard.anew();
+    }
+
+    private static String name(String owner, String method, String descriptor) {
+        return owner + "." + method + descriptor;
+    }
+
+    // ---- called by rewritten code ----
+
+    /** Links the question of a method, the first time something stands in its class. */
+    public static CallSite here(MethodHandles.Lookup in, String name, MethodType type, String method, MethodType of) throws ReflectiveOperationException {
+        return new ConstantCallSite(HERE.bindTo(point(in.lookupClass().getDeclaredMethod(method, of.parameterArray()))));
+    }
+
+    /** Links the call around it. {@code self}: it has a {@code this}, first of the arguments. */
+    public static CallSite around(MethodHandles.Lookup in, String name, MethodType type, String method, MethodType of, int self) throws ReflectiveOperationException {
+        Class<?> c = in.lookupClass();
+        Point p = point(c.getDeclaredMethod(method, of.parameterArray()));
+        MethodHandle own = self == 0 ? in.findStatic(c, method, of) : in.findSpecial(c, method, of, c);
+        p.own = own.asType(own.type().generic()).asSpreader(Object[].class, own.type().parameterCount());
+        return new ConstantCallSite(AROUND.bindTo(p).asCollector(Object[].class, type.parameterCount()).asType(type));
+    }
+
+    private static final MethodHandle HERE, AROUND;
+
+    static {
+        MethodHandles.Lookup l = MethodHandles.lookup();
+        try {
+            HERE = l.findStatic(Hooks.class, "stands", MethodType.methodType(boolean.class, Point.class));
+            AROUND = l.findStatic(Hooks.class, "run", MethodType.methodType(Object.class, Point.class, Object[].class));
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private static boolean stands(Point p) {
+        if (p.stands.length == 0) return false;
+        Object[] passes = PASSES.get();
+        if (passes[0] != p) return true;
+        passes[0] = null;
+        return false;
+    }
+
+    private static Object run(Point p, Object[] all) throws Throwable {
+        boolean isStatic = Modifier.isStatic(p.method.getModifiers());
+        Object self = isStatic ? null : all[0];
+        List<Stand> hear = new ArrayList<>();
+        for (Stand s : p.stands) if (s.hears(self)) hear.add(s);
+        Object[] passes = PASSES.get();
+        if (hear.isEmpty() || passes[ASKING] != null || Guard.deaf() || deaf.getAsBoolean() || System.nanoTime() - alive > SILENT || ours()) return own(p, all);
+        Object[] own = isStatic ? all : Arrays.copyOfRange(all, 1, all.length);
+        if (!client.getAsBoolean()) {
+            for (Stand s : hear) s.told(self, own.clone());
+            return own(p, all);
+        }
+        if (Guard.saying()) return own(p, all);
+        Object[] args = own;
+        Result result = null;
+        Stand by = null;
+        int asked = 0;
+        while (result == null && by == null && asked < hear.size()) { // after one that changes the call no other is asked: whose it is stays clear
+            Stand s = hear.get(asked++);
+            Object now = asking(passes, () -> s.before(self, own.clone()));
+            if (now instanceof Result r) {
+                if (LIFELINE.contains(p.name)) s.failed(p.name + " is what this client lives by: it may be heard and changed, not left out");
+                else {
+                    result = r;
+                    Guard.touch(r.of, 1, s::failed);
+                }
+            } else if (now != null || passes[WROTE] != null) {
+                by = s;
+                if (now instanceof Object[] other) args = other;
+            }
+        }
+        int secrets = Guard.secrets();
+        if (result == null) result = new Result(by == null ? own(p, all) : changed(p, self, all, args, by));
+        if (secrets != Guard.secrets()) return result.of;
+        for (int i = asked - 1; i >= 0; i--) {
+            Stand s = hear.get(i);
+            Object[] with = args;
+            Object now = result.of;
+            Result other = (Result) asking(passes, () -> s.after(self, with.clone(), now));
+            if (other != null) result = other;
+            if (other != null || passes[WROTE] != null) Guard.touch(result.of, 1, s::failed);
+        }
+        return result.of;
+    }
+
+    /** Places in {@link #PASSES}. */
+    private static final int ASKING = 1, WROTE = 2;
+
+    /** The program wrote into something of the game's: asked by a method just now, it may be the very thing that method works with. */
+    static void wrote() {
+        Object[] passes = PASSES.get();
+        if (passes[ASKING] != null) passes[WROTE] = true;
+    }
+
+    private static Object asking(Object[] passes, java.util.function.Supplier<Object> question) {
+        passes[ASKING] = true;
+        passes[WROTE] = null;
+        try {
+            return question.get();
+        } finally {
+            passes[ASKING] = null;
+        }
+    }
+
+    /**
+     * With a program's arguments the method is the program's call: held, and what is refused in it ends the program, not the game. A method
+     * that answers nothing stays as far as it came; one the game waits for an answer of runs again as the game had called it.
+     */
+    private static Object changed(Point p, Object self, Object[] all, Object[] args, Stand by) throws Throwable {
+        Object[] with = args;
+        if (all.length > args.length) {
+            with = new Object[all.length];
+            with[0] = self;
+            System.arraycopy(args, 0, with, 1, args.length);
+        }
+        Guard.hold();
+        try {
+            Object made = own(p, with);
+            Guard.release();
+            try {
+                Guard.touch(made, 1, by::failed);
+            } finally {
+                Guard.hold();
+            }
+            return made;
+        } catch (Throwable t) {
+            String refusal = Guard.refusal(t);
+            if (refusal == null) throw t;
+            by.failed(refusal);
+        } finally {
+            Guard.release();
+        }
+        return p.method.getReturnType() == void.class ? null : own(p, all);
+    }
+
+    private static Object own(Point p, Object[] all) throws Throwable {
+        Object[] passes = PASSES.get();
+        passes[0] = p;
+        try {
+            return p.own.invokeExact(all);
+        } finally {
+            passes[0] = null;
+        }
+    }
+
+    private static final String OURS = "ua.zentix.almighty.", HERE_ITSELF = Hooks.class.getName();
+    private static final StackWalker STACK = StackWalker.getInstance();
+
+    /**
+     * Does the call come from Almighty's own code? The guard, the settings it keeps and the player's list of programs see the game as it
+     * is, and so does a program that calls the game itself.
+     */
+    private static boolean ours() {
+        return STACK.walk(frames -> frames.anyMatch(f -> f.getClassName().startsWith(OURS) && !f.getClassName().startsWith(HERE_ITSELF)));
+    }
+
+    // ---- for the door, on the client thread ----
+
+    /** Has the method a question of ours at its start? */
+    static boolean open(Method m) {
+        return Rewriter.point(m);
+    }
+
+    static void stand(Method m, Stand s) throws ReflectiveOperationException {
+        Point p = point(m);
+        List<Stand> all = new ArrayList<>(List.of(p.stands));
+        all.add(s);
+        p.stands = all.toArray(Stand[]::new);
+        flag(p.in);
+    }
+
+    static void leave(Method m, Stand s) throws ReflectiveOperationException {
+        Point p = point(m);
+        p.stands = Arrays.stream(p.stands).filter(x -> x != s).toArray(Stand[]::new);
+        flag(p.in);
+    }
+
+    /** The player holds Esc: whatever stands in the game's methods goes. */
+    public static void leaveAll(String why) {
+        for (Point p : POINTS.values()) for (Stand s : p.stands) s.failed(why);
+    }
+
+    private static Point point(Method m) {
+        return POINTS.computeIfAbsent(m, Point::new);
+    }
+
+    private static void flag(Class<?> in) throws ReflectiveOperationException {
+        boolean any = POINTS.values().stream().anyMatch(p -> p.stands.length > 0 && (in.isInterface() ? p.in.isInterface() : p.in == in));
+        if (in.isInterface()) {
+            interfaces = any;
+            return;
+        }
+        Field f = in.getDeclaredField(FIELD);
+        if (!f.trySetAccessible()) throw new InaccessibleObjectException(in.getName());
+        f.setBoolean(null, any);
+    }
+}

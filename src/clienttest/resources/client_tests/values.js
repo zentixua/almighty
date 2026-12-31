@@ -25,5 +25,5 @@ kept.removeIf((x) => x % 2 === 0);
 same('a function as a predicate, called inside the call', [...kept], [1, 3]);
 same('raw keeps the Java type', String(game.raw(game('java.lang.Double').valueOf(1) === 1 ? game('java.util.List') : L, 'of', 1).getClass() ? 'yes' : 'no'), 'yes');
 check('look tells the members', game.look(v).some((l) => l.startsWith('double x')));
-const errs = { 'no class nowhere.Nothing': () => game('nowhere.Nothing'), 'has no nothing': () => v.nothing, 'takes other values': () => v.add('a'), 'is final': () => { v.x = 1; } };
+const errs = { 'no class nowhere.Nothing': () => game('nowhere.Nothing'), 'has no nothing': () => v.nothing, 'takes other values': () => v.add('a'), 'is final': () => { V.ZERO = v; } };
 for (const k in errs) { try { errs[k](); failed.push('no error: ' + k); } catch (e) { check('error: ' + k, e.message.includes(k), e.message); } }

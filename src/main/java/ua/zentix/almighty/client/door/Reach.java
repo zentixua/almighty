@@ -34,7 +34,11 @@ final class Reach {
 
     /** Collections, numbers, texts, functions, time. Any other JDK object is a handle without members. */
     private static final Pattern PLAIN = Pattern.compile(
-            "java\\.util\\.(?!Timer|ServiceLoader|Scanner|Formatter|Properties|ResourceBundle|jar|zip|logging|prefs|spi|concurrent\\.(?!atomic|Concurrent))[\\w.$]+"
+            "java\\.util\\.(?!Timer|ServiceLoader|Scanner|Formatter|Properties|ResourceBundle|jar|logging|prefs|spi|zip\\.ZipFile|concurrent\\.(?!atomic|Concurrent|Completab|Completion))[\\w.$]+"
+                    // Streams over bytes and letters, digests: computing alone. None that names a file, opens one or waits for another thread.
+                    + "|java\\.io\\.((ByteArray|Buffered|Data|Filter|Sequence|Pushback)?(In|Out)putStream|(InputStream|OutputStream|String|CharArray|Buffered|Filter)?(Reader|Writer)"
+                    + "|DataInput|DataOutput|Closeable|Flushable)"
+                    + "|java\\.nio\\.charset\\.[\\w.$]+|java\\.security\\.MessageDigest"
                     + "|java\\.(time|math|text)\\.[\\w.$]+"
                     + "|java\\.lang\\.(Number|Integer|Long|Float|Double|Short|Byte|Boolean|Character|String|CharSequence|Enum|Iterable|Comparable|Record|Object|Math|Runnable)");
 
@@ -88,6 +92,7 @@ final class Reach {
             for (Class<?> i : c.getInterfaces()) if (!open(i)) return false;
             return true;
         }
+        if (Extended.made(c)) return true; // its parent was asked about
         String name = c.getName(), internal = Type.getInternalName(c);
         if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
         if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
@@ -99,9 +104,12 @@ final class Reach {
     static boolean open(Member m) {
         Class<?> c = m.getDeclaringClass();
         if (!open(c)) return false;
-        String internal = Type.getInternalName(c);
+        String internal = Type.getInternalName(Extended.made(c) ? c.getSuperclass() : c);
+        if (Addresses.shapes(m)) return false;
         return switch (m) {
             case Field f -> !SECRET.contains(c.getName() + "." + f.getName());
+            // They hold the client thread for as long as somebody else likes: then(), or getNow.
+            case Executable e when internal.startsWith("java/util/concurrent/Comp") && name(e).matches("join|get|resultNow|exceptionNow") -> false;
             // Its function would run on threads nobody holds.
             case Executable e when internal.startsWith("java/") && (name(e).startsWith("parallel") || internal.contains("/Concurrent") && descriptor(e).startsWith("(J")) -> false;
             case Executable e when Exits.library.test(internal) || internal.startsWith("java/") -> Exits.kind(internal, name(e), descriptor(e)) == null;
@@ -112,8 +120,15 @@ final class Reach {
 
     /** May a program write the field? Not where the number may be an address the native side goes to. */
     static void checkWrite(Field f) {
-        if (Modifier.isFinal(f.getModifiers())) throw new IllegalArgumentException(f.getName() + " is final");
-        String owner = Type.getInternalName(f.getDeclaringClass());
+        Class<?> in = f.getDeclaringClass();
+        String owner = Type.getInternalName(in);
+        if (Modifier.isFinal(f.getModifiers())) {
+            // Java itself lets nobody write these two; an object's own final field it lets.
+            if (Modifier.isStatic(f.getModifiers())) throw new IllegalArgumentException(f.getName() + " is final for the whole class: Java keeps it");
+            if (in.isRecord()) throw new IllegalArgumentException(f.getName() + " is final, a record's: make a new " + in.getSimpleName());
+            if (Rewriter.asks(owner)) throw new SecurityException(f.getName() + " is final, and set where the guard looks: make a new " + in.getSimpleName());
+        }
+        if (Addresses.feeds(f)) throw new SecurityException(f.getName() + " counts bytes of the machine's memory: it is read-only");
         if (f.getType() == long.class && Addresses.holds(owner)) throw new SecurityException(f.getName() + " may be an address in memory: it is read-only");
     }
 
@@ -142,7 +157,7 @@ final class Reach {
         List<Method> found = new ArrayList<>();
         Set<String> descriptors = new HashSet<>();
         for (Class<?> c : family(in)) {
-            if (!open(c) || c == Object.class && !OF_ANY.matcher(name).matches()) continue;
+            if (!open(c) || Proxy.isProxyClass(c) || c == Object.class && !OF_ANY.matcher(name).matches()) continue;
             for (Method m : c.getDeclaredMethods()) {
                 if (!m.getName().equals(name) || m.isBridge() || Modifier.isStatic(m.getModifiers()) != isStatic) continue;
                 if (!m.trySetAccessible()) continue; // of the JDK only what its public interfaces show
@@ -204,7 +219,7 @@ final class Reach {
         return Modifier.isStatic(modifiers) ? "static " : "";
     }
 
-    private static String parameters(Executable e) {
+    static String parameters(Executable e) {
         List<String> types = new ArrayList<>();
         for (Class<?> p : e.getParameterTypes()) types.add(p.getSimpleName());
         return "(" + String.join(", ", types) + ")";

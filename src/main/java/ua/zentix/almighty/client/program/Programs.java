@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.door.Hooks;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.util.ArrayList;
@@ -146,7 +147,9 @@ public final class Programs {
     /** The window of a program that was open at the last frame. */
     private static Screen window;
     private static boolean escape, escaped, framing, inWorld;
-    private static long lastFrame = System.nanoTime();
+    /** So long the player holds Esc to end every program that stands in the game's own methods, whatever those do by now. */
+    private static final long ESCAPE_NS = 3_000_000_000L;
+    private static long lastFrame = System.nanoTime(), escapeSince = lastFrame;
     private static int turn;
 
     private Programs() {}
@@ -175,6 +178,7 @@ public final class Programs {
 
     /** A {@code program.*} message of the server; anything malformed in it is ignored. */
     public static void receive(UiProtocol.Message m) {
+        Hooks.lifeline();
         if (!allowed()) return;
         String name = m.string("name"), code = m.string("code");
         for (String key : new String[]{"name", "id", "rev"}) if (m.body().has(key) && m.body().get(key).toString().length() > MAX_ID) return;
@@ -296,6 +300,7 @@ public final class Programs {
         // The game draws a frame of its own within some calls: the programs wait for the outer one.
         if (framing) return;
         ua.zentix.almighty.diagnose.Profile.FRAMES.next();
+        Hooks.frame();
         framing = true;
         try {
             serve();
@@ -308,6 +313,11 @@ public final class Programs {
         long now = System.nanoTime(), took = now - lastFrame;
         lastFrame = now;
         boolean down = ClientMc.escapeDown(), pressed = escaped || down && !escape;
+        if (!down) escapeSince = now;
+        else if (now - escapeSince > ESCAPE_NS) {
+            escapeSince = now;
+            Hooks.leaveAll("stopped by the player: Esc held");
+        }
         escape = down;
         escaped = false;
         if (ALL.isEmpty()) return;

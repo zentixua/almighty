@@ -51,11 +51,27 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 
 - **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
   a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
-  program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
-  another thread, and after the program's end, it does nothing. Of a field and a method of one name the class' public field is shown, but a
+  program becomes any interface with one method (an object of functions: any interface). `Values.ask` is the one
+  way the game asks a program, whatever stands in the method: on the client thread at once; from another thread through the client's, waited for
+  only where an answer is needed, 1 s, and never again after one came late (the client thread may be waiting for the one that asked). After the program's end it does nothing. Of a field and a method of one name the class' public field is shown, but a
   record's and a flag's method: other mods open such fields (`Door.shows`); `#name` is always the field.
 - **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
   the same door. New needs go there, or into the game master's own program, not into Java.
+- **In any method** (`Hooks`, `game.hook`): `Rewriter` starts every method of the game and its mods with a question: is something in this class hooked
+  (one read of a static field), is it this method (`invokedynamic`, linked the first time). Then `Hooks.run` asks the program, runs the same method past
+  its question, and asks again; so the original is not the program's time, and nothing is loaded twice. Without a question: constructors, class starts,
+  abstract, native and bridge methods, classes older than Java 8, methods that would grow past the 8000 bytes Java compiles, and each method that itself
+  holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded. COST
+- **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
+  the one place for all: while the caller and the two above it run, every way out is refused to them and their lambdas are held; a text or an object
+  shuts processes and the clipboard till the frame ends, and speech till the player's key ends (`Near`). Refused, the program ends. A method with
+  arguments a program changed, or with a list it wrote into, runs held. Never given: closed classes, packets, reflection's objects (`Values.given`).
+- **Silent hooks** (`Hooks.run`): below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
+  is being sent, after a method that read the clipboard, on a thread with the microphone, on the single-player server's threads. What the programs' turn,
+  the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.
+- **Extended classes** (`Extended`, `game.extend`): a hidden class beside its parent, made with the loader's ASM; it holds only questions to the program.
+- **Final fields**: an object's own, by reflection; not where a constructor asks the guard (`Rewriter.asks`), nor a record's or a static one, which Java keeps.
+- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`) is neither written nor hooked, and such a table not handed out.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
   setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
   so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.

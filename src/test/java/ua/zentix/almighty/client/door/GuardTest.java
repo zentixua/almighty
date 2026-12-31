@@ -349,6 +349,13 @@ final class GuardTest {
         assertThrows(java.net.ConnectException.class, () -> call("connect", named, 22), "for letters alone");
     }
 
+    /** Whether the key at work is in a program's window; ends it. */
+    private static boolean programs(int entered) {
+        boolean held = Guard.held();
+        Guard.leave(entered);
+        return held;
+    }
+
     /** A window that makes its fields anew keeps whose each text is, and an empty one is nobody's. */
     @Test
     void whoseATextIsOutlivesAResize() {
@@ -362,7 +369,7 @@ final class GuardTest {
             Guard.hold();
             Guard.typed(a, "");
             Guard.release();
-            assertEquals(0, Guard.screen(null), "the empty text marks nothing");
+            assertFalse(programs(Guard.screen(null)), "the empty text marks nothing");
             Guard.hold();
             Guard.typed(a, "a program's");
             int entered = Guard.rebuild(window);
@@ -376,7 +383,7 @@ final class GuardTest {
             assertEquals(1, key);
             Guard.leave(key);
             Guard.typed(a2, "");
-            assertEquals(0, Guard.screen(null), "emptied, and the other is the player's");
+            assertFalse(programs(Guard.screen(null)), "emptied, and the other is the player's");
             // A mod's window that has no parts yet and says so by an exception.
             Guard.fields = w -> {
                 throw new IllegalStateException("not laid out yet");
@@ -543,7 +550,7 @@ final class GuardTest {
     @Test
     void withoutTheGuardTheDoorIsShut() {
         assertFalse(Rewriter.stands());
-        GamePart part = new GamePart();
+        GamePart part = new GamePart(null);
         assertTrue(part.js().contains("closed to programs"));
         assertThrows(IllegalStateException.class, () -> part.call("class", java.util.List.of("java.util.ArrayList")));
         part.close();

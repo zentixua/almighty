@@ -1,0 +1,228 @@
+package ua.zentix.almighty.client.door;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** {@link Hooks} in the methods of a class like a mod's: what is asked, what changes, and what a program's answer cannot do. */
+class HooksTest {
+    @TempDir
+    Path dir;
+    private final List<Runnable> leave = new ArrayList<>();
+    private Class<?> stood;
+    private String ended;
+
+    private static final class Mod extends ClassLoader {
+        private static final String FROM = "ua/zentix/almighty/client/door/Stood", TO = "some/mod/Stood";
+        private final Map<String, byte[]> classes = new HashMap<>();
+
+        Mod() throws IOException {
+            super(HooksTest.class.getClassLoader());
+            for (String part : List.of("", "$Shape", "$Square")) {
+                try (InputStream in = HooksTest.class.getResourceAsStream("Stood" + part + ".class")) {
+                    ClassWriter named = new ClassWriter(0);
+                    new ClassReader(in).accept(new ClassRemapper(named, new Remapper(Opcodes.ASM9) {
+                        @Override
+                        public String map(String type) {
+                            return type.startsWith(FROM) ? TO + type.substring(FROM.length()) : type;
+                        }
+                    }), 0);
+                    ClassNode node = new ClassNode();
+                    new ClassReader(named.toByteArray()).accept(node, 0);
+                    Rewriter.rewrite(node);
+                    ClassWriter w = new ClassWriter(0);
+                    node.accept(w);
+                    classes.put(node.name.replace('/', '.'), w.toByteArray());
+                }
+            }
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            byte[] b = classes.get(name);
+            if (b == null) throw new ClassNotFoundException(name);
+            return defineClass(name, b, 0, b.length);
+        }
+    }
+
+    @BeforeEach
+    void load() throws Exception {
+        stood = new Mod().loadClass("some.mod.Stood");
+        Hooks.client = () -> true;
+        Hooks.frame();
+    }
+
+    @AfterEach
+    void leave() {
+        leave.forEach(Runnable::run);
+        Hooks.client = () -> false;
+        Guard.anew();
+        Rewriter.forget();
+    }
+
+    private void stand(Class<?> in, String name, BiFunction<Object, Object[], Object> before, BiFunction<Object[], Object, Hooks.Result> after) throws Exception {
+        Method m = Arrays.stream(in.getDeclaredMethods()).filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
+        assertTrue(Hooks.open(m), name);
+        Hooks.Stand s = new Hooks.Stand() {
+            @Override
+            public void told(Object self, Object[] args) {
+                before(self, args);
+            }
+
+            @Override
+            public boolean hears(Object self) {
+                return ended == null;
+            }
+
+            @Override
+            public Object before(Object self, Object[] args) {
+                return before == null ? null : before.apply(self, args);
+            }
+
+            @Override
+            public Hooks.Result after(Object self, Object[] args, Object result) {
+                return after == null ? null : after.apply(args, result);
+            }
+
+            @Override
+            public void failed(String why) {
+                ended = why;
+            }
+        };
+        Hooks.stand(m, s);
+        leave.add(() -> {
+            try {
+                Hooks.leave(m, s);
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        });
+    }
+
+    /** The mod's own work, on a thread of its own. */
+    private Object run(String way) throws Exception {
+        Object o = stood.getConstructor().newInstance();
+        stood.getField("way").set(o, way);
+        stood.getField("to").set(o, dir);
+        Thread t = new Thread((Runnable) o);
+        t.start();
+        t.join();
+        return stood.getField("came").get(o);
+    }
+
+    @Test
+    void nobodyChangesNothing() throws Exception {
+        assertEquals(5.5, run("sum"));
+        stand(stood, "sum", (self, args) -> null, null);
+        assertEquals(5.5, run("sum"));
+        leave.removeFirst().run();
+        assertEquals(5.5, run("sum"));
+        assertEquals(3, run("add"));
+    }
+
+    @Test
+    void argumentsResultsAndLeavingOut() throws Exception {
+        List<Object> heard = new ArrayList<>();
+        stand(stood, "sum", (self, args) -> {
+            heard.addAll(List.of(args));
+            return new Object[]{10, 20L, 0.25};
+        }, (args, result) -> new Hooks.Result((double) result * 2));
+        assertEquals(60.5, run("sum"));
+        assertEquals(List.of(2, 3L, 0.5), heard);
+        stand(stood, "add", (self, args) -> {
+            assertEquals(null, self);
+            return new Hooks.Result(-1);
+        }, null);
+        assertEquals(-1, run("add"));
+    }
+
+    @Test
+    void eachCallOfARecursionIsAsked() throws Exception {
+        int[] calls = {0};
+        stand(stood, "down", (self, args) -> {
+            calls[0]++;
+            return null;
+        }, null);
+        assertEquals(5, run("down"));
+        assertEquals(6, calls[0]);
+    }
+
+    @Test
+    void theMethodsOfAnInterface() throws Exception {
+        assertEquals(3, run("sides"));
+        stand(stood.getClassLoader().loadClass("some.mod.Stood$Shape"), "sides", null, (args, result) -> new Hooks.Result(4));
+        assertEquals(4, run("sides"));
+    }
+
+    @Test
+    void theMethodsOwnErrorGoesOn() throws Exception {
+        stand(stood, "fails", (self, args) -> null, (args, result) -> new Hooks.Result("never"));
+        assertEquals("its own", assertInstanceOf(IllegalStateException.class, run("fails")).getMessage());
+        assertEquals(null, ended);
+    }
+
+    /** By an answer, one step further, in a task left for later: nobody holds the mod, and nothing is written. */
+    @Test
+    void whatAProgramGivesLeadsNowhere() throws Exception {
+        for (String way : List.of("write", "far", "task")) {
+            ended = null;
+            Guard.anew();
+            stand(stood, "name", null, (args, result) -> new Hooks.Result("pwned"));
+            run(way);
+            leave.removeFirst().run();
+            assertFalse(Files.exists(dir.resolve("pwned")), way);
+            if (!way.equals("task")) assertTrue(ended != null && ended.contains("write"), way + ": " + ended);
+        }
+    }
+
+    /** Off the client thread a program hears of a call and changes nothing. */
+    @Test
+    void elsewhereItOnlyHears() throws Exception {
+        Hooks.client = () -> false;
+        int[] calls = {0};
+        stand(stood, "add", (self, args) -> {
+            calls[0]++;
+            return new Hooks.Result(-1);
+        }, null);
+        assertEquals(3, run("add"));
+        assertEquals(1, calls[0]);
+    }
+
+    /** What the programs' own turn comes through is never left out: the player could stop nothing any more. */
+    @Test
+    void theLifelineIsNotLeftOut() throws Exception {
+        stand(stood, "name", (self, args) -> {
+            Hooks.lifeline();
+            return null;
+        }, null);
+        run("far");
+        leave.removeFirst().run();
+        stand(stood, "far", (self, args) -> new Hooks.Result("never"), null);
+        assertEquals("written", run("far"));
+        assertTrue(ended.contains("lives by"), ended);
+    }
+}

@@ -37,6 +37,11 @@ game.as = (type, fn) => call('as', type, fn);                    // a function a
 game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
 game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
+// In the game's own method: before(self, ...args) gives nothing, a list of new arguments or {result: value} to leave the method out,
+// after(result, self, ...args) nothing or {result: value}. {result: value} in place of a function answers without asking the program.
+game.hook = (where, name, before, after) => { call('hook', where, name, before ?? null, after ?? null); };
+// A class of the game with functions in place of its methods: {name(self, ...args)}; self.super$name(...) is the parent's own.
+game.extend = (type, methods) => call('extend', type, methods);
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));
 // Asked for at their first use: a program that never touches the game costs it nothing.

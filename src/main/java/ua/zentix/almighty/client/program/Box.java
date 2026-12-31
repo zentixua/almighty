@@ -456,6 +456,11 @@ public final class Box {
         return true;
     }
 
+    /** A line of the host's in the program's log. On the client thread. */
+    public void say(String line) {
+        if (ended == null) log(line);
+    }
+
     private void log(String line) {
         if (out.limited() && !may()) {
             dropped++;

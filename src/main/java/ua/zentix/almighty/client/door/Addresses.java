@@ -1,13 +1,23 @@
 package ua.zentix.almighty.client.door;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Member;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +68,7 @@ final class Addresses {
         }
         if (!raw) return;
         RAW.add(node.name);
+        for (MethodNode m : node.methods) numbers(m, FEEDS);
         NEAR.add(node.name);
         for (MethodNode m : node.methods) if (takesLong(m.desc) && !m.name.startsWith("<")) RAW_METHODS.add(m.name + m.desc);
     }
@@ -90,6 +101,74 @@ final class Addresses {
     static boolean reaches(String owner, String name, String descriptor) {
         if (!takesLong(descriptor) && !takesBuffer(descriptor)) return false; // it chooses its addresses itself
         return takesLong(descriptor) && NEAR.contains(owner) || RAW_METHODS.contains(name + descriptor) || reaches(owner + "." + name + descriptor);
+    }
+
+    // ---- numbers that shape raw memory ----
+
+    /** "owner.name" and what follows of the fields and methods whose numbers a raw class works with: a size, an offset, a table of them. */
+    private static final Set<String> FEEDS = ConcurrentHashMap.newKeySet();
+    /** What those are made of in turn, and how many there were as it was worked out. */
+    private static volatile Set<String> made = Set.of();
+    private static volatile int madeOf;
+
+    private static void numbers(MethodNode m, Set<String> to) {
+        for (AbstractInsnNode i : m.instructions) {
+            if (i instanceof FieldInsnNode f && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.GETSTATIC) && number(f.desc) && !Exits.library.test(f.owner)) {
+                to.add(f.owner + "." + f.name);
+            } else if (i instanceof MethodInsnNode c && number(c.desc.substring(c.desc.indexOf(')') + 1)) && !c.owner.startsWith("[") && !Exits.library.test(c.owner)) {
+                to.add(c.owner + "." + c.name + c.desc);
+            }
+        }
+    }
+
+    /** Whole numbers and arrays of them. */
+    private static boolean number(String type) {
+        return type.length() <= 2 && "IJS".indexOf(type.charAt(type.length() - 1)) >= 0;
+    }
+
+    /** Does raw memory's work go by this field or by what this method answers? */
+    static boolean feeds(Member m) {
+        return switch (m) {
+            case Field f -> number(Type.getDescriptor(f.getType())) && feeding().contains(Type.getInternalName(f.getDeclaringClass()) + "." + f.getName());
+            case Method e -> number(Type.getDescriptor(e.getReturnType())) && feeding().contains(Type.getInternalName(e.getDeclaringClass()) + "." + e.getName() + Type.getMethodDescriptor(e));
+            default -> false;
+        };
+    }
+
+    /** Is it a table of such numbers? Its elements could be written. */
+    static boolean shapes(Member m) {
+        Class<?> type = m instanceof Field f ? f.getType() : m instanceof Method e ? e.getReturnType() : null;
+        return type != null && type.isArray() && feeds(m);
+    }
+
+    private static Set<String> feeding() {
+        if (madeOf == FEEDS.size()) return made;
+        int of = FEEDS.size();
+        Set<String> all = new HashSet<>();
+        Deque<String> next = new ArrayDeque<>(FEEDS);
+        Map<String, ClassNode> read = new HashMap<>();
+        while (!next.isEmpty()) {
+            String m = next.poll();
+            if (!all.add(m) || m.indexOf('(') < 0) continue;
+            String owner = m.substring(0, m.indexOf('.')), name = m.substring(m.indexOf('.') + 1);
+            Set<String> to = new HashSet<>();
+            // The class as its file has it: read again here, for what every method reads would be much to keep.
+            for (MethodNode x : read.computeIfAbsent(owner, Addresses::file).methods) if ((x.name + x.desc).equals(name)) numbers(x, to);
+            next.addAll(to);
+        }
+        made = all;
+        madeOf = of;
+        return all;
+    }
+
+    private static ClassNode file(String owner) {
+        ClassNode node = new ClassNode();
+        try (InputStream in = Addresses.class.getClassLoader().getResourceAsStream(owner + ".class")) {
+            if (in != null) new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return node;
     }
 
     private static final int FAR = 200;

@@ -22,7 +22,19 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   `game.show(screen)` work on all. An enum is taken by its name (`'UP'`), an interface by a function, or by an object of functions.
 - **Events**: `game.on('net.neoforged.neoforge.client.event.ClientTickEvent$Post', e => ...)`; on Fabric
   `game.on(game('net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents').END_CLIENT_TICK, mc => ...)`. The game waits for
-  the function: keep it short. It hears the client's thread only.
+  the function: keep it short.
+- **In any method**, where there is no event: `game.hook(where, 'method', before, after)`. `where` is a class, or an object for its calls alone;
+  of several with one name say `'add(double, double, double)'` as `game.look` writes it. `before(self, ...args)` gives nothing, a list of new
+  arguments, or `{result: value}` to leave the method out; `after(result, self, ...args)` nothing or `{result: value}`. `{result: value}` in place of
+  a function answers without asking: for a method called thousands of times a frame. A subclass with a method of its own is hooked by itself.
+  Your own calls go past hooks. No constructor, nothing that leads out of the game, and what you give must fit, else your program ends.
+  `game.hook(mc.player, 'getJumpPower', null, r => ({result: r * 2}))`
+- **A class of your own**: `const Mine = game.extend(game('net.minecraft.client.gui.screens.Screen'), {init(self) { self.super$init(); }, tick(self) { ... }})`,
+  then `new Mine(...)` with the parent's constructors. An abstract method needs a function; `self.super$name(...)` is the parent's.
+- **Final fields** of an object are written like others and come back; not a record's or a class' own (`static final`): put a new object where the old one stands.
+- **Other threads** of the game (network, sound, chunks): a function without an answer is called a moment later on the client's; one with an answer is
+  waited for, a second at most, and a hook there only hears. In a single-player world only the client's thread asks. The log says what was left out.
+- **Java's computing**: `java.util.zip` streams, `java.io.ByteArrayOutputStream`, `java.security.MessageDigest`, `java.util.concurrent.CompletableFuture` (`then...`, not `join`).
 - **Settings**: `game.settings('fov')` lists the game's names, `game.settings('create/')` those of one mod, `game.setting('fov')` reads, `game.setting('fov', 0.5)` writes. The game's by their
   names in options.txt, NeoForge mods' as `modid/file/path.to.value`. They hold while the program runs, and the player's file is
   never touched: to keep one, keep the program. One that takes effect at a restart is refused.

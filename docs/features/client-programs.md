@@ -14,7 +14,8 @@ the player's `mods/`. This page is for the server owner and for players.
   fetches it and keeps it with the world, and windows and panels show it, moving pictures (GIF) too. When the game
   master replaces it, everyone sees the new one. Data such as a level or a long table works the same way.
 - **Work with the running game:** read and change what the player's game and its mods hold, their settings included,
-  press keys and click in windows.
+  press keys and click in windows. Change how the game itself behaves on that client, for as long as the program runs:
+  how high the player jumps, what a screen does.
 - **Find out why a game lags:** which mod takes the time, stutters, memory, the computer's hardware and Java. It can try
   a setting and measure again.
 - **Answer without delay:** a [rule](scripts-and-rules.md#rules) on the server reacts to a click in a program, so a shop
@@ -72,7 +73,8 @@ Nobody is asked before a program starts. While a kept one runs, the player's pau
   latest. It is `programs.from_servers` in the player's own
   [`config/almighty-client.toml`](../reference/configuration.md#configalmighty-clienttoml).
 
-Esc always closes a program's window. [`/gm stop`](../reference/commands.md#gm-stop) ends the kept programs made at your
+Esc always closes a program's window. Held for 3 seconds, it ends every program that changes how the game itself works.
+[`/gm stop`](../reference/commands.md#gm-stop) ends the kept programs made at your
 request, on whoever's client they run (one that runs once ends by itself within 30 seconds); one that somebody else
 asked for stays.
 

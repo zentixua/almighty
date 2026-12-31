@@ -32,6 +32,8 @@ import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.Programs;
 import ua.zentix.almighty.ui.UiProtocol;
 
+import some.mod.Steered;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
@@ -76,6 +78,8 @@ public final class ClientTests {
     private static JsonElement remembered;
     /** What a kept program's last state noted. */
     private static String note;
+    /** Why a program of {@code steer.js} ended. */
+    private static String ended;
     private static String waiting;
     private static long since;
     private static int passed, skipped, asks;
@@ -146,7 +150,20 @@ public final class ClientTests {
         });
         STEPS.add(() -> stop("undo"));
         STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
-        for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged", "hooks_shut", "hooks", "extend", "inert")) STEPS.add(() -> once(name, ""));
+        // What a program puts in place of a method's answer goes to a caller nobody holds: here a mod and the game ask by themselves.
+        for (String way : List.of("command", "short", "written", "copy", "paste", "file", "honest", "wrong", "throws", "slow", "frame")) {
+            STEPS.add(() -> keep("steer", "const way = '" + way + "';\n" + read("steer")));
+            STEPS.add(() -> Steered.next = way);
+            STEPS.add(() -> once("pause", ""));
+            STEPS.add(() -> {
+                boolean stays = way.equals("paste") || way.equals("honest");
+                if ((ended == null) != stays) fail("steer", way + ": its program " + (ended == null ? "goes on" : "ended: " + ended));
+                else passed++;
+                LOG.info("steer {}: {}; the mod: {}", way, ended, Steered.came);
+                if (ended == null) stop("steer");
+            });
+        }
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
         for (String way : List.of("shown", "scaled", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
@@ -177,6 +194,20 @@ public final class ClientTests {
                 else fail("window", way + ": it does not close by the player's own key");
             });
             STEPS.add(() -> stop("window"));
+        }
+        // The player's Enter in the player's own chat, where a program answers for the line.
+        for (String way : List.of("enter", "letters")) {
+            STEPS.add(() -> {
+                ClientMc.setScreen(mc, chat());
+                for (char c : "my own words".toCharArray()) type(mc, c);
+            });
+            STEPS.add(() -> keep("steer", "const way = '" + way + "';\n" + read("steer")));
+            STEPS.add(() -> Steered.next = "enter");
+            STEPS.add(() -> once("pause", ""));
+            STEPS.add(() -> {
+                if (ended == null) stop("steer");
+                ClientMc.setScreen(mc, null);
+            });
         }
         STEPS.add(() -> once("pause", ""));
         STEPS.add(() -> {
@@ -382,6 +413,7 @@ public final class ClientTests {
     }
 
     private static void keep(String name, String code) {
+        ended = null;
         JsonObject m = new JsonObject();
         m.addProperty("name", name);
         m.addProperty("rev", 1);
@@ -414,7 +446,8 @@ public final class ClientTests {
             case UiProtocol.PROGRAM_STATE -> {
                 String name = m.get("name").getAsString(), reason = m.has("reason") ? m.get("reason").getAsString() : "";
                 note = m.has("note") ? m.get("note").getAsString() : null;
-                if (!reason.isEmpty() && !reason.equals("stopped")) fail(name, reason);
+                if (!reason.isEmpty()) ended = reason;
+                if (!reason.isEmpty() && !reason.equals("stopped") && !name.equals("steer")) fail(name, reason);
                 closed |= m.has("page") && m.getAsJsonObject("page").get("state").getAsString().equals("closed");
                 // Word of its page may come long after its start, while another is waited for.
                 if (name.equals(waiting) || closed && CLOSED.equals(waiting)) waiting = null;

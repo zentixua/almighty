@@ -1,0 +1,84 @@
+package ua.zentix.almighty.client.door;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Like a mod's class, for {@link HooksTest}: loaded under another name, rewritten, run on a thread with nothing of Almighty's below it. */
+public class Stood implements Runnable {
+    public interface Shape {
+        default int sides() {
+            return 3;
+        }
+    }
+
+    public static class Square implements Shape {}
+
+    public String way;
+    public Path to;
+    public Object came;
+
+    @Override
+    public void run() {
+        try {
+            came = switch (way) {
+                case "sum" -> sum(2, 3L, 0.5);
+                case "add" -> add(1, 2);
+                case "down" -> down(5);
+                case "sides" -> new Square().sides();
+                case "write" -> write(name());
+                case "far" -> {
+                    String n = far();
+                    yield write(n);
+                }
+                case "task" -> {
+                    Runnable r = task(name());
+                    r.run();
+                    yield "ran";
+                }
+                case "fails" -> fails();
+                default -> null;
+            };
+        } catch (Throwable t) {
+            came = t;
+        }
+    }
+
+    double sum(int a, long b, double c) {
+        return a + b + c;
+    }
+
+    static int add(int a, int b) {
+        return a + b;
+    }
+
+    int down(int n) {
+        return n == 0 ? 0 : 1 + down(n - 1);
+    }
+
+    String name() {
+        return "own";
+    }
+
+    private String far() {
+        return name();
+    }
+
+    Object write(String name) throws Exception {
+        if (!name.equals("own")) Files.writeString(to.resolve(name), "");
+        return "written";
+    }
+
+    private Runnable task(String name) {
+        return () -> {
+            try {
+                write(name);
+            } catch (Exception e) {
+                came = e;
+            }
+        };
+    }
+
+    Object fails() {
+        throw new IllegalStateException("its own");
+    }
+}

@@ -6,6 +6,7 @@ import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import ua.zentix.almighty.client.program.BoxFunction;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.AccessibleObject;
@@ -28,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 
 /**
  * The one door from a boxed program into the running game: any object, class, field, method, constructor and list of the
@@ -41,19 +41,19 @@ final class Door {
     private static final int MAX_LIST = 10_000;
 
     private final Values values;
-    private final BooleanSupplier clientThread;
+    private final Values.Host host;
     private final Deque<Change> changes = new ArrayDeque<>();
     private final Set<Kept.Value> kept = new HashSet<>();
     private int sweepAt = 1000;
 
-    Door(BooleanSupplier clientThread, Set<String> secrets) {
-        this.values = new Values(clientThread, secrets);
-        this.clientThread = clientThread;
+    Door(Values.Host host, Set<String> secrets) {
+        this.values = new Values(host, secrets);
+        this.host = host;
     }
 
     /** What the program asked for, or an exception whose text the program reads. */
     Object call(String op, List<Object> args) {
-        if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
+        if (!host.clientThread()) throw new IllegalStateException("the door opens on the client thread only");
         Guard.hold();
         Guard.calls++;
         try {
@@ -64,6 +64,8 @@ final class Door {
                 case "call" -> {
                     Call c = method(args);
                     settings(c);
+                    // A list, a buffer: the call may write into it.
+                    if (c.on != null && c.on.getClass().getName().startsWith("java")) Hooks.wrote();
                     yield values.out(((Method) c.what).invoke(c.on, c.with));
                 }
                 // The answer as Java's own object, a boxed number too: for a parameter that does not say which type it wants.
@@ -96,6 +98,11 @@ final class Door {
                     keep(args);
                     yield null;
                 }
+                case "hook" -> {
+                    hook(args);
+                    yield null;
+                }
+                case "extend" -> values.out(new Values.Static(extend(args)));
                 case "atEnd" -> {
                     changes.push(new Later(method(args)));
                     yield null;
@@ -194,6 +201,7 @@ final class Door {
     }
 
     private void set(Object o, String name, Object to) throws ReflectiveOperationException {
+        Hooks.wrote();
         Class<?> c = classOf(o);
         if (c.isArray()) {
             Reach.check(c);
@@ -366,6 +374,11 @@ final class Door {
                 with = fitted;
             }
         }
+        // A future runs what it is given on a thread of its own: held there too, whosever function it is.
+        if (best != null && best.getDeclaringClass().getName().startsWith("java.util.concurrent.Comp")) {
+            Class<?>[] types = best.getParameterTypes();
+            for (int i = 0; i < with.length; i++) if (types[i].isInterface() && !types[i].getName().startsWith("java.util.concurrent.")) with[i] = Guard.task(with[i], types[i]);
+        }
         if (best != null) return new Call(on, best, with);
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
         List<String> had = from.stream().limit(8).map(Object::toString).toList();
@@ -384,6 +397,154 @@ final class Door {
             score += Values.fit(v, types[i], fitted[i]);
         }
         return score;
+    }
+
+    // ---- in the game's own methods ----
+
+    private Class<?> extend(List<Object> args) throws ReflectiveOperationException {
+        if (!(Values.thing(args.get(0)) instanceof Values.Static s) || !(args.get(1) instanceof Map<?, ?> named)) {
+            throw new IllegalArgumentException("game.extend(class, {method(self, ...args) { ... }})");
+        }
+        return Extended.make(s.of(), named, (f, m, self, with, parents) -> {
+            Object[] all = new Object[with.length + 1];
+            all[0] = self;
+            System.arraycopy(with, 0, all, 1, with.length);
+            // The class made is hidden, and no stack shows its method.
+            return values.ask(f, m, all, 0, () -> parents == null ? Values.nothing(m.getReturnType()) : parents.invoke());
+        });
+    }
+
+    /** [a class, or an object for its calls alone; the method; what comes before it; what after]: see game.js. */
+    private void hook(List<Object> args) throws ReflectiveOperationException {
+        Object o = Values.thing(args.get(0));
+        Method m = hooked(classOf(o), (String) args.get(1));
+        Object before = args.get(2), after = args.get(3);
+        for (Object x : Arrays.asList(before, after)) {
+            if (x != null && !(x instanceof BoxFunction) && !(x instanceof Map<?, ?> r && r.containsKey("result"))) throw new IllegalArgumentException("before and after are functions, or {result: value}");
+        }
+        if (before == null && after == null) throw new IllegalArgumentException("a function before the method, after it or both");
+        Hooked h = new Hooked(m, o instanceof Values.Static ? null : o, before, after);
+        Hooks.stand(m, h);
+        changes.push(h);
+    }
+
+    /** The one method of that name, or name(Types), where a call of it on such an object arrives. */
+    private static Method hooked(Class<?> in, String name) throws NoSuchMethodException {
+        String asked = name.replace(" ", "");
+        boolean typed = asked.indexOf('(') >= 0;
+        for (Class<?> c : Reach.family(in)) {
+            if (!Reach.open(c)) continue;
+            List<Method> found = new ArrayList<>();
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.isBridge() && asked.equals(typed ? m.getName() + Reach.parameters(m).replace(" ", "") : m.getName())) found.add(m);
+            }
+            if (found.isEmpty()) continue;
+            if (found.size() > 1) throw new IllegalArgumentException("say which " + name + ": " + String.join(", ", found.stream().map(m -> m.getName() + Reach.parameters(m)).toList()));
+            Method m = found.getFirst();
+            if (Modifier.isAbstract(m.getModifiers())) {
+                if (c == in) throw new IllegalArgumentException(name + " has no code in " + c.getName() + ": hook it in a class that has it");
+                continue;
+            }
+            if (!Reach.open(m) || !Hooks.open(m) || Addresses.feeds(m)) throw new SecurityException(name + " of " + c.getName() + " takes no hook: it leads out of the game, speaks for the player, works on raw memory, or is too long. Hook what calls it");
+            return m;
+        }
+        throw new NoSuchMethodException(in.getName() + " has no " + name + " of its own to hook; game.look(class) lists them");
+    }
+
+    /** A program in one method. */
+    private final class Hooked implements Hooks.Stand, Change {
+        private final Method method;
+        private final Object only, before, after;
+
+        Hooked(Method method, Object only, Object before, Object after) {
+            this.method = method;
+            this.only = only;
+            this.before = before;
+            this.after = after;
+        }
+
+        @Override
+        public boolean hears(Object self) {
+            return only == null || only == self;
+        }
+
+        @Override
+        public Object before(Object self, Object[] args) {
+            Object answer = ask(before, self, args, null);
+            if (!(answer instanceof List<?> l)) return answer;
+            Class<?>[] types = method.getParameterTypes();
+            if (l.size() != types.length) return wrong(method.getName() + " takes " + types.length + " arguments, not " + l.size());
+            Object[] now = new Object[types.length];
+            boolean same = true;
+            for (int i = 0; i < now.length; i++) {
+                now[i] = l.get(i) instanceof Values.Ref r && r.of() == args[i] ? args[i] : value(l.get(i), types[i], "argument " + i);
+                if (now[i] == Values.NO) return null;
+                same &= now[i] == args[i] || Objects.equals(now[i], args[i]) && types[i].isPrimitive();
+            }
+            return same ? null : now;
+        }
+
+        @Override
+        public Hooks.Result after(Object self, Object[] args, Object result) {
+            return ask(after, self, args, new Object[]{result}) instanceof Hooks.Result r ? r : null;
+        }
+
+        /** Null, a {@link Hooks.Result} or the program's list. */
+        private Object ask(Object what, Object self, Object[] args, Object[] result) {
+            if (what == null) return null;
+            Object answer = what;
+            if (what instanceof BoxFunction f) {
+                List<Object> all = new ArrayList<>();
+                if (result != null) all.add(values.out(result[0]));
+                all.add(values.out(self));
+                all.addAll(Arrays.asList(values.outs(args)));
+                answer = Guard.free(() -> f.call(all.toArray()));
+            }
+            if (answer instanceof List<?> && result == null) return answer;
+            if (answer == null) return null;
+            if (!(answer instanceof Map<?, ?> m) || !m.containsKey("result")) return wrong("a hook answers nothing" + (result == null ? ", a list of arguments" : "") + " or {result: value}");
+            Class<?> returns = method.getReturnType();
+            if (returns == void.class) return new Hooks.Result(null);
+            if (returns == long.class && Addresses.holds(org.objectweb.asm.Type.getInternalName(method.getDeclaringClass()))) return wrong("the result may be an address in memory");
+            if (result != null && m.get("result") instanceof Values.Ref r && r.of() == result[0]) return null; // as it was
+            Object v = value(m.get("result"), returns, "result");
+            return v == Values.NO ? null : new Hooks.Result(v);
+        }
+
+        private Object value(Object v, Class<?> as, String what) {
+            try {
+                Object fitted = values.in(v, as);
+                if (fitted != Values.NO) return Values.given(fitted);
+                wrong("the " + what + " of " + method.getName() + " is " + as.getName());
+            } catch (RuntimeException e) {
+                wrong("the " + what + " of " + method.getName() + ": " + e.getMessage());
+            }
+            return Values.NO;
+        }
+
+        private Object wrong(String why) {
+            failed(why);
+            return null;
+        }
+
+        @Override
+        public void told(Object self, Object[] args) {
+            if (!(before instanceof BoxFunction) && !(after instanceof BoxFunction)) return;
+            values.later(method.getName(), () -> {
+                if (before instanceof BoxFunction) ask(before, self, args, null);
+                if (after instanceof BoxFunction) ask(after, self, args, new Object[1]);
+            });
+        }
+
+        @Override
+        public void failed(String why) {
+            host.end(why);
+        }
+
+        @Override
+        public void undo() throws ReflectiveOperationException {
+            Hooks.leave(method, this);
+        }
     }
 
     // ---- putting back ----

@@ -2,7 +2,7 @@
 // an object of JavaScript: o.field, o.field = v, o.method(...), new Class(...), for (const x of list), array[i]. Below
 // the door itself stand the helpers for events, settings, commands, screens and keys: each is a few lines through the
 // same door, and shows how to go past it.
-// A program holds thousands of them in its 16 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
+// A program holds thousands of them in its 32 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
 // target, with its handle for the traps. `this` is the handle; under '.name' it remembers that name is a method.
 const target = function () {};
 class GameObject extends call.Handle {
@@ -36,6 +36,27 @@ game.like = (o, v) => call('like', o, v);                        // v as a Java 
 game.as = (type, fn) => call('as', type, fn);                    // a function as an object of that interface, or of what that array holds
 game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
 game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
+const Bytes = Uint8Array, viewed = (v) => v instanceof ArrayBuffer ? new Bytes(v) : new Bytes(v.buffer, v.byteOffset, v.byteLength);
+const taken = (r) => {                                            // a large one comes piece by piece: in one go its text would not fit into the program's memory
+  if (r instanceof Bytes) return r;
+  const all = new Bytes(r[1]);
+  for (let i = 0; i < all.length;) { const p = call('piece', r[0], i); all.set(p, i); i += p.length; }
+  return all;
+};
+game.bytes = (o, ...at) => taken(call('bytes', o, ...at));       // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
+game.png = (image, side = 1008) => taken(call('png', image, side)); // an image as a PNG file, its longer side at most that many pixels
+game.paint = (o, bytes, ...at) => {                              // RGBA bytes into an image, or a part of it; its texture shows them after upload()
+  const [x, y, w, h] = call('part', o, ...at), b = ArrayBuffer.isView(bytes) || bytes instanceof ArrayBuffer ? viewed(bytes) : [];
+  if (b.length !== 4 * w * h) throw new RangeError(`paint takes ${4 * w * h} bytes for ${w} x ${h} pixels: red, green, blue, alpha of each`);
+  const rows = Math.max(1, Math.floor((1 << 20) / (4 * w)));
+  for (let i = 0; i < h; i += rows) { const n = Math.min(rows, h - i); call('paint', o, b.subarray(4 * w * i, 4 * w * (i + n)), x, y + i, w, n); }
+};
+game.close = (image) => { call('close', image); };                // gives back the memory of an image your call made: do it with every screenshot
+game.shot = async () => {                                        // the last frame as an image of your own: game.close it. 1.21.1 answers at once, later versions a frame later
+  const S = game('net.minecraft.client.Screenshot'), old = maybe(() => game.mc.getMainRenderTarget()), target = old ?? game.mc.gameRenderer.mainRenderTarget();
+  try { return S.takeScreenshot(target); } catch (e) { if (!/takes other values/.test(e.message)) throw e; }
+  return new Promise((ok) => S.takeScreenshot(target, ok));
+};
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 // In the game's own method: before(self, ...args) gives nothing, a list of new arguments or {result: value} to leave the method out,
 // after(result, self, ...args) nothing or {result: value}. {result: value} in place of a function answers without asking the program.

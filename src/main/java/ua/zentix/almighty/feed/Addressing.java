@@ -26,7 +26,7 @@ import java.util.stream.Stream;
  */
 public final class Addressing {
     /** How long a conversation stays open (the owner's default, read live). */
-    static long conversationMs() {
+    public static long conversationMs() {
         return PolicyNumbers.live(PolicyNumbers.Key.CONVERSATION_SECONDS) * 1000;
     }
     static final long HOUR_MS = 3_600_000;

@@ -104,7 +104,7 @@ arena до 21:30. /gm leave bb-judge отменит.» Согласие запи
 |---|---|---|
 | [`minds.open_guest`, `open_member`, `open_builder`](../reference/configuration.md#configalmighty-commontoml) | `0`, `1`, `3` | Сколько открытых разумов может быть у гостя, участника и строителя |
 | [`minds.person_budget_usd`](../reference/configuration.md#configalmighty-commontoml) | `0` | Сколько может потратить компаньон одного человека со всем, что он открывает, в долларах США (0: без ограничения) |
-| [`max_rules`](../reference/policy.md#defaults) | `100` | Сколько правил на сервере одновременно |
+| [`max_rules`](../reference/policy.md#defaults) | `100` | Сколько правил на сервере одновременно (без личных таймеров игроков) |
 | [`rule_ttl_days_below_owner`](../reference/policy.md#defaults) | `7` | Сколько дней самое большее живёт правило, созданное ниже владельца |
 
 ## Ограничения

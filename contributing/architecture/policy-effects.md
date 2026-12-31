@@ -113,7 +113,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a `command` call of
   several commands names the refused ones, and the mod command that lowered the call with the way out, a call of its own
   (`Effects.levelsNeeded`; 06.12 B4, `DecideTest.aBatchRefusalNamesTheRefusedCommands`) → owner limits → undo cannot restore (principle 5, E3.9,
-  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (a move, a mode or a hurt of another player if `partial` too), a world kind
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (a move, a mode or a hurt of another player if `partial` too; an effect on another and levels taken from them are `none`), a world kind
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call
@@ -131,9 +131,11 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   lists it. No requester is asked anything but what the owner listed in `[safety] confirm_first` (the default
   questions are deleted, E1.5); a `command` call is decided by `EffectDecisions.decide` in the server task that then
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
-  the clicker's request, kind `self.move`, E0.7); a `function` below the owner runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`: past the GM's share of
+  the clicker's request, kind `self.move`, E0.7); a `function` runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`), and a `return` that is reached ends it
+  (`CommandTree.line`, `GmDecideGameTests.aReachedReturnEndsAFunction`); the owner's is parsed, checked and decided as a whole first
+  and runs whole in its call's tick. Below the owner, past the GM's share of
   the call's tick the rest goes on as a job, in order, `GmDecideGameTests.aLongFunctionGoesOnOverTicks`; it ends when
-  its caller loses the right to commands, and is never held or adopted), each line
+  its caller loses the right to commands, and is never held or adopted; each line is
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with
   what ran (`ok: false`, `stopped` with `ran_lines`); what undo cannot restore asks an owner once (only the owner's yes to
   that call passes), never after other lines of a function (409). Refusals are 403

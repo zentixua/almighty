@@ -24,6 +24,7 @@ import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,8 +49,8 @@ import java.util.function.Function;
  * the game's time ({@link #HOLD_NS}). Knows nothing of Minecraft: tested without it.
  */
 public final class Box {
-    /** 64 KiB each: 16 MiB, the engine and the program together. */
-    static final int PAGES = 256;
+    /** 64 KiB each: 32 MiB, the engine and the program together: room for a full HD frame (8 MB) and a copy of it. Taken as it is needed. */
+    static final int PAGES = 512;
     /** Longest computing of one turn: from what woke the program to its asking for more. Its waits for answers do not count. */
     static final long TURN_MS = 2000;
     /** How long the game waits for a program's next question in one go: most come within microseconds. */
@@ -59,10 +60,10 @@ public final class Box {
     static final int HOLD_SHARE = 4;
     /**
      * Objects of the game a program holds; past it the one longest unused is let go. One takes 400 to 700 bytes in the box, and
-     * a program that hears every frame always has this many: about 10 of its 16 MiB stay its own.
+     * a program that hears every frame always has this many: about 26 of its 32 MiB stay its own.
      */
     public static final int MAX_HANDLES = 8192;
-    /** Longest question, characters. */
+    /** Longest question, characters; the bytes among its arguments are not counted, the box's own memory bounds them. */
     static final int MAX_ASK = 1 << 20;
     /** Longest value one {@code emit} sends, and how many emits and log lines together go out a second. */
     static final int MAX_EMIT = 32_000, EMITS = 20;
@@ -86,6 +87,11 @@ public final class Box {
             return true;
         }
 
+        /** How a message to the server names this program: a kept one by {@code name} and {@code rev}, a one-time run by {@code run}. */
+        default JsonObject whose() {
+            return new JsonObject();
+        }
+
         /** The program listens to this event from now on; an exception refuses it. */
         default void hears(String event) {}
     }
@@ -97,7 +103,7 @@ public final class Box {
     private final LinkedBlockingQueue<Ask> asks = new LinkedBlockingQueue<>();
     private final LinkedBlockingQueue<JsonObject> answers = new LinkedBlockingQueue<>();
     private volatile String ended;
-    /** The engine's, while it runs: up to 16 MiB, and a listener the game never lets go of holds this box. */
+    /** The engine's, while it runs: up to 32 MiB, and a listener the game never lets go of holds this box. */
     volatile ByteArrayMemory memory;
     private static Box active;
 
@@ -177,6 +183,10 @@ public final class Box {
 
     public String name() {
         return name;
+    }
+
+    JsonObject whose() {
+        return out.whose();
     }
 
     /** Why it ended, or null while it runs. */
@@ -571,6 +581,7 @@ public final class Box {
             case Boolean b -> new JsonPrimitive(b);
             case Character c -> new JsonPrimitive(c);
             case CharSequence s -> new JsonPrimitive(s.toString());
+            case byte[] b -> special("b", Base64.getEncoder().encodeToString(b));
             case BigInteger i -> special("i", i.toString());
             case Long l when Math.abs(l) > 1L << 53 || l == Long.MIN_VALUE -> special("i", l.toString());
             case Number n -> Double.isFinite(n.doubleValue()) ? new JsonPrimitive(n) : special("n", String.valueOf(n.doubleValue()));
@@ -616,6 +627,7 @@ public final class Box {
         JsonObject o = e.getAsJsonObject();
         if (o.get("h") != null) return handles.get((long) o.get("h").getAsDouble());
         if (o.get("f") != null) return functions.of((long) o.get("f").getAsDouble());
+        if (o.get("b") != null) return Base64.getDecoder().decode(o.get("b").getAsString());
         if (o.get("n") != null) return Double.valueOf(o.get("n").getAsString());
         if (o.get("i") != null) {
             String digits = o.get("i").getAsString();
@@ -805,12 +817,19 @@ public final class Box {
     }
 
     private Ask read(String json) throws UiProtocol.Malformed {
-        JsonObject o = json(json, MAX_ASK).getAsJsonObject();
-        if (o.has("part")) return new Ask(What.CALL, o.get("part").getAsString(), o.get("op").getAsString(), o.getAsJsonArray("a"), null, 0);
+        JsonObject o = json(json, Integer.MAX_VALUE).getAsJsonObject();
+        int plain = json.length();
+        if (o.has("part")) {
+            JsonArray a = o.getAsJsonArray("a");
+            for (JsonElement x : a) if (x instanceof JsonObject v && v.get("b") instanceof JsonPrimitive b) plain -= b.getAsString().length();
+            within(plain, MAX_ASK);
+            return new Ask(What.CALL, o.get("part").getAsString(), o.get("op").getAsString(), a, null, 0);
+        }
+        within(plain, MAX_ASK);
         if (o.has("next")) return new Ask(What.NEXT, null, null, null, null, o.get("next").getAsDouble());
         if (o.has("ret")) return Ask.value(What.RET, o.get("ret"));
         if (o.has("err")) return Ask.text(What.ERR, cut(reason(o.get("err").getAsString()), 2000));
-        if (o.has("emit")) return Ask.value(What.EMIT, json(o.get("emit").getAsString(), MAX_EMIT));
+        if (o.has("emit")) return Ask.value(What.EMIT, event(o.get("emit").getAsString()));
         if (o.has("log")) return Ask.text(What.LOG, cut(o.get("log").getAsString(), 2000));
         if (o.has("on")) return Ask.text(What.ON, cut(o.get("on").getAsString(), 100));
         if (o.has("done")) return Ask.value(What.DONE, json(o.get("done").getAsString(), MAX_ASK));
@@ -818,9 +837,20 @@ public final class Box {
         throw new IllegalArgumentException("not a question");
     }
 
-    private static JsonElement json(String text, int max) throws UiProtocol.Malformed {
-        if (text.length() > max) throw new IllegalArgumentException("too long: " + text.length() + " characters, at most " + max);
+    private static JsonElement event(String text) throws UiProtocol.Malformed {
+        if (text.length() > MAX_EMIT) {
+            throw new IllegalArgumentException("too long: " + text.length() + " characters, an event has at most " + MAX_EMIT + ": hand it up as a file, await media.put('media/<name>', value), and emit its name");
+        }
         return UiProtocol.json(text);
+    }
+
+    private static JsonElement json(String text, int max) throws UiProtocol.Malformed {
+        within(text.length(), max);
+        return UiProtocol.json(text);
+    }
+
+    private static void within(int length, int max) {
+        if (length > max) throw new IllegalArgumentException("too long: " + length + " characters, at most " + max);
     }
 
     private static String cut(String s, int max) {
@@ -869,7 +899,7 @@ public final class Box {
         }
     };
 
-    /** What the engine prints lies in Java's memory, outside the program's 16 MiB: the first 64 KiB are kept (an error's text). */
+    /** What the engine prints lies in Java's memory, outside the program's 32 MiB: the first 64 KiB are kept (an error's text). */
     private static final class Capped extends ByteArrayOutputStream {
         @Override
         public synchronized void write(byte[] b, int off, int len) {

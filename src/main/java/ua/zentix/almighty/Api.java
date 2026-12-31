@@ -79,13 +79,10 @@ public final class Api {
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
             // The house norms (a small file, read here, off the server thread) and the world's profile.
             JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
-            // Friction per player over the last hour; it names players and what they met, so as the audit (admin).
-            JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             JsonObject setup = gm.setup().pending();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
-                if (friction != null) s.add("friction", friction);
                 if (norms != null) s.add("norms", norms);
                 var profile = gm.profile();
                 JsonObject p = new JsonObject();
@@ -126,24 +123,32 @@ public final class Api {
         ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
+        ua.zentix.almighty.policy.Asked asked = new ua.zentix.almighty.policy.Asked(gm);
+        m.put("asked", a -> gm.onMain(() -> asked.read(a)));
+        m.put("withdraw", a -> gm.onMain(() -> asked.withdraw(a)));
+        m.put("refused", a -> gm.onMain(() -> asked.refused(a)));
         m.put("blocks", a -> ApiViews.blocks(gm, a));
         m.put("map", a -> {
             // Player markers show where players are: observe.players, else bots only.
             boolean players = seesPlayers(gm, a, "players on a map");
-            return ApiViews.view(gm, a, () -> ApiViews.map(server, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
+            return ApiViews.view(gm, a, () -> ApiViews.map(gm, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
         });
-        m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("look")))));
+        m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(ApiViews.used(gm, a, a.ints("from", 3)[0], a.ints("from", 3)[2], a.ints("to", 3)[0], a.ints("to", 3)[2]), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("direction")))));
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
-        // A picture on a wall, as maps in frames: {picture: a media/ file, at, facing, wide}.
-        m.put("picture", a -> ApiPicture.hang(gm, a));
+        // A picture as the world's own maps, their ids: {picture: a media/ file, wide}.
+        m.put("picture", a -> ApiPicture.maps(gm, a));
         // One file tree (memory, games, skills, notes, the manual, the catalog) beside the owner's tables.
         m.put("file", a -> gm.fileTree().call(a, gm.asker().of(a)));
         m.put("role", a -> {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player"));
             return gm.onMain(() -> gm.roleChanges().role(a, looked));
+        });
+        m.put("rights", a -> {
+            com.mojang.authlib.GameProfile looked = a.has("player") ? ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player")) : null;
+            return gm.onMain(() -> new ua.zentix.almighty.policy.rights.HeldRights(gm).read(a, looked));
         });
         m.put("grant", a -> gm.onMain(() -> gm.roleChanges().grant(a)));
         m.put("changes", a -> {
@@ -190,9 +195,7 @@ public final class Api {
                 return job;
             }).thenCompose(job -> gm.await(job, wait)
                     // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
-                    .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
-                            || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
-                            || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
+                    .thenCompose(result -> gm.onMain(() -> mayRead(gm, a, job) ? result : job.describe()))
                     .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });
         m.put("cancel", a -> {
@@ -317,13 +320,23 @@ public final class Api {
             boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
             // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
-            if (!owner || creator.player() == null && creator.agent() != null) {
+            if (!owner || creator.agent() != null && (creator.player() == null || !gm.gate().dropped(creator.mind()).isEmpty())) {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
+            }
+            String note;
+            try {
+                note = ua.zentix.almighty.rules.NeverFires.note(gm.streams(), spec, ApiStreams.reader(gm, a));
+            } catch (RpcException | RuntimeException e) {
+                spec.close();
+                throw e;
             }
             return gm.<JsonElement>onMain(() -> {
                 // By effect, each command template is decided as the creator now (a kind they lack is refused at add).
                 if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
-                return gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+                String unread = gm.ruleActions().mayAsk(spec);
+                JsonObject out = gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
+                if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
+                return out;
             }).whenComplete((added, refused) -> {
                 if (refused != null) spec.close();
             });
@@ -359,7 +372,12 @@ public final class Api {
         m.put("event.types", a -> {
             String query = a.string("query", "");
             int limit = a.integer("limit", 50, 1, 500);
-            return CompletableFuture.completedFuture(Json.from(ua.zentix.almighty.platform.Platform.get().events().search(query, limit)));
+            var events = ua.zentix.almighty.platform.Platform.get().events();
+            JsonObject out = new JsonObject();
+            // How many there are beside those shown: a list cut in silence reads as all of them.
+            out.addProperty("matched", events.matched(query));
+            out.add("types", Json.from(events.search(query, limit)));
+            return CompletableFuture.completedFuture(out);
         });
         m.put("audit", a -> {
             int limit = a.integer("limit", 50, 1, 1000);
@@ -371,6 +389,7 @@ public final class Api {
         ApiStreams.register(gm, m);
         // The minds and the host protocol.
         ua.zentix.almighty.mind.MindMethods.add(gm, m);
+        ua.zentix.almighty.mind.Drops.hold(m, gm.minds()::hidden);
         return m;
     }
 
@@ -424,6 +443,11 @@ public final class Api {
                 && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
             throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
         }
+        java.util.Set<String> dropped = gm.gate().dropped(creator.mind());
+        if (spec.decl().scripts() && dropped.contains(ua.zentix.almighty.policy.Node.ENGINE.kind())) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.ENGINE, "a rule with a script");
+        if (spec.decl().sets() && dropped.stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains)) {
+            throw new RpcException(403, "policy", "alter: giving an event's property a value may be any kind of effect. " + ua.zentix.almighty.policy.Gate.DROPPED);
+        }
         if (!owner) {
             // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
             // grant (their join, policy/Grants.LINES) reaches the creator's scope or mind, which also covers where
@@ -470,10 +494,10 @@ public final class Api {
                     if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
                 }
             }
-            if (spec.decl().commands()) {
+            if (spec.commands()) {
                 // The same checks a command call gets below owner, on the template (fields fill only plain names and
                 // numbers): the forgery guard and the decision by effect, on the server thread (decideRuleTemplates).
-                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands");
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "a rule that runs commands or asks the world as one does");
             }
         }
     }
@@ -543,7 +567,10 @@ public final class Api {
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> {
+                if (!ownerCall) gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
+                return new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS);
+            }, wait);
         } catch (RuntimeException e) {
             compiled.close();
             throw e;
@@ -561,16 +588,20 @@ public final class Api {
         });
     }
 
+    /** The methods whose {@code code} may come from a file ({@link #scriptFile}). */
+    public static final java.util.Set<String> SCRIPTS = java.util.Set.of("script", "client.run");
+
     /**
      * A {@code script {path}} call with the file's text as its {@code code}, read as the caller ({@code file} read, its
      * readers and drops) before any check: the deny list, a question to a person and the run all see this one text, and
      * {@code path} and {@code version} stay in the call for the audit. The caller names the {@code version} it knows, as
      * {@code base} of a file write: a text somebody changed since is not its code and does not run. An allowed question runs again with the text asked about.
+     * The same for code run once on a client ({@code client.run}).
      */
-    public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
+    public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, String method, JsonObject p) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
-        if (p.has("code") && again != null && again.method.equals("script")) return p;
-        if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");
+        if (p.has("code") && again != null && again.method.equals(method)) return p;
+        if (p.has("code") || p.has("name")) throw RpcException.badRequest(method + ": exactly one of code" + (method.equals("script") ? ", path or name" : " or path"));
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
         read.add("path", p.get("path"));
@@ -649,14 +680,14 @@ public final class Api {
         }
     }
 
-    /** Whether this call may read the audit (node audit); in-process calls may. */
-    static boolean mayAudit(GmServer gm, Args a) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
-            return true;
-        } catch (RpcException e) {
-            return false;
-        }
+    /** Whether the caller may read what {@code job} answered: who started it, whoever has the right it was read by, the owner. */
+    private static boolean mayRead(GmServer gm, Args a, Job job) throws RpcException {
+        if (job.payloadNeeds() == null && !job.payloadOwn()) return true;
+        // Another mind of the same opener may have had the right taken from it.
+        if (ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
+                && java.util.Objects.equals(ua.zentix.almighty.scope.ScopePaths.mind(job.scope()), a.caller().mind())) return true;
+        if (job.payloadOwn()) return a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
+        return gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty();
     }
 
     /** Whether this call may see where other players are (observe.players); in-process calls may. */

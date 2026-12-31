@@ -46,7 +46,7 @@ try {
 
   // What an owner needs is there, and nothing that should not be (sources, tests, evals, installed packages).
   const files = packed.files.map(f => f.path);
-  for (const f of ['dist/src/main.js', 'dist/src/box-run.js', 'host.example.toml', 'LICENSE', 'README.md',
+  for (const f of ['dist/src/main.js', 'dist/src/box-run.js', 'dist/src/gm.js', 'host.example.toml', 'LICENSE', 'README.md',
     'almighty-gm-host.service', 'almighty-gm-host-update.service', 'almighty-gm-host-update.timer', ...plugin]) {
     if (!files.includes(f)) fail(`${f} is missing`);
   }

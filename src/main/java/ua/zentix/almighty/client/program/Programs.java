@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  * every frame, and tells the server how they fare. Everything ends with the connection. All of it on the client thread.
  */
 public final class Programs {
-    /** Boxes at once, one-time runs included: each may take 16 MiB. */
+    /** Boxes at once, one-time runs included: each may take 32 MiB. */
     static final int MAX = 16;
     /** The programs' share of a frame's time, together, and its bounds: a slow frame must not grow by what it is slow for. */
     static final int SHARE = 5;
@@ -86,6 +86,17 @@ public final class Programs {
             return id == null;
         }
 
+        @Override
+        public JsonObject whose() {
+            JsonObject o = new JsonObject();
+            if (id != null) o.add("run", id);
+            else {
+                o.addProperty("name", name);
+                o.add("rev", rev);
+            }
+            return o;
+        }
+
         /** A key is looked up once, as the program names it. */
         @Override
         public void hears(String event) {
@@ -125,7 +136,8 @@ public final class Programs {
             if (message.length() <= UiProtocol.MAX_TO_SERVER) send.accept(message);
             else {
                 lines.asList().clear();
-                answer("error", new JsonPrimitive("the answer is too long: " + message.length() + " characters, at most " + UiProtocol.MAX_TO_SERVER));
+                answer("error", new JsonPrimitive("the answer is too long: " + message.length() + " characters, at most " + UiProtocol.MAX_TO_SERVER
+                        + ": hand it up as a file, return await media.put('media/<name>', value)"));
             }
         }
     }

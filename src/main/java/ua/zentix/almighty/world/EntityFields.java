@@ -87,6 +87,11 @@ final class EntityFields {
         return new EntityFields(USUAL, true, null, n -> false).shown(e, USUAL, null);
     }
 
+    /** Whether {@code paths} name what may be another player's to tell: who rides, whose pet it is, and by that its team. */
+    static boolean ofPlayers(Collection<String> paths) {
+        return paths.stream().anyMatch(p -> Set.of("vehicle", "passengers", "owner", "team").contains(p.split("\\.", 2)[0]));
+    }
+
     static boolean data(Collection<String> paths) {
         return paths.stream().anyMatch(p -> p.equals(DATA) || p.startsWith(DATA + "."));
     }
@@ -165,8 +170,22 @@ final class EntityFields {
         };
     }
 
+    /**
+     * Blocks a second. What nobody steers went as far as the last tick moved it: vanilla's own movement of it is what is left for the
+     * next one, gravity's pull on whoever stands included. Where nothing ticks, nothing moves.
+     */
     private static Vec3 movement(Entity e) {
-        return e.getKnownMovement().scale(20);
+        if (e instanceof ServerPlayer && e.getVehicle() != null && e.getVehicle().getControllingPassenger() != e) return movement(e.getVehicle());
+        if (e instanceof ServerPlayer || e.getControllingPassenger() instanceof ServerPlayer) {
+            Vec3 told = e.getKnownMovement();
+            // A bot has no computer of its own: what it steers the server moves, and tells no one.
+            boolean bot = (e instanceof ServerPlayer ? e : e.getControllingPassenger()) instanceof ua.zentix.almighty.bot.BotPlayer;
+            if (!bot || !told.equals(Vec3.ZERO)) return told.scale(20);
+            if (e.getVehicle() != null) return movement(e.getVehicle());
+        }
+        ServerLevel level = (ServerLevel) e.level();
+        if (!level.isPositionEntityTicking(e.blockPosition()) || level.tickRateManager().isEntityFrozen(e.getRootVehicle())) return Vec3.ZERO;
+        return e.position().subtract(e.xo, e.yo, e.zo).scale(20);
     }
 
     /** Enough of another entity to know it and to ask for it. */

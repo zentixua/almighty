@@ -16,7 +16,8 @@ without an answer.
   its `[agents.<name>]` table in `policy.toml`. Stretched letters still count ("almiiighty"), and a name in
   `typo_names` ("almighty" by default) is heard with one typo.
 - **A conversation** stays open for 3 minutes after the player addressed the game master or got an answer: their
-  chat lines reach it without the name.
+  chat lines reach it without the name. With such a line it sees what others had just said in chat, so when you answer
+  another player it can tell and stays silent.
 - **A player alone on the server** reaches it with any chat line.
 
 Server lines follow the player's game language: Russian for a Russian game, English otherwise. A renamed game master
@@ -141,9 +142,10 @@ Every command: [Commands](../reference/commands.md#gm).
 - One `say` call: at most 32 deliveries; a line at most 8 buttons, each label at most 48 characters. A button works
   for 60 minutes by default (from 6 seconds to 7 days).
 - One string in a line (its text, or any string of a JSON component): at most 65,535 bytes of UTF-8, the most the game
-  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's name),
-  whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the game's own
-  lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective): 32,767 characters.
+  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's
+  name), whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the
+  game's own lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective):
+  32,767 characters.
 - Markup over 8192 characters, a tag over 512 characters or more than 32 open tags stays plain text.
 - A display name: 2 to 24 letters, digits, spaces, `_`, `'` or `-`.
 

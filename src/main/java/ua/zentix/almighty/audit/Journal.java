@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -51,6 +52,8 @@ public final class Journal {
     /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SETTINGS_MAX = 1000;
+    /** Writes to one player a change records as they happen ({@link Change#player}); more are a rule's, and wait for its end as one. */
+    private static final int AT_ONCE = 16;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
     public static final String DOCUMENTS = ".files.json";
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -419,6 +422,7 @@ public final class Journal {
         public synchronized void release() {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
+            for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -474,12 +478,43 @@ public final class Journal {
             blocks++;
         }
 
-        /** What this change's call did to one player ({@link PlayerSnapshot}), encoded. Server thread. */
-        public void player(PlayerSnapshot.Delta delta, CompoundTag encoded) {
+        /** How often this change did something to each player, and what it did after the first {@link #AT_ONCE} times, as one delta: written at its end. */
+        private final Map<UUID, Integer> times = new java.util.HashMap<>();
+        private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
+        private MinecraftServer server;
+
+        /**
+         * What this change's call did to one player ({@link PlayerSnapshot}). A rule may do it each tick: the first few are
+         * recorded at once, so a crash leaves both halves of a trade, and all that follow as one at the end, as a score's steps are
+         * ({@link #setting}). Past {@link #SETTINGS_MAX} slots
+         * (gifts that fell beside them) the change is partial. Server thread.
+         */
+        public void player(MinecraftServer server, PlayerSnapshot.Delta delta) {
             if (!recording()) return;
-            out.player(encoded);
+            this.server = server;
             players.add(delta.player());
+            if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
+                write(server, delta);
+            } else {
+                var held = since.get(delta.player());
+                var both = held == null ? delta : PlayerSnapshot.merge(List.of(held, delta));
+                if (both.slots().size() > SETTINGS_MAX) {
+                    unrecorded();
+                    return;
+                }
+                since.put(delta.player(), both);
+            }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** An item that cannot be written (a mod's) leaves the change partial, never open. */
+        private void write(MinecraftServer server, PlayerSnapshot.Delta delta) {
+            try {
+                out.player(PlayerSnapshot.encoded(server, delta));
+            } catch (RuntimeException e) {
+                unrecorded();
+                LOG.warn("Almighty journal: what change {} did to {} cannot be written: {}", id, delta.name(), e.toString());
+            }
         }
 
         /**
@@ -801,6 +836,14 @@ public final class Journal {
         active.add(c);
         open.incrementAndGet();
         return c;
+    }
+
+    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
+    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+        JsonArray kinds = new JsonArray();
+        dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
+        JsonObject e = index.get(c.id);
+        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
     }
 
     /**
@@ -1131,11 +1174,12 @@ public final class Journal {
         JsonPrimitive theirs = new JsonPrimitive(player.toString());
         for (JsonObject c : index.descendingMap().values()) {
             if (!theirs.equals(c.get("requester")) || isUndo(c) || c.has("undone_by")) continue;
-            // What the GM wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
+            // What the GM or a program of its wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
-            if (c.get("method").getAsString().equals("file")) continue;
+            String method = c.get("method").getAsString();
+            if (method.equals("file") || method.equals(ua.zentix.almighty.rules.RuleChanges.PUTS)) continue;
             // A rule's change collects writes for up to a minute: it is not the player's latest yet.
-            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            if (c.has("open") && ua.zentix.almighty.rules.RuleChanges.collects(method)) continue;
             return c.deepCopy();
         }
         return null;

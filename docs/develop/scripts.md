@@ -12,6 +12,7 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 | A script with code (`script {code}`, `script {path}`), a rule with a script | `almighty.engine` | owner |
 | A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
 | A rule without a script (`when` and `then`) | `almighty.rules` | builder |
+| A mind's own timer: `on: "clock:at …"`, `then` one `deliver` to itself | `almighty.rules.timer` | guest |
 
 `scripts.enabled = false` in `config/almighty-common.toml` turns off every script and every rule with a script
 ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
@@ -45,7 +46,7 @@ script that does not compile answers `ok: false` with the compiler's message. Pa
 
 | Name | What it does |
 |---|---|
-| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
+| `gm.call(tool, [arguments])` | Calls one of the agent's tools with the tool's own arguments, as the caller: `gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]])`. Returns the result as plain data. For a script run `for` a person every call is theirs, with the rights they hold at that moment, also when an admin or the console allowed the script; leave `for` out |
 | `gm.call(method, [params])` | A name that is no tool is a bridge method: `gm.call('players')`, `gm.call('changes', [limit: 5])` |
 | `gm.command('…', …)` | Runs commands, as `gm.call('command', [commands: […]])` |
 | `gm.emit(data)` | Writes an `emit` event on the `game/emit` stream |
@@ -81,6 +82,15 @@ Common classes are imported: `BlockPos`, `Direction`, `BuiltInRegistries`, `Comp
 `ResourceLocation`, `ServerLevel`, `ServerPlayer`, `Entity`, `EntityType`, `LivingEntity`, `ItemStack`, `Items`,
 `Block`, `Blocks`, `BlockState`, `AABB`, `Vec3`.
 
+Groovy's JSON classes are there for every script and rule, imported too: `JsonSlurper` reads a text into maps and lists,
+`JsonOutput` writes them, `JsonGenerator` writes with options:
+
+```groovy
+def state = new JsonSlurper().parseText(gm.call('file', [action: 'read', path: 'games/war/state.json']).text)
+state.round++
+gm.call('file', [action: 'write', path: 'games/war/state.json', text: JsonOutput.toJson(state)])
+```
+
 ### Undo
 
 Everything a script's calls did is one journal change: `undo {change}` reverts it. What a `gm.sync`
@@ -114,8 +124,8 @@ refused (a comment or a string that names them is not):
 
 A mod's class may name a client-only class in a method, and Java then lists none of that class's own methods on a
 server. Its inherited and interface methods, their properties and its public fields still work in a script; for one of
-its own methods the error names the class and shows the call by exact types (`MethodHandles.findVirtual`). In a string write
-`"${e.toString()}"` for such an object: Groovy's `"$e"` lists its methods and fails.
+its own methods the error names the class and shows the call by exact types (`MethodHandles.findVirtual`). In a string
+write `"${e.toString()}"` for such an object: Groovy's `"$e"` lists its methods and fails.
 
 The check is an accident guard, not a sandbox: Groovy is dynamic, which is why code in the server's Java process is
 the owner's right (`almighty.engine`).
@@ -135,22 +145,24 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part. `file/<path>` is every change of a file by the game master, a command, an import or an undo, also of the owner's tables (`file/norms.md`), but not an edit by hand on the disk; type `end` on the path of a role, a right given to a role or a consent when it runs out |
 | `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
 | `clock:every 180s` (`s`, `m`, `h`, `d`) | Repeatedly |
 | `clock:cron 0 20 * * SAT Europe/Warsaw` | A 5-field cron schedule; the zone defaults to the server's |
 | `tick:<n>` | Every n ticks |
+| `becomes:if entity @s[scores={wins=3..}]` | The world comes to be as the question says ([What becomes so](#what-becomes-so)) |
+| `time:13000`, `time:day`, `noon`, `night`, `midnight` | The world's time of day passes that tick, by itself, by sleep or by a command that moves it on; the event has `day` |
 
 Beside a [login mod](../admin/permissions.md#login-mods), an event with a player who has not logged in reaches no
 rule, a script's neither; only a plain `cancel` still holds. A rule on `PlayerLoggedInEvent` runs once they have
 logged in, after `game/join`. Other events of the join itself (`EntityJoinLevelEvent` for that player) are not
 repeated then.
 
-A command event has one field, `command`, the same text as on `game/command`: only a command the server understood whole,
-with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm` and `/almighty`
-fire no rule but a script's, which reads the event itself.
+A command event has one field, `command`, the same text as on `game/command`: only a command the server understood
+whole, with the name of each free-text argument in place of its text (`login <password>`). `/msg`, `/teammsg`, `/gm`
+and `/almighty` fire no rule but a script's, which reads the event itself.
 
 Events on `client/<program>` come from a [program on players' clients](../features/client-programs.md): `running`,
 `event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
@@ -165,6 +177,27 @@ player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what to
 do with times that fell while the server was down or the rule paused or held: `skip`, `once` or `all` (up to 100); the
 default is `once` for `at` and `skip` otherwise.
+
+### What becomes so
+
+`becomes:` followed by conditions of the game's `execute` ([Asking the world](#asking-the-world)) fires each time they
+turn true: a score, health (an objective of the criterion `health`), a tag, a team, an item in hand, a place, a block.
+
+```json
+{"method": "rule.add", "params": {"name": "goal", "on": "becomes:if entity @s[x=10,y=64,z=10,dx=5,dy=3,dz=5]",
+  "then": [{"say": [{"to": "to/@all", "text": "{player} is in the goal"}]}]}}
+```
+
+- With `@s` it is asked of every player online, and the event is about the one for whom it turned true: `player`,
+  `uuid`, `x`, `y`, `z`, `dimension`. Without, it is asked once, at the world's spawn.
+- It is asked every tick (about 0.5 ms a tick for 100 players, below the owner; less for the owner), which counts toward
+  `budget_ms`. Between two ticks it may turn true and false again unseen.
+- A new rule fires at once for what is so already, and for a player it meets for the first time. It remembers for whom it
+  was so: coming back to the server or a restart is no news, only turning false and true again is.
+- With `every`, or while a player's earlier program still runs, the next one waits its turn as long as it is so.
+- What nobody can tell now, such as a place that is not loaded, is a `rule.error` once a minute and leaves it as it was.
+  Where the creator may not run commands it counts as not so.
+- It takes the rights a question before a `cancel` takes; below the owner, `@s` needs `others.observe`.
 
 ### `when`
 
@@ -183,6 +216,12 @@ only `null` and is neither less nor more; `ne` a value and `exists: false` hold 
 of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`.
 Read a few events of the stream with `events` first to see their fields.
 
+A condition that can never hold is refused as the rule is made, because it needs a field that a loader event, a clock or
+`tick:<n>` does not have (the refusal lists those it has), or a file that `files` does not name. If it can hold without
+that field, as in an `any`, the rule is made and the answer carries a `note`. What a stream's events hold is not fixed:
+there a `note` says when the condition needs a field that none of the events so far has. A rule file of the owner is
+not checked this way.
+
 ```json
 {"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}
 ```
@@ -194,6 +233,7 @@ A program of up to 64 steps, run in order. These steps decide and wait:
 | Step | What it does |
 |---|---|
 | `{"if": condition, "then": [steps], "else": [steps]}` | Runs one of the two lists; conditions as in `when`, `else` may be left out |
+| `{"if": {"command": "if … unless …"}, …}` | The same, asked of the world as the event happens ([Asking the world](#asking-the-world)) |
 | `{"repeat": [steps], "until": condition, "times": n}` | Runs the steps, then asks `until`; at least one of the two. At most one round a tick |
 | `{"wait": ticks, "until": condition}` | Goes on after that many ticks (1 to 72,000), or as soon as the condition holds |
 
@@ -206,7 +246,7 @@ These act:
 | `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` | Changes the loader event while it happens ([Altering an event](#altering-an-event)); where and when a `cancel` may stand |
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
-| `{"say": [deliveries]}` | Deliveries as in the `say` method |
+| `{"say": [deliveries]}` | Deliveries as in the `say` method; one it would refuse is refused as the rule is made |
 | `{"deliver": "mind/<m>", "note": "…"}` | Wakes that mind with a note carrying the event. A companion opens for it, if it is the creator's own or, in an owner's rule, that of the event's player (a stream event with `player` and `uuid`, as `game/join`); any other mind must be open |
 | `{"file": {"path": "…", "set" \| "append": "…"}}` | Writes a file, or adds to its end (at most 1,000,000 bytes a file; past it a line is refused, an error of the rule), as the creator (never the owner's tables, the manual, people's grants or `media/`: a rule changes a client program's `data` through `client/<name>`) |
 
@@ -218,15 +258,18 @@ A call is decided when it runs, by the same rights, limits and deny list as any 
 belong to the rule's change. The steps after it wait for its answer (up to 65,536 characters with `as`). A refusal ends
 the program and is an error of the rule. A rule asks nobody: a call that needs a yes is refused. No call of a rule
 writes the owner's tables or a player's consent or puts them back by an undo, changes roles or moves to another scope. A
-rule made below the owner makes no rules, and speaks only by its own `say` step. Fields fill a call's arguments only
-with plain names, ids and numbers, inside lists and objects too.
+rule made below the owner makes no rules, opens and changes no minds, and speaks only by its own `say` step. An entity
+list that left players out, because the creator may not see where they are, is an error: it does not say that nobody is
+there. Fields fill a call's arguments only with plain names, ids and numbers, inside lists and objects too.
 
-What waits for nothing happens within the event. The rest goes on after it, one program at a time for each rule: while
-it does, further events run only the rule's cancels and are counted as `busy` in the list. A program stands still while
-the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a server restart
-or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes what it began:
-until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after the
-program ends; its scope's stop reaches it.
+What waits for nothing happens within the event. The rest goes on after it, one program at a time for each player the
+rule's events are about (who acts in it or is behind the damage, or the event's `uuid`; events that name nobody share
+one), 16 together: while it does, further events about them run only the rule's cancels and are counted as `busy` in the
+list, and so is an event about another player while 16 go on. The list's `running` is how many do. A program stands
+still while the rule is paused, and ends with the rule, with a stop of its scope, after 72,000 ticks (an hour), at a
+server restart or when the owner's rule files are read again. A rule that is over, by its `limit` or its time, finishes
+what it began: until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes
+on after the program ends; its scope's stop reaches it.
 
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
@@ -236,6 +279,34 @@ program ends; its scope's stop reaches it.
     {"say": [{"to": "to/@all", "text": "The next wave is coming"}]}
   ], "times": 3}], "files": {"raid": "games/raid.json"}}}
 ```
+
+### Asking the world
+
+A `cancel` or `alter` has to be decided while the event happens, before any call could answer. An `if` can ask the world
+at that moment in the words of the game's own `execute`: score, entity, block, blocks, items, data, biome, dimension,
+loaded.
+
+```json
+{"if": {"command": "if score duel state matches 1 unless entity @s[tag=referee]"}, "then": ["cancel"]}
+```
+
+`@s` is the event's player and `~ ~ ~` its place; fields such as `{player.name}` are filled with plain names and
+numbers. All of its conditions have to hold; it answers yes or no and hands on no data.
+
+- It stands only where a `cancel` may: on a loader event, before the first `wait`, `call` or `repeat`. After them, a
+  `call` and an `if` on its answer say the same, with the data.
+- Where there is nothing to look at (a block without contents, nobody near), `if` is no and `unless` is yes
+  (in a chain the game itself drops both).
+- An answer nobody has (a place that is not loaded, an objective that does not exist, a field that is missing or fits no
+  command) is
+  not "no": it is an error of the rule, and a rule that has a `cancel` then cancels. Such errors never turn a rule off.
+- A search of entities needs an end, such as `distance=..32`, and all of that box has to be loaded. Players and names
+  are found wherever they are; ask for a player by name, not by UUID. `function` and `predicate`, also in a selector,
+  are refused: the first has no bound on its time, and the second may look at a place that is not loaded. The time
+  counts toward `budget_ms`.
+- Below the owner it is decided as a command of the creator's (`almighty.command`), whether they are online or not.
+  Whatever looks for entities, `@s` and names among them, takes the right to look at other players (`others.observe`),
+  whoever is there. A rule whose creator lost a right is held and stops nobody.
 
 ### Altering an event
 
@@ -352,14 +423,21 @@ of the script is not timed, and the first two overruns, which another way throug
 Computing is the thread's CPU time, so a garbage collection or a busy moment of the machine does not count. A run that
 waits in a loop is interrupted after at most twice the limit of one run, which counts as a failure.
 
+The same holds for the limit of a single run and of a `gm.sync` block: time counts only on ways through the script it
+has gone before, so a first run is never cut for the loading of classes, and a loop counts from its second pass.
+
 A run that fails is a `rule.error` event on `system` (at most one a second). The mind whose rule it is gets a note
 when the rule begins to fail or fails in another way, the next one after a minute at the earliest, then ten, up to a
 day; it also gets one when the rule turns off. For a script the note names the exception and the line; its text, which
 may quote a player, is in the event.
 
 Bots its script drove stop. A turned-off rule stays listed with its text (`rules {detail: true}`): fix it and add it
-again under the same name. A rule whose creator no longer holds a right it needs is held instead, and goes on when
-the right comes back.
+again under the same name. It stays off after a restart too, until somebody adds it again or, for a script in a
+rule file of the owner, the rule in the file changes; `rule remove` of such a rule also lets it start anew at the next
+start. The owner's rule files without a script are on again after a restart.
+A person's line or a note to their companion that nobody could take, because no host is connected or the companion
+could not open, is a `rule.error`, but never one of the ten that turn a rule off. A rule whose
+creator no longer holds a right it needs is held instead, and goes on when the right comes back.
 
 Two kinds of rules stay on:
 

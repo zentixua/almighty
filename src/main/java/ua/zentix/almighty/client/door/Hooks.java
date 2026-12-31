@@ -183,7 +183,7 @@ public final class Hooks {
             int asked = 0;
             while (result == null && by == null && asked < hear.size()) { // after one that changes the call no other is asked: whose it is stays clear
                 Stand s = hear.get(asked++);
-                Object now = asking(passes, () -> s.before(self, own.clone()));
+                Object now = asking(passes, s, () -> s.before(self, own.clone()));
                 if (now instanceof Result r) {
                     if (LIFELINE.contains(p.name)) s.program().end(p.name + " is what this client lives by: it may be heard and changed, not left out");
                     else {
@@ -208,7 +208,7 @@ public final class Hooks {
                 Stand s = hear.get(i);
                 Object[] with = args;
                 Object now = result.of;
-                Result other = (Result) asking(passes, () -> s.after(self, with.clone(), now));
+                Result other = (Result) asking(passes, s, () -> s.after(self, with.clone(), now));
                 if (other != null) result = other;
                 if (other != null || passes[WROTE] != null) Guard.touch(result.of, 1, s.program());
             }
@@ -233,11 +233,15 @@ public final class Hooks {
         if (passes[ASKING] != null) passes[WROTE] = true;
     }
 
-    private static Object asking(Object[] passes, java.util.function.Supplier<Object> question) {
+    /** What cannot even be asked (a text too long for the program, say) ends the program, and the game goes on. */
+    private static Object asking(Object[] passes, Stand of, java.util.function.Supplier<Object> question) {
         passes[ASKING] = true;
         passes[WROTE] = null;
         try {
             return question.get();
+        } catch (RuntimeException e) {
+            of.program().end(String.valueOf(e.getMessage()));
+            return null;
         } finally {
             passes[ASKING] = null;
         }
@@ -254,14 +258,14 @@ public final class Hooks {
             with[0] = self;
             System.arraycopy(args, 0, with, 1, args.length);
         }
-        Guard.hold();
+        Guard.lend();
         try {
             Object made = own(p, with);
-            Guard.release();
+            Guard.back();
             try {
                 Guard.touch(made, 1, by.program());
             } finally {
-                Guard.hold();
+                Guard.lend();
             }
             return made;
         } catch (Throwable t) {
@@ -269,7 +273,7 @@ public final class Hooks {
             if (refusal == null) throw t;
             by.program().end(refusal);
         } finally {
-            Guard.release();
+            Guard.back();
         }
         return p.method.getReturnType() == void.class ? null : own(p, all);
     }

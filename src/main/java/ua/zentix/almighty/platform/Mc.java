@@ -655,6 +655,23 @@ public final class Mc {
         //?}
     }
 
+    /** Every registry the server has: the game's, mods', data-driven ones and those a reload replaces (loot tables, predicates). Any thread. */
+    public static net.minecraft.core.HolderLookup.Provider allRegistries(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*return server.reloadableRegistries().lookup();
+        *///?} else {
+        return server.reloadableRegistries().get();
+        //?}
+    }
+
+    public static java.util.List<ResourceKey<? extends net.minecraft.core.Registry<?>>> registryKeys(net.minecraft.core.HolderLookup.Provider registries) {
+        //? if >=26.1 {
+        /*return registries.listRegistryKeys().toList();
+        *///?} else {
+        return registries.listRegistries().toList();
+        //?}
+    }
+
     /** A registry's tags as (tag id, size), in the registry's order; empty if the registry is absent. */
     public static java.util.List<java.util.Map.Entry<ResourceLocation, Integer>> tagSizes(net.minecraft.core.RegistryAccess access,
                                                                                     ResourceKey<? extends net.minecraft.core.Registry<?>> key) {
@@ -898,11 +915,11 @@ public final class Mc {
     }
 
     /** Drop an item the player could not carry, as a client's "drop" would (thrown from the hand: no). */
-    public static void drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
+    public static net.minecraft.world.entity.item.ItemEntity drop(net.minecraft.server.level.ServerPlayer p, net.minecraft.world.item.ItemStack stack) {
         //? if >=26.3 {
-        /*p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
+        /*return p.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
         *///?} else {
-        p.drop(stack, false);
+        return p.drop(stack, false);
         //?}
     }
 

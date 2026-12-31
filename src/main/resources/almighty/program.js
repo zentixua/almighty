@@ -3,6 +3,7 @@
 (() => {
   // What a program may replace is taken here first: this file goes on with the engine's own.
   const invoke = java_invoke, { parse, stringify } = JSON, { entries, fromEntries, assign } = Object, list = Array.from, Text = String;
+  const Bytes = Uint8Array, unpack = Bytes.fromBase64.bind(Bytes), pack = Function.prototype.call.bind(Bytes.prototype.toBase64);
   for (const n of ['java_invoke', 'quickjs4j_engine', 'Javy', 'plugin', 'console']) delete globalThis[n];
 
   // Functions Java holds, and Java's objects the program holds. Java says when either is let go.
@@ -27,6 +28,9 @@
       if (!id) { part.functions.set(v, id = nextId++); functions.set(id, { fn: v, part }); }
       return { f: id };
     }
+    // Bytes in one piece, whatever kind of numbers they are seen as: the engine's own base64 is the fast way through JSON.
+    if (ArrayBuffer.isView(v)) return { b: pack(new Bytes(v.buffer, v.byteOffset, v.byteLength)) };
+    if (v instanceof ArrayBuffer) return { b: pack(new Bytes(v)) };
     if (deep > 60) throw new TypeError('nested too deep');
     if (Array.isArray(v)) return list(v, (x) => enc(x, part, deep + 1));
     if (typeof v.toJSON === 'function') return enc(v.toJSON(), part, deep + 1);
@@ -38,6 +42,7 @@
     if (v.o) return fromEntries(entries(v.o).map(([k, x]) => [k, dec(x, part)]));
     if (v.n) return Number(v.n);
     if (v.i) return BigInt(v.i);
+    if (v.b !== undefined) return unpack(v.b);
     if (v.f) return functions.get(v.f)?.fn;
     if (v.p) return new Promise((ok, no) => promises.set(v.p, { ok, no, part }));
     let o = objects.get(v.h);
@@ -188,7 +193,7 @@
         : new Proxy({}, { get: (t, op) => typeof op === 'string' && op !== 'then' ? (...a) => p.call(op, ...a) : undefined });
     },
     // One run for the program's whole life, which asks for its turns: a run of its own for each turn leaves about 1.8 KB
-    // behind in the box's memory, and 16 MiB fill within minutes.
+    // behind in the box's memory, which fills within minutes.
     async run(data, main) {
       globalThis.data = data;
       let rounds = 0;

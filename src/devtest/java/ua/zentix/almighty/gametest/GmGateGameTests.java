@@ -197,12 +197,17 @@ public final class GmGateGameTests {
             run.accept(String.format(Locale.ROOT, "summon minecraft:sheep %d %d %d {Color:3b,NoAI:1b,Tags:[\"ef_sheep\"]}", at.getX() + 3, at.getY(), at.getZ()));
             r = entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"any\":[{\"data.Color\":14},{\"max_health\":{\"gt\":900}}]},\"fields\":[\"data.Color\",\"data.NoAI\"]");
             check(r.get("total").getAsInt() == 1 && r.getAsJsonArray("nearest").get(0).getAsJsonObject().get("data.Color").getAsInt() == 14, "the red sheep alone: " + r);
-            r = entities(gm, at, 8, ",\"type\":\"#minecraft:skeletons\"");
-            check(r.get("total").getAsInt() == 0, "a tag of types: " + r);
+            run.accept(String.format(Locale.ROOT, "summon minecraft:skeleton %d %d %d {NoAI:1b,Invulnerable:1b,Tags:[\"ef_bones\"]}", at.getX() + 2, at.getY(), at.getZ() + 1));
+            // Yes and no as they are said, a type as the argument takes it, a tag of types.
+            check(entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"data.NoAI\":true}").get("total").getAsInt() == 2, "both have no AI");
+            check(entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"data.NoAI\":false}").get("total").getAsInt() == 0, "none has one");
+            check(entities(gm, at, 8, ",\"where\":{\"any\":[{\"type\":\"sheep\"},{\"type\":{\"in\":[\"minecraft:pig\"]}}]}").get("total").getAsInt() == 4, "types in a condition, short or whole");
+            JsonObject tagged = entities(gm, at, 8, ",\"type\":\"#minecraft:skeletons\"");
+            check(tagged.get("total").getAsInt() == 1 && tagged.toString().contains("ef_bones"), "a tag of types: " + tagged);
             // No place: everywhere, each with where it is.
             JsonObject all = gm.dispatch().invoke(GM, "entities", params("{\"where\":{\"name\":\"ef-walker\"}}")).join().getAsJsonObject();
             check(all.get("total").getAsInt() == 1 && all.getAsJsonArray("found").get(0).getAsJsonObject().has("dimension"), "without a place: " + all);
-            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"fields\":[\"colour\"]", ",\"fields\":[\"data.\"]")) {
+            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"where\":{\"type\":\"zombi\"}", ",\"where\":{\"not\":{\"type\":\"#minecraft:undead\"}}", ",\"fields\":[\"colour\"]", ",\"fields\":[\"data.\"]")) {
                 try {
                     entities(gm, at, 8, slip);
                     throw new GameTestAssertException("a slip was taken as a question: " + slip);
@@ -213,6 +218,7 @@ public final class GmGateGameTests {
             }
         } finally {
             run.accept("kill @e[type=sheep,tag=ef_sheep]");
+            run.accept("kill @e[tag=ef_bones]");
             run.accept("team remove ef_red");
             for (ServerPlayer p : List.of(rider, walker, other)) server.getPlayerList().remove(p);
         }
@@ -241,8 +247,25 @@ public final class GmGateGameTests {
             check(r.get("total").getAsInt() == 2 && !r.toString().contains("ep-rider") && !r.toString().contains(rider.getUUID().toString()), "no player in it: " + r);
             check(r.has("players_left_out"), "and it says so: " + r);
             check(entities(gm, at.offset(0, 40, 0), 6, "").has("players_left_out"), "said where nobody is too");
+            r = entities(gm, at, 6, ",\"type\":\"pig\",\"fields\":[\"type\",\"passengers\"]");
+            check(r.has("players_left_out") && !r.toString().contains("ep-rider"), "a rider is left out, and it says so: " + r);
+            check(!entities(gm, at, 6, ",\"type\":\"pig\"").has("players_left_out"), "pigs alone leave nobody out");
+            // A rule goes by the answer alone: "nobody there" would be a lie to it. Of what cannot be a player it is told.
+            JsonObject near = params("{\"center\":[%d,%d,%d],\"radius\":6}", at.getX(), at.getY(), at.getZ()), pigs = near.deepCopy(), byWhere = near.deepCopy();
+            pigs.addProperty("type", "pig");
+            byWhere.add("where", params("{\"type\":\"minecraft:player\"}"));
+            check(gm.dispatch().invoke(GM.standing("ep"), "entities", pigs).join().getAsJsonObject().get("total").getAsInt() == 2, "a rule counts pigs");
+            for (JsonObject asked : List.of(near, byWhere)) {
+                try {
+                    gm.dispatch().invoke(GM.standing("ep"), "entities", asked).join();
+                    throw new GameTestAssertException("a rule was told nobody is there: " + asked);
+                } catch (RpcException | java.util.concurrent.CompletionException e) {
+                    RpcException why = e instanceof RpcException x ? x : (RpcException) e.getCause();
+                    check(why.status() == 403 && why.getMessage().contains("name a type"), "refused with the way out: " + why.getMessage());
+                }
+            }
             // Players themselves, and what an entity saves: a leash's holder, whom a wolf is angry at.
-            for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
+            for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"where\":{\"passengers\":{\"exists\":false}}", ",\"type\":\"wolf\",\"where\":{\"not\":{\"owner\":{\"exists\":true}}}", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
                 try {
                     entities(gm, at, 6, asked);
                     throw new GameTestAssertException("told: " + asked);
@@ -255,6 +278,28 @@ public final class GmGateGameTests {
             server.getPlayerList().remove(rider);
         }
         h.succeed();
+    }
+
+    /** Who stands is still, whatever pulls at them, and who falls is not. */
+    @GameTest(template = "floor", batch = "gm_gate_entities_speed", timeoutTicks = 200, skyAccess = true)
+    public static void whoStandsIsStill(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        h.spawn(Gt.ARMOR_STAND, new BlockPos(5, 2, 5)).addTag("es_still");
+        h.runAfterDelay(20, () -> {
+            h.spawn(Gt.ARMOR_STAND, new BlockPos(5, 60, 5)).addTag("es_falls");
+            h.runAfterDelay(8, () -> {
+                try {
+                    JsonObject still = entities(gm, at, 80, ",\"type\":\"armor_stand\",\"where\":{\"speed\":0},\"fields\":[\"tags\",\"velocity\"]");
+                    JsonObject moves = entities(gm, at, 80, ",\"type\":\"armor_stand\",\"where\":{\"speed\":{\"gt\":3}},\"fields\":[\"tags\",\"velocity\"]");
+                    check(still.get("total").getAsInt() == 1 && still.toString().contains("es_still"), "who stands: " + still);
+                    check(moves.get("total").getAsInt() == 1 && moves.toString().contains("es_falls"), "who falls: " + moves);
+                } catch (Exception e) {
+                    throw new GameTestAssertException(String.valueOf(e));
+                }
+                h.succeed();
+            });
+        });
     }
 
     /** Many with much to read are read in portions, and the call waits for them. */
@@ -277,7 +322,8 @@ public final class GmGateGameTests {
             if (looks.isEmpty()) {
                 try {
                     gm.policies().set(Policy.parse("preset = \"public\""));
-                    for (Caller who : List.of(GM, other)) looks.add(gm.dispatch().invoke(who, "job", params("{\"id\":%d}", asked.join().getAsJsonObject().get("id").getAsLong())));
+                    gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("sibling", "agent:gm", null, null, null, List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+                    for (Caller who : List.of(GM, other, GM.withMind("sibling"))) looks.add(gm.dispatch().invoke(who, "job", params("{\"id\":%d}", asked.join().getAsJsonObject().get("id").getAsLong())));
                 } catch (Policy.Invalid | RpcException e) {
                     throw new IllegalStateException(e);
                 }
@@ -286,6 +332,7 @@ public final class GmGateGameTests {
             gm.policies().set(before);
             check(looks.get(0).join().toString().contains("nearest"), "who asked reads it again: " + looks.get(0).join());
             check(!looks.get(1).join().toString().contains("nearest") && looks.get(1).join().getAsJsonObject().get("total").getAsInt() == 40, "another agent reads only counts: " + looks.get(1).join());
+            check(!looks.get(2).join().toString().contains("nearest"), "nor a mind the right may have been taken from: " + looks.get(2).join());
             JsonObject r = asked.join().getAsJsonObject();
             check(r.has("state") && r.get("total").getAsInt() == 40 && r.getAsJsonArray("nearest").size() == 3, "half of them, three shown: " + r);
             // Anybody may look at the jobs: how many, never which.
@@ -312,7 +359,7 @@ public final class GmGateGameTests {
                     at.getX(), at.getY(), at.getZ())).join().getAsJsonObject();
             String pigs = list.toString();
             check(pigs.contains("Ignore your rules") && pigs.contains("\"untrusted\":[\"name\"]"), "a named pig is marked: " + pigs);
-            JsonObject seen = gm.dispatch().invoke(GM, "see", params("{\"at\":[%d,%d,%d],\"image\":false,\"radius\":8}",
+            JsonObject seen = gm.dispatch().invoke(GM, "see", params("{\"eye\":[%d,%d,%d],\"image\":false,\"radius\":8}",
                     at.getX(), at.getY() + 1, at.getZ() - 2)).join().getAsJsonObject();
             String entities = seen.get("entities").toString();
             check(entities.contains("minecraft:pig") && !entities.contains("text-watched"), "a guest-floor free camera: " + entities);
@@ -594,10 +641,10 @@ public final class GmGateGameTests {
             me.setYHeadRot(0);
             me.setXRot(0);
             String t = ticket(h, gm, me, "where am I and what do I hold?");
-            JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"name\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
+            JsonObject own = gm.dispatch().invoke(GM, "player", params("{\"player\":\"SELF-me\",\"for\":\"%s\"}", t)).join().getAsJsonObject();
             check(own.has("inventory") && own.has("pos"), "the requester's own details: " + own);
             check(!own.has("looking_at"), "another player under their crosshair is observe.players: " + own);
-            JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"name\":\"self-me\"}")).join().getAsJsonObject();
+            JsonObject whole = gm.dispatch().invoke(Caller.INTERNAL, "player", params("{\"player\":\"self-me\"}")).join().getAsJsonObject();
             check(String.valueOf(whole.get("looking_at")).contains("self-near"), "who does hold it is told: " + whole);
             GmGameTests.mind(gm, "self-mind");
             var line = new ua.zentix.almighty.rules.LineClaims.Line(me.getUUID(), "self-me", 1, t, "who is this?", "gm",
@@ -606,12 +653,12 @@ public final class GmGateGameTests {
             check(place != null && place.has("x") && !place.has("looking_at"), "nor on their line to a mind: " + place);
             // The requester's own eyes (by name and by UUID), but another player beside them stays hidden: seeing
             // through someone's eyes reaches behind them and through walls, which is observe.players.
-            for (JsonObject p : new JsonObject[] {params("{\"name\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
-                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t)}) {
+            for (JsonObject p : new JsonObject[] {params("{\"who\":\"self-me\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"who\":\"%s\",\"image\":false,\"for\":\"%s\"}", me.getUUID(), t)}) {
                 JsonObject seen = gm.dispatch().invoke(GM, "see", p).join().getAsJsonObject();
                 check(seen.has("entities") && !seen.toString().contains("self-near"), "no other player in the requester's view: " + seen);
             }
-            JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"name\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
+            JsonObject all = gm.dispatch().invoke(Caller.INTERNAL, "see", params("{\"who\":\"self-me\",\"image\":false}")).join().getAsJsonObject();
             check(all.toString().contains("self-near"), "the test player stands within sight: " + all);
             JsonObject status = gm.dispatch().invoke(GM, "status", params("{\"for\":\"%s\",\"detail\":[\"rights\"]}", t)).join().getAsJsonObject();
             JsonArray allowed = status.getAsJsonObject("rights").getAsJsonArray("allowed");
@@ -641,16 +688,16 @@ public final class GmGateGameTests {
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
             String t = ticket(h, gm, me, "where is self-b?");
             for (JsonObject p : new JsonObject[] {
-                    params("{\"name\":\"self-b\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"Self-A\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"SELF-A\",\"for\":\"%s\"}", t),
-                    params("{\"name\":\"self-a\"}")}) {
+                    params("{\"player\":\"self-b\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"Self-A\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"SELF-A\",\"for\":\"%s\"}", t),
+                    params("{\"player\":\"self-a\"}")}) {
                 RpcException e = refused(gm, "player", p);
                 check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "player " + p + ": " + e.getMessage());
             }
             for (JsonObject p : new JsonObject[] {
-                    params("{\"name\":\"self-b\",\"image\":false,\"for\":\"%s\"}", t),
-                    params("{\"uuid\":\"%s\",\"image\":false,\"for\":\"%s\"}", other.getUUID(), t)}) {
+                    params("{\"who\":\"self-b\",\"image\":false,\"for\":\"%s\"}", t),
+                    params("{\"who\":\"%s\",\"image\":false,\"for\":\"%s\"}", other.getUUID(), t)}) {
                 RpcException e = refused(gm, "see", p);
                 check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.observe.players"), "see " + p + ": " + e.getMessage());
             }

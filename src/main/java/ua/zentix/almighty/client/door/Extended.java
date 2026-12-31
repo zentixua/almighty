@@ -56,6 +56,9 @@ public final class Extended {
             throw new IllegalArgumentException(parent.getName() + (parent.isInterface() ? " is an interface: game.as makes one" : " cannot be extended"));
         }
         if (parent.getName().startsWith("net.minecraft.network.")) throw new SecurityException(parent.getName() + " is what this client says to the server: it is not extended");
+        for (Class<?> c : Reach.family(parent)) {
+            if (Addresses.raw(Type.getInternalName(c))) throw new SecurityException(c.getName() + " works on raw memory and trusts its own methods: it is not extended");
+        }
         List<Method> methods = new ArrayList<>();
         List<BoxFunction> functions = new ArrayList<>();
         Map<String, Method> all = overridable(parent);

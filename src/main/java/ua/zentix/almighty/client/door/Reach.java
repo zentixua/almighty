@@ -97,7 +97,7 @@ final class Reach {
         if (name.startsWith("java") || c.getModule() == Object.class.getModule()) return PLAIN.matcher(name).matches();
         if (c.isHidden() || SHUT.matcher(name).matches()) return false; // a hidden class is reached through what it implements
         if (Exits.library.test(internal)) return Exits.inert(internal);
-        return Rewriter.seen(internal) && !Addresses.raw(internal);
+        return Rewriter.seen(internal);
     }
 
     /** The door's rule for one member. */
@@ -107,12 +107,13 @@ final class Reach {
         String internal = Type.getInternalName(Extended.made(c) ? c.getSuperclass() : c);
         if (Addresses.shapes(m)) return false;
         return switch (m) {
-            case Field f -> !SECRET.contains(c.getName() + "." + f.getName());
+            case Field f -> !SECRET.contains(c.getName() + "." + f.getName()) && (!Addresses.raw(internal) || Addresses.plain(Type.getDescriptor(f.getType())));
             // They hold the client thread for as long as somebody else likes: then(), or getNow.
             case Executable e when internal.startsWith("java/util/concurrent/Comp") && name(e).matches("join|get|resultNow|exceptionNow") -> false;
             // Its function would run on threads nobody holds.
             case Executable e when internal.startsWith("java/") && (name(e).startsWith("parallel") || internal.contains("/Concurrent") && descriptor(e).startsWith("(J")) -> false;
             case Executable e when Exits.library.test(internal) || internal.startsWith("java/") -> Exits.kind(internal, name(e), descriptor(e)) == null;
+            case Executable e when Addresses.raw(internal) -> Addresses.asks(internal, name(e), descriptor(e));
             case Executable e -> !Addresses.reaches(internal, name(e), descriptor(e));
             default -> false;
         };
@@ -122,6 +123,7 @@ final class Reach {
     static void checkWrite(Field f) {
         Class<?> in = f.getDeclaringClass();
         String owner = Type.getInternalName(in);
+        if (Addresses.raw(owner)) throw new SecurityException(f.getName() + " belongs to a class that works on raw memory: it is read-only");
         if (Modifier.isFinal(f.getModifiers())) {
             // Java itself lets nobody write these two; an object's own final field it lets.
             if (Modifier.isStatic(f.getModifiers())) throw new IllegalArgumentException(f.getName() + " is final for the whole class: Java keeps it");
@@ -155,11 +157,17 @@ final class Reach {
 
     private static List<Method> findMethods(Class<?> in, boolean isStatic, String name) {
         List<Method> found = new ArrayList<>();
-        Set<String> descriptors = new HashSet<>();
+        Set<String> descriptors = new HashSet<>(), shut = new HashSet<>();
         for (Class<?> c : family(in)) {
             if (!open(c) || Proxy.isProxyClass(c) || c == Object.class && !OF_ANY.matcher(name).matches()) continue;
             for (Method m : c.getDeclaredMethods()) {
                 if (!m.getName().equals(name) || m.isBridge() || Modifier.isStatic(m.getModifiers()) != isStatic) continue;
+                // What it overrides leads to it as well; an interface's methods are judged by themselves.
+                if (Addresses.raw(Type.getInternalName(c)) && !open(m)) {
+                    shut.add(Type.getMethodDescriptor(m));
+                    continue;
+                }
+                if (!c.isInterface() && shut.contains(Type.getMethodDescriptor(m))) continue;
                 if (!m.trySetAccessible()) continue; // of the JDK only what its public interfaces show
                 if (descriptors.add(Type.getMethodDescriptor(m))) found.add(m);
             }

@@ -108,6 +108,7 @@ public final class GmPlayerUndoGameTests {
             check(p.hasEffect(Gt.JUMP) && p.getEffect(Gt.JUMP).getAmplifier() == 1 && p.getEffect(Gt.JUMP).getDuration() == 600, "the effect taken: " + all);
             check(p.hasEffect(MobEffects.GLOWING) && p.getEffect(MobEffects.GLOWING).getDuration() == 100, "the effect made longer: " + all);
             check(p.experienceLevel == 12 && Math.abs(p.experienceProgress - 0.5F) < 0.02, "their levels: " + all);
+            check(r.getAsJsonObject("report").get("moved").toString().equals("[\"puall\"]"), "whom it moved: " + r);
             check(p.getHealth() == 9, "health: " + p.getHealth());
             check(p.getEnderChestInventory().getItem(4).is(Items.EMERALD) && p.getEnderChestInventory().getItem(4).getCount() == 3, "the ender chest");
             check(names(r, "kept").equals("[]") && gm.journal().describe(id).has("undone_by"), "nothing left, marked undone: " + all);
@@ -138,6 +139,7 @@ public final class GmPlayerUndoGameTests {
                 check(names(r, "kept").contains("\"" + what + "\""), "named: " + what + ": " + r);
             }
             check(r.getAsJsonObject("report").getAsJsonObject("kept").get("player_parts").getAsInt() == 4, "counted: " + r);
+            check(!r.getAsJsonObject("report").has("moved"), "nobody was moved: " + r);
         } finally {
             leave(h, p);
         }
@@ -259,8 +261,9 @@ public final class GmPlayerUndoGameTests {
     }
 
     /**
-     * Whose word is needed follows what comes back: below the owner a gift of an effect or of levels runs at once, as an
-     * item does; a move, a mode or an effect taken from another player comes back only in part and still asks the owner.
+     * Whose word is needed follows what comes back: below the owner a gift of levels runs at once, as an item does. A
+     * move, a mode, levels taken and every effect on another player, a helpful one too, still ask the owner: an undo ends the effect, not what
+     * it did to them while it lasted.
      */
     @GameTest(template = "floor", batch = "gm_player_undo_asks", timeoutTicks = 200)
     public static void whatComesBackInPartStillAsks(GameTestHelper h) throws Exception {
@@ -271,16 +274,243 @@ public final class GmPlayerUndoGameTests {
         try {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             for (ServerPlayer x : new ServerPlayer[] {alex, bob}) put(h, x, h.absolutePos(new BlockPos(4, 2, 4)));
-            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "speed and levels for bob"),
-                    "effect give pubob minecraft:speed 30", "xp add pubob 3 levels"))) && bob.hasEffect(Gt.SPEED), "a gift runs at once");
-            for (String c : new String[] {"effect give pubob minecraft:instant_health 1", "tp pubob " + xyz(h.absolutePos(new BlockPos(5, 2, 5))), "gamemode adventure pubob", "effect clear pubob"}) {
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "levels for bob"),
+                    "xp add pubob 3 levels"))) && bob.experienceLevel == 3, "a gift runs at once");
+            bob.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600, 0));
+            for (String c : new String[] {"effect give pubob minecraft:speed 30", "effect give pubob minecraft:speed 30 200", "effect give pubob minecraft:jump_boost infinite 1", "xp add pubob -2 levels",
+                    "effect give pubob minecraft:instant_health 1", "tp pubob " + xyz(h.absolutePos(new BlockPos(5, 2, 5))), "gamemode adventure pubob", "effect clear pubob"}) {
                 var asked = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "do it"), c));
-                check(asked.status() == 202 || asked.status() == 403, c + " did not ask: " + asked.status() + " " + asked.getMessage());
+                // 429: it asks too, but their first three questions still wait.
+                check(asked.status() == 202 || asked.status() == 403 || asked.status() == 429 && asked.getMessage().contains("questions waiting"), c + " did not ask: " + asked.status() + " " + asked.getMessage());
             }
-            check(bob.hasEffect(Gt.SPEED), "nothing was done");
+            check(!bob.hasEffect(Gt.SPEED) && bob.hasEffect(MobEffects.GLOWING) && bob.experienceLevel == 3, "nothing was done");
         } finally {
             GmDecideGameTests.restore(h, gm, before);
             leave(h, alex, artem, bob);
+        }
+        h.succeed();
+    }
+
+    /**
+     * Half a trade is never undone: levels and items are one plan, whichever of them was given and whichever taken, and whoever has it.
+     * A gift that is gone, or whose player is away, keeps what was taken where it went; the answer counts it as held.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_trade", timeoutTicks = 100)
+    public static void halfATradeIsNeverUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer ann = player(h, "putrade", UUID.randomUUID()), ben = player(h, "putrader", UUID.randomUUID());
+        try {
+            // Levels for diamonds: the levels are spent.
+            ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "xp add putrade 5 levels", "clear putrade minecraft:diamond");
+            ann.giveExperienceLevels(-3);
+            JsonObject r = undo(gm, id);
+            check(ann.getInventory().getItem(3).isEmpty() && ann.experienceLevel == 2, "levels spent, diamonds stay taken: " + r);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("held").getAsInt() == 1, "said: " + r);
+            // Diamonds for levels: the diamonds are gone.
+            ann.setExperienceLevels(20);
+            id = command(gm, "xp add putrade -10 levels", "give putrade minecraft:diamond 5");
+            check(ann.experienceLevel == 10, "taken");
+            ann.getInventory().clearContent();
+            r = undo(gm, id);
+            check(ann.experienceLevel == 10 && names(r, "kept").contains("experience"), "diamonds gone, levels stay taken: " + ann.experienceLevel + " " + r);
+            check(r.getAsJsonArray("players").get(0).getAsJsonObject().get("held").getAsInt() == 1, "said: " + r);
+            // Both are there: both go back.
+            id = command(gm, "xp add putrade -10 levels", "give putrade minecraft:diamond 5");
+            r = undo(gm, id);
+            check(ann.experienceLevel == 10 && ann.getInventory().isEmpty(), "a whole trade goes back: " + ann.experienceLevel + " " + r);
+            // Another player got the levels and is away.
+            ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            id = command(gm, "clear putrade minecraft:diamond", "xp add putrader 5 levels");
+            leave(h, ben);
+            r = undo(gm, id);
+            check(ann.getInventory().isEmpty() && r.has("incomplete"), "the other half is away: " + r);
+        } finally {
+            leave(h, ann, ben);
+        }
+        h.succeed();
+    }
+
+    /**
+     * The same over two undos, when one of them is away for the first: what is held waits with them, and a gift that was gone then keeps the
+     * other half taken later too. For levels and for items, whichever of the two is away.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_trade_later", timeoutTicks = 100)
+    public static void aTradeIsWholeOverTwoUndos(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID annId = UUID.randomUUID(), benId = UUID.randomUUID();
+        for (boolean items : new boolean[] {false, true}) {
+            for (boolean spent : new boolean[] {false, true}) {
+                String of = (items ? "diamonds" : "levels") + (spent ? ", spent" : ", kept") + ": ";
+                ServerPlayer ann = player(h, "pupayer", annId), ben = player(h, "pupayee", benId);
+                try {
+                    for (ServerPlayer p : List.of(ann, ben)) {
+                        p.getInventory().clearContent();
+                        p.setExperienceLevels(0);
+                    }
+                    if (items) ann.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 10));
+                    else ann.setExperienceLevels(10);
+                    long id = items ? command(gm, "clear pupayer minecraft:diamond", "give pupayee minecraft:diamond 10") : command(gm, "xp add pupayer -10 levels", "xp add pupayee 10 levels");
+                    if (spent) {
+                        // Ben has none left, and Ann is away.
+                        ben.getInventory().clearContent();
+                        ben.setExperienceLevels(0);
+                        leave(h, ann);
+                    } else {
+                        // Ben has all of it, and is away.
+                        leave(h, ben);
+                    }
+                    JsonObject r = undo(gm, id);
+                    check(r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), of + "still to undo: " + r);
+                    if (spent) ann = player(h, "pupayer", annId);
+                    else {
+                        ben = player(h, "pupayee", benId);
+                        // As he left: on 26.x a stand-in player comes without what was saved of him.
+                        if (items) ben.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 10));
+                        else ben.setExperienceLevels(10);
+                    }
+                    int had = held(ann, items) + held(ben, items);
+                    check(had == (spent ? 0 : 10), of + "nothing moved in the first: " + had + " " + r);
+                    r = undo(gm, id);
+                    check(held(ann, items) == (spent ? 0 : 10) && held(ben, items) == 0, of + held(ann, items) + " and " + held(ben, items) + " " + r);
+                } finally {
+                    leave(h, ann, ben);
+                }
+            }
+        }
+        h.succeed();
+    }
+
+    /** Without the mod's own marks. */
+    private static java.util.Set<String> tags(ServerPlayer p) {
+        return Mc.tags(p).stream().filter(t -> !t.startsWith("almighty.")).collect(java.util.stream.Collectors.toSet());
+    }
+
+    private static int held(ServerPlayer p, boolean items) {
+        return items ? p.getInventory().countItem(Items.DIAMOND) : p.experienceLevel;
+    }
+
+    /** Whoever restores their own things gives back what they were paid for them, once: a full undo later takes nothing twice. */
+    @GameTest(template = "floor", batch = "gm_player_undo_paid", timeoutTicks = 100)
+    public static void aRestoreGivesBackThePay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pupaid", UUID.randomUUID());
+        try {
+            p.getInventory().setItem(3, new ItemStack(Items.DIAMOND, 5));
+            long id = command(gm, "xp add pupaid 5 levels", "clear pupaid minecraft:diamond");
+            gm.undo().revert(id, null, null, 0, Affected.one(gm, p, id).part()).join();
+            check(p.experienceLevel == 0 && p.getInventory().getItem(3).getCount() == 5, "diamonds for levels: " + p.experienceLevel);
+            p.setExperienceLevels(7);
+            undo(gm, id);
+            check(p.experienceLevel == 7 && p.getInventory().getItem(3).getCount() == 5, "nothing twice: " + p.experienceLevel);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** Where somebody built since, nobody is put into the blocks. */
+    @GameTest(template = "floor", batch = "gm_player_undo_walled", timeoutTicks = 100)
+    public static void nobodyIsPutIntoAWall(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puwalled", UUID.randomUUID());
+        try {
+            BlockPos from = h.absolutePos(new BlockPos(2, 2, 2)), to = h.absolutePos(new BlockPos(9, 2, 9));
+            put(h, p, from);
+            long id = command(gm, "tp puwalled " + xyz(to));
+            h.setBlock(new BlockPos(2, 2, 2), Blocks.STONE);
+            JsonObject r = undo(gm, id);
+            check(p.blockPosition().equals(to) && names(r, "kept").contains("place"), "they stay where they are: " + p.position() + " " + r);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /** A player's own effect is not taken for the change's, and a weaker one the taken effect hid comes back under it. */
+    @GameTest(template = "floor", batch = "gm_player_undo_effects", timeoutTicks = 100)
+    public static void effectsAreToldApart(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "pueffect", UUID.randomUUID());
+        try {
+            long id = command(gm, "effect give pueffect minecraft:glowing 60");
+            // Milk, then a potion of their own, shorter than what was given.
+            p.removeEffect(MobEffects.GLOWING);
+            p.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600, 0));
+            JsonObject r = undo(gm, id);
+            check(p.hasEffect(MobEffects.GLOWING) && names(r, "kept").contains("effect minecraft:glowing"), "their own potion stays: " + r);
+
+            p.addEffect(new MobEffectInstance(Gt.JUMP, 6000, 0));
+            p.addEffect(new MobEffectInstance(Gt.JUMP, 600, 1));
+            String was = saved(p);
+            check(was.contains("hidden_effect"), "one hides the other: " + was);
+            id = command(gm, "effect clear pueffect minecraft:jump_boost");
+            undo(gm, id);
+            check(saved(p).equals(was), "both are back: " + saved(p) + ", were " + was);
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    private static String saved(ServerPlayer p) {
+        return MobEffectInstance.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, p.getEffect(Gt.JUMP)).getOrThrow().toString();
+    }
+
+    /** A rule that does something to a player each tick fills no journal: after the first few times all of it is one record, undone as one. */
+    @GameTest(template = "floor", batch = "gm_player_undo_often", timeoutTicks = 100)
+    public static void manyTimesAreAFewRecords(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer p = player(h, "puoften", UUID.randomUUID());
+        try {
+            var server = h.getLevel().getServer();
+            Journal.Change c = gm.journal().begin("gm", "command", null);
+            for (int i = 0; i < 200; i++) {
+                PlayerSnapshot.around(server, c, List.of(p), () -> {
+                    p.giveExperiencePoints(3);
+                    p.getInventory().add(new ItemStack(Items.DIAMOND));
+                    return 0;
+                });
+            }
+            c.release();
+            int records = gm.journal().read(c.id, t -> Blocks.AIR.defaultBlockState()).players().size();
+            check(records == 17, "the first few as they happen, the rest as one: " + records);
+            undo(gm, c.id);
+            check(p.experienceLevel == 0 && p.experienceProgress == 0 && p.getInventory().isEmpty(), "all of it went: " + p.experienceLevel + " " + p.getInventory().getItem(0));
+        } finally {
+            leave(h, p);
+        }
+        h.succeed();
+    }
+
+    /**
+     * A tag on another player runs without a question where others.take is theirs, and an undo takes it off (or puts it back on);
+     * who changed it since has settled it. Without others.take it stays refused.
+     */
+    @GameTest(template = "floor", batch = "gm_player_undo_tags", timeoutTicks = 100)
+    public static void aTagRunsAndComesOff(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer alex = player(h, "putagger", UUID.randomUUID()), bob = player(h, "putagged", UUID.randomUUID());
+        try {
+            GmDecideGameTests.byEffect(h, gm, "creative-friends", owner);
+            bob.addTag("old");
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams"),
+                    "tag putagged add red", "tag putagged add blue", "tag putagged remove old"))), "tags run at once");
+            long id = gm.journal().list(1, e -> e.get("method").getAsString().equals("command")).get(0).getAsJsonObject().get("id").getAsLong();
+            check(tags(bob).equals(java.util.Set.of("red", "blue")), "tagged: " + tags(bob));
+            bob.removeTag("blue");
+            bob.addTag("own");
+            gm.undo().typed(id, true).join();
+            check(tags(bob).equals(java.util.Set.of("old", "own")), "off, back on, and their own stays: " + tags(bob));
+
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            var no = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "teams again"), "tag putagged add red"));
+            check(no.status() == 403 && !Mc.tags(bob).contains("red"), "not theirs to do: " + no.status() + " " + no.getMessage());
+        } finally {
+            GmDecideGameTests.restore(h, gm, before);
+            leave(h, alex, bob);
         }
         h.succeed();
     }
@@ -332,19 +562,19 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
-    /** What an undo could not finish is finished by the next one, and nothing goes back twice: here the diamonds a friend is offline with. */
+    /** What an undo could not finish is finished by the next one, and nothing is taken twice: here a friend is offline with their diamonds. */
     @GameTest(template = "floor", batch = "gm_player_undo_again", timeoutTicks = 100)
-    public static void aSecondUndoPaysNothingTwice(GameTestHelper h) throws Exception {
+    public static void aSecondUndoTakesNothingTwice(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "puagain", UUID.randomUUID()), away = player(h, "puaway", UUID.randomUUID());
         try {
             p.setExperienceLevels(20);
-            long id = command(gm, "xp add puagain -10 levels", "give puaway minecraft:diamond 2");
+            long id = command(gm, "xp add puagain 10 levels", "give puaway minecraft:diamond 2");
             leave(h, away);
             JsonObject r = undo(gm, id);
             check(p.experienceLevel == 20 && r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), "one is away: " + r);
             undo(gm, id);
-            check(p.experienceLevel == 20, "paid once: " + p.experienceLevel);
+            check(p.experienceLevel == 20, "taken once: " + p.experienceLevel);
         } finally {
             leave(h, p);
         }

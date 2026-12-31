@@ -13,6 +13,9 @@ the player's `mods/`. This page is for the server owner and for players.
 - **Show pictures and use large data by name:** the game master names a picture's address on the web, the server
   fetches it and keeps it with the world, and windows and panels show it, moving pictures (GIF) too. When the game
   master replaces it, everyone sees the new one. Data such as a level or a long table works the same way.
+- **Hand files up to the server:** a picture, a recording or a long table that a program has in the player's game goes to
+  the server under a name, and the game master looks at the picture or reads the text. It is kept with the world like the
+  game master's other files, with a history and [undo](building.md#what-undo-puts-back-and-what-it-cannot).
 - **Work with the running game:** read and change what the player's game and its mods hold, their settings included,
   press keys and click in windows. Change how the game itself behaves on that client, for as long as the program runs:
   how high the player jumps, what a screen does.
@@ -106,13 +109,16 @@ saved and run again when you switch it back on.
 ## Limits
 
 - On one client run up to 6 programs that the player asked for themself and 6 others. The server keeps 256 of each kind.
-- A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
+- A program's code and its data are at most 256 KB each, and it has 32 MB of memory of its own.
 - Pages show PNG, JPEG, GIF and SVG pictures of up to 8 million pixels, such as 3840 × 2160; WebP is not shown. The
   game master is told which picture a player does not see and why.
 - A picture or a data file is at most 8 MB, all of them with their earlier versions 512 MB. The server reads only
   public `https` addresses, for someone with the right [`almighty.web`](../reference/permission-nodes.md) (members by
   default). A client gets a file only while a program runs there, asks nobody but your server for it and writes
   nothing to disk. A file that is limited to some readers goes to nobody else.
+- What programs hand up from one player's client takes at most 64 files and 64 MB of that, from all players 256 MB; the
+  oldest earlier versions make room by themselves. Such a file never replaces one of the
+  game master's own or another player's.
 - All programs together get at most a fifth of each frame's time, 1 to 10 ms. One that computes for longer than 2
   seconds without a pause is ended.
 - What the game itself waits for counts apart: a program's answer to a game event may hold it for up to 2 seconds at

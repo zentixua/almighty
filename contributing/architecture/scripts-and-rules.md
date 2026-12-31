@@ -23,7 +23,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   MCP endpoint and chat buttons route it, with its argument checks; a `ToolError` is a 400 `CallError` with the tool's
   text; game 07.12b: 106 failed calls of scripts written with the tools' names). Tool names win where a tool and a
   method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`players`,
-  `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
+  `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
   `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`, #745:
   without it an owner's script wrote files at the unasked floor; the person is on the calls' `Caller.acts`, not a ticket in their
@@ -104,7 +104,7 @@ Rules stay synchronous: a rule on a loader event decides `cancel` inside the eve
 thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget (below).
 
 - `rules/`: rules (`Rules`, the registry; `RuleSpec`, a parsed rule; `LineClaims`, whose rule takes a person's line; `Rule`, one rule's fire, counters and budget;
-  `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times and releases; `RuleFiles`, the
+  `Trigger`, what `on` names; `Schedule` and `Cron`, clocks; `RuleState`, clock times, releases, what the server turned off and for whom a question was so; `NeverFires`, what is refused or noted as a rule is made because it could never come true; `RuleFiles`, the
   owner's rule files; `Declarative`, `when`/`then`; `Guard`/`RuleActions`, the per-fire rights and actions), saved with
   the world (`<world>/almighty/rules.json`, `rules.state.json`) or the server (the same two in `config/almighty/`, below); `neoforge/EventTypes`: all NeoForge and mod events
   from FML scan data.
@@ -118,7 +118,7 @@ thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget
 stream's `start`, with `down_since`); a loader event class (`Trigger.Bus`, through `GameEvents`, `priority` mapped to
 the bus's five bands by `Rules.busPriority`); a clock (`Trigger.Clock`: `clock:at +5m` kept as the absolute time,
 `clock:at <ISO> <zone>`, `clock:every <n>s|m|h|d`, `clock:cron <5 fields> <zone>`, zone default the server's); or
-`tick:<n>`. Stream rules hear events through `Streams.listen`: appended on any thread, queued (`MAX_PENDING` per
+`tick:<n>`; a question that turns true (`Trigger.Becomes`, `Rule.look`: `Asks` once a tick, of each player for `@s`; for whom it was so is kept in `RuleState`, so a relog or a restart is no news); the world's time of day (`Trigger.DayTime`). Stream rules hear events through `Streams.listen`: appended on any thread, queued (`MAX_PENDING` per
 tick, beyond it logged and dropped) and fired in the next server tick in `seq` order (`Rules.tick`); a rule never
 hears its own output. Clocks run in the same tick: `Schedule.due` counts the times due since the rule's next fire
 time; one under a minute late is on time, older ones are missed and fire as `missed` says (`skip`, `once`, `all` up
@@ -167,6 +167,11 @@ stop` does (`Scopes.known` makes sure the root exists on a map the agent has not
 rights keeps none, nor does a call that serves its note, since the drop ends with the mind. The right is `almighty.rules.server`, asked at add and at each fire
 (`Rule.creatorLacks`: held without it). On a map its person never joined, `Absent` puts them where vanilla would, at the spawn.
 Tests: `KeptRulesTest`, `GmLastingGameTests`.
+
+**Timers.** A rule of a mind that only hands that mind a note at one moment (`RuleSpec.timer`, read from the parameters by the gate and at each
+fire alike) needs `almighty.rules.timer`, a guest's, where its maker lacks `almighty.rules` (`Gate.check`, `Rule.creatorLacks`). Such timers have a number of
+their own for each mind (`max_timers_per_mind`, `Rules.admit`) and take no place among `max_rules`. One that comes again and again stays a rule: each time costs a
+turn. Tests: `DeclarativeTest`, `GmMindGameTests.aGuestsMindSetsItselfATimer`.
 
 **Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the
 `file` tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. What
@@ -270,7 +275,12 @@ on past its budget (an owner's file, a guard) says `rule.slow` from that same ov
 first time links Groovy's calls and loads classes on the rule's thread, about a millisecond for a script and tens of them when it is the first to
 touch a game class (Groovy reads all its methods), and does so with each new way through the
 script, so leaving the first run untimed was not enough (a rule turned off with 102 ms after two fires); the first run of its actions stays
-untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) asks for CPU time once the wall
+untimed, however often its condition was asked before. The deadline of one run (`Scripts.Deadline`: rules and `gm.sync` blocks) counts the time between two checks only
+once the script has gone from the one to the other before, in any run: the first pass loads classes and links calls, and a rule whose
+first run did nothing but that was cut at 100 ms before its first line (30.12, #990). So each check has a number of its own
+(`StopChecks`, over Groovy's `AbstractInterruptibleASTTransformation`; `@ConditionalInterrupt` asks the same question everywhere and
+leaves static methods out). Evaluated text is one place, or a loop around `evaluate` would never repeat a way. A loop counts from its second pass, and code that repeats nothing ends by itself; no figure is chosen
+for how long a first run may take. The deadline asks for CPU time once the wall
 clock passes it: a run that did not compute that long goes on until it has, for at most one deadline more by the
 wall clock, since it may as well be waiting; an abort then is an error (ten in a row), not an overrun. Where the JVM has no CPU time, the wall clock
 counts as before. What shares out or reports the tick itself stays on the wall clock: jobs, bots, `Pacer`,
@@ -299,7 +309,7 @@ Conditions are `query/Condition`s on the fields the host gives at that moment. A
 
 A rule's `then` is one (`Declarative.Decl.then`), `rules/Firing` its host. The first `tick` runs within the event, up to the first
 wait or call; `Declarative.late` knows which actions come after that, so a `cancel` there is refused as the rule is added. What is
-left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each rule: a further event only runs the cancels it
+left is kept in `Rule.going` and goes on each tick (`Rule.goOn`), one for each player its events are about (`Rule.about`), `Rule.MAX_RUNS` together: a further event about them only runs the cancels it
 reaches (`Rule.cancels`, as for somebody who has not logged in) and counts as `busy`, so a rule that protects something has no gap.
 Brakes: `budget_ms` counts every tick of it, `Rule.MAX_LIFE`, the rule's own end (removed, replaced, off, expired, held, its scope
 stopped), a pause holds it. A rule over by its `limit` or its time stays in the list (`Rule.ending`) until what it began ends, takes no event and is
@@ -310,7 +320,7 @@ as every call runs off the server thread, joined to the rule's change (`Change.j
 nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
 (`RuleCalls.allowed`, a check of `Dispatch` on every standing call, so a script a rule started meets it too; `Undo.standing`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
 adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
-values from any field (`Declarative.fillArgs`). `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
+values from any field (`Declarative.fillArgs`). An `if` may ask the world in place of the fields (`rules/Asks`, `Flow.If.question`, `Guard.ask`): vanilla's `execute if`, one condition at a time, since a chain leaves out in silence what could not be judged; it stands where a cancel may, so it and `call … as` never say the same; an answer nobody has cancels what the rule could have cancelled; below the owner `EffectDecisions.decideQuestion` decides from the text alone (`Asks.One.others`: a search for entities asks for `others.observe`), never from what matches or from where its creator is, or the refusal would be the answer. `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
 `cancel` may, under `Guard.cancel`; below the owner it only takes elements out of lists: each is a part of the event that does not happen, while a smaller number may be more harm
 (where a teleport goes, how much air comes back).
 Text has no way in: it would forge words. A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

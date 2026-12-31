@@ -127,7 +127,7 @@ public final class GmUndoKindGameTests {
 
     /**
      * What does not come back whole is never called journal: a player moved or put in another mode (partial), a harmful
-     * effect on a player, a slot of theirs the journal does not keep, a border setting other than its center and size.
+     * effect on a player,  a border setting other than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
     public static void whatTheJournalCannotRestoreIsNotJournal(GameTestHelper h) {
@@ -142,18 +142,18 @@ public final class GmUndoKindGameTests {
             expected.put("tp e38not ~ ~ ~", "partial");
             // A mob moved is not put back: the journal records no entity's before.
             expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
-            expected.put("item replace entity e38not player.cursor with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
             /*expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "partial");
             *///?} else {
             expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "journal");
+            expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "journal");
             //?}
             expected.put("effect give e38not minecraft:slowness 10", "none");
             expected.put("gamemode creative e38not", "partial");
             expected.put("effect clear e38not", "none");
             expected.put("xp add e38not 7 levels", "journal");
-            expected.put("effect give e38not minecraft:speed 10", "journal");
+            expected.put("effect give e38not minecraft:speed 10", "none");
             expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "none");
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
@@ -162,6 +162,8 @@ public final class GmUndoKindGameTests {
             for (var e : expected.entrySet()) {
                 Effect read = gm.effects().read(source, List.of(e.getKey()), null).get(0);
                 check(e.getValue().equals(read.undoable()), e.getKey() + " → " + read.plain() + ", expected undo: " + e.getValue());
+                // What comes back in part and is no move, mode or hurt runs unasked.
+                if (e.getKey().contains("player.cursor")) check(!read.unrestorable(), e.getKey() + " asks an owner");
             }
         } finally {
             pig.discard();

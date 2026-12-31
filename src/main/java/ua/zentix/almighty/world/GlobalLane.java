@@ -6,7 +6,9 @@ import com.google.gson.JsonObject;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongSupplier;
 
@@ -14,8 +16,8 @@ import java.util.function.LongSupplier;
  * The global lane: changes to settings the whole server shares — the time, the weather, a game
  * rule, the difficulty, the world border, any command the effect tables put in the {@code lane} — run one at a time on the server thread, each numbered here
  * in the order it ran. When a later change of the same kind by another request lands within {@code window} ms of an
- * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: its call's result (after the settle) tells the
- * agent, and the server tells that player what holds now beside the request's receipt, or at once once the request has
+ * earlier one, the earlier one is {@link Entry#overriddenBy overridden}: a note tells the mind
+ * that made it ({@link #toNote}), and the server tells that player what holds now beside the request's receipt, or at once once the request has
  * been answered ({@link #answered}: its receipt went, the agent's closing reply, or a call that left no receipt waiting). Without this, two players
  * asking for day and night at once were each told their own wish (measured: 3 of 3).
  *
@@ -41,6 +43,8 @@ public final class GlobalLane {
         public Entry overriddenBy;
         /** Whether this request has been answered ({@link #answered}): a later override is a notice at once then. */
         public boolean told;
+        /** The mind whose call made it; null: no mind. */
+        public String mind;
 
         Entry(long seq, String kind, String command, String same, String owner, UUID requester, String ticket, String player, String agent, long time) {
             this.seq = seq;
@@ -73,6 +77,8 @@ public final class GlobalLane {
     private final LongSupplier windowMs;
     private final Deque<Entry> entries = new ArrayDeque<>();
     private long next = 1;
+    /** When a mind last had its note of a setting, by both. */
+    private final Map<String, Long> noted = new HashMap<>();
 
     public GlobalLane(LongSupplier clockMillis, LongSupplier windowMs) {
         this.clock = clockMillis;
@@ -130,6 +136,20 @@ public final class GlobalLane {
         return entries.reversed().stream().filter(e -> e.overriddenBy == by).toList();
     }
 
+    /**
+     * The changes {@code by} overrides whose minds are to learn it by a note: a mind's newest, and of one setting at most once in
+     * the window, since a note may start a turn (two minds that go on overriding each other would wake each other for ever).
+     */
+    public List<Entry> toNote(Entry by) {
+        long now = clock.getAsLong(), window = windowMs.getAsLong();
+        noted.values().removeIf(at -> now - at > window);
+        List<Entry> out = new ArrayList<>();
+        for (Entry e : overriddenBy(by)) {
+            if (e.mind != null && !e.mind.equals(by.mind) && noted.putIfAbsent(e.mind + " " + e.kind, now) == null) out.add(e);
+        }
+        return out;
+    }
+
     public Entry get(long seq) {
         for (Entry e : entries) if (e.seq == seq) return e;
         return null;
@@ -158,5 +178,6 @@ public final class GlobalLane {
     /** GameTest: nobody changed anything yet. */
     public void clear() {
         entries.clear();
+        noted.clear();
     }
 }

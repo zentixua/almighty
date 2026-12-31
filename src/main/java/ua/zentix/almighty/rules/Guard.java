@@ -18,13 +18,18 @@ public interface Guard {
     String TURNS_OFF = "turns_off";
 
     /**
-     * Why a claimed line found nobody (a detail of a {@link #deliver} refusal): {@code host} (no host agent connected),
+     * Why a claimed line, or a note to a companion, found nobody (a detail of a {@link #deliver} refusal): {@code host} (no host agent connected),
      * {@code mind} (no mind may be opened for the person: a limit) or absent (another error).
      */
     String NOBODY = "nobody";
 
     /** Null if the creator still holds {@code node} (rules, engine for script rules, command); else why the rule turns off. */
     String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node);
+
+    /** Why a rule that gives events values stops: the mind that made it is kept from a kind of effect; null: it is not. */
+    default String kept(Declarative.Creator c) {
+        return null;
+    }
 
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
@@ -49,6 +54,25 @@ public interface Guard {
      * the rule: its block writes go to that rule's journal change, so they can be undone. Whether it ran.
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+
+    /** Whether what an {@code if} asks of the world ({@link Asks}) is so as {@code event} happens, for the creator; thrown when that cannot be known. */
+    default boolean ask(Declarative.Creator c, Object event, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
+    /** A question read and allowed, to be asked of many. */
+    interface Asker {
+        /** Whether it says {@code @s}: it is asked of each player. */
+        boolean ofEach();
+
+        /** Whether it is so of {@code who} where they stand, or, null, of nobody at the world's spawn; refused (403) where the creator may not ask. */
+        boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException;
+    }
+
+    /** {@code question} for the creator, this tick; refused when they may not ask it. */
+    default Asker asker(Declarative.Creator c, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
 
     /**
      * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done
@@ -82,7 +106,7 @@ public interface Guard {
     /**
      * Hand the event to mind {@code mind}: a person's own line when {@code line} is the line this rule claimed
      * (origin human, with the person's ticket), else a note (origin note) carrying {@code note} and the event's fields.
-     * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took a claimed line.
+     * Returns the delivery id. A refusal names, in {@link #NOBODY}, why nobody took it.
      */
     default String deliver(Declarative.Creator c, String rule, String mind, String note, JsonObject fields, LineClaims.Line line) throws RpcException {
         return null;

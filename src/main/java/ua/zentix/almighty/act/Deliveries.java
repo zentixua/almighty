@@ -29,6 +29,7 @@ import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Forgery;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.stream.Streams;
 import ua.zentix.almighty.stream.Words;
@@ -257,7 +258,21 @@ public final class Deliveries {
     public static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source)
             throws RpcException {
         boolean owner = Chat.owner(gm, caller, raw);
-        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller));
+        return deliver(gm, caller, raw, deliveries, source, owner, owner || Chat.clicksLifted(gm, caller, raw), false, gm.lines().actors(caller),
+                () -> gm.charges().chargeCounters(caller.name(), caller.requester(), SPOKEN));
+    }
+
+    /** Speech to others, as a command's: what an owner may put an amount on ({@code policy/Taken}). */
+    private static final Map<String, Long> SPOKEN = Map.of("chat.all", 1L);
+
+    /** Counts a call that speaks to others, or refuses it: once nothing else can, before its first line goes out. */
+    private interface Count {
+        void once() throws RpcException;
+    }
+
+    /** Whether anybody hears {@code d} but one of those the call serves ({@code by}): an answer to whoever asked, in any style, is never counted. */
+    private static boolean toOthers(Delivery d, List<Gate.Actor> by) {
+        return d.people() && !(d.audience() instanceof ToPlayer p && by.stream().anyMatch(a -> a.person() != null && Nodes.isSelf(a.person(), a.name(), p.name())));
     }
 
     /**
@@ -266,17 +281,18 @@ public final class Deliveries {
      * player's name), whatever the in-process caller would get.
      */
     public static JsonObject deliverAsRule(GmServer gm, JsonObject raw, List<Delivery> deliveries, Streams.Source source, boolean owner,
-                                           List<Gate.Actor> by) throws RpcException {
+                                           List<Gate.Actor> by, ua.zentix.almighty.rules.Declarative.Creator creator) throws RpcException {
         if (!owner) {
             for (Delivery d : deliveries) {
                 if (!d.buttons().isEmpty()) throw new RpcException(403, "policy", "A rule below the owner sends no buttons (a click runs as whoever clicks)");
             }
         }
-        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true, by);
+        return deliver(gm, Caller.INTERNAL, raw, deliveries, source, owner, owner, true, by,
+                () -> gm.charges().chargeCounters(creator.agent(), creator.player(), SPOKEN));
     }
 
     private static JsonObject deliver(GmServer gm, Caller caller, JsonObject raw, List<Delivery> deliveries, Streams.Source source,
-                                      boolean owner, boolean clicks, boolean rule, List<Gate.Actor> by) throws RpcException {
+                                      boolean owner, boolean clicks, boolean rule, List<Gate.Actor> by, Count others) throws RpcException {
         MinecraftServer server = gm.server();
         List<Reach> reaches = new ArrayList<>();
         for (Delivery d : deliveries) {
@@ -305,6 +321,7 @@ public final class Deliveries {
             List<UUID> ids = r == null ? List.of() : r.players().stream().map(ServerPlayer::getUUID).toList();
             lines.add(d.people() ? Chat.text(server, caller, raw, d.text(), d.component(), ids, owner, clicks, rule) : null);
         }
+        if (!owner && deliveries.stream().anyMatch(d -> toOthers(d, by))) others.once();
         JsonArray results = new JsonArray();
         String speaker = caller.agent() == null ? GmConfig.name() : GmConfig.displayName(caller.name());
         List<ServerPlayer> direct = new ArrayList<>();

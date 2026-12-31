@@ -17,10 +17,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildJob;
 import ua.zentix.almighty.building.RevertPlan;
 import ua.zentix.almighty.documents.DocumentChanges;
+import ua.zentix.almighty.documents.FileAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.rules.RuleUndo;
 import ua.zentix.almighty.work.Job;
@@ -78,6 +81,12 @@ final class Revert {
         this.id = id;
         this.only = only;
         this.history = only == null ? meta.getAsJsonObject("history") : null;
+    }
+
+    /** Who undoes it, as the files' events name them. */
+    private static FileAccess.Who by() {
+        Caller c = Dispatch.current();
+        return c == null || c.agent() == null ? FileAccess.Who.SERVER : new FileAccess.Who(false, c.mind(), c.agent().name(), null, false);
     }
 
     JsonObject history() {
@@ -165,9 +174,7 @@ final class Revert {
         boolean reached = !others.has("incomplete");
         if (only == null) {
             if (!rec.globals().isEmpty()) others.add("globals", globals());
-            put(others, "files", () -> documents.has(id) ? gm.fileTree().whole(() -> documents.revert(id)) : null);
-            // Which of them it put back, each client finds out by itself.
-            if (others.has("files") && others.get("files").toString().contains(ua.zentix.almighty.documents.Media.DIR)) gm.clients().mediaChanged(null, null);
+            put(others, "files", () -> documents.has(id) ? gm.fileTree().revert(documents, id, by()) : null);
             put(others, "rules", () -> rec.rules().isEmpty() ? null : RuleUndo.revert(rec.rules(), gm.rules()));
             // One in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             if (history == null && !edits.isEmpty()) reached &= edits(others);
@@ -414,9 +421,7 @@ final class Revert {
         for (var d : deltas(p -> true)) {
             if (!journal.restored(id, d.player())) deltas.add(d);
             // Their things are back (their own restore, or a place that was not reached): only their state is left.
-            else if (!d.state().isEmpty() && !taken.contains(PlayerSnapshot.stateOf(d.player()))) {
-                deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
-            }
+            else if (!PlayerSnapshot.left(d, taken).isEmpty()) deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
         }
         if (deltas.isEmpty()) return out;
         JsonArray players = new JsonArray(), offline = new JsonArray();
@@ -425,13 +430,16 @@ final class Revert {
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
                 () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty(), creative));
+        Journal.Change own = Journal.current();
+        if (own != null) for (var d : outcome.fallen()) own.player(server, d);
+        journal.markTaken(id, outcome.taken());
         for (var r : outcome.players()) {
             players.add(r.json());
             if (!r.online()) {
                 offline.add(r.name());
                 continue;
             }
-            journal.markRestored(id, r.player());
+            if (!outcome.waits().contains(r.player())) journal.markRestored(id, r.player());
             if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
         }
         if (!outcome.later().isEmpty()) {

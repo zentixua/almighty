@@ -32,6 +32,24 @@ public interface GameEvents {
     /** Events whose names contain {@code query}: name, class, mod, cancellable (and loader-specific flags). */
     List<Map<String, Object>> search(String query, int limit);
 
+    /** The names of the properties events of this type have ({@link ua.zentix.almighty.script.Json#fields}). */
+    java.util.Set<String> fields(Found event);
+
+    /** What the types of event below this one, which its listeners get too, have besides. */
+    default java.util.Set<String> fieldsBelow(Found event) {
+        return java.util.Set.of();
+    }
+
+    /** Whether {@link #search} finds an event of this name: the query is part of it, case and {@code $} for a dot aside. */
+    static boolean matches(String name, String query) {
+        return name.replace('$', '.').toLowerCase(java.util.Locale.ROOT).contains(query.replace('$', '.').toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /** How many events {@link #search} finds with no limit. */
+    default int matched(String query) {
+        return (int) all().keySet().stream().filter(name -> matches(name, query)).count();
+    }
+
     /** Short name: class without its package, nested classes separated by dots ({@code BlockEvent.BreakEvent}). */
     static String shortName(String className) {
         return className.substring(className.lastIndexOf('.') + 1).replace('$', '.');
@@ -118,16 +136,36 @@ public interface GameEvents {
         return out;
     }
 
+    /** The player behind the damage an event tells of, or null. */
+    default net.minecraft.server.level.ServerPlayer behind(Object event) {
+        for (var m : People.DAMAGE.get(event.getClass())) {
+            try {
+                if (m.invoke(event) instanceof net.minecraft.world.damagesource.DamageSource d && d.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) return p;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                // Unreadable without context: nobody behind it.
+            }
+        }
+        for (Object v : properties(event).values()) {
+            if (v instanceof net.minecraft.world.damagesource.DamageSource d && d.getEntity() instanceof net.minecraft.server.level.ServerPlayer p) return p;
+        }
+        return null;
+    }
+
     /** The getters of an event's class that may hand out a player. */
     final class People {
-        private static final ClassValue<java.util.List<java.lang.reflect.Method>> GETTERS = new ClassValue<>() {
-            @Override
-            protected java.util.List<java.lang.reflect.Method> computeValue(Class<?> type) {
-                return java.util.Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 0 && m.getName().startsWith("get")
-                        && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
-                        && net.minecraft.world.entity.Entity.class.isAssignableFrom(m.getReturnType()) && m.trySetAccessible()).toList();
-            }
-        };
+        private static final ClassValue<java.util.List<java.lang.reflect.Method>> GETTERS = of(net.minecraft.world.entity.Entity.class);
+        private static final ClassValue<java.util.List<java.lang.reflect.Method>> DAMAGE = of(net.minecraft.world.damagesource.DamageSource.class);
+
+        private static ClassValue<java.util.List<java.lang.reflect.Method>> of(Class<?> what) {
+            return new ClassValue<>() {
+                @Override
+                protected java.util.List<java.lang.reflect.Method> computeValue(Class<?> type) {
+                    return java.util.Arrays.stream(type.getMethods()).filter(m -> m.getParameterCount() == 0 && m.getName().startsWith("get")
+                            && !java.lang.reflect.Modifier.isStatic(m.getModifiers())
+                            && what.isAssignableFrom(m.getReturnType()) && m.trySetAccessible()).toList();
+                }
+            };
+        }
 
         private People() {}
     }

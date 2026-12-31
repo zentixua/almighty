@@ -246,7 +246,13 @@ class PortableTest {
         put(to, "files/notes/q.md", "closed");
         put(to, "files.meta/notes/q.md.json", "{\"readers\":[\"keeper\"]}");
         Portable.export(from, tmp.resolve("from/world/almighty"), "online", Set.of(), zip);
+        List<String> heard = new java.util.ArrayList<>();
+        tree.listen((path, action, version, by, meta) -> heard.add(path + " " + action + " " + version + " " + meta.json().get("readers")));
         Portable.importFrom(zip, to, world, "online", Set.of(), tree);
+        assertEquals(List.of("notes/q.md write " + FileTree.version("open") + " [\"all\"]"), heard, "an import is a change of the file as any other, told with its readers of now");
+        heard.clear();
+        Portable.importFrom(zip, to, world, "online", Set.of(), tree);
+        assertEquals(List.of(), heard, "the same again changes nothing");
         DocumentStore st = DocumentStore.at(to);
         assertEquals("open", st.read("files/notes/q.md"));
         assertTrue(st.beside("files/notes/q.md", st.history("files/notes/q.md").getLast()).contains("keeper"));

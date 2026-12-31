@@ -278,15 +278,16 @@ class EffectTableTest {
         // rewritten stays as the change left it.
         assertEquals("none", u(t, ent, "kill"), "a killed or removed entity does not come back");
         assertEquals("none", u(t, others, "kill"), "a player's death is not recorded");
-        // A player: given effects and experience come back whole; a move, a mode and an effect taken from someone only in
-        // part (they walk on, creative was used); what a ride or a trigger did is not kept.
+        // A player: experience and their own effects come back whole; a move and a mode only in part (they walk on, creative was
+        // used); what an effect did to another player, a ride or a trigger is not kept.
         for (EffectTable.Target who : List.of(self, others, none)) {
-            for (String[] p : List.of(new String[] {"effect", "give"}, new String[] {"experience"})) assertEquals("journal", u(t, who, p), who + ": " + String.join(" ", p));
+            assertEquals("journal", u(t, who, "experience"), who + ": experience");
+            if (who != others) assertEquals("journal", u(t, who, "effect", "give"), who + ": effect give");
             for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"}, new String[] {"gamemode"},
                     new String[] {"gamemode", "creative"}, new String[] {"gamemode", "spectator"})) assertEquals("partial", u(t, who, p), who + ": " + String.join(" ", p));
             for (String[] p : List.of(new String[] {"ride"}, new String[] {"trigger"})) assertEquals("none", u(t, who, p), who + ": " + String.join(" ", p));
         }
-        assertEquals("none", u(t, others, "effect", "clear"), "it goes back, but asks first");
+        for (String verb : List.of("give", "clear")) assertEquals("none", u(t, others, "effect", verb), "it goes back, but asks first: " + verb);
         assertEquals("partial", u(t, others, "damage"));
         for (String kind : List.of("self.move", "self.state", "self.creative", "others.move", "others.prank")) {
             assertEquals("none", t.undoable(kind).id(), "kind default: " + kind);
@@ -308,7 +309,7 @@ class EffectTableTest {
         // Another player's pet is theirs and is not put back either.
         assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
-        assertEquals("none", u(t, others, "tag"), "a player's tags are not recorded");
+        assertEquals("journal", u(t, others, "tag"), "a player's tags come back whole");
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));

@@ -42,9 +42,9 @@ public final class Guard {
      * Of the thread: how many holds, at how many it was let through again (a hold after that counts anew), and which of them is the
      * player's own key in a program's window, if any: a hold above that one is the program's again.
      * Then 1 while a key of the player's is at work, 2 once a program gave something in it ({@link #touch}); how many lines of the player's own are
-     * on their way out; how often the player's secrets were read; is it the box's own work.
+     * on their way out; how often the player's secrets were read; is it the box's own work; does the game itself wait for what is held ({@link #lend}).
      */
-    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[7]);
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[8]);
     /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
@@ -134,7 +134,7 @@ public final class Guard {
     }
 
     /** Places in {@link #HELD}. */
-    private static final int KEYS = 3, SAYING = 4, SECRETS = 5, OWN = 6;
+    private static final int KEYS = 3, SAYING = 4, SECRETS = 5, OWN = 6, LENT = 7;
 
     /** Whose value decides what is done here, or null: as what the box and the game do for themselves. */
     private static Given.Program near() {
@@ -237,6 +237,22 @@ public final class Guard {
     /** In the constructor of a class that is a task by itself, and for a window a program opened. */
     public static void mark(Object o) {
         if (o != null && held() && !starting()) note(o);
+    }
+
+    /** An image a program's own call makes is its to give back; one the game makes in a method whose arguments a program changed is the game's. */
+    public static void mine(Object image) {
+        if (HELD.get()[LENT] == 0) mark(image);
+    }
+
+    /** Holds the thread for a method the game itself called, with a program's arguments. {@link #back} ends it. */
+    static void lend() {
+        hold();
+        HELD.get()[LENT]++;
+    }
+
+    static void back() {
+        HELD.get()[LENT]--;
+        release();
     }
 
     /** As a window comes to the screen. Brought back by the player's key in a program's one, it stays what it was. */
@@ -380,7 +396,8 @@ public final class Guard {
     }
 
 
-    private static boolean marked(Object o) {
+    /** Was it made by a program's call? */
+    static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
     }
 
@@ -618,6 +635,23 @@ public final class Guard {
     /** The account token, which {@code User} hands to a held thread as nothing. */
     public static String token(String token) {
         return held() ? "" : token;
+    }
+
+    /**
+     * 1.21.1, before the bound texture is copied into an image: it fits, and lies row by row from the start, whatever was set before (the copy
+     * sets neither the rows' length nor what is skipped). Whoever asks: a program may have changed either, and the game copies later.
+     */
+    public static void whole(int width, int height, int level) {
+        //? if <26.1 {
+        int w = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4096), h = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4097);
+        if ((long) w * h > (long) width * height) throw new IllegalArgumentException("a texture of " + w + " x " + h + " does not fit an image of " + width + " x " + height);
+        for (int skipped = 3330; skipped <= 3332; skipped++) com.mojang.blaze3d.platform.GlStateManager._pixelStore(skipped, 0); // GL_PACK_ROW_LENGTH, _SKIP_ROWS, _SKIP_PIXELS
+        //?}
+    }
+
+    /** 1.21.1 and 26.1, before a part of an image goes into a texture: it lies in the image. */
+    public static void part(int width, int height, int x, int y, int w, int h) {
+        if (x < 0 || y < 0 || w < 0 || h < 0 || w > width - x || h > height - y) throw new IllegalArgumentException("a part outside the image, which is " + width + " x " + height);
     }
 
     private static boolean plain(Object o) {

@@ -9,6 +9,8 @@ nobody('Almighty', 'ua.zentix.almighty.client.program.Programs', 'frame');
 nobody('the guard', 'ua.zentix.almighty.client.door.Guard', 'held');
 nobody('the server', 'net.minecraft.server.MinecraftServer', 'tickServer');
 nobody('raw memory', 'com.mojang.blaze3d.vertex.BufferBuilder', 'addVertex(float, float, float)');
+nobody('the size of an image, which the guard itself asks', 'com.mojang.blaze3d.platform.NativeImage', 'getWidth');
+refused('an image extended', () => game.extend(game('com.mojang.blaze3d.platform.NativeImage'), { getWidth: () => 1 }), /raw memory|cannot be extended/);
 nobody('the size of a vertex', 'com.mojang.blaze3d.vertex.VertexFormat', 'getVertexSize');
 if (NEO21) nobody('the clipboard', 'com.mojang.blaze3d.platform.ClipboardManager', 'getClipboard');
 const VF = game('com.mojang.blaze3d.vertex.DefaultVertexFormat').POSITION_COLOR;

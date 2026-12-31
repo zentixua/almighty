@@ -48,6 +48,8 @@ public final class RightsCompiler {
     /** Whom an ask row asks: the requester, an admin who holds the right, the owners (and admins holding it) at once (not principle 5's "owner"). */
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
+    /** What the source of a right lifted for a role begins with; whoever gave it follows. */
+    static final String GIVEN = "grant by ";
     /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
     public static final String OWNER_COPY = " (owner's copy)";
 
@@ -71,7 +73,7 @@ public final class RightsCompiler {
         // The owner's [Tonight]/[Always]: a node or an effect kind to a role and up, never to an unverified name.
         for (Roles.KindGrant g : grants) {
             String kind = g.node().startsWith(Roles.EFFECT) ? g.node().substring(Roles.EFFECT.length()) : Node.KIND + g.node();
-            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, "grant by " + g.by(), g.until(), true));
+            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, GIVEN + g.by(), g.until(), true));
         }
         for (Policy.Zone z : policy.zones().values()) c.zone(z);
         if (profile != null) c.profile(profile);
@@ -90,6 +92,7 @@ public final class RightsCompiler {
         c.quota("summons", PolicyNumbers.Key.SUMMONS);
         // The agent's bots spawned below owner: online minutes per hour, charged to the agent (Bots.chargeMinute).
         c.quota("bot_minutes", PolicyNumbers.Key.BOT_MINUTES);
+        policy.numbers().kinds().forEach((kind, n) -> c.amount(BELOW_OWNER, new HowMuch("rate", kind, n, HOUR), "policy.toml quotas"));
         return new RightsTable(c.rows, policy.zones().values(), live);
     }
 

@@ -37,6 +37,54 @@ class DeclarativeTest {
         }
     }
 
+    /** permission-nodes.md, almighty.rules.timer: a note to oneself at one moment, and nothing that reaches or reads anything else. */
+    @Test
+    void aTimerWakesOnlyItsOwnMindOnce() throws Exception {
+        String at = "{\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/Judge\",\"note\":\"look again\"}]%s}";
+        assertTrue(RuleSpec.timer(json(at.formatted("")), "judge"));
+        assertTrue(RuleSpec.timer(json(at.formatted(",\"claim\":false,\"persist\":false,\"name\":\"x\"")), "judge"));
+        assertFalse(RuleSpec.timer(json(at.formatted("")), "host"), "another mind's");
+        assertFalse(RuleSpec.timer(json(at.formatted("")), null), "an agent has no inbox of its own");
+        assertFalse(RuleSpec.timer(json(at.formatted(",\"script\":\"1\"")), "judge"));
+        assertFalse(RuleSpec.timer(json(at.formatted(",\"files\":{\"a\":\"notes/a.md\"}")), "judge"));
+        for (String on : new String[] {"clock:every 5m", "clock:cron 0 20 * * *", "tick:20", "game/join"}) {
+            assertFalse(RuleSpec.timer(json(at.formatted("").replace("clock:at +5m", on)), "judge"), on + ": again and again, or about others");
+        }
+        assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/judge\"},{\"command\":\"say x\"}]}"), "judge"));
+        assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[]}"), "judge"));
+        assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/judge\"},{\"deliver\":\"mind/judge\"}]}"), "judge"), "one note");
+        assertTrue(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(at.formatted(""))), new Declarative.Creator("gm", null, null, "mind:judge/war"), false,
+                System.currentTimeMillis()).timer(), "as it is kept too");
+    }
+
+    /** A moment past the rule's own end is refused, not accepted and never fired. */
+    @Test
+    void aTimeAfterTheRulesEndIsRefused() {
+        RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json("{\"on\":\"clock:at +10d\",\"then\":[{\"deliver\":\"mind/judge\"}]}")),
+                new Declarative.Creator("gm", null, null), false, System.currentTimeMillis()));
+        assertTrue(e.getMessage().contains("never fire"), e.getMessage());
+    }
+
+    /** "In a week" is within a week's life, to its very end; one that comes again ends with its life. */
+    @Test
+    void aMomentAtTheEndOfItsLifeStillFires() throws Exception {
+        long now = System.currentTimeMillis();
+        String rule = "{\"on\":\"%s\",\"then\":[{\"deliver\":\"mind/judge\"}]}";
+        Declarative.Creator someone = new Declarative.Creator("gm", null, null);
+        assertTrue(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(rule.formatted("clock:at +7d"))), someone, false, now).dueInTime());
+        assertFalse(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(rule.formatted("clock:every 7d"))), someone, false, now).dueInTime());
+    }
+
+    /** An answer that left players out is no answer to "is anybody there". */
+    @Test
+    void anAnswerWithoutPlayersIsNoNobody() {
+        for (String blind : new String[] {"{\"entities\":[],\"players_left_out\":\"why\"}", "{\"state\":\"done\",\"result\":{\"players_left_out\":\"why\"}}"}) {
+            assertTrue(assertThrows(IllegalStateException.class, () -> RuleCalls.sighted(json(blind), "entities")).getMessage().contains("observe.players"), blind);
+        }
+        RuleCalls.sighted(json("{\"entities\":[]}"), "entities");
+        RuleCalls.sighted(null, "entities");
+    }
+
     private static Declarative.Decl then(String then) throws RpcException {
         return Declarative.parse(null, JsonParser.parseString(then));
     }

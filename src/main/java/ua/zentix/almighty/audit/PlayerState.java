@@ -1,13 +1,23 @@
 package ua.zentix.almighty.audit;
 
+import com.google.gson.JsonObject;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.BooleanOp;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -29,7 +39,7 @@ import java.util.function.Predicate;
  * health, food) gives back only the change's own difference, so what the player earned or lost since stays; it stays
  * whole when the difference can no longer be taken (the given levels were spent, taking the health would kill).
  *
- * <p>Not kept: attributes, advancements, recipes, the respawn point, scoreboard tags, what someone rides, a player's own data
+ * <p>Not kept: attributes, advancements, recipes, the respawn point, what someone rides, a player's own data
  * of a mod, and what a value led to while it held (items taken out in creative, a fall after a flight, the health an effect
  * gave or took on later ticks: also one that acts at once does so a tick after its command, {@link #acts}).
  */
@@ -69,6 +79,26 @@ public final class PlayerState {
 
         Back restore(ServerPlayer p, boolean blocksDone) {
             return field.restore(p, key, before.orElse(null), after.orElse(null), blocksDone);
+        }
+
+        /** Whether it is an amount: something a change gives or takes, one plan with the items ({@link PlayerSnapshot#restore}). */
+        boolean amount() {
+            return field instanceof Amount;
+        }
+
+        /** Whether the change gave them some of it: its undo takes that away. */
+        boolean gave() {
+            return field instanceof Amount<T> a && a.more(before.orElseThrow(), after.orElseThrow());
+        }
+
+        /** Whether the change took some of it: its undo gives that back. */
+        boolean took() {
+            return field instanceof Amount<T> a && a.more(after.orElseThrow(), before.orElseThrow());
+        }
+
+        /** Whether an amount's difference can be undone now. */
+        boolean can(ServerPlayer p) {
+            return field instanceof Amount<T> a && a.back(p, before.orElseThrow(), after.orElseThrow()) != null;
         }
     }
 
@@ -153,14 +183,36 @@ public final class PlayerState {
             }
             ServerLevel level = PlayerSnapshot.level(Mc.server(p), before.dimension);
             if (level == null) return Back.KEPT;
-            // A teleport loads its chunk on the spot where it is not there yet: never from here.
-            if (!blocksDone || level.getChunkSource().getChunkNow((int) Math.floor(before.x) >> 4, (int) Math.floor(before.z) >> 4) == null) return Back.LATER;
+            if (!blocksDone) return Back.LATER;
+            // Somebody built there since: they would stand in the blocks. A teleport loads its chunk on the spot where it is not
+            // there yet: never from here.
+            Boolean room = room(p, level, before);
+            if (room == null) return Back.LATER;
+            if (!room) return Back.KEPT;
             // A fall they are in ends here, not on that floor.
             p.resetFallDistance();
             Mc.teleport(p, level, before.x, before.y, before.z, before.yaw, before.pitch);
             return Back.DONE;
         }
     };
+
+    /**
+     * Whether the blocks leave {@code p} room at {@code at}: that of someone crawling, the least they need. Null while a chunk it touches
+     * is not ready; read from ready chunks only (vanilla's own look at collisions waits for one that is loading).
+     */
+    private static Boolean room(ServerPlayer p, ServerLevel level, Place at) {
+        AABB box = p.getDimensions(Pose.SWIMMING).makeBoundingBox(at.x, at.y, at.z).deflate(1.0E-5);
+        var body = Shapes.create(box);
+        boolean free = true;
+        // From one below: a fence or a wall reaches up out of its block.
+        for (BlockPos pos : BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY) - 1, Mth.floor(box.minZ), Mth.floor(box.maxX), Mth.floor(box.maxY), Mth.floor(box.maxZ))) {
+            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null) return null;
+            var shape = chunk.getBlockState(pos).getCollisionShape(chunk, pos, CollisionContext.of(p));
+            free &= shape.isEmpty() || !Shapes.joinIsNotEmpty(shape.move(pos.getX(), pos.getY(), pos.getZ()), body, BooleanOp.AND);
+        }
+        return free;
+    }
 
     private static final Field<GameType> MODE = new Field<>("game mode", GameType.CODEC) {
         @Override
@@ -177,36 +229,102 @@ public final class PlayerState {
         }
     };
 
-    private static final Field<MobEffectInstance> EFFECT = new Field<>("effect", MobEffectInstance.CODEC) {
-        @Override
-        void read(ServerPlayer p, BiConsumer<String, MobEffectInstance> out) {
-            for (MobEffectInstance e : p.getActiveEffects()) out.accept(e.getEffect().getRegisteredName(), new MobEffectInstance(e));
+    /**
+     * An effect and when it was seen, on the player's own clock ({@code at}: ticks they have played), which runs as their effects do: not
+     * while they are away. {@code layers}: it, and under it the weaker ones it hides and gives way to ({@code MobEffectInstance.hiddenEffect}).
+     */
+    record Running(List<MobEffectInstance> layers, int at) {
+        static final Codec<Running> CODEC = RecordCodecBuilder.create(i -> i.group(
+                MobEffectInstance.CODEC.listOf(1, Integer.MAX_VALUE).fieldOf("layers").forGetter(Running::layers),
+                Codec.INT.fieldOf("at").forGetter(Running::at)).apply(i, Running::new));
+
+        static int clock(ServerPlayer p) {
+            return p.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME));
         }
 
-        /** The same effect, with no more time left than it was given: nobody renewed it or gave a stronger one. */
+        static Running of(ServerPlayer p, MobEffectInstance e) {
+            List<MobEffectInstance> layers = new ArrayList<>();
+            // What it hides is its own secret but for its saved form.
+            JsonObject saved = MobEffectInstance.CODEC.encodeStart(JsonOps.INSTANCE, e).getOrThrow().getAsJsonObject();
+            for (JsonObject layer = saved; layer != null; ) {
+                JsonObject under = layer.get("hidden_effect") instanceof JsonObject o ? o : null;
+                layer.remove("hidden_effect");
+                layer.add("id", saved.get("id"));
+                layers.add(MobEffectInstance.CODEC.parse(JsonOps.INSTANCE, layer).getOrThrow());
+                layer = under;
+            }
+            return new Running(List.copyOf(layers), clock(p));
+        }
+
+        MobEffectInstance top() {
+            return layers.getFirst();
+        }
+
+        /** The same effect whenever it was seen. */
         @Override
-        boolean still(MobEffectInstance after, MobEffectInstance now) {
+        public boolean equals(Object o) {
+            return o instanceof Running r && layers.equals(r.layers);
+        }
+
+        @Override
+        public int hashCode() {
+            return layers.hashCode();
+        }
+    }
+
+    /** How many ticks an effect may be off the player's own clock and still be the one it was. */
+    private static final int SLACK = 20;
+
+    private static final Field<Running> EFFECT = new Field<>("effect", Running.CODEC) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, Running> out) {
+            for (MobEffectInstance e : p.getActiveEffects()) out.accept(e.getEffect().getRegisteredName(), Running.of(p, e));
+        }
+
+        /** The same effect, with as much time left as it must have by now: nobody renewed it, gave a stronger one, or one of their own after it. */
+        @Override
+        boolean still(Running after, Running now) {
             if (after == null || now == null) return after == now;
-            return now.getAmplifier() == after.getAmplifier() && now.isAmbient() == after.isAmbient()
-                    && (after.isInfiniteDuration() || !now.isInfiniteDuration() && now.getDuration() <= after.getDuration());
+            MobEffectInstance a = after.top(), b = now.top();
+            return b.getAmplifier() == a.getAmplifier() && b.isAmbient() == a.isAmbient() && b.isInfiniteDuration() == a.isInfiniteDuration()
+                    && (a.isInfiniteDuration() || Math.abs(a.getDuration() - (now.at - after.at) - b.getDuration()) <= SLACK);
         }
 
         @Override
-        Back restore(ServerPlayer p, String key, MobEffectInstance before, MobEffectInstance after, boolean blocksDone) {
-            MobEffectInstance now = null;
-            for (MobEffectInstance e : p.getActiveEffects()) if (e.getEffect().getRegisteredName().equals(key)) now = e;
+        Back restore(ServerPlayer p, String key, Running before, Running after, boolean blocksDone) {
+            Running now = null;
+            for (MobEffectInstance e : p.getActiveEffects()) if (e.getEffect().getRegisteredName().equals(key)) now = Running.of(p, e);
             // One that acts at once (healing) has done so by now, outside the change.
-            if (now == null && after != null && Mc.instant(after.getEffect())) return Back.KEPT;
-            if (!still(after, now)) return still(before, now) ? Back.DONE : Back.KEPT;
-            if (now != null) p.removeEffect(now.getEffect());
+            if (now == null && after != null && Mc.instant(after.top().getEffect())) return Back.KEPT;
+            // Ended by itself since: as it would have been anyway.
+            boolean over = now == null && after != null && !after.top().isInfiniteDuration() && after.top().getDuration() <= Running.clock(p) - after.at;
+            if (!over && !still(after, now)) return still(before, now) ? Back.DONE : Back.KEPT;
+            if (now != null) p.removeEffect(now.top().getEffect());
             if (before == null) return Back.DONE;
-            // The time it would have run meanwhile is over, where the change's own effect tells how long that was.
-            int left = before.getDuration();
-            if (now != null && !before.isInfiniteDuration() && !now.isInfiniteDuration()) left -= after.getDuration() - now.getDuration();
-            if (before.isInfiniteDuration() || left > 0) {
-                p.addEffect(new MobEffectInstance(before.getEffect(), left, before.getAmplifier(), before.isAmbient(), before.isVisible(), before.showIcon()));
+            // The time it would have run meanwhile is over; what was taken from them comes back whole.
+            int ran = after == null ? 0 : Running.clock(p) - before.at;
+            // The hidden ones first: the stronger one on top hides them again.
+            for (MobEffectInstance e : before.layers.reversed()) {
+                if (!e.isInfiniteDuration() && e.getDuration() <= ran) continue;
+                p.addEffect(new MobEffectInstance(e.getEffect(), e.isInfiniteDuration() ? e.getDuration() : e.getDuration() - ran, e.getAmplifier(), e.isAmbient(), e.isVisible(), e.showIcon()));
             }
             return Back.DONE;
+        }
+    };
+
+    /** A scoreboard tag, which a player has or has not. The mod's own marks ({@code almighty.}: a notice shown) are no command's doing. */
+    private static final Field<Boolean> TAG = new Field<>("tag", Codec.BOOL) {
+        @Override
+        void read(ServerPlayer p, BiConsumer<String, Boolean> out) {
+            for (String tag : Mc.tags(p)) if (!tag.startsWith("almighty.")) out.accept(tag, true);
+        }
+
+        /** With two states, whoever changed it since has put it back themselves. */
+        @Override
+        Back restore(ServerPlayer p, String key, Boolean before, Boolean after, boolean blocksDone) {
+            if (before != null) p.addTag(key);
+            else p.removeTag(key);
+            return Mc.tags(p).contains(key) == (before != null) ? Back.DONE : Back.KEPT;
         }
     };
 
@@ -217,6 +335,15 @@ public final class PlayerState {
         }
 
         abstract T get(ServerPlayer p);
+
+        /** Whether {@code b} holds more of it than {@code a}, in any part of it. */
+        abstract boolean more(T a, T b);
+
+        /** What it becomes when the change's own difference goes; null where that cannot be taken. */
+        T back(ServerPlayer p, T before, T after) {
+            T now = get(p);
+            return now.equals(after) ? before : without(now, before, after);
+        }
 
         /** {@code now} without the difference between {@code before} and {@code after}; null where that cannot be taken. */
         abstract T without(T now, T before, T after);
@@ -230,7 +357,7 @@ public final class PlayerState {
 
         @Override
         Back restore(ServerPlayer p, String key, T before, T after, boolean blocksDone) {
-            T now = get(p), back = now.equals(after) ? before : without(now, before, after);
+            T back = back(p, before, after);
             if (back == null) return Back.KEPT;
             set(p, back);
             return Back.DONE;
@@ -285,6 +412,11 @@ public final class PlayerState {
         }
 
         @Override
+        boolean more(Experience a, Experience b) {
+            return b.points() > a.points();
+        }
+
+        @Override
         Experience without(Experience now, Experience before, Experience after) {
             double points = now.points() - (after.points() - before.points());
             return points < 0 ? null : Experience.of(points, Math.clamp((long) now.total - ((long) after.total - before.total), 0, Integer.MAX_VALUE));
@@ -303,6 +435,11 @@ public final class PlayerState {
         @Override
         Float get(ServerPlayer p) {
             return p.getHealth();
+        }
+
+        @Override
+        boolean more(Float a, Float b) {
+            return b > a;
         }
 
         @Override
@@ -329,6 +466,11 @@ public final class PlayerState {
         }
 
         @Override
+        boolean more(Food a, Food b) {
+            return b.level > a.level || b.saturation > a.saturation;
+        }
+
+        @Override
         Food without(Food now, Food before, Food after) {
             int level = now.level - (after.level - before.level);
             if (level < 0) return null;
@@ -347,7 +489,7 @@ public final class PlayerState {
      * In the order they go back: the place first, so nobody loses flight or a slow fall in the air there; effects before the
      * health they may cap.
      */
-    private static final List<Field<?>> FIELDS = List.of(PLACE, MODE, EFFECT, EXPERIENCE, HEALTH, FOOD);
+    private static final List<Field<?>> FIELDS = List.of(PLACE, MODE, EFFECT, TAG, EXPERIENCE, HEALTH, FOOD);
 
     private static DataResult<Field<?>> field(String name) {
         for (Field<?> f : FIELDS) if (f.name.equals(name)) return DataResult.success(f);

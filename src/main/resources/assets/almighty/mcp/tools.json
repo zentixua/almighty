@@ -110,7 +110,7 @@
       "type": "integer",
       "default": 50,
       "minimum": 1,
-      "description": "How many to list (the counts cover all)"
+      "description": "How many to list, at most 500 (the counts cover all); the rest: where on distance"
      },
      "dimension": {
       "type": "string",

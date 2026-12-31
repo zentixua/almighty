@@ -302,6 +302,27 @@ public final class GmGateGameTests {
         });
     }
 
+    /** The counts are of all that match (the tool's text), however many types there are and however few are listed. */
+    @GameTest(template = "floor", batch = "gm_gate_entities_types")
+    public static void everyTypeIsCounted(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<net.minecraft.world.entity.EntityType<?>> types = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.stream()
+                .filter(t -> t.getCategory().isFriendly() && t.getCategory() != net.minecraft.world.entity.MobCategory.MISC
+                        && net.minecraft.world.entity.EntityType.getKey(t).getNamespace().equals("minecraft"))
+                .limit(33).collect(java.util.stream.Collectors.toList());
+        check(types.size() > 30, "too few types to tell: " + types.size());
+        for (var t : types) h.spawn(t, new BlockPos(5, 2, 5));
+        JsonObject r = entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":1");
+        check(r.getAsJsonObject("by_type").size() == types.size() && r.getAsJsonArray("nearest").size() == 1, "every type, one shown: " + r);
+        check(entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":500").getAsJsonArray("nearest").size() == r.get("total").getAsInt(), "all of them shown");
+        // The tool's text: those beyond a list are had by the distance of its last.
+        BlockPos from = h.absolutePos(new BlockPos(5, 2, 9));
+        JsonArray near = entities(gm, from, 9, ",\"limit\":3,\"fields\":[\"uuid\",\"distance\"]").getAsJsonArray("nearest");
+        double last = near.get(2).getAsJsonObject().get("distance").getAsDouble();
+        check(entities(gm, from, 9, String.format(Locale.ROOT, ",\"where\":{\"distance\":{\"gte\":%s}}", last)).get("total").getAsInt() >= types.size() - 3, "and those further on");
+        h.succeed();
+    }
+
     /** Many with much to read are read in portions, and the call waits for them. */
     @GameTest(template = "floor", batch = "gm_gate_entities_many", timeoutTicks = 200)
     public static void manyEntitiesAreReadInPortions(GameTestHelper h) throws Exception {

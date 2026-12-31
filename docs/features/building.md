@@ -37,12 +37,13 @@ change, so it can be undone.
 
 ### Hang a picture
 
-"Hang our logo over the gate", "lay this map out on the floor", "give me this photo": the game master turns a PNG, JPEG,
-GIF (its first frame) or BMP into the game's own maps and puts them where you ask: in frames on a wall, a floor or a
-ceiling, in your hand, in a chest. Every player sees them, whatever they have installed, and nothing has to be accepted or
-loaded. The maps belong to the world, so the picture stays across restarts. An undo takes down the frames or takes the map
-back; the maps' small files stay in the world folder, and the same picture at the same size uses them again. It has 128
-pixels a block in the colours vanilla maps have, so large words read well and small ones do not. A hand shows one map.
+"Hang our logo over the gate", "lay this map out on the floor", "give me this photo": the game master turns a PNG,
+JPEG, GIF (its first frame) or BMP into the game's own maps and puts them where you ask: in frames on a wall, a floor
+or a ceiling, in your hand, in a chest. Every player sees them, whatever they have installed, and nothing has to be
+accepted or loaded. The maps belong to the world, so the picture stays across restarts. An undo takes down the frames
+or takes the map back; the maps' small files stay in the world folder, and the same picture at the same size uses them
+again. It has 128 pixels a block in the colours vanilla maps have, so large words read well and small ones do not. A
+hand shows one map.
 
 ### Undo
 

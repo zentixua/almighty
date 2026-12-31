@@ -39,6 +39,8 @@ public final class MovementStride extends Movement {
     /** Which of the neighbouring column's places: the first at its own height or below, the lowest above, the highest above. */
     public enum Way { LEVEL, UP, HIGH }
 
+    /** Vanilla's gravity in water is a sixteenth, and a fifth of the speed goes each tick: 0.025 blocks a tick. */
+    private static final double SINK_ONE_BLOCK_COST = 40;
     /** This near to a place the body is there, if it does not go straight on. */
     private static final double THERE = 0.25;
     /** Straight on, blocks looked ahead for where it has to stop. */
@@ -117,6 +119,8 @@ public final class MovementStride extends Movement {
         if (from.x() == to.x() && from.z() == to.z() && climbs(from)) cost = rise > 0 ? LADDER_UP_ONE_COST : LADDER_DOWN_ONE_COST;
         else if (rise > context.room.body.step()) cost += JUMP_ONE_BLOCK_COST * Math.max(1, rise) + context.jumpPenalty;
         else if (rise < -context.room.body.step()) cost += FALL_N_BLOCKS_COST[(int) Math.min(Math.ceil(-rise), FALL_N_BLOCKS_COST.length - 1)];
+        // Down through water, falling water too, a body sinks and does not fall.
+        if (rise < 0) cost += SINK_ONE_BLOCK_COST * context.room.water(x, to.y(), from.y(), z);
         res.cost = cost * context.room.body.slowness();
     }
 

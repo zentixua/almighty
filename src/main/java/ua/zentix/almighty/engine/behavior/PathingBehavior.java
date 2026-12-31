@@ -90,6 +90,8 @@ public final class PathingBehavior {
      * starts anew whenever the body slips back a step, so a body pressed against something could stay there for ever.
      */
     private static final int STALLED = 100;
+    /** The same for a body that is not a player's, whose moves know themselves when they take too long: sinking through three blocks of water is no stall. */
+    private static final int STALLED_OTHERS = 300;
     /** How much the engine's estimate of the way left (in ticks of walking) must fall to count as nearer: about 4 blocks. */
     private static final double NEARER = 20;
     /** Blocks each way in which open water is looked for by a body that does not rise. */
@@ -321,7 +323,7 @@ public final class PathingBehavior {
             furthest = current.getPosition();
             stalled = 0;
         } else stalled++;
-        boolean stuck = stalled > STALLED * body.slowness();
+        boolean stuck = stalled > (context.room == null ? STALLED : STALLED_OTHERS * body.slowness());
         if (!current.failed() && !current.finished() && !stuck) {
             if (renew || copy != null || result != null) renew(safe);
             return null;

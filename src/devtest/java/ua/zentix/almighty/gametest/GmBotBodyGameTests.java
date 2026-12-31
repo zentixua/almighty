@@ -340,6 +340,22 @@ public final class GmBotBodyGameTests {
         seq.thenSucceed();
     }
 
+    /** The only way down a ledge leads through falling water, where a body sinks a block in two seconds: slow is not stuck. */
+    @GameTest(template = "field", batch = "gm_bot_body_sinks", timeoutTicks = 3000, skyAccess = true)
+    public static void downThroughFallingWater(GameTestHelper h) {
+        box(h, Blocks.STONE, 14, 2, 8, 20, 7, 12);
+        box(h, Blocks.STONE_BRICKS, 14, 8, 8, 20, 10, 12);
+        box(h, Blocks.AIR, 15, 8, 9, 20, 10, 11);
+        h.setBlock(new BlockPos(19, 8, 10), Blocks.WATER);
+        Bot bot = spawn(h, "GmBodySinks", 16.5, 8, 10.5, "survival");
+        set(bot, Attributes.SCALE, 1.5);
+        set(bot, Attributes.SAFE_FALL_DISTANCE, 8);
+        walk(h, "sinks", bot, "{\"wait\":40}," + to(h, 32, 2, 10, ""), r -> {
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() < 210, "no move given up on the way down: " + r);
+        });
+    }
+
     private static final List<Block> RUBBLE = List.of(Blocks.STONE, Blocks.STONE, Blocks.STONE_SLAB, Blocks.OAK_FENCE, Blocks.COBBLESTONE_STAIRS, Blocks.LANTERN, Blocks.IRON_BARS, Blocks.CHEST);
 
     /**

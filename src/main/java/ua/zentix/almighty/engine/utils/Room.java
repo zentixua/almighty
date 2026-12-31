@@ -340,6 +340,13 @@ public final class Room {
         return false;
     }
 
+    /** How many cells of a column between two heights hold water. */
+    public int water(int x, double from, double to, int z) {
+        int n = 0;
+        for (int y = Mth.floor(from + TOUCH); y < to; y++) if (kind(x, y, z).water) n++;
+        return n;
+    }
+
     /** Nothing solid and nothing that hurts. */
     public boolean empty(int x, int y, int z) {
         Kind kind = kind(x, y, z);

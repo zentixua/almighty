@@ -90,6 +90,8 @@ again (a new click for `attack`/`use`).
       140 at 8, 1 ms at 16, where a player's took 61 to 68; a search 2.4 ms against 1.1 to 1.6, 32 ms at 8, 250 ms at 16, on
       the worker. In random rubble three blocks high, 12 fields and seven sizes, 160 of 168 ways were walked to the end, and six
       of the others ended in `no way found`.
+    - Down through water, falling water too, a body sinks at 0.025 blocks a tick: each such block costs a move 40 ticks, and as
+      many more until it counts as not working.
     - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
     - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
       `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).

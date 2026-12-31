@@ -40,10 +40,10 @@ See what the game master did and for whom, undo it, and stop it at once.
   `destroy` mode are not undone: the broken blocks drop their loot for anyone to pick up (where they break another
   player's blocks, below the owner they need the owner's yes first). A game master's bot acts as a player does: what it
   mines, builds or takes out of a chest is not in the change journal and no undo takes it back (hitting another player,
-  lighting explosives, setting fire or pouring a fluid needs the owner's yes first, as above). Dropped items and players
-  who died in the call are not recorded. An attached block (a door half, a torch) that a build, an undo or a recorded
-  block command breaks drops no item only where undo puts it back; anywhere else (a lantern someone hung under a ceiling
-  an undo removes) it drops as usual, so nothing is lost and nothing is doubled.
+  lighting explosives, setting fire or pouring a fluid needs the owner's yes first, as above). Items that `loot spawn`
+  or a broken block dropped and players who died in the call are not recorded. An attached block (a door half, a torch)
+  that a build, an undo or a recorded block command breaks drops no item only where undo puts it back; anywhere else (a
+  lantern someone hung under a ceiling an undo removes) it drops as usual, so nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing it. Blocks changed since then stay as they are."; a second click says the change is already undone.

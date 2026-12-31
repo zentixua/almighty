@@ -34,7 +34,6 @@ import net.minecraft.world.level.block.state.pattern.BlockInWorld;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
-import ua.zentix.almighty.audit.PlayerSnapshot;
 import ua.zentix.almighty.audit.PlayerState;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandContent;

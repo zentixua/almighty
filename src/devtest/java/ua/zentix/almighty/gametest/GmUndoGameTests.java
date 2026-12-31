@@ -303,6 +303,13 @@ public final class GmUndoGameTests {
             check(lying(h, at, Items.DIAMOND) == 0 && lying(h, at, Items.EMERALD) == 0, "both are gone: " + r);
             check(!r.getAsJsonArray("players").get(0).getAsJsonObject().has("conflicts"), "nothing stayed: " + r);
 
+            // One function that gives and then sends them off: the gift lies where they stood.
+            long mark = mark(gm);
+            gm.dispatch().invoke(GM, "function", params("{\"pos\":[%d,%d,%d],\"lines\":[\"give f6full minecraft:gold_ingot 4\",\"tp f6full ~6 ~ ~\"]}", at.getX(), at.getY(), at.getZ())).join();
+            check(lying(h, at, Items.GOLD_INGOT) == 4, "the ingots lie where they stood");
+            r = undo(gm, change(gm, GM, mark, "function"));
+            check(lying(h, at, Items.GOLD_INGOT) == 0, "taken from there: " + r);
+
             // A trade: the slot the cobblestone left is filled before the gift comes.
             long trade = command(gm, "clear f6full minecraft:cobblestone 64", "item replace entity f6full container.0 with minecraft:dirt 64",
                     "give f6full minecraft:elytra");

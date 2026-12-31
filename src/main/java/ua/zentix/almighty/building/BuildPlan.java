@@ -24,8 +24,8 @@ import java.util.Map;
  * layers from bottom to top starting at {@code origin}; rows run north to south along z, characters west to east
  * along x; characters absent from the palette (space, dot) leave the position unchanged. A layer can also be
  * an object {@code {"rows": [...], "times": n}} as returned by {@code blocks}: {@code n} layers alike, one above another;</li>
- * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name"}}: a structure template laid down with its lowest
- * corner at {@code origin};</li>
+ * <li>{@code {"op": "template", "origin": [x,y,z], "template": "name", "rotation": "clockwise_90", "mirror": "front_back"}}: a
+ * structure template laid down with its lowest corner, once mirrored and turned, at {@code origin};</li>
  * <li>{@code {"op": "save", "from": [x,y,z], "to": [x,y,z], "template": "name"}}: the box read into a new structure
  * template; it places nothing.</li>
  * </ul>
@@ -39,8 +39,8 @@ public final class BuildPlan<B> {
     public interface Resolver<B> {
         B resolve(String block) throws RpcException;
 
-        /** The structure template {@code name}. */
-        default Cells<B> template(String name) throws RpcException {
+        /** The structure template {@code name}, mirrored and then turned as {@code /place template} names it. */
+        default Cells<B> template(String name, String rotation, String mirror) throws RpcException {
             throw RpcException.notFound("No structure template " + name);
         }
 
@@ -214,7 +214,7 @@ public final class BuildPlan<B> {
                 yield new Fill<>(from, to, resolver.resolve(args.string("block")), mode, air);
             }
             case "layers" -> layers(args, resolver);
-            case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template")));
+            case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template"), args.string("rotation", "none"), args.string("mirror", "none")));
             case "save" -> {
                 int[] a = args.ints("from", 3), b = args.ints("to", 3), lo = new int[3], hi = new int[3];
                 for (int i = 0; i < 3; i++) {

@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Failed-authentication backoff: free failures, doubling lockouts capped at 5 minutes, reset on success, per address. */
@@ -56,5 +57,17 @@ class AuthGuardTest {
     void boundedMemory() {
         for (int i = 0; i < AuthGuard.MAX_ADDRESSES * 3; i++) guard.failure("10.0." + (i >> 8) + "." + (i & 255));
         assertTrue(guard.tracked() <= AuthGuard.MAX_ADDRESSES, "an address-rotating flood cannot grow the table");
+    }
+
+    /** A request without a token is told in the log once a minute and is no failure. */
+    @Test
+    void aRequestWithoutATokenIsNoFailure() {
+        java.util.concurrent.atomic.AtomicLong now = new java.util.concurrent.atomic.AtomicLong();
+        AuthGuard g = new AuthGuard(now::get);
+        assertTrue(g.firstUnsigned("a"));
+        for (int i = 0; i < 100; i++) assertFalse(g.firstUnsigned("a"));
+        assertEquals(0, g.lockedFor("a"));
+        now.addAndGet(AuthGuard.WINDOW_MS);
+        assertTrue(g.firstUnsigned("a"));
     }
 }

@@ -60,7 +60,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the
   content checks ask. A template's blocks are written as an undo's are: exact state and data, no shape updates among
-  themselves, only where the world differs (`GmTemplateGameTests`). `save` reads a box in the job's portions and writes
+  themselves, only where the world differs (`GmTemplateGameTests`). It may be mirrored and turned, by vanilla's transforms; since
+  no shape update mends them, `CellReader.mirrored` swaps the left and right of corner stairs and double chests itself, which
+  vanilla's `mirror` does not always do. `save` reads a box in the job's portions and writes
   vanilla's template file off the server thread (`TemplateSave`): vanilla's own `fillFromWorld` and `/place template` do
   the whole box in one tick, and `/place template` also spawns the template's entities again and is not recorded whole
   (#563). Entities are neither saved nor placed; the answer counts them. Below the owner a template's block data is left
@@ -119,10 +121,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   the profile's `[limits]` (10 minutes) and live caps are rows of the rights table (`rate` counter/n/window, `max`,
   `live`), a plugin's value above the rows of its counter; `Charges.amounts` reads them for one subject, `Charges.chargeCounters`
   charges every `rate` row (`Bots` charges its minutes there) and `LiveMobs.check` reads the `live` ones. Tests: `UsageTest`, `LadderTest`,
-  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Idempotency: `/rpc` body `key` (≤ 128 characters): the same agent's repeat of a call
-  with effects within 10 minutes returns the first result (joining it if still running); the same key for a
-  different call → 409; read-only calls (`Methods.readOnly`; `file` write, append, undo and purge are not) ignore keys (images are never kept); a failed call
-  forgets its key. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
+  `EffectTableTest.sizeArgumentNamed`, GameTest `GmCapsGameTests`. Vanilla caps one `fill`/`clone` at 32 768 blocks; one agent call may fill/clone/fillbiome at most 131 072
   positions in all (`act/CommandVolume`, 400 "use build"): larger work uses `build`. The volume is read from the parse
   (E2.10): each box from its parsed corners per `execute` fork, summed over the forks (`CommandWalk.Walked.volume`
   of the two arguments the command's effect-table entry names as its `box`: fill, clone, fillbiome, setblock, a mod's by

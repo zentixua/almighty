@@ -10,6 +10,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -179,6 +180,78 @@ public final class GmTemplateGameTests {
                     delete(h, name);
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * A template mirrored and turned stands as vanilla's own {@code /place template} lays it down, its lowest corner at the origin,
+     * and holds together: no stair, chest or door in it would take another shape from its neighbours.
+     */
+    @GameTest(template = "floor", batch = "gm_template_turned", timeoutTicks = 30_000, skyAccess = true)
+    public static void aTemplateIsTurnedAsVanillaTurnsIt(GameTestHelper h) {
+        load(h);
+        String name = name("turned"), p = "{\"op\":\"set\",\"pos\":%s,\"block\":\"%s\"}";
+        BlockPos lo = new BlockPos(6, 2, 6), far = new BlockPos(3, 1, 3);
+        List<String> room = new ArrayList<>();
+        java.util.function.BiConsumer<BlockPos, String> set = (at, block) -> room.add(String.format(p, json(h.absolutePos(lo.offset(at))), block));
+        // A ring of stairs looking in and one looking out: outer and inner corners, each side of them, facing every way.
+        for (int i = 0; i < 4; i++) for (int y = 0; y < 2; y++) {
+            boolean in = y == 0;
+            if (i < 3) {
+                set.accept(new BlockPos(i, y, 0), "oak_stairs[facing=" + (in ? "south" : "north") + "]");
+                set.accept(new BlockPos(3, y, i), "oak_stairs[facing=" + (in ? "west" : "east") + "]");
+                set.accept(new BlockPos(3 - i, y, 3), "oak_stairs[facing=" + (in ? "north" : "south") + "]");
+                set.accept(new BlockPos(0, y, 3 - i), "oak_stairs[facing=" + (in ? "east" : "west") + "]");
+            }
+        }
+        set.accept(new BlockPos(1, 0, 1), "chest[facing=north,type=left]");
+        set.accept(new BlockPos(2, 0, 1), "chest[facing=north,type=right]");
+        set.accept(new BlockPos(1, 0, 2), "oak_door[facing=south,half=lower,hinge=right]");
+        set.accept(new BlockPos(1, 1, 2), "oak_door[facing=south,half=upper,hinge=right]");
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, String.join(",", room)));
+        var shape = net.minecraft.world.level.block.state.properties.BlockStateProperties.STAIRS_SHAPE;
+        var half = net.minecraft.world.level.block.state.properties.BlockStateProperties.CHEST_TYPE;
+        var seq = h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> {
+                    check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(shape)).map(b -> b.getValue(shape)).distinct().count() >= 3, "corners in it: " + states(h, lo, lo.offset(far)));
+                    check(states(h, lo, lo.offset(far)).stream().filter(b -> b.hasProperty(half) && b.getValue(half) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE).count() == 2,
+                            "a double chest in it: " + states(h, lo, lo.offset(far)));
+                    f.set(build(h, Caller.INTERNAL, save(h, lo, lo.offset(far), name)));
+                })
+                .thenWaitUntil(() -> done(f.get()));
+        BlockPos ours = new BlockPos(1, 2, 1), theirs = new BlockPos(11, 2, 11);
+        for (var way : List.of(List.of("none", "none"), List.of("clockwise_90", "none"), List.of("none", "front_back"), List.of("none", "left_right"),
+                List.of("180", "front_back"), List.of("counterclockwise_90", "left_right"))) {
+            seq = seq.thenExecute(() -> {
+                String laid = template(h, ours, name);
+                f.set(build(h, Caller.INTERNAL, laid.substring(0, laid.length() - 1) + ",\"rotation\":\"" + way.get(0) + "\",\"mirror\":\"" + way.get(1) + "\"}"));
+            }).thenWaitUntil(() -> done(f.get())).thenExecute(() -> {
+                var server = h.getLevel().getServer();
+                var settings = new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings()
+                        .setRotation(java.util.Arrays.stream(net.minecraft.world.level.block.Rotation.values()).filter(r -> r.getSerializedName().equals(way.get(0))).findFirst().orElseThrow())
+                        .setMirror(java.util.Arrays.stream(net.minecraft.world.level.block.Mirror.values()).filter(m -> m.getSerializedName().equals(way.get(1))).findFirst().orElseThrow());
+                var box = Mc.templates(server).get(ResourceLocation.parse(name)).orElseThrow().getBoundingBox(settings, BlockPos.ZERO);
+                BlockPos at = h.absolutePos(theirs).offset(-box.minX(), 0, -box.minZ());
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withLevel(h.getLevel()).withSuppressedOutput(),
+                        String.format(Locale.ROOT, "place template %s %d %d %d %s %s", name, at.getX(), at.getY(), at.getZ(), way.get(0), way.get(1)));
+                int blocks = 0;
+                for (BlockPos b : BlockPos.betweenClosed(BlockPos.ZERO, far)) {
+                    BlockState mine = h.getBlockState(ours.offset(b)), vanilla = h.getBlockState(theirs.offset(b));
+                    // Vanilla's own mirror breaks a double chest apart on Fabric (MC-134110).
+                    check(mine.equals(vanilla) || mine.is(Blocks.CHEST) && vanilla.is(Blocks.CHEST), way + " at " + b + ": " + mine + " but vanilla " + vanilla);
+                    check(Block.updateFromNeighbourShapes(mine, h.getLevel(), h.absolutePos(ours.offset(b))).equals(mine), way + " at " + b + ": " + mine + " does not fit its neighbours");
+                    if (!mine.isAir()) blocks++;
+                }
+                check(blocks == 28, "all of it: " + blocks);
+                for (BlockPos corner : List.of(ours, theirs)) for (BlockPos b : BlockPos.betweenClosed(corner, corner.offset(far))) {
+                    h.getLevel().setBlock(h.absolutePos(b), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS);
+                }
+            });
+        }
+        seq.thenExecute(() -> {
+            check(refusal(build(h, Caller.INTERNAL, template(h, ours, name).replace("}", ",\"rotation\":\"left\"}"))).status() == 400, "a rotation vanilla has no name for");
+            delete(h, name);
+        }).thenSucceed();
     }
 
     /** #856: a saved box's entities are counted in the portion that ends it, not with every other box's in one tick at the end. */

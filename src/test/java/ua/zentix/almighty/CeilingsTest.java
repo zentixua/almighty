@@ -69,7 +69,7 @@ class CeilingsTest {
             Map.entry("audit/Journal.EDITED_MAX", HEAP + " (block entities one change saves; beyond, its undo says partial)"),
             Map.entry("audit/Journal.MAX_CHANGES", HEAP + " (the journal's index; the owner's days and MB bound it first)"),
             Map.entry("audit/Journal.MAX_POSITIONS", HEAP + " (positions one change records)"),
-            Map.entry("audit/Journal.SCORES_MAX", TICK + " (scores one change records: its undo sets them back in one tick; beyond, it says partial)"),
+            Map.entry("audit/Journal.SETTINGS_MAX", TICK + " (settings and scores one change records: its undo sets them back in one tick; beyond, it says partial)"),
             Map.entry("bot/Aim.MAX_TRIES", TICK + " (points one click looks at)"),
             Map.entry("bot/Bot.MAX_LORE", OUTPUT + " (lore lines of one item in a menu a bot has open)"),
             Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),

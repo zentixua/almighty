@@ -10,8 +10,8 @@ import type { Usage } from './relay.js';
 import { Folders } from './folders.js';
 import type { Config } from './config.js';
 import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
-import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
-import { isNote, Mind, shapeOf, timing, type MindEvents, type Pending, type QueryFn } from './mind.js';
+import { boxes, boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress, type Proc } from './box.js';
+import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
 import { Relay, type ModelAuth } from './relay.js';
 import type { Store } from './state.js';
@@ -23,8 +23,6 @@ const RECENT = 5000;
 const REPORT_RETRY_MS = 2_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
-/** The host note that sends a mind back to a turn a person's line cut off. */
-const CUT = 'cut';
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -355,7 +353,7 @@ export class Host implements MindEvents {
     if (!m) return;
     // A delivery the mind already holds (the mod sent it again) is not handed over twice; the rest of the group goes.
     const holding = new Set<string>();
-    for (const p of [...m.backlog, ...m.outstanding.values()])
+    for (const p of m.held)
       if (p.kind === 'delivery') for (const id of [p.id, ...(p.also ?? [])]) holding.add(id);
     const ds = fresh.filter(d => !holding.has(d.delivery));
     if (!ds.length) return;
@@ -456,6 +454,12 @@ export class Host implements MindEvents {
     return { kind: 'notice', id, msg: noteMessage(hostText(text, this.now(), this.at), reason) };
   }
 
+  /** The host's words that start no turn: read with whatever the mind reads next. */
+  private context(id: string, text: string): Pending {
+    const p = this.note(id, text);
+    return { ...p, kind: 'context', msg: { ...p.msg, shouldQuery: false } };
+  }
+
   /** Claude Code's `/compact` for a mind (the local control socket, `control.ts`): handed over like a note, after
    * what the mind already holds; a parked mind is resumed for it. False for a mind the host does not know. */
   compact(name: string): boolean {
@@ -477,6 +481,9 @@ export class Host implements MindEvents {
    * max_live), unless the hourly budget or the provider's limit holds new turns. `force` (a stop) passes every hold. */
   private pump(m: Mind, force = false) {
     if (m.closed || this.stopping || !m.backlog.length) return;
+    // Context alone starts no process, and nobody is told that it is held.
+    const context = m.backlog.every(p => p.kind === 'context');
+    if (context && (m.state === 'down' || this.hold())) return;
     if (m.retryAt > this.now()) return;   // after a failure: the retry timer hands it over
     // A stop line waiting (after a crash, say) passes every hold: until it is read the mind stays fenced.
     force ||= m.backlog.some(p => p.kind === 'stop');
@@ -578,25 +585,30 @@ export class Host implements MindEvents {
     if (cap <= 0) return;
     for (const m of this.minds.values()) {
       if (m.state === 'down' || !m.shape?.boxed) continue;
-      const procs = boxProcesses(this.store.dirs(m.name).root);
-      // Files in the box's memory folders (/tmp, /dev/shm, …) are memory no process holds. Over the cap, ending a process
-      // frees none of it, so the box stops (and the mind resumes with the notice).
-      const inBox = procs.find(p => p.inside);
-      const shmMb = inBox ? Math.round(boxMemoryFiles(inBox.pid) / 1024 / 1024) : 0;
-      if (shmMb > cap) {
-        this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
-        m.kill();
-        this.enqueue(m, this.note('memory', `Your box was stopped: files in memory folders held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`));
-        continue;
-      }
-      const victim = overMemory(procs, cap);
-      if (!victim) continue;
-      const total = procs.reduce((s, p) => s + p.rssKb, 0);
-      try { process.kill(victim.pid, 'SIGKILL'); } catch { continue; }
-      this.store.ev('box_memory', { mind: m.name, pid: victim.pid, comm: victim.comm, rss_kb: victim.rssKb, total_kb: total, cap_mb: cap });
-      this.enqueue(m, this.note('memory', `Your box went over its memory cap (${cap} MiB): ${victim.comm} (pid ${victim.pid}, ` +
-        `${Math.round(victim.rssKb / 1024)} MiB) was ended. Work in smaller pieces.`));
+      for (const procs of boxes(boxProcesses(this.store.dirs(m.name).root))) if (this.overMemory(m, procs, cap)) break;
     }
+  }
+
+  /** One box of a mind (its conversation's or a copy's) against its cap. True when the mind's boxes were stopped. */
+  private overMemory(m: Mind, procs: Proc[], cap: number): boolean {
+    // Files in the box's memory folders (/tmp, /dev/shm, …) are memory no process holds. Over the cap, ending a process
+    // frees none of it, so the box stops (and the mind resumes with the notice).
+    const inBox = procs.find(p => p.inside);
+    const shmMb = inBox ? Math.round(boxMemoryFiles(inBox.pid) / 1024 / 1024) : 0;
+    if (shmMb > cap) {
+      this.store.ev('box_memory', { mind: m.name, shm_mb: shmMb, cap_mb: cap });
+      m.kill();
+      this.enqueue(m, this.note('memory', `Your box was stopped: files in memory folders held ${shmMb} MiB, over your memory cap (${cap} MiB). Keep files in your workspace.`));
+      return true;
+    }
+    const victim = overMemory(procs, cap);
+    if (!victim) return false;
+    const total = procs.reduce((s, p) => s + p.rssKb, 0);
+    try { process.kill(victim.pid, 'SIGKILL'); } catch { return false; }
+    this.store.ev('box_memory', { mind: m.name, pid: victim.pid, comm: victim.comm, rss_kb: victim.rssKb, total_kb: total, cap_mb: cap });
+    this.enqueue(m, this.note('memory', `Your box went over its memory cap (${cap} MiB): ${victim.comm} (pid ${victim.pid}, ` +
+      `${Math.round(victim.rssKb / 1024)} MiB) was ended. Work in smaller pieces.`));
+    return false;
   }
 
   private watchDisk() {
@@ -637,12 +649,12 @@ export class Host implements MindEvents {
     this.timers.add(t);
   }
 
-  /** Room for one more live process: under max_live, or after parking the least recently used idle mind. */
+  /** Room for one more live process of `m`: under max_live, or after parking the least recently used idle mind. */
   private room(m: Mind): boolean {
     if (this.cfg.max_live <= 0) return true;
-    const live = [...this.minds.values()].filter(x => x !== m && x.state !== 'down');
-    if (live.length < this.cfg.max_live) return true;
-    const idle = live.filter(x => x.state === 'live' && x.idle && !x.working && !x.backlog.length)
+    const minds = [...this.minds.values()];
+    if (minds.reduce((n, x) => n + x.processes, 0) < this.cfg.max_live) return true;
+    const idle = minds.filter(x => x !== m && x.state === 'live' && x.idle && !x.working && !x.backlog.length)
       .sort((a, b) => a.lastUsed - b.lastUsed);
     if (!idle.length) return false;
     idle[0].park();
@@ -747,6 +759,47 @@ export class Host implements MindEvents {
   }
 
   result(m: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage) {
+    this.take(m, consumed, r);
+    this.checkStops(m);
+    this.spent(m, spendUsd, consumed, r);
+    // Nothing read: a finished background task woke the turn.
+    if (!consumed.length || consumed.some(p => p.kind !== 'control' && p.kind !== 'context')) this.compactIfLarge(m);
+    this.afterIdle(m);
+  }
+
+  // ---- copies of a conversation (Mind.passOn) ----------------------------------------------------------------------
+
+  mayPassOn(m: Mind): boolean {
+    // Until a stop line is read the mind is fenced: a copy could do nothing either.
+    if (this.stopping || this.hold() || m.retryAt > this.now() || m.held.some(p => p.kind === 'stop')) return false;
+    return this.room(m);
+  }
+
+  passedOn(m: Mind, line: Pending) {
+    this.enqueue(m, this.context('copy', 'You were busy, so a copy of you answers this line, which you have not read:\n' +
+      `${line.msg.message.content}\nLeave the answer and what the line asks for to the copy, unless the line comes to you ` +
+      'again. Where it changes or stops what you are doing now, follow it.'));
+    return this.context('copy', 'You are a copy of this conversation, made to answer the line below at once: the conversation ' +
+      'itself is still busy with what stands last above. A call shown there as interrupted, and work without an answer, go ' +
+      'on in it, not in you, and so do the background tasks started above. Do what the line asks, with your tools, and ' +
+      'nothing of that other work: the conversation gets the line too, and follows it where it changes that work. What takes ' +
+      'long you hand over as always. The conversation is told what you said and did.').msg;
+  }
+
+  asideTurn(m: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage) {
+    if (line) this.take(m, [line], r);
+    this.spent(m, spendUsd, line ? [line] : [], r);
+    if (did) this.enqueue(m, this.context('copy', `The copy of you that took a line said and did, in this order:\n${did}`));
+  }
+
+  asideEnded(m: Mind, back: Pending | undefined, error: string | undefined) {
+    if (back) this.enqueue(m, back);
+    if (back) this.store.ev('given_back', { mind: m.name, line: back.id, error: error ?? null });
+    this.afterIdle(m);
+  }
+
+  /** What a turn read is done with: the people answered, the stops read. */
+  private take(m: Mind, consumed: Pending[], r: SDKResultMessage) {
     const st = this.store.mind(m.name);
     this.told.delete(`failed:${m.name}`);
     if (r.subtype === 'success' && r.num_turns > 0 && !r.terminal_reason?.startsWith('aborted')) this.providerAnswers(m.standsIn);
@@ -754,8 +807,8 @@ export class Host implements MindEvents {
     // to the person when the turn said and did nothing for them (a reply written as text, not `say`), so a line never
     // ends in silence. A turn that also read another line or a note names no sure addressee, and an interrupted one
     // has no text: no reply (the mod tells the person instead).
-    // The host's own notes that only start or resume a turn are not something the turn read for anyone.
-    consumed = consumed.filter(p => !(p.kind === 'notice' && (p.id === RETRY || p.id === CUT)));
+    // The host's own words that only start a turn again or tell of a copy are not something the turn read for anyone.
+    consumed = consumed.filter(p => !(p.kind === 'context' || (p.kind === 'notice' && p.id === RETRY)));
     const only = consumed.length === 1 && consumed[0].kind === 'delivery' && !isNote(consumed[0]) ? consumed[0] : undefined;
     const reply = only && r.subtype === 'success' && r.result.trim() ? r.result : undefined;
     for (const p of consumed) {
@@ -763,11 +816,6 @@ export class Host implements MindEvents {
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
       else if (p.kind === 'notice') st.lost = [];
     }
-    this.checkStops(m);
-    this.spent(m, spendUsd, consumed, r);
-    // Nothing read: a finished background task woke the turn.
-    if (!consumed.length || consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
-    this.afterIdle(m);
   }
 
   /**
@@ -775,49 +823,21 @@ export class Host implements MindEvents {
    * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
    * grows slower and dearer per line (31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
    * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
-   * window (`autoCompactWindow`): that one runs inside a turn, where a person's line waits for all of it, while this
-   * one runs between turns and gives way to a line (`Mind.handOver`). Never after a control's own result, never with a
+   * window (`autoCompactWindow`): that one runs inside a turn, whose people wait for all of it, while this one runs
+   * between turns, and a copy answers a line that comes meanwhile (`Mind.passOn`). Never after a control's own result, never with a
    * `/compact` already waiting; asked again only after another quarter of the threshold of growth, over what the last
    * compaction left (a session whose summary and tools alone pass the threshold is not compacted every turn) or over
-   * the last ask (one that failed). One that gave way to a line is asked for again once it is quiet.
+   * the last ask (one that failed).
    */
   private compactIfLarge(m: Mind) {
     const at = this.cfg.compact_at_tokens;
     if (!at || m.context < at) return;
     if (m.context < m.compactFloor + at / 4) return;
-    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) {
-      if (m.compactGaveWay) this.compactOnceQuiet(m);
-      return;
-    }
+    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) return;
     if ([...m.backlog, ...m.outstanding.values()].some(p => p.kind === 'control')) return;
-    this.askCompact(m);
-  }
-
-  private askCompact(m: Mind) {
     m.compactAskedAt = m.context;
-    m.compactGaveWay = false;
     this.store.ev('compact_auto', { mind: m.name, context: m.context });
     this.compact(m.name);
-  }
-
-  /**
-   * A `/compact` takes about a minute, and people in a lively talk cancel one after another. Each is paid for, so the next
-   * waits until no turn has run for `timing.quietMs` since the last one, and twice as long after each one more that a line
-   * cancelled (at most 16 times). Waiting for growth instead left conversations at 140 k to 280 k tokens through pauses
-   * of 3 to 12 minutes (a game of 30.12.2026).
-   */
-  private compactOnceQuiet(m: Mind) {
-    const quiet = ++m.quiets;
-    this.later(() => {
-      if (this.minds.get(m.name) === m && m.still && m.quiets === quiet && m.compactGaveWay) this.askCompact(m);
-    }, timing.quietMs * 2 ** Math.min(Math.max(m.compactCuts, 1) - 1, 4));
-  }
-
-  cut(m: Mind): Pending {
-    const p = this.note(CUT, 'A person\'s line cut your work short above. Go on with what is still unfinished there, unless ' +
-      'they have changed or stopped it.');
-    this.enqueue(m, p);
-    return p;
   }
 
   failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {

@@ -729,6 +729,14 @@ public final class Gate implements Dispatch.Check {
     }
 
     /**
+     * Whether what an agent's work read is this caller's to be told: only the same mind's (another of the same opener may have had the
+     * right taken from it), or without a mind the same agent's for the same requester.
+     */
+    public static boolean answers(String agent, UUID requester, String mind, String workAgent, UUID workRequester, String workScope) {
+        return agent.equals(workAgent) && Objects.equals(ScopePaths.mind(workScope), mind) && (mind != null || Objects.equals(requester, workRequester));
+    }
+
+    /**
      * Whether what an agent made (a job, a change, a bot) is the caller's own: the same agent and the same requester (or
      * none), or the calling mind's own whoever it was made for (B1: a mind's call is bound to its person by default).
      */

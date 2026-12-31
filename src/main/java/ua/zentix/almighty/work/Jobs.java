@@ -355,9 +355,14 @@ public final class Jobs {
     }
 
     public JsonArray describe() {
+        return describe(job -> true);
+    }
+
+    /** Every job, whole where {@code whole} says so, else {@link Job#forOthers}. */
+    public JsonArray describe(java.util.function.Predicate<Job> whole) {
         JsonArray out = new JsonArray();
-        for (Job job : active) out.add(job.describe());
-        for (Job job : history.reversed()) out.add(job.describe());
+        for (Job job : active) out.add(whole.test(job) ? job.describe() : job.forOthers(job.describe()));
+        for (Job job : history.reversed()) out.add(whole.test(job) ? job.describe() : job.forOthers(job.describe()));
         return out;
     }
 

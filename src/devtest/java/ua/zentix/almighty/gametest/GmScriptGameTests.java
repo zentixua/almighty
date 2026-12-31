@@ -401,6 +401,78 @@ public final class GmScriptGameTests {
     }
 
     /**
+     * What a script returned, printed or failed with is whatever it read: whoever ran it and the owner are told, by its job, the
+     * list, its end in the stream and a rule on that end; another agent only that it ran.
+     */
+    @GameTest(template = "floor", batch = "gm_script_told", timeoutTicks = 2_000, skyAccess = true)
+    public static void aScriptsResultIsItsCallers(GameTestHelper h) throws Exception {
+        var guests = ua.zentix.almighty.policy.Policy.parse("preset = \"public\"");
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var agents = ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32), "other", "o".repeat(32)));
+        var mine = new ua.zentix.almighty.bridge.Caller(agents.get("gm"), "test");
+        var other = new ua.zentix.almighty.bridge.Caller(agents.get("other"), "test");
+        long from = feedEnd(gm);
+        List<Long> ids = new java.util.ArrayList<>();
+        java.util.function.BiFunction<ua.zentix.almighty.bridge.Caller, String[], JsonElement> ask = (who, call) -> {
+            try {
+                return gm.dispatch().invoke(who, call[0], params(call[1])).join();
+            } catch (RpcException e) {
+                throw new GameTestAssertException(call[0] + ": " + e.getMessage());
+            }
+        };
+        var owners = ua.zentix.almighty.policy.Policy.parse("preset = \"private\"");
+        // One after the other: how many run at once is limited.
+        java.util.function.Consumer<String> run = code -> {
+            gm.policies().set(owners);
+            ids.add(ask.apply(mine, new String[] {"script", "{\"code\":\"" + code + "\",\"wait\":0}"}).getAsJsonObject().get("id").getAsLong());
+        };
+        run.accept("println 'gem-printed'; 'gem-returned'");
+        for (String who : List.of("gm", "other")) {
+            try {
+                gm.rules().add(ua.zentix.almighty.rules.RuleSpec.parse(new ua.zentix.almighty.bridge.Args(params("{\"on\":\"system\",\"name\":\"told-" + who
+                        + "\",\"persist\":false,\"budget_ms\":50,\"when\":{\"type\":\"job\",\"output\":{\"contains\":\"gem\"}},\"then\":[{\"say\":[{\"to\":\"out/told-" + who + "\",\"text\":\"{output}\"}]}]}")),
+                        new ua.zentix.almighty.rules.Declarative.Creator(who, null, null, "agent:" + who), false, System.currentTimeMillis()));
+            } catch (RpcException e) {
+                throw new GameTestAssertException(e.getMessage());
+            }
+        }
+        Runnable ended = () -> GmGameTests.inRealTime(gm.jobs().get(ids.getLast()).state().finished(), "it ended");
+        h.startSequence().thenWaitUntil(ended).thenExecute(() -> run.accept("println 'gem-printed'; throw new IllegalStateException('gem-thrown')"))
+                .thenWaitUntil(ended).thenIdle(2).thenExecute(() -> {
+            try {
+                gm.policies().set(guests);
+                for (var who : List.of(mine, other)) {
+                    boolean own = who == mine;
+                    String events = ask.apply(who, new String[] {"events", "{\"streams\":[\"system\"],\"after\":" + from + "}"}).toString();
+                    String list = ask.apply(who, new String[] {"jobs", "{\"detail\":true}"}).toString();
+                    String each = "";
+                    for (long id : ids) {
+                        each += ask.apply(who, new String[] {"job", "{\"id\":" + id + ",\"detail\":true}"});
+                        check(events.contains("\"job\":" + id) && list.contains("\"id\":" + id), "that it ran is anyone's to see: " + events + list);
+                    }
+                    check(each.contains("\"state\":\"done\"") && each.contains("\"state\":\"failed\"") && each.contains("IllegalStateException"), "how it ended too: " + each);
+                    for (String gem : List.of("gem-printed", "gem-returned", "gem-thrown")) {
+                        check(each.contains(gem) == own, who.name() + ", job, " + gem + ": " + each);
+                        check(list.contains(gem) == own, who.name() + ", jobs, " + gem + ": " + list);
+                        check(events.contains(gem) == own, who.name() + ", events, " + gem + ": " + events);
+                    }
+                    check(!events.contains("@"), "the server's own record is not shown: " + events);
+                    String told = gm.streams().read(List.of("out/told-" + who.name()), from, 100, 0, e -> e).toString();
+                    check(told.contains("gem-printed") == own, "a rule of " + who.name() + "'s hears: " + told);
+                }
+                check(ask.apply(ua.zentix.almighty.bridge.Caller.INTERNAL, new String[] {"jobs", "{\"detail\":true}"}).toString().contains("gem-returned"), "the console reads all");
+            } catch (InterruptedException e) {
+                throw new GameTestAssertException("interrupted");
+            } finally {
+                gm.policies().set(before);
+            }
+            drop(h, "told-gm");
+            drop(h, "told-other");
+        }).thenSucceed();
+    }
+
+    /**
      * A stop always works. A spinning script with {@code timeout_s} is stopped at its time (its Groovy code checks the
      * stop at every loop); a script waiting in {@code gm.sleep} is ended by {@code cancel}, and its thread ends too.
      */

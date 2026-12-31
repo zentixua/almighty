@@ -183,7 +183,10 @@ public final class Api {
         });
         m.put("jobs", a -> {
             boolean detail = ApiDetail.job(a);
-            return gm.onMain(() -> ApiDetail.jobs(gm.jobs().describe(), detail));
+            return gm.onMain(() -> {
+                boolean all = readsAll(gm, a);
+                return ApiDetail.jobs(gm.jobs().describe(job -> all || answers(a, job)), detail);
+            });
         });
         m.put("job", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
@@ -195,8 +198,11 @@ public final class Api {
                 return job;
             }).thenCompose(job -> gm.await(job, wait)
                     // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
-                    .thenCompose(result -> gm.onMain(() -> mayRead(gm, a, job) ? result : job.describe()))
-                    .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
+                    .thenCompose(result -> gm.onMain(() -> {
+                        JsonObject told = mayRead(gm, a, job) ? result.getAsJsonObject() : job.describe();
+                        return answers(a, job) || readsAll(gm, a) ? told : job.forOthers(told);
+                    }))
+                    .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result) : result, detail)));
         });
         m.put("cancel", a -> {
             long id = a.integer("id", 1, Integer.MAX_VALUE);
@@ -738,13 +744,21 @@ public final class Api {
         }
     }
 
+    /** Whether the caller is told what this job read and printed as whoever it was made for. */
+    private static boolean answers(Args a, Job job) {
+        return ua.zentix.almighty.policy.Gate.answers(a.caller().name(), a.caller().requester(), a.caller().mind(), job.agent(), job.requester(), job.scope());
+    }
+
+    /** The console and the owner are told what anybody's work read. */
+    private static boolean readsAll(GmServer gm, Args a) throws RpcException {
+        return a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
+    }
+
     /** Whether the caller may read what {@code job} answered: who started it, whoever has the right it was read by, the owner. */
     private static boolean mayRead(GmServer gm, Args a, Job job) throws RpcException {
         if (job.payloadNeeds() == null && !job.payloadOwn()) return true;
-        // Another mind of the same opener may have had the right taken from it.
-        if (ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
-                && java.util.Objects.equals(ua.zentix.almighty.scope.ScopePaths.mind(job.scope()), a.caller().mind())) return true;
-        if (job.payloadOwn()) return a.caller().agent() == null || gm.gate().rights(a.caller(), a.raw()).owner();
+        if (answers(a, job)) return true;
+        if (job.payloadOwn()) return readsAll(gm, a);
         return gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty();
     }
 

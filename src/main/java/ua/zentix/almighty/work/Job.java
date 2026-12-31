@@ -307,7 +307,15 @@ public abstract class Job {
         return java.util.List.of();
     }
 
-    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}). */
+    /** {@code told}, its {@link #describe} or its answer, as one it was not made for reads it: how it goes and ended, not what it read or printed. */
+    public final JsonObject forOthers(JsonObject told) {
+        JsonObject out = told.deepCopy();
+        quotes().forEach(out::remove);
+        if (brief != null) out.addProperty("error", brief);
+        return out;
+    }
+
+    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}) and who may read those. */
     final JsonObject ending() {
         JsonObject out = describe();
         java.util.List<String> quoted = new java.util.ArrayList<>(quotes());
@@ -316,7 +324,7 @@ public abstract class Job {
             quoted.add("error");
         }
         quoted.removeIf(f -> !out.has(f));
-        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new));
+        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.readBy(ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new)), requester);
     }
 
     final void cancel() {

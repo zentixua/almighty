@@ -476,6 +476,8 @@ public final class EffectReader implements CommandWalk.Visitor {
                 target = Target.OTHERS;
                 othersChanged = true;
             }
+            // What names nobody and changes the world (tick rate) is done to the world, not to whoever runs it.
+            if (!targeted && target == Target.SELF && kind.startsWith("world.") && kind.equals(match.entry().kind(Target.NONE))) target = Target.NONE;
             if (explosives > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = EXPLODES;
             if (target == Target.OTHERS) onOthers(w, match, path);
         }
@@ -495,7 +497,7 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
-        // What is too large to keep, or reaches further than what undo sets back (a forced game mode).
+        // What is too large to keep.
         if (undo != EffectTable.Undoable.NONE) {
             SharedSettings.Named named = new SharedSettings.Named();
             named.add(path, w.last().getArguments().values());

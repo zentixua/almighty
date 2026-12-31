@@ -5,8 +5,15 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
-  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- A message you write while the game master works interrupts neither its work nor the shortening of a long conversation:
+  it reads it when it has finished its current step, so an answer sometimes waits
+  ([While it works](../features/chat.md#while-it-works)).
+- The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
+  it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
+- Several of the game master's minds and helpers answer you as one: each knows that the others speak to you too, where to
+  read what they told you, and passes your words on together with what you have already heard
+  ([While it works](../features/chat.md#while-it-works)). It also knows that its bots take no player slot, and carries
+  out a "stop" said in words itself instead of handing it to a helper.
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
@@ -15,10 +22,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   game mode, the tick rate, the border's settings, teams, objectives, boss bars and command storage, each value by
   itself. A team or an objective that was removed comes back with its members and scores. Undoing an undo works for
   such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
-  to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
+  to have most of them changed; the tick rate, a freeze and the default game mode still need it
+  ([Audit and undo](../admin/audit-and-undo.md)).
+- What an undo cannot bring back and that changes the world for everybody (the tick rate, the border's damage) now asks
+  the owner when a player wants it too; until now only the game master's own idea did.
 - An objective the game master added stays after an undo when others have scores in it by then.
-- A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
-  quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
@@ -60,6 +68,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
   that hands them on.
 - A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
+- Voice: the end of a message is no longer cut. Up to 50 ms of sound was lost when the key was released.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -137,6 +146,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
   picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
   of its reach.
+- On NeoForge 26.1 and newer a program on a player's client can read textures and other files of the game
+  and its mods, as on the other versions; it was refused.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
@@ -176,6 +187,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
   only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
   `almighty.logs`). `logs/` is no longer a folder the game masters write in.
+- What a script or a command of the game master answered is told only to whoever it ran for and to the owner. Before, anyone
+  who may look at the world could read it in the list of its jobs and in the event of a job's end.
 - `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
   why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
   long replies took is no longer counted.

@@ -205,7 +205,7 @@ public final class SharedSettings {
     }
 
     /** One value, always there. */
-    private static class One extends Field {
+    private static final class One extends Field {
         private final String kind;
         private final Function<MinecraftServer, String> command;
 
@@ -505,13 +505,7 @@ public final class SharedSettings {
 
     private static final List<Field> FIELDS = List.of(
             new One("spawn", Mc::spawnCommand, "setworldspawn"),
-            new One("default game mode", s -> "defaultgamemode " + s.getDefaultGameType().getName(), "defaultgamemode") {
-                /** A forced one is set for everybody online as well (server.properties, which a GameTest server has none of: read, not tested). */
-                @Override
-                boolean keeps(MinecraftServer server, Named named) {
-                    return server.getForcedGameType() == null;
-                }
-            },
+            new One("default game mode", s -> "defaultgamemode " + s.getDefaultGameType().getName(), "defaultgamemode"),
             new One("tick rate", s -> "tick rate " + single(s.tickRateManager().tickrate()), "tick rate"),
             new One("tick freeze", s -> s.tickRateManager().isFrozen() ? "tick freeze" : "tick unfreeze", "tick freeze", "tick unfreeze"),
             BORDER, TEAMS, OBJECTIVES, BARS, STORAGE);

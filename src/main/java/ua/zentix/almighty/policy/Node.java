@@ -17,7 +17,7 @@ public enum Node {
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
     // People's lines, what they were shown and how their game ran, beyond those delivered to the reader (events, player/<p>, to/<p> and seen/<p>).
-    OBSERVE_LINES("observe.lines", "read people's lines to the game master what they were shown and how their game ran, beyond the lines delivered to you"),
+    OBSERVE_LINES("observe.lines", "read people's lines to the game master, what they were shown and how their game ran, beyond the lines delivered to you"),
     // The requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // #618: powers the GM host enforces, not bridge methods (Gate.powers: computed per mind like every right, sent to

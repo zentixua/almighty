@@ -116,5 +116,6 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   spawn refused (`bots.max`, `bot_minutes`) ends its rule's steps. The rule goes with your scope and when your mind closes;
   below the owner it expires (`ttl_hours`, at most 7 days): renew it. With a permission plugin (LuckPerms) a rule somebody
   asked for does not run while they are offline at the start, as the plugin has not answered for them yet.
-- A bot costs the server as much as a player: remove bots you no longer need. Whether a bot may take a real player's
-  name or skin is the server's call: a refusal says so.
+- A bot costs the server as much as a player: remove bots you no longer need. It takes no player slot: `max-players`
+  counts people only, so bots never keep a person out (`/list` counts both), and `bots.max` limits the bots. Whether a
+  bot may take a real player's name or skin is the server's call: a refusal says so.

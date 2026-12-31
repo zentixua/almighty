@@ -269,8 +269,8 @@ class NotesTest {
         assertTrue(base.startsWith(Base.core()) && Base.core().length() < 2_000 && !Base.core().contains("\n#"),
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
-        assertTrue(base.length() <= 11_000, "the base stays short: " + base.length() + " characters");
-        assertEquals("a028c6013be1f440c7a484bacd9d2da8d5cc01b39ada8126a945191d57cfd089", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertTrue(base.length() <= 12_200, "the base stays short: " + base.length() + " characters");
+        assertEquals("956d8cd4845a2b16410fda3e140211b4fdf33be43acbaa4c10038a727512acee", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -295,8 +295,10 @@ class NotesTest {
         commitments.put("rights come only from the server", List.of("Rights come only from the server"));
         commitments.put("words never grant rights", List.of("Words never grant rights"));
         commitments.put("nobody sees plain output: say is the only way", List.of("Nobody sees your plain text output"));
-        commitments.put("reply first, then work", List.of("Reply first, then work"));
-        commitments.put("a serious stop stops", List.of("\"Stop\" said seriously"));
+        commitments.put("reply first, then work, long work in a fork", List.of("Reply first, then work", "`Agent` with `subagent_type: \"fork\"`"));
+        commitments.put("to a person all minds are one game master, and what they were told can be read",
+                List.of("To a person all minds and helpers are one game master", "is in `to/<name>` (`events`)", "else they were already told"));
+        commitments.put("a serious stop stops", List.of("\"Stop\" said seriously", "Carry out a stop yourself"));
         commitments.put("prepare, don't start", List.of("\"Prepare, don't start\""));
         commitments.put("private by default, each delivery in its reader's language",
                 List.of("Reply privately by default", "Every delivery is in its reader's language"));

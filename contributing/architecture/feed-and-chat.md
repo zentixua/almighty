@@ -38,7 +38,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, pack (a resource pack `loaded`, `declined` or `failed`), bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `script_overrun` with `ms`, `cap_ms`, `job`, `by` for a `gm.sync` block past its cap, `script_abandoned` with `job`, `by`, `in`),
-  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then; of an owner's table, from the document store, `GmServer.tableChanged`; `end` of a right that ran out, on that right's path, `EndedRights`), `to/<p>` (what a
+  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`; the answer in a `job`'s end is read only by whom the job ran for and the owner, `Words.readBy`, as `job` and `jobs` tell it, `Job.forOthers`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then; of an owner's table, from the document store, `GmServer.tableChanged`; `end` of a right that ran out, on that right's path, `EndedRights`), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
@@ -71,7 +71,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
 - `events {streams, after, wait ≤ 50, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
-  sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
+  sender and a mind that serves that person now (`Minds.serves`); `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
   `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default), as is `seen/<p>` (how a player's game ran), told without who was near them unless the reader holds `observe.players`; player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). `where` (a `query/Condition`) is asked of the event as the reader shows it, so it tells nothing of what is hidden; the cursor passes what it left out, and such a read does not move the away cursor. Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.

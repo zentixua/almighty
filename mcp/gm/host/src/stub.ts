@@ -49,8 +49,6 @@ export class StubQuery {
   stopped: string[] = [];
   closed = false;
   sessionId = '';
-  /** Messages `cancelAsyncMessage` took back out of the queue. */
-  takenBack: string[] = [];
   total = 0;
   turn = false;
   /** The running turn writes its last step: no tool boundary follows, so what comes now waits for the next turn. */
@@ -64,7 +62,7 @@ export class StubQuery {
       queueMicrotask(() => this.zeroed('resume_target_not_found'));
       return;
     }
-    this.sessionId = options.forkSession ? randomUUID() : options.resume ?? randomUUID();
+    this.sessionId = options.resume ?? randomUUID();
     this.total = savedTotals.get(this.sessionId) ?? 0;
     void (async () => {
       for await (const m of prompt) {
@@ -74,9 +72,8 @@ export class StubQuery {
           capabilities: this.ctl.frames ? ['msg_lifecycle_v1'] : [] });
         this.seen.push(s);
         this.became(s, 'queued');
-        if (!this.turn && m.shouldQuery === false) { this.became(s, 'started'); this.emptyResult(); this.became(s, 'completed'); }
-        else if (!this.turn) { this.unread.push(s); this.startTurn(); }
-        else if (s.priority === 'later' || this.lastStep || this.ctl.busy) this.unread.push(s);   // waits for a new turn
+        if (!this.turn) { this.unread.push(s); this.startTurn(); }
+        else if (s.priority === 'later' || this.lastStep) this.unread.push(s);   // waits for a new turn
         else { this.turnRead.push(s); this.became(s, 'started'); }       // read at a tool boundary
       }
     })();
@@ -164,11 +161,6 @@ export class StubQuery {
       message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
   }
 
-  /** Claude Code says whether it is compacting (its `status` message). */
-  compactingNow(on: boolean) {
-    this.emit({ type: 'system', subtype: 'status', session_id: this.sessionId, uuid: randomUUID(), status: on ? 'compacting' : null });
-  }
-
   /** Claude Code compacted the conversation (its `compact_boundary`). */
   compacted(pre: number, post: number) {
     this.emit({ type: 'system', subtype: 'compact_boundary', session_id: this.sessionId, uuid: randomUUID(),
@@ -230,13 +222,6 @@ export class StubQuery {
     if (this.turn) this.finish('error_during_execution');
     return { still_queued: still };
   }
-  async cancelAsyncMessage(uuid: string) {
-    const i = this.unread.findIndex(s => s.uuid === uuid);
-    if (i < 0) return false;
-    this.became(this.unread.splice(i, 1)[0], 'cancelled');
-    this.takenBack.push(uuid);
-    return true;
-  }
   async stopTask(id: string) {
     if (this.ctl.hangControl) return new Promise<never>(() => {});
     this.stopped.push(id);
@@ -268,8 +253,6 @@ export class StubClaude {
   manual = false;
   /** Claude Code says what becomes of each message. */
   frames = true;
-  /** A running turn comes to no tool boundary: what is sent meanwhile stays unread. */
-  busy = false;
   /** interrupt() and stopTask() never answer. */
   hangControl = false;
   /** interrupt() answers at once but the turn goes on (it ends at the next finish()). */

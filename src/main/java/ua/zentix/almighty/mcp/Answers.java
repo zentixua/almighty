@@ -4,6 +4,7 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.policy.Gate.Actor;
+import ua.zentix.almighty.policy.Policies;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -20,7 +21,8 @@ import java.util.function.LongSupplier;
  * answer is no document, and a restart ends what it tells of.
  *
  * <p>It is read by whoever got it, and only while they act for the people it was made for, or for some of them: it was
- * decided by their rights, and a mind that serves somebody else next may do less. Thread-safe.
+ * decided by their rights, and a mind that serves somebody else next may do less. For the same reason every kept answer goes
+ * when a policy or a role changes ({@link Policies#CHANGES}): who may still see it is worked out by making the call anew. Thread-safe.
  */
 public final class Answers {
     static final long KEEP_MS = 15 * 60_000;
@@ -32,28 +34,31 @@ public final class Answers {
     private final LongSupplier clockMillis;
     private final Map<String, Kept> byPath = new LinkedHashMap<>();
 
-    private record Kept(String principal, Set<Actor> actedFor, String json, long until) {}
+    private record Kept(String principal, Set<Actor> actedFor, String json, long until, long rights) {}
 
     public Answers(LongSupplier clockMillis) {
         this.clockMillis = clockMillis;
     }
 
-    /** Keeps {@code json}, the whole answer to a call of {@code by}; the path it is read at, or null when it is too long to keep. */
-    synchronized String keep(Caller by, String json) {
-        if (json.length() > MAX_OWN) return null;
+    /**
+     * Keeps {@code json}, the whole answer to a call of {@code by}; the path it is read at, or null when it is not kept: too long,
+     * or rights changed since the call. {@code rights}: {@link Policies#CHANGES} as the call began, before its rights were asked.
+     */
+    synchronized String keep(Caller by, long rights, String json) {
+        if (json.length() > MAX_OWN || rights != Policies.CHANGES.get()) return null;
         purge();
         drop(by.principal(), MAX_OWN - json.length());
         drop(null, MAX_ALL - json.length());
         String path;
         do path = FileTree.ANSWERS + String.format(Locale.ROOT, "cut-%08x", ThreadLocalRandom.current().nextInt()) + ".json";
         while (byPath.containsKey(path));
-        byPath.put(path, new Kept(by.principal(), actedFor(by), json, clockMillis.getAsLong() + KEEP_MS));
+        byPath.put(path, new Kept(by.principal(), actedFor(by), json, clockMillis.getAsLong() + KEEP_MS, rights));
         return path;
     }
 
     private void purge() {
-        long now = clockMillis.getAsLong();
-        byPath.values().removeIf(k -> k.until <= now);
+        long now = clockMillis.getAsLong(), rights = Policies.CHANGES.get();
+        byPath.values().removeIf(k -> k.until <= now || k.rights != rights);
     }
 
     /** Lets the oldest go, of {@code principal} or (null) of all, until they have at most {@code room} characters. */
@@ -72,7 +77,7 @@ public final class Answers {
         purge();
         Kept k = byPath.get(path);
         if (k == null || !k.principal.equals(by.principal())) {
-            throw RpcException.notFound("No " + path + ": a cut answer is kept " + KEEP_MS / 60_000 + " minutes, for whoever got it; make the call again if it only reads");
+            throw RpcException.notFound("No " + path + ": a cut answer is kept " + KEEP_MS / 60_000 + " minutes, for whoever got it, and goes when somebody's rights change; make the call again if it only reads");
         }
         Set<Actor> now = actedFor(by);
         if (now.isEmpty() ? !k.actedFor.isEmpty() : !k.actedFor.containsAll(now)) {

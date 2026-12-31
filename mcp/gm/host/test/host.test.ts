@@ -915,211 +915,38 @@ async function working() {
 }
 const pause = (ms = 30) => new Promise(r => setTimeout(r, ms));
 
-/** A mind in a turn on its first line that comes to no tool boundary; a line sent meanwhile is taken by a copy. */
-async function occupied(o: Parameters<typeof setup>[0] = {}) {
-  const t = await setup(o);
-  t.claude.manual = t.claude.busy = true;
-  t.bridge.push(line('alex', 'd1', 'build a tower'));
-  await waitFor(() => t.claude.last('alex')?.seen.length === 1, 'first line');
-  const q = t.claude.last('alex');
-  const copy = async (text: string) => {
-    const n = t.claude.queries.length;
-    t.bridge.push(line('alex', 'd2', text));
-    await waitFor(() => t.claude.queries[n]?.seen.length === 2, 'a copy');
-    return t.claude.queries[n];
-  };
-  return { ...t, q, copy };
-}
-/** The turns of a copy end when the test says; its preface alone is no turn. */
-async function quickly(ms: number, f: () => Promise<void>) {
-  const before = timing.unreadMs;
-  timing.unreadMs = ms;
-  try { await f(); } finally { timing.unreadMs = before; }
-}
-
-test('a line a busy mind does not read is answered by a copy of the conversation; the running turn is left alone and hears of it', () => quickly(80, async () => {
-  const { bridge, host, q, copy, stopAll } = await occupied();
-  const c = await copy('what time is it?');
-  assert.deepEqual([c.options.resume, c.options.forkSession, c.options.persistSession], [q.sessionId, true, false]);
-  assert.deepEqual([c.options.systemPrompt, c.options.tools, c.options.model], [q.options.systemPrompt, q.options.tools, q.options.model], 'the same instruction and tools: the model reads the conversation from its cache');
-  assert.match(c.seen[0].text, /You are a copy of this conversation/);
-  assert.notEqual(c.seen[0].origin.kind, 'human');
-  assert.match(c.seen[1].text, /delivery d2\] what time is it\?$/);
-  assert.equal(q.takenBack.length, 1, 'taken out of the conversation\'s queue first: one reader');
-  assert.ok(q.turn && !q.interrupts, 'the turn goes on');
-  assert.ok(host.minds.get('alex')!.busy);
+test('one line, one answer: a line the running turn does not read cuts nothing and waits for the next turn', async () => {
+  const { bridge, claude, q, stopAll } = await working();
+  q.lastStep = true;
+  bridge.push(line('alex', 'd2', 'what time is it?'));
+  await waitFor(() => q.seen.length === 2, 'handed to Claude Code\'s own queue');
+  assert.equal(q.seen[1].priority, 'next');
   bridge.push(line('alex', 'd2', 'what time is it?', { redelivered: true }));
-  await pause(60);
-  c.tool('mcp__almighty__say');
-  c.finish();
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  assert.deepEqual(bridge.of('host.ack')[0], { mind: 'alex', delivery: 'd2', reply: 'ok' });
-  await waitFor(() => c.closed, 'the copy ends');
-  await waitFor(() => q.seen.length === 4, 'the conversation is told, twice');
-  assert.match(q.seen[2].text, /a copy of you answers this line[^]*what time is it\?/);
-  assert.match(q.seen[3].text, /said and did[^]*\nsay \{\}/);
-  assert.ok(q.seen.slice(2).every(s => s.origin.kind !== 'human'));
+  await pause(100);
+  assert.ok(q.turn && !q.interrupts, 'the work goes on');
+  assert.deepEqual(bridge.of('host.ack'), []);
   q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 2, 'the first line, with the turn that had it');
-  assert.equal(bridge.of('host.ack')[1].delivery, 'd1');
-  await stopAll();
-}));
-
-test('a line read in time starts no copy, and a note never does', () => quickly(60, async () => {
-  const { bridge, claude, stopAll } = await working();
-  bridge.push(line('alex', 'd2', 'more'));
-  await pause(150);
-  claude.busy = true;
-  bridge.push(note('alex', 'd3', 'Dusk fell.'));
-  await pause(150);
-  assert.equal(claude.queries.length, 1);
-  await stopAll();
-}));
-
-test('a copy that fails gives the line back: the conversation answers it, once, and no second copy starts', () => quickly(60, async () => {
-  const { bridge, claude, q, copy, stopAll } = await occupied();
-  const c = await copy('and now?');
-  c.tool('mcp__almighty__say');
-  c.crash();
-  await waitFor(() => q.seen.filter(s => s.origin.kind === 'human').length === 3, 'given back');
-  assert.match(q.seen.at(-2)!.text, /already said and done this, so do only what is left:\nsay \{\}/, 'what the copy did is not done twice');
-  await pause(150);
-  assert.equal(claude.queries.length, 2);
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the work');
   q.finish();
-  await pause();
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 2, 'both answered');
+  await waitFor(() => bridge.of('host.ack').length === 2, 'the line');
+  await pause(100);
   assert.deepEqual(acks(bridge).map(a => a.delivery), ['d1', 'd2']);
+  assert.equal(q.seen.length, 2, 'the line went in once');
+  assert.equal(claude.queries.length, 1, 'to one conversation');
   await stopAll();
-}));
+});
 
-test('a stop ends the copies too: the line one had not answered is read before the stop line', () => quickly(60, async () => {
-  const { bridge, q, copy, stopAll } = await occupied();
-  const c = await copy('a castle too');
-  c.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
-  await waitFor(() => bridge.of('host.report').some(r => r.tasks.length === 1), 'its background task is the mind\'s');
-  bridge.push(stop('alex', 's1'));
-  await waitFor(() => c.closed, 'the copy ended');
-  await waitFor(() => q.seen.some(s => s.text.includes('stop s1')), 'the stop line');
-  const texts = q.seen.map(s => s.text);
-  assert.ok(texts.findIndex(t => /delivery d2\] a castle too$/.test(t) && !/copy/.test(t)) < texts.findIndex(t => t.includes('stop s1')));
-  assert.match(texts.at(-1)!, /Background tasks stopped: digging the moat/);
-  q.finish();
-  await pause();
-  q.finish();
-  await waitFor(() => bridge.of('host.stopped').length === 1, 'confirmed');
-  await stopAll();
-}));
-
-test('a copy lives as long as what it started in the background, and tells what it did after', () => quickly(60, async () => {
-  const { bridge, q, copy, stopAll } = await occupied();
-  const c = await copy('dig a moat');
-  c.setTasks([{ task_id: 't1', description: 'digging' }]);
-  c.finish();
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  await pause(timing.restMs + 100);
-  assert.ok(!c.closed, 'its work goes on');
-  c.wakes();
-  c.tool('mcp__almighty__say');
-  c.finish();
-  await waitFor(() => c.closed, 'ended');
-  await waitFor(() => q.seen.some(s => /said and did[^]*say/.test(s.text)), 'told');
-  assert.equal(bridge.of('host.ack').length, 1);
-  await stopAll();
-}));
-
-test('a copy that dies after its answer: the conversation hears what it did, and that its background work is gone', () => quickly(60, async () => {
-  const { bridge, q, copy, stopAll } = await occupied();
-  const c = await copy('dig a moat');
-  c.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
-  c.finish();
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  c.tool('mcp__almighty__command');
-  c.crash();
-  await waitFor(() => q.seen.some(s => /gone, not finished: digging the moat\. Tell the people/.test(s.text)), 'told of the loss');
-  assert.ok(q.seen.some(s => /ended on an error[^]*command \{\}/.test(s.text)));
-  await waitFor(() => bridge.of('host.report').at(-1)!.tasks.length === 0, 'the mod too');
-  await stopAll();
-}));
-
-test('background work of a copy that the budget or a full box ends is told to the conversation, once', () => quickly(60, async () => {
-  for (const how of ['budget', 'box']) {
-    let now = Date.now();
-    const { bridge, claude, host, q, copy, stopAll } = await occupied({ cfg: { budget_usd_per_hour: how === 'budget' ? 0.015 : 0 }, now: () => now });
-    const c = await copy('dig a moat');
-    c.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
-    c.finish();
-    await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-    c.tool('mcp__almighty__command');
-    await pause();
-    if (how === 'budget') {
-      q.finish();   // its cost passes the cap
-      await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'budget'), 'the cap');
-      now += 3_700_000;
-    } else host.minds.get('alex')!.kill();
-    await waitFor(() => c.closed, 'the copy ended');
-    bridge.push(line('alex', 'd9', 'how is my moat?'));
-    const told = () => claude.queries.flatMap(x => x.seen).filter(s => /gone, not finished: digging the moat/.test(s.text)).length;
-    await waitFor(told, `told after ${how}`, 5000);
-    await pause(100);
-    assert.equal(told(), 1);
-    assert.ok(claude.queries.flatMap(x => x.seen).some(s => /was ended after it had said and done this:\ncommand/.test(s.text)));
-    await stopAll();
-  }
-}));
-
-test('copies hear of each other: a new one of the lines taken before it, a working one of those taken after', () => quickly(60, async () => {
-  const { bridge, claude, copy, stopAll } = await occupied();
-  const a = await copy('build a house at the lake');
-  bridge.push(line('alex', 'd3', 'no, make it blue'));
-  await waitFor(() => claude.queries[2]?.seen.length === 2, 'a second copy');
-  assert.match(claude.queries[2].seen[0].text, /has not read yet:[^]*build a house at the lake/);
-  await waitFor(() => a.seen.length === 3, 'the first one hears');
-  assert.match(a.seen[2].text, /a copy of you answers this line[^]*no, make it blue/);
-  assert.notEqual(a.seen[2].origin.kind, 'human');
-  await stopAll();
-}));
-
-test('lines that become copies at the same moment do not pass max_live together', () => quickly(60, async () => {
-  const { bridge, claude, stopAll } = await occupied({ cfg: { max_live: 2 } });
-  bridge.push(line('alex', 'd2', 'one'), line('alex', 'd3', 'two', { source: { kind: 'player', name: 'Bea' } }));
-  await waitFor(() => claude.queries.length === 2, 'a copy');
-  await pause(200);
-  assert.equal(claude.live().length, 2);
-  await stopAll();
-}));
-
-test('a copy counts as a live process: at max_live with nobody to park the line waits for its conversation', () => quickly(50, async () => {
-  const { bridge, claude, q, stopAll } = await occupied({ cfg: { max_live: 1 } });
-  bridge.push(line('alex', 'd2', 'and now?'));
-  await pause(200);
-  assert.equal(claude.queries.length, 1);
-  assert.deepEqual(q.takenBack, []);
-  q.finish();
-  await pause();
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 2, 'answered there');
-  await stopAll();
-}));
-
-test('a line that comes while the conversation is compacted goes to a copy at once, and the compaction goes on', async () => {
-  const { bridge, claude, host, stopAll } = await setup();
-  claude.manual = true;
-  bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
-  const q = claude.last('alex');
+test('background work that ends with a stopped box is told to the conversation, once', async () => {
+  const { bridge, claude, host, q, stopAll } = await working();
+  q.setTasks([{ task_id: 't1', description: 'digging the moat' }]);
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  host.compact('alex');
-  await waitFor(() => q.seen.length === 2, '/compact handed over');
-  claude.busy = true;
-  q.compactingNow(true);
-  await pause();
-  bridge.push(line('alex', 'd2', 'make it night'));
-  await waitFor(() => claude.queries[1]?.seen.length === 2, 'a copy', 1000);
-  assert.ok(q.turn, 'still compacting');
-  claude.queries[1].finish();
-  await waitFor(() => bridge.of('host.ack').length === 2, 'the line is answered');
+  host.minds.get('alex')!.kill();
+  bridge.push(line('alex', 'd2', 'how is my moat?'));
+  const told = () => claude.queries.flatMap(x => x.seen).filter(s => /gone, not finished: digging the moat/.test(s.text)).length;
+  await waitFor(told, 'told');
+  await pause(100);
+  assert.equal(told(), 1);
   await stopAll();
 });
 

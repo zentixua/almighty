@@ -56,7 +56,6 @@ needs `observe.players`); without `at` you may not look at that person.
   again until they ask.
 
 ## When you host something shared
-- Route each joiner's lines about it to the owning mind as soon as they join (a claim like the one above), and end
-  the claims with the game (`scope stop`, or their `ttl_hours`).
+- Claim each joiner's lines about it as soon as they join; the claims end with the game (`scope stop`, `ttl_hours`).
 - `rule {"action": "list"}` shows your rules and every claiming rule; check it before you add a claim that would
   take a person's lines from another game.

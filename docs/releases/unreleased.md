@@ -197,3 +197,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
   the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
   there is one.
+- The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
+  a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
+  examples is run by the tests.

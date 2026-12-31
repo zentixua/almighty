@@ -7,15 +7,21 @@ description: "Composing any game mode (a build battle, a raid, a vote, a quest, 
 
 # Composing a mode
 
-Almighty has no built-in game modes. A mode is six answers, each one mechanism:
+A mode is six answers, each one mechanism:
 
-1. **What changes in the world?** The world tools: `command`, `build`, `script`, `bot`, `area`. Big block changes
-   go through `build` (undoable, in portions); a far place is loaded with `area prepare` first.
-2. **Who hears what?** `say` deliveries: `to/<player>` private, `to/@a[team=red]` a team, `to/@near(x,y,z,r)` the
-   people nearby, `to/@all` everyone, `mind/<name>` another mind. A choice is a button (`buttons`: a call run as the
-   person who clicks, with their rights).
+1. **What changes in the world?** The world tools: `command`, `build`, `script`, `bot`, `area`.
+2. **Who hears what?** `say`: its address is the privacy. A choice is a button.
+   One tag names who sees the game, those who take part and never "all but one", or the next to join is flooded: given at the join, taken at
+   the end (whoever is offline then keeps it: a new name for each game). Every display goes to it, not to `@a`; a boss bar takes its list once, so set it again after each join:
+```
+command {"commands": ["tag Petya add war", "bossbar add war \"War\"", "bossbar set war players @a[tag=war]",
+  "playsound event.raid.horn master @a[tag=war] 10 64 4 1 1 1", "particle flame 10 64 4 1 1 1 0 50 force @a[tag=war]"]}
+command {"commands": ["bossbar remove war", "tag @a[tag=war] remove war"]}
+```
+   A sidebar goes by team (`scripts_and_rules`). Write the tag's name into the game's state file and every brief: a mind not told of it shows to all.
+   Who wants none of it for good ("never show her this") is a line in the house norms (the owner's to write; else in their `memory/`), and a `say` to each open mind.
 3. **What happens without a model?** A `rule`: on a stream, a game event, a time (`clock:at +10m`) or ticks, it
-   runs commands, a script, `say`, `deliver` or `file` in the tick, while every mind is busy or gone.
+   calls your tools, looks, decides, waits and repeats, while every mind is busy or gone (note `scripts_and_rules`).
 4. **Who judges?** A `mind`: its own Claude Code session with a brief, a model and a budget, for a role that must
    think apart (a judge, an NPC, the game's host). `drop` keeps a secret from it structurally.
 5. **What is kept?** `file`: the game's state in `games/<name>/`, private with `readers`; a saved mode in
@@ -58,8 +64,7 @@ rule   {"action": "add", "name": "bb-end", "on": "clock:at +20m",
                  {"deliver": "mind/bb-judge", "note": "Time is up: judge now."}]}
 ```
 
-After the result: `mind {"action": "close", "name": "bb-judge"}` and `scope {"action": "stop", "name": "bb"}`
-(rules, bots and areas of the game go in one tick); `scope {"action": "undo", "name": "bb"}` clears the arena if
+After the result: `tag @a[tag=bb] remove bb`, `mind {"action": "close", "name": "bb-judge"}` and `scope {"action": "stop", "name": "bb"}`; `scope {"action": "undo", "name": "bb"}` clears the arena if
 the organiser wants it back.
 
 ## Example: a raid saved as a skill and run again
@@ -67,7 +72,7 @@ the organiser wants it back.
 A raid that worked is written down once, with its parameters and their defaults:
 
 ```
-file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: A raid, waves of mobs at a place for the players who joined; use it when someone asks for a raid.\nparameters: center (the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. rule on game/death for that mob: count kills in games/raid/score.json.\n4. After the last wave: say the score to the players who joined; scope stop raid."}
+file {"action": "write", "path": "skills/raid.md", "base": "new", "text": "---\nname: raid\ndescription: A raid, waves of mobs at a place for the players who joined; use it when someone asks for a raid.\nparameters: center (the asker), waves (3), mob (zombie), per_wave (6)\n---\n\n# Raid\nWho: the players who joined (their words or the Join button), or whom the asker named; the server decides what the asker may do to them.\n\nSteps:\n1. scope open raid; area prepare around center; command scoreboard objectives remove raid (one left over), scoreboard objectives add raid minecraft.killed:minecraft.<mob> (a mod's: <mod>.<mob>): the game counts each player's kills.\n2. rule clock:every 60s with limit = waves: command summon per_wave mob around center.\n3. After the last wave: command scoreboard players list <player> for the score of each who joined, say it to them; command scoreboard objectives remove raid; scope stop raid."}
 ```
 
 Next week someone says "do the raid again, but skeletons, 5 waves": find it and run it with the new parameters.
@@ -76,5 +81,3 @@ Next week someone says "do the raid again, but skeletons, 5 waves": find it and 
 file {"action": "search", "path": "skills/", "query": "raid"}
 file {"action": "read", "path": "skills/raid.md"}
 ```
-
-Then follow its steps with `mob: skeleton, waves: 5`, for the players it names.

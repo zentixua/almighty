@@ -300,7 +300,7 @@ public final class GmWordsGameTests {
         GmServer gm = gm(h);
         String name = "wd-own", other = "wd-stranger", file = "games/wd/state.md";
         Caller mind = GM.withMind(name);
-        ServerPlayer host = player(h, "wd-host", UUID.randomUUID()), stranger = player(h, "wd-else", UUID.randomUUID());
+        ServerPlayer host = player(h, "wd-host", UUID.randomUUID()), stranger = player(h, "wd-else", UUID.randomUUID()), third = player(h, "wd-third", UUID.randomUUID());
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         long from = gm.streams().last();
         Policy before = gm.policies().current();
@@ -312,7 +312,7 @@ public final class GmWordsGameTests {
             remove(gm, "wd-theirs", "wd-watch", "wd-round-0", "wd-round-1", "wd-round-2");
             close(gm, name);
             close(gm, other);
-            for (ServerPlayer p : List.of(host, stranger)) h.getLevel().getServer().getPlayerList().remove(p);
+            for (ServerPlayer p : List.of(host, stranger, third)) h.getLevel().getServer().getPlayerList().remove(p);
             try {
                 call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
             } catch (RpcException e) {
@@ -367,7 +367,7 @@ public final class GmWordsGameTests {
         String engine = refused(gm, mind, "script", "{\"code\":\"1\"}");
         check(engine.contains("words of") && engine.contains("the mind works for wd-host (owner); " + whose + " lacks it"), work + ": whose words and who lacks it: " + engine);
         refused(gm, mind, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-more\",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}");
-        refused(gm, mind, "player", "{\"name\":\"wd-else\"}");
+        refused(gm, mind, "player", "{\"name\":\"wd-third\"}");
         String theirs = refused(gm, mind, "rule.remove", "{\"name\":\"wd-theirs\"}");
         check(theirs.contains("almighty.rules"), work + ": another's rule needs the right: " + theirs);
         check(gm.rules().describe(c -> true, false).toString().contains("wd-theirs"), work + ": it stands");

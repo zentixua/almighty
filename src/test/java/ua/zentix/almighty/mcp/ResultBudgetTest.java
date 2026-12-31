@@ -156,7 +156,7 @@ class ResultBudgetTest {
         JsonObject r = new JsonObject();
         r.addProperty("id", 7);
         r.addProperty("output", "x".repeat(30_000));
-        for (String method : List.of("script", "job", "command", "function")) {
+        for (String method : List.of("script", "job", "command", "function", "bot.act", "undo", "client.run")) {
             String note = ResultBudget.fit(method, r).note();
             assertTrue(note.contains("do not r") && !note.contains("narrow the call"), method + ": " + note);
         }

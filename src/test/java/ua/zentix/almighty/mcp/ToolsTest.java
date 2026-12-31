@@ -271,7 +271,7 @@ class ToolsTest {
                 "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"page\":\"1-2-3\"}",
                 "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"page\":\"1-2-3\",\"until\":5}",
                 "{\"kind\":\"history\",\"start\":[1,2],\"end\":[4,5],\"since\":5}",
-                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"image\":true}",
+                "{\"kind\":\"history\",\"start\":[1,2,3],\"end\":[4,5,6],\"since\":5,\"image\":false}",
                 "{\"kind\":\"map\",\"center\":[0,0],\"since\":5}")) {
             assertThrows(Tools.ToolError.class, () -> route("view", bad), bad);
         }

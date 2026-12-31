@@ -417,8 +417,9 @@ public final class Tools {
 
     private static Call view(A a) throws ToolError {
         a.need("kind");
+        String asked = a.string("kind", null);
+        if (a.unusual("image") && (asked.equals("blocks") || asked.equals("history"))) throw new ToolError("view " + asked + ": text only; image goes with map, look and eye");
         String kind = a.choice("kind", null, VIEW);
-        if (a.has("image") && (kind.equals("blocks") || kind.equals("history"))) throw new ToolError("view " + kind + ": text only; image goes with map, look and eye");
         if (kind.equals("eye")) {
             if (a.has("who") == a.has("eye")) throw new ToolError("view eye: exactly one of who (name or UUID) or eye [x, y, z]");
             JsonObject p = new JsonObject();

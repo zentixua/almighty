@@ -58,6 +58,8 @@ public final class ResultBudget {
             Map.entry("script", JOB_WHOLE), Map.entry("job", JOB_WHOLE),
             Map.entry("command", COMMAND_READ), Map.entry("function", COMMAND_READ));
     static final String NARROW = "narrow the call (its filters, a smaller area or limit) to see the rest";
+    /** For work with effects: never told to run again for its answer. */
+    static final String DONE = "it is done, do not repeat it; read what you need of what it did";
     private static final int MAX_CUTS = 8;
     /** A file read is sent whole up to this much JSON: the longest part of a text, whose line breaks and quotes JSON doubles. */
     static final int WHOLE_FILE = 2 * FileTree.PART_CHARS + 1_000;
@@ -118,7 +120,8 @@ public final class ResultBudget {
         if (json.length() <= budget) return new Fitted(result, json, null);
         // A file's text comes whole: a cut text written back with its version would lose its end.
         if (wholeFile(method, result)) return json.length() <= WHOLE_FILE ? new Fitted(result, json, null) : longFile((JsonObject) result, json.length());
-        return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), newest(result) ? "name fewer streams, or read on from a cursor with events {after}" : REST.getOrDefault(method, NARROW));
+        return cut(method, result.deepCopy(), json.length(), budget, new StringBuilder(), newest(result) ? "name fewer streams, or read on from a cursor with events {after}"
+                : REST.getOrDefault(method, ua.zentix.almighty.policy.Methods.readOnly(method, new JsonObject()) ? NARROW : DONE));
     }
 
     /**

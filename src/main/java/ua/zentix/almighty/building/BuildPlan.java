@@ -204,17 +204,14 @@ public final class BuildPlan<B> {
     private static <B> Op<B> op(Args args, Resolver<B> resolver) throws RpcException {
         String kind = args.string("op");
         return switch (kind) {
-            case "fill" -> {
+            case "fill", "set" -> {
                 String mode = args.string("mode", "replace").toLowerCase(Locale.ROOT);
                 if (!List.of("replace", "keep", "hollow", "outline").contains(mode)) {
                     throw RpcException.badRequest("mode: replace, keep, hollow or outline");
                 }
                 B air = mode.equals("hollow") ? resolver.resolve("minecraft:air") : null;
-                yield new Fill<>(args.ints("from", 3), args.ints("to", 3), resolver.resolve(args.string("block")), mode, air);
-            }
-            case "set" -> {
-                int[] p = args.ints("pos", 3);
-                yield new Fill<>(p, p, resolver.resolve(args.string("block")), "replace", null);
+                int[] from = args.ints(kind.equals("set") ? "pos" : "from", 3), to = kind.equals("set") ? from : args.ints("to", 3);
+                yield new Fill<>(from, to, resolver.resolve(args.string("block")), mode, air);
             }
             case "layers" -> layers(args, resolver);
             case "template" -> new Template<>(args.ints("origin", 3), resolver.template(args.string("template")));
@@ -318,8 +315,7 @@ public final class BuildPlan<B> {
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
         int[] origin = args.ints("origin", 3);
         // A box as view blocks answers it comes back as it is: what only describes it there says nothing here.
-        args.has("size");
-        args.has("legend");
+        for (String told : List.of("size", "legend", "dimension")) args.has(told);
         JsonObject paletteJson = args.object("palette");
         Map<Character, B> palette = new HashMap<>();
         for (Map.Entry<String, JsonElement> e : paletteJson.entrySet()) {
@@ -329,6 +325,7 @@ public final class BuildPlan<B> {
         }
         JsonArray layersJson = args.array("layers");
         List<String[]> layers = new ArrayList<>();
+        Integer first = null;
         for (int i = 0; i < layersJson.size(); i++) {
             JsonElement layer = layersJson.get(i);
             if (layer.isJsonObject()) known(layer.getAsJsonObject(), "layers[" + i + "]: ", "rows", "times", "y");
@@ -338,6 +335,15 @@ public final class BuildPlan<B> {
             for (JsonElement row : rows.getAsJsonArray()) {
                 if (!row.isJsonPrimitive() || !row.getAsJsonPrimitive().isString()) throw RpcException.badRequest("layers[" + i + "]: rows must be strings");
                 list.add(row.getAsString());
+            }
+            if (layer.isJsonObject() && layer.getAsJsonObject().has("y")) {
+                // Where a layer stood is told, not asked: one that would not come to stand there is a gap the sender meant.
+                int y = new Args(layer.getAsJsonObject()).integer("y", 0, Integer.MIN_VALUE, Integer.MAX_VALUE);
+                if (first == null) first = y - layers.size();
+                if (y - first != layers.size()) {
+                    throw RpcException.badRequest("layers[" + i + "]: y " + y + ", but layers stand one on another from origin up and this one is number "
+                            + layers.size() + ": put the layers between in, or make it an op of its own");
+                }
             }
             String[] same = list.toArray(String[]::new);
             int times = times(layer);

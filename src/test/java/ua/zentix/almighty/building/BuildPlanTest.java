@@ -223,7 +223,7 @@ class BuildPlanTest {
     @Test
     void whatAnOpDoesNotTakeIsRefused() throws Exception {
         for (String[] bad : new String[][] {
-                {"{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"mode\":\"keep\"}", "mode"},
+                {"{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"to\":[1,1,1]}", "to"},
                 {"{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[1,1,1],\"block\":\"stone\",\"filter\":\"dirt\"}", "filter"},
                 {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[[\"#\"]],\"rotate\":90}", "rotate"},
                 {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[{\"rows\":[\"#\"],\"time\":3}]}", "time"}}) {
@@ -231,7 +231,11 @@ class BuildPlanTest {
             assertEquals(400, e.status());
             assertTrue(e.getMessage().startsWith("ops[0]: ") && e.getMessage().contains("does not take " + bad[1]), e.getMessage());
         }
-        assertEquals(2, plan("[{\"op\":\"layers\",\"origin\":[0,5,0],\"size\":[1,2,1],\"legend\":\"layers from bottom to top\",\"palette\":{\"#\":\"stone\"},"
+        assertEquals(2, plan("[{\"op\":\"layers\",\"origin\":[0,5,0],\"size\":[1,2,1],\"dimension\":\"minecraft:overworld\",\"legend\":\"layers from bottom to top\",\"palette\":{\"#\":\"stone\"},"
                 + "\"layers\":[{\"y\":5,\"rows\":[\"#\"],\"times\":2}]}]").size());
+        String two = "[{\"op\":\"layers\",\"origin\":[0,90,0],\"palette\":{\"#\":\"stone\"},\"layers\":[{\"y\":5,\"rows\":[\"#\"],\"times\":2},{\"y\":%d,\"rows\":[\"#\"]}]}]";
+        assertEquals(3, plan(two.formatted(7)).size(), "a box moved to another origin");
+        assertThrows(RpcException.class, () -> plan(two.formatted(9)), "a gap is not closed in silence");
+        assertEquals(Map.of("0,0,0", "stone!"), drain(plan("[{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"mode\":\"keep\"}]"), new ArrayList<>()));
     }
 }

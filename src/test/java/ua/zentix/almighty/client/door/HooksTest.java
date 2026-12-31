@@ -346,6 +346,23 @@ class HooksTest {
         assertEquals(List.of("inner", "outer"), ends);
     }
 
+    /** A thread that records is told of nothing; one that only plays or names a format goes on, and the client's own is never cut off whole. */
+    @Test
+    void onlyAThreadThatRecordsIsDeaf() throws Exception {
+        boolean[] deaf = new boolean[3];
+        Hooks.client = () -> Thread.currentThread().getName().equals("client");
+        for (int i = 0; i < 3; i++) {
+            int n = i;
+            Thread t = new Thread(() -> {
+                Guard.out("closed", n == 0 ? "javax/sound/sampled/AudioFormat.<init>" : "javax/sound/sampled/TargetDataLine.read");
+                deaf[n] = Guard.deaf();
+            }, n == 2 ? "client" : "other");
+            t.start();
+            t.join();
+        }
+        assertEquals(List.of(false, true, false), List.of(deaf[0], deaf[1], deaf[2]));
+    }
+
     /** Off the client thread a program hears of a call and changes nothing. */
     @Test
     void elsewhereItOnlyHears() throws Exception {

@@ -176,9 +176,14 @@ public final class Guard {
 
     /** The game itself reads what is the player's: whoever waits for the outcome of that is not told it. */
     private static void secret(String kind, String what) {
-        if (kind.equals("clipboard")) HELD.get()[SECRETS]++;
-        else if (kind.equals("microphone") || what.startsWith("javax/sound/")) DEAF.add(Thread.currentThread());
+        boolean records = kind.equals("microphone") || RECORDS.matcher(what).matches();
+        // The client's own thread does everything else too: there, as with the clipboard, only whoever waits for the outcome is told nothing.
+        if (kind.equals("clipboard") || records && Hooks.client.getAsBoolean()) HELD.get()[SECRETS]++;
+        else if (records) DEAF.add(Thread.currentThread());
     }
+
+    /** Java's own way to the microphone. Its other sound classes play, or only name a format, and the game's sounds use them. */
+    private static final Pattern RECORDS = Pattern.compile("javax/sound/sampled/(TargetDataLine\\..*|(AudioSystem|Mixer)\\.get(TargetDataLine|Line))");
 
     static int secrets() {
         return HELD.get()[SECRETS];

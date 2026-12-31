@@ -372,7 +372,7 @@ public final class GmInboxGameTests {
             gm.policies().set(Policy.parse("preset = \"public\"\nidentity = \"proxy\""));
             String t = ticketOf(h, gm, a, "build");
             for (int i = 0; i < 5; i++) refusedCall(gm, "build", params("{\"ops\":[],\"for\":\"%s\"}", t));
-            check(gm.audit().recent(20, e -> e.get("outcome").getAsString().equals("policy") && e.has("requester")
+            check(gm.audit().recent(20, e -> e.get("outcome").getAsString().equals("policy") && e.has("player") && e.get("player").getAsString().equals("drop-a") && e.has("requester")
                     && e.get("requester").getAsString().equals(a.getUUID().toString())).size() == 5, "each refusal, by whose request");
         } finally {
             gm.policies().set(before);

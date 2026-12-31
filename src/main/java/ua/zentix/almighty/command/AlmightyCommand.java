@@ -185,7 +185,6 @@ public final class AlmightyCommand {
                         .then(argument("count", integer(1, 100)).executes(run((gm, s, c) -> log(gm, s, getString(c, "who"), getInteger(c, "count")))))));
         // The minds the GM host runs, who opened them, what they hold and spent.
         root.then(owner("minds").executes(run((gm, s, c) -> minds(gm, s))));
-        // What the GM's players met in the last hours (questions, refusals, messages not passed on, latencies).
         CommandTree.register(dispatcher, root);
     }
 

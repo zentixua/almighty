@@ -82,7 +82,12 @@ public final class Audit {
                       long nanos, boolean readOnly, long change, String delivery) {
         if (readOnly && error == null) return;
         JsonObject e = entry(caller.name());
-        if (caller.requester() != null) e.addProperty("requester", caller.requester().toString());
+        if (caller.requester() != null) {
+            e.addProperty("requester", caller.requester().toString());
+            // Whoever reads or searches the file knows people by name.
+            String name = ua.zentix.almighty.policy.Nodes.nameOf(caller.requester());
+            if (name != null) e.addProperty("player", name);
+        }
         e.addProperty("address", caller.address());
         e.addProperty("method", method);
         e.addProperty("params", paramsText);

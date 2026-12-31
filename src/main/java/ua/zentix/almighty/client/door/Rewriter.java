@@ -144,7 +144,7 @@ public final class Rewriter implements Opcodes {
     static boolean point(Method m) {
         Class<?> c = m.getDeclaringClass();
         String owner = Type.getInternalName(c);
-        return SEEN.contains(owner) && !Addresses.raw(owner) && !Modifier.isAbstract(m.getModifiers()) && !Modifier.isNative(m.getModifiers()) && !m.isBridge()
+        return SEEN.contains(owner) && !BOX.matcher(owner).matches() && !Addresses.raw(owner) && !Modifier.isAbstract(m.getModifiers()) && !Modifier.isNative(m.getModifiers()) && !m.isBridge()
                 && !NOBODY.matcher(m.getName()).matches() && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
     }
 
@@ -155,8 +155,12 @@ public final class Rewriter implements Opcodes {
         return ASKS.contains(owner);
     }
 
+    /** Almighty itself and the engine its programs run in, which the loader takes for a mod's library: a question at each of its small methods would only make every program slow. */
+    static final Pattern BOX = Pattern.compile("(ua/zentix/almighty|run/endive|io/roastedroot)/.*");
+
     /** The question of {@link Hooks} at the start of every method. */
     private void points() {
+        if (BOX.matcher(node.name).matches()) return;
         // Such a class trusts its own numbers, and the guard asks it for the size of an image: nobody answers in its place.
         if (Addresses.raw(node.name)) return;
         boolean isInterface = (node.access & ACC_INTERFACE) != 0, any = false;

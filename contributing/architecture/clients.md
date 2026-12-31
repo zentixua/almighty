@@ -61,7 +61,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the same door. New needs go there, or into the game master's own program, not into Java.
 - **In any method** (`Hooks`, `game.hook`): `Rewriter` starts every method of the game and its mods with a question: is something in this class hooked
   (one read of a static field), is it this method (`invokedynamic`, linked the first time). Then `Hooks.run` asks the program, runs the same method past
-  its question, and asks again; so the original is not the program's time, and nothing is loaded twice. Without a question: every method of a class that works on raw memory
+  its question, and asks again; so the original is not the program's time, and nothing is loaded twice. Without a question: Almighty's own classes and the box's engine (`Rewriter.BOX`), every method of a class that works on raw memory
   (the guard asks an image for its size, `Guard.part`), and no such class is extended; constructors, class starts,
   abstract, native and bridge methods, classes older than Java 8, methods that would grow past the 8000 bytes Java compiles, and each method that itself
   holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded.

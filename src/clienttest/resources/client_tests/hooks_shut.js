@@ -7,6 +7,7 @@ nobody('the command line', 'net.minecraft.client.multiplayer.ClientPacketListene
 nobody('the account token', 'net.minecraft.client.User', 'getAccessToken');
 nobody('Almighty', 'ua.zentix.almighty.client.program.Programs', 'frame');
 nobody('the guard', 'ua.zentix.almighty.client.door.Guard', 'held');
+nobody('the box it runs in', 'run.endive.runtime.Instance', 'exports');
 nobody('the server', 'net.minecraft.server.MinecraftServer', 'tickServer');
 nobody('raw memory', 'com.mojang.blaze3d.vertex.BufferBuilder', 'addVertex(float, float, float)');
 nobody('the size of an image, which the guard itself asks', 'com.mojang.blaze3d.platform.NativeImage', 'getWidth');

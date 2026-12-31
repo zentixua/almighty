@@ -44,7 +44,7 @@ final class Reach {
 
     private static final Pattern SHUT = Pattern.compile(String.join("|",
             // Almighty itself: its rights are the server's to give, and its scripts have the whole computer.
-            "ua\\.zentix\\.almighty\\..*", "(org\\.(apache|codehaus)\\.)?groovy.*",
+            "ua\\.zentix\\.almighty\\..*", "(run\\.endive|io\\.roastedroot)\\..*", "(org\\.(apache|codehaus)\\.)?groovy.*",
             // Native code and the JDK's insides.
             "org\\.lwjgl\\..*", "(jdk|sun)\\..*",
             // The server inside a single-player game has a door of its own, with rights.

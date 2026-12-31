@@ -17,6 +17,10 @@ public final class Owner {
         if (page != first) FIRST.put(page, new WeakReference<>(first));
     }
 
+    public static boolean same(Document a, Document b) {
+        return of(a) == of(b);
+    }
+
     public static Document of(Document page) {
         WeakReference<Document> r = page == null ? null : FIRST.get(page);
         Document first = r == null ? null : r.get();

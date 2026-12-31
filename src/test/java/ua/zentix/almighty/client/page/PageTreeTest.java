@@ -8,11 +8,15 @@ import ua.zentix.almighty.web.element.Input;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Node;
+import ua.zentix.almighty.web.layout.LayoutClock;
+import ua.zentix.almighty.web.layout.Owner;
 import ua.zentix.almighty.web.parser.HTML;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -86,6 +90,27 @@ final class PageTreeTest {
         first.apply(more.replace("\"body1\"", "\"body\""), true);
         assertEquals(List.of(was), first.document.body.getChildNodes());
         assertEquals(0, second.document.body.getChildNodes().size());
+    }
+
+    /** Time used up by one is told of by whichever asks next, in the name of all: what the program measures with is in no sheet. */
+    @Test
+    void theTimeIsTheProgramsToo() throws InterruptedException {
+        Document page = Document.create("test.html"), ruler = Document.create("test.html"), other = Document.create("test.html");
+        Owner.join(ruler, page);
+        List<Document> late = new ArrayList<>();
+        var was = LayoutClock.late;
+        LayoutClock.late = late::add;
+        try {
+            assertTrue(LayoutClock.enter(page));
+            Thread.sleep(1300);
+            LayoutClock.leave();
+            assertFalse(LayoutClock.enter(ruler));
+            assertEquals(1, late.size());
+            assertTrue(Owner.same(page, late.get(0)));
+            assertFalse(Owner.same(other, late.get(0)));
+        } finally {
+            LayoutClock.late = was;
+        }
     }
 
     private static String list(int texts) {

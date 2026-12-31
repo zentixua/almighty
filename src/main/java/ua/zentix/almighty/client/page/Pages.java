@@ -249,7 +249,7 @@ public final class Pages {
 
     /** Whether they are on one program's account: what it measures with is in no sheet. */
     private static boolean same(Sheet page, Document document) {
-        return page.document() != null && Owner.of(page.document()) == Owner.of(document);
+        return page.document() != null && Owner.same(page.document(), document);
     }
 
     /** What the engine throws ends that page's program, not the game. */

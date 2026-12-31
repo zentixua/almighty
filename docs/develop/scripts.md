@@ -262,7 +262,6 @@ the owner's rule files are read again. A rule that is over, by its `limit` or it
 until then the list shows it as `ending`, and it can be removed. A job that a call started (a build) goes on after
 the program ends; its scope's stop reaches it.
 
-
 ```json
 {"method": "rule.add", "params": {"name": "raid", "on": "game/raid", "then": [
   {"repeat": [

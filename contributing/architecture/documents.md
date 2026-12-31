@@ -112,7 +112,7 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
 - **Owner tables are paths of the same tool.** `policy.toml`, `settings.toml`, `norms.md`, `world.toml`, `rights/`,
   `effects/`, `profiles/`, `scripts/`, `roles/`, `datapacks/` (`FileTree.table`) go to `ConfigFiles` (the
   `FileTree.Tables` seam, routed by `FileTables`), with their own rights rows, validation and friction; `read` adds the version, `write` takes
-  `base` (checked before the write, not atomically with it), `history` reads the table's store (`ConfigFiles.stored`;
+  `base` (compared again as the store writes; for `world.toml` only before), `history` reads the table's store (`ConfigFiles.stored`;
   none for `world.toml` and `datapacks/`). `world/norms.md` and `world/world.toml` are this world's own of the two
   ([knowledge](knowledge.md)). `readers`/`writers`/`subject` and `purge` are 400 on a table.
 - **Grants are this world's files under `rights/`.** `rights/grants/` is no owner table (`FileTree.table` leaves it out): a
@@ -159,9 +159,12 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   history, journal and undo are a write's (event `action: edit`). `set {path: value}` changes fields of strict JSON: dotted
   paths as in a rule's `when`, or a JSON Pointer (RFC 6901) for names with a dot, `-` after a list's last item, null takes
   a field out; numbers and the order of fields stay, one line stays one line. `old` with `text` replaces a passage that
-  occurs once. An edit of an owner's table goes to the table's own writer as the whole text it makes (one edit of the
-  tables at a time, `FileTables.EDITS`), so its checks, friction and approvals are a write's; a whole write of a table that
-  lands between is not seen, as with `base`. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
+  occurs once. An edit of an owner's table goes to the table's own writer as the
+  whole text it makes, so its checks, friction and approvals are a write's. The text it was made from goes with it as a
+  whole `base` (as does a write's own `base`): the store compares it as it writes, an approval given later still does, and
+  an edit whose table changed in between is worked out again on the new text (`FileTables.written`). `settings.toml` merges
+  what it is given, so a setting taken out of its text keeps its value. The audit gets neither `set` nor `old`, and no
+  refusal quotes the file or a field in its words. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
   from `twoWhoChangeTwoFieldsBothWin` on, `PolicyFilesTest.theOwnersTablesAreFilesOfTheTree`.
 - **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:
   2 ms at 64,000 bytes, 7 ms at the limit and 14 in Cyrillic, which is slower to decode; while every line kept copies of the

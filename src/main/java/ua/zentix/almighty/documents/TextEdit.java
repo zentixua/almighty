@@ -24,7 +24,8 @@ import java.util.Map;
  *
  * <p>A field's path is dotted, as in a rule's {@code when} ({@code teams.red.score}, {@code log.0}), or a JSON Pointer
  * (RFC 6901, {@code /files/a.txt}) for names with a dot in them; {@code -} is the place after a list's last item, as in
- * JSON Patch (RFC 6902), whose list of operations says no more here in many more words. Pure.
+ * JSON Patch (RFC 6902), whose list of operations says no more here in many more words. What a refusal says of the
+ * file or the fields goes beside its words ({@code field}), never in them: the audit keeps the words. Pure.
  */
 final class TextEdit {
     private static final Gson LINE = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
@@ -59,21 +60,53 @@ final class TextEdit {
     private static String set(String path, String now, JsonObject fields) throws RpcException {
         JsonElement root = now.isBlank() ? new JsonObject() : parse(path, now);
         if (!root.isJsonObject() && !root.isJsonArray()) throw RpcException.badRequest("set: " + path + " holds one value, no fields: write it whole");
-        for (Map.Entry<String, JsonElement> f : fields.entrySet()) put(root, f.getKey(), f.getValue());
         // Laid out as it was: in one line, or a field a line.
         boolean lines = now.isBlank() || now.strip().indexOf('\n') >= 0;
-        return (lines ? LINES : LINE).toJson(root) + (now.endsWith("\n") ? "\n" : "");
+        try {
+            for (Map.Entry<String, JsonElement> f : fields.entrySet()) put(root, f.getKey(), f.getValue());
+            return (lines ? LINES : LINE).toJson(root) + (now.endsWith("\n") ? "\n" : "");
+        } catch (StackOverflowError e) {
+            throw RpcException.badRequest("set: nested too deep to be written");
+        }
     }
 
-    /** Strictly JSON: what a lenient read passes over (a comment, a second value) would be gone from the text written back. */
+    /** Strictly JSON: what a lenient read passes over (a comment, a second value, a name given twice) would be gone from the text written back. */
     private static JsonElement parse(String path, String text) throws RpcException {
-        try (JsonReader in = new JsonReader(new StringReader(text))) {
+        try (JsonReader in = new JsonReader(new StringReader(text)); JsonReader names = new JsonReader(new StringReader(text))) {
             JsonElement root = LINE.getAdapter(JsonElement.class).read(in);
-            if (in.peek() != JsonToken.END_DOCUMENT) throw new JsonParseException("more than one value");
-            return root;
-        } catch (IOException | RuntimeException e) {
-            throw RpcException.badRequest("set: " + path + " is not JSON (" + e.getMessage() + "): change it with old and text");
+            if (in.peek() == JsonToken.END_DOCUMENT && names(names) == names(root)) return root;
+        } catch (IOException | RuntimeException | StackOverflowError e) {
+            // Refused below; the parser's own words quote the file.
         }
+        throw RpcException.badRequest("set: " + path + " is not strict JSON (a comment, a name twice, a mistake): change it with old and text");
+    }
+
+    /** How many names of fields a JSON text has. */
+    private static int names(JsonReader in) throws IOException {
+        int n = 0;
+        while (true) {
+            switch (in.peek()) {
+                case BEGIN_OBJECT -> in.beginObject();
+                case END_OBJECT -> in.endObject();
+                case BEGIN_ARRAY -> in.beginArray();
+                case END_ARRAY -> in.endArray();
+                case NAME -> {
+                    in.nextName();
+                    n++;
+                }
+                case END_DOCUMENT -> {
+                    return n;
+                }
+                default -> in.skipValue();
+            }
+        }
+    }
+
+    private static int names(JsonElement e) {
+        int n = 0;
+        if (e instanceof JsonObject o) for (JsonElement x : o.asMap().values()) n += 1 + names(x);
+        else if (e instanceof JsonArray a) for (JsonElement x : a) n += names(x);
+        return n;
     }
 
     private static void put(JsonElement root, String field, JsonElement value) throws RpcException {
@@ -96,11 +129,15 @@ final class TextEdit {
         else if (child(at, last, field) != null) ((JsonArray) at).remove(Integer.parseInt(last));
     }
 
+    private static RpcException refused(String why, String field) {
+        return RpcException.badRequest("set: " + why + ": nothing was written").detail("field", field);
+    }
+
     private static List<String> names(String field) throws RpcException {
         boolean pointer = field.startsWith("/");
         List<String> out = new ArrayList<>();
         for (String s : (pointer ? field.substring(1) : field).split(pointer ? "/" : "\\.", -1)) {
-            if (s.isEmpty() && !pointer) throw RpcException.badRequest("set: \"" + field + "\": names separated by dots (a name with a dot in it: a JSON pointer, /a/b.c)");
+            if (s.isEmpty() && !pointer) throw refused("a field is names separated by dots (a name with a dot in it: a JSON pointer, /a/b.c)", field);
             out.add(pointer ? s.replace("~1", "/").replace("~0", "~") : s);
         }
         return out;
@@ -109,7 +146,7 @@ final class TextEdit {
     /** What {@code name} is in {@code at}; null: nothing yet. */
     private static JsonElement child(JsonElement at, String name, String field) throws RpcException {
         if (at instanceof JsonObject o) return o.get(name);
-        if (!(at instanceof JsonArray list)) throw RpcException.badRequest("set: \"" + field + "\": what holds " + name + " is a value there, neither an object nor a list");
+        if (!(at instanceof JsonArray list)) throw refused("a field is inside a value that is neither an object nor a list", field);
         int i = index(list, name, field);
         return i < list.size() ? list.get(i) : null;
     }
@@ -124,6 +161,6 @@ final class TextEdit {
     private static int index(JsonArray list, String name, String field) throws RpcException {
         if (name.equals("-")) return list.size();
         if (name.matches("0|[1-9]\\d{0,8}") && Integer.parseInt(name) <= list.size()) return Integer.parseInt(name);
-        throw RpcException.badRequest("set: \"" + field + "\": " + name + " is no place in a list of " + list.size() + " (0 is the first, - adds one)");
+        throw refused("a field names no place in its list of " + list.size() + " (0 is the first, - adds one)", field);
     }
 }

@@ -10,8 +10,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The paths of the file tree that are not world files: the owner's tables, handed to their own writer with the
@@ -32,9 +30,22 @@ final class FileTables {
         return new Args(p, a.caller());
     }
 
-    /** Held by an edit of a table from its read to its write. */
-    private static final ReentrantLock EDITS = new ReentrantLock();
-    private static final int EDIT_WAIT_S = 5;
+    /** How often an edit is worked out again on a text that changed under it. */
+    private static final int EDIT_TRIES = 10;
+
+    /**
+     * {@code text} written by the table's own writer. {@code from}: the text it was made from, or null; it goes with the call as
+     * its {@code base}, which the writer compares as it writes, and which still holds when the owner allows it later.
+     */
+    private static JsonObject written(FileTree.Tables t, Args a, String path, String from, String text) throws RpcException {
+        Args whole = tableArgs(a, "write", path);
+        whole.raw().addProperty("text", text);
+        if (from != null) whole.raw().addProperty("base", from.isEmpty() ? FileTree.NEW : DocumentStore.sha(from));
+        JsonObject out = t.call(whole);
+        // As it is kept: a table's writer may lay it out anew.
+        out.addProperty("version", FileTree.version(now(t, a, path)));
+        return out;
+    }
 
     /** The table's text as this caller reads it; "" for none. */
     private static String now(FileTree.Tables t, Args a, String path) throws RpcException {
@@ -69,32 +80,23 @@ final class FileTables {
             }
             case "write" -> {
                 // Compare-and-set as for any file; the table's own writer then validates and applies it.
-                if (a.has("base")) unchanged(a, path, now(t, a, path));
-                JsonObject out = t.call(tableArgs(a, "write", path));
-                out.addProperty("version", FileTree.version(a.string("text")));
-                return out;
+                String now = a.has("base") ? now(t, a, path) : null;
+                if (now != null) unchanged(a, path, now);
+                return written(t, a, path, now, a.string("text"));
             }
             case "edit" -> {
                 TextEdit.check(a);
-                // One at a time, or the later of two would write back what the earlier changed. Never a wait without an end:
-                // a table's writer may ask the server thread.
-                try {
-                    if (!EDITS.tryLock(EDIT_WAIT_S, TimeUnit.SECONDS)) throw RpcException.conflict(path + ": another edit of the owner's tables is still being written: not written, try again");
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw RpcException.unavailable("The bridge is stopping");
-                }
-                try {
+                for (int again = EDIT_TRIES; ; again--) {
                     String now = now(t, a, path);
                     if (a.has("base")) unchanged(a, path, now);
                     // Its writer judges the whole text this makes, exactly as it would one written whole.
-                    Args whole = tableArgs(a, "write", path);
-                    whole.raw().addProperty("text", TextEdit.apply(a, path, now));
-                    JsonObject out = t.call(whole);
-                    out.addProperty("version", FileTree.version(whole.string("text")));
-                    return out;
-                } finally {
-                    EDITS.unlock();
+                    String text = TextEdit.apply(a, path, now);
+                    try {
+                        return written(t, a, path, now, text);
+                    } catch (RpcException e) {
+                        // Somebody wrote in between: worked out again on theirs, so both stay.
+                        if (e.status() != 409 || again == 0 || a.has("base") || now(t, a, path).equals(now)) throw e;
+                    }
                 }
             }
             case "undo" -> {

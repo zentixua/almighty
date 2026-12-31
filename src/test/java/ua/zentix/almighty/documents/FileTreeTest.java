@@ -889,4 +889,24 @@ class FileTreeTest {
         assertEquals(403, assertThrows(RpcException.class, () -> edit(t, HOST, "notes/almighty/bots.md", "\"old\":\"a\",\"text\":\"b\"")).status(), "the manual is read-only");
         assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "skills/raid.md", "\"set\":{\"a\":1}")).status(), "a skill still needs its front matter");
     }
+
+    /** A refusal's words, which the audit keeps, quote neither the file nor the field; what is not strict JSON is not rewritten. */
+    @Test
+    void aRefusedEditTellsNothingOfTheFile() throws Exception {
+        FileTree t = tree();
+        for (String text : List.of("{\"traitor_bob\": {\"x\" 1}}", "{\"traitor_bob\":1,\"traitor_bob\":2}", "{\"traitor_bob\":1} {}", "[".repeat(100_000) + "\"traitor\"")) {
+            write(t, HOST, "games/a/s.json", text);
+            RpcException e = assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"a\":1}"));
+            assertEquals(400, e.status());
+            assertFalse(e.getMessage().contains("traitor"), e.getMessage());
+            assertEquals(text, text(t, "games/a/s.json"));
+        }
+        write(t, HOST, "games/a/s.json", "{\"l\":[1]}");
+        for (String field : List.of("l.bob", "l.0.bob", "bob..x")) {
+            RpcException e = assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"" + field + "\":1}"));
+            assertFalse(e.getMessage().contains("bob"), e.getMessage());
+            assertEquals(field, e.details().get("field").getAsString(), "the caller is told which");
+        }
+        assertEquals(400, assertThrows(RpcException.class, () -> edit(t, HOST, "games/a/s.json", "\"set\":{\"a" + ".b".repeat(100_000) + "\":1}")).status(), "deeper than can be written");
+    }
 }

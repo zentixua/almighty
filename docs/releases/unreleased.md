@@ -71,6 +71,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
   names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
   `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line
+  out of `almighty-common.toml` and did not say which.
 - **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
@@ -82,6 +84,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
   some seconds, the game master is told so and why (#986).
+- A program on a player's client can read and paint pictures of the running game: the frame the player sees
+  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
+  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
+  of its reach.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).

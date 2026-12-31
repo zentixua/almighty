@@ -180,13 +180,13 @@ class BuildPlanTest {
             }
 
             @Override
-            public BuildPlan.Cells<String> template(String name) {
+            public BuildPlan.Cells<String> template(String name, int[] origin, String rotation, String mirror, boolean entities) {
                 return new BuildPlan.Cells<>(new int[] {2, 2, 1}, new long[] {BuildPlan.Cells.at(0, 0, 0), BuildPlan.Cells.at(1, 0, 0),
                         BuildPlan.Cells.at(1, 1, 0)}, List.of("a", "b", "c"));
             }
 
             @Override
-            public String save(String name, int[] lo, int[] hi) {
+            public String save(String name, int[] lo, int[] hi, boolean entities) {
                 return "save " + name;
             }
         }, -64, 319, 100);
@@ -217,5 +217,25 @@ class BuildPlanTest {
         Map<String, String> read = drain(plan, new ArrayList<>());
         assertEquals(8, read.size());
         assertTrue(read.values().stream().allMatch("save t"::equals), "read after the block was placed: " + read);
+    }
+
+    /** A field an op does not take is refused and named, never silently left out; a box as view blocks answers it is taken whole. */
+    @Test
+    void whatAnOpDoesNotTakeIsRefused() throws Exception {
+        for (String[] bad : new String[][] {
+                {"{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"to\":[1,1,1]}", "to"},
+                {"{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[1,1,1],\"block\":\"stone\",\"filter\":\"dirt\"}", "filter"},
+                {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[[\"#\"]],\"rotate\":90}", "rotate"},
+                {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[{\"rows\":[\"#\"],\"time\":3}]}", "time"}}) {
+            RpcException e = assertThrows(RpcException.class, () -> plan("[" + bad[0] + "]"), bad[0]);
+            assertEquals(400, e.status());
+            assertTrue(e.getMessage().startsWith("ops[0]: ") && e.getMessage().contains("does not take " + bad[1]), e.getMessage());
+        }
+        assertEquals(2, plan("[{\"op\":\"layers\",\"origin\":[0,5,0],\"size\":[1,2,1],\"dimension\":\"minecraft:overworld\",\"legend\":\"layers from bottom to top\",\"palette\":{\"#\":\"stone\"},"
+                + "\"layers\":[{\"y\":5,\"rows\":[\"#\"],\"times\":2}]}]").size());
+        String two = "[{\"op\":\"layers\",\"origin\":[0,90,0],\"palette\":{\"#\":\"stone\"},\"layers\":[{\"y\":5,\"rows\":[\"#\"],\"times\":2},{\"y\":%d,\"rows\":[\"#\"]}]}]";
+        assertEquals(3, plan(two.formatted(7)).size(), "a box moved to another origin");
+        assertThrows(RpcException.class, () -> plan(two.formatted(9)), "a gap is not closed in silence");
+        assertEquals(Map.of("0,0,0", "stone!"), drain(plan("[{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"mode\":\"keep\"}]"), new ArrayList<>()));
     }
 }

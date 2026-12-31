@@ -224,6 +224,44 @@ class PolicyFilesTest {
         w.addProperty("base", read.get("version").getAsString());
         assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, w.toString())).status(),
                 "the table's own validator still decides");
+        // An edit is judged by the same writer on the whole text it makes.
+        String set = "{\"action\":\"edit\",\"path\":\"rights/mine.json\",\"set\":";
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, set + "{\"defaults.nope\":\"member\"}}")).status());
+        assertEquals(403, assertThrows(RpcException.class, () -> file(tree, gm, agent, set + "{\"defaults.build\":\"member\"}}")).status(), "nor does an edit go round the rights");
+        assertEquals(400, assertThrows(RpcException.class, () -> file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER,
+                set + "{\"defaults.build\":\"member\"},\"readers\":[\"all\"]}")).status());
+        // Another write lands between an edit's reading and its writing: both stay. A write that names what it read is refused.
+        int[] reads = {0};
+        ua.zentix.almighty.documents.FileTree.Tables between = new ua.zentix.almighty.documents.FileTree.Tables() {
+            @Override
+            public JsonObject call(Args a) throws RpcException {
+                JsonObject out = f.call(a);
+                if (a.string("action").equals("read") && reads[0]++ == 0) {
+                    JsonObject other = w.deepCopy();
+                    other.remove("base");
+                    other.addProperty("text", "{\"defaults\": {\"build\": \"guest\", \"area\": \"owner\"}}");
+                    f.call(new Args(other, console));
+                }
+                return out;
+            }
+
+            @Override
+            public ua.zentix.almighty.documents.FileTree.StoredAt stored(String path) {
+                return f.stored(path);
+            }
+        };
+        var busy = new ua.zentix.almighty.documents.FileTree(dir, world, "world").tables(between);
+        file(busy, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, set + "{\"defaults.build\":\"member\"}}");
+        assertEquals("{\"defaults\":{\"build\":\"member\",\"area\":\"owner\"}}", Files.readString(dir.resolve("rights/mine.json")));
+        reads[0] = 0;
+        String read2 = file(tree, gm, agent, "{\"action\":\"read\",\"path\":\"rights/mine.json\"}").get("version").getAsString();
+        assertEquals(409, assertThrows(RpcException.class, () -> file(busy, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER,
+                "{\"action\":\"write\",\"path\":\"rights/mine.json\",\"text\":" + new com.google.gson.JsonPrimitive(table) + ",\"base\":\"" + read2 + "\"}")).status());
+        file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"write\",\"path\":\"rights/mine.json\",\"text\":" + new com.google.gson.JsonPrimitive(table) + "}");
+        JsonObject edited = file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, set + "{\"defaults.build\":\"admin\"}}");
+        assertEquals("{\"defaults\":{\"build\":\"admin\"}}", Files.readString(dir.resolve("rights/mine.json")));
+        assertEquals(edited.get("version").getAsString(), file(tree, gm, agent, "{\"action\":\"read\",\"path\":\"rights/mine.json\"}").get("version").getAsString());
+        file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"undo\",\"path\":\"rights/mine.json\"}");
         JsonObject hist = file(tree, console, ua.zentix.almighty.documents.FileAccess.Who.SERVER, "{\"action\":\"history\",\"path\":\"rights/mine.json\"}");
         assertEquals(ua.zentix.almighty.documents.FileTree.version(table), hist.get("version").getAsString());
         assertTrue(file(tree, gm, agent, "{\"action\":\"list\",\"path\":\"rights/\"}").toString().contains("rights/mine.json"));
@@ -299,5 +337,21 @@ class PolicyFilesTest {
         assertNotNull(refused, "the last owner removed");
         assertTrue(refused.contains("last owner"), refused);
         assertEquals(java.util.Set.of(a), Policy.parse(Files.readString(file)).owners(), "the file still has its owner");
+    }
+
+    /** Settings merge what they are given: a text made from an older one is refused, or it would take the newer setting back. */
+    @Test
+    void settingsMadeFromAnOlderTextAreRefused(@TempDir Path root) throws Exception {
+        ConfigFiles f = files(Files.createDirectories(root.resolve("almighty")), friends(""));
+        Path file = root.resolve(ua.zentix.almighty.documents.Settings.FILE);
+        String read = "[journal]\nmax_days = 60\n", newer = "[journal]\nmax_days = 90\n";
+        Files.writeString(file, newer);
+        JsonObject w = new JsonObject();
+        w.addProperty("action", "write");
+        w.addProperty("path", "settings.toml");
+        w.addProperty("text", read + "max_mb = 100\n");
+        w.addProperty("base", ua.zentix.almighty.documents.DocumentStore.sha(read));
+        assertEquals(409, assertThrows(RpcException.class, () -> f.call(new Args(w, new Caller(null, "console", null)))).status());
+        assertEquals(newer, Files.readString(file));
     }
 }

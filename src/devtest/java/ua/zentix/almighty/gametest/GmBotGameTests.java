@@ -430,6 +430,20 @@ public final class GmBotGameTests {
             check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("cannot be undone"), "the inbox says why: " + state);
             GmGameTests.useProfile(h, gm, "minigames");
             check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim) == null, "minigames lifts the row");
+            // One blow is one hurt, though the game asks about the swing and then about the damage; what a bot says counts too.
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\n"
+                    + "[quotas]\n\"others.harm\" = 2\n\"chat.all\" = 1\n"));
+            gm.charges().forget();
+            var blow = h.getLevel().damageSources().playerAttack(bot.player());
+            for (int hit = 1; hit <= 2; hit++) {
+                check(gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.ATTACK, h.getLevel(), at, victim) == null, "swing " + hit);
+                check(gm.bots().acts().damageRefusal(victim, blow) == null, "blow " + hit + " of 2");
+            }
+            String third = gm.bots().acts().damageRefusal(victim, blow);
+            check(third != null && third.contains("others.harm"), "the third is over: " + third);
+            check(gm.effectDecisions().botSpeech("gm", null) == null, "said once");
+            String again = gm.effectDecisions().botSpeech("gm", null);
+            check(again != null && again.contains("chat.all"), "a bot's words are the game master's: " + again);
         } finally {
             GmGameTests.restoreProfile(h, gm);
             gm.policies().set(before);
@@ -1348,7 +1362,7 @@ public final class GmBotGameTests {
         Pig pig = h.spawn(Gt.PIG, new Vec3(19.5, GROUND, 10.5));
         pig.setNoAi(true);
         spawn(h, "GmTestWatcher", 10.5, 10.5, ",\"gamemode\":\"creative\"");
-        JsonObject quick = now(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
+        JsonObject quick = now(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
         check(quick.getAsJsonObject("aim_far").get("block").getAsString().equals("minecraft:gold_block"), "far crosshair target: " + quick.get("aim_far"));
         boolean zombieSeen = false, pigHidden = false;
         for (JsonElement e : quick.getAsJsonArray("entities")) {
@@ -1365,7 +1379,7 @@ public final class GmBotGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face) == 15,
                         "sky light in front of the wall: " + h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face)))
-                .thenExecute(() -> shot.set(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
+                .thenExecute(() -> shot.set(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
                 .thenWaitUntil(() -> eyeEnded(h))
                 .thenExecute(() -> {
                     JsonObject r = settled(shot.get());

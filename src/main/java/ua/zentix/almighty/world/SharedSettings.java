@@ -97,7 +97,7 @@ public final class SharedSettings {
 
     /** What commands name: things by name or id, storage values by the keys their paths begin with. */
     public static final class Named {
-        private final Set<String> names = new HashSet<>(), keys = new HashSet<>(), removed = new HashSet<>(), added = new HashSet<>();
+        private final Set<String> names = new HashSet<>(), keys = new HashSet<>();
         /** A path that does not say where it begins; a command that takes things away. */
         private boolean everyKey, removing;
 
@@ -106,11 +106,7 @@ public final class SharedSettings {
             removing |= path.contains("remove");
             for (ParsedArgument<?, ?> a : arguments) {
                 switch (a.getResult()) {
-                    case String name -> {
-                        names.add(name);
-                        if (path.contains("remove")) removed.add(name);
-                        if (path.contains("add")) added.add(name);
-                    }
+                    case String name -> names.add(name);
                     case ResourceLocation id -> names.add(id.toString());
                     case CompoundTag merged -> keys.addAll(Mc.keys(merged));
                     case NbtPathArgument.NbtPath at -> begins(at);
@@ -134,17 +130,8 @@ public final class SharedSettings {
         public void add(Named more) {
             names.addAll(more.names);
             keys.addAll(more.keys);
-            removed.addAll(more.removed);
-            added.addAll(more.added);
             everyKey |= more.everyKey;
             removing |= more.removing;
-        }
-
-        /** What is both taken away and added by the commands together: it is there before and after them, but not with what it held. */
-        public Set<String> anew() {
-            Set<String> out = new HashSet<>(removed);
-            out.retainAll(added);
-            return out;
         }
 
         /** The value of a storage that {@code path} begins with. */
@@ -357,8 +344,6 @@ public final class SharedSettings {
                 now.put("displayautoupdate", String.valueOf(o.displayAutoUpdate()));
                 now.put("numberformat", format(server, o.numberFormat()));
                 now.forEach((what, value) -> out.accept(value("objective " + name + " " + what, value, (modify + what + " " + value).strip())));
-                // One taken away and added anew by one function counts something else: no command sets that.
-                out.accept(new Value("objective " + name + " criteria", o.getCriteria().getName(), is -> List.of()));
                 out.accept(whole("objective " + name, o.getCriteria().getName() + now, uses(server, name), named.removing ? anew(server, o, modify, now) : List.of()));
             }
         }

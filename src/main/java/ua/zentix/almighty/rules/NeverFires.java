@@ -28,15 +28,19 @@ public final class NeverFires {
 
     /** Refuses {@code decl} on {@code trigger} for what is known beforehand. */
     static void check(Trigger trigger, Declarative.Decl decl, Caller caller) throws RpcException {
-        Set<String> absent = absent(trigger, decl);
+        Set<String> asked = new LinkedHashSet<>();
+        for (Declarative.Action a : decl.then().questions()) Declarative.named(a.text()).forEach(asked::add);
+        asked = absent(trigger, decl, asked);
+        if (!asked.isEmpty()) throw RpcException.badRequest("then: if: " + lacks(trigger, decl, asked));
+        Set<String> absent = absent(trigger, decl, decl.when().paths());
         if (!absent.isEmpty() && !decl.when().mayHold(absent::contains)) throw RpcException.badRequest("when never holds: " + lacks(trigger, decl, absent));
         for (Declarative.Action a : decl.actions("say")) says(a.deliveries(), caller);
     }
 
-    /** The paths in {@code when} that can never be there: loader events, times and ticks have the fields of their type, a rule the files it names. */
-    private static Set<String> absent(Trigger trigger, Declarative.Decl decl) {
+    /** Those of {@code paths} that can never be there: loader events, times and ticks have the fields of their type, a rule the files it names. */
+    private static Set<String> absent(Trigger trigger, Declarative.Decl decl, Set<String> paths) {
         Set<String> out = new LinkedHashSet<>(), below = null, has = has(trigger);
-        for (String path : decl.when().paths()) {
+        for (String path : paths) {
             String[] parts = path.split("\\.");
             // Without files of its own a rule's files.<name> is a field of the event as any other.
             if (!decl.files().isEmpty() && Declarative.ofFile(path)) {
@@ -63,6 +67,8 @@ public final class NeverFires {
             }
             case Trigger.Clock c -> Set.of("type", "time", "scheduled", "missed");
             case Trigger.Ticks t -> Set.of("type", "tick");
+            case Trigger.Becomes b -> !b.says() ? Set.of("type") : Set.of("type", "player", "uuid", "x", "y", "z", "dimension");
+            case Trigger.DayTime d -> Set.of("type", "time", "day");
             // What a stream's events hold is whoever appends them's to say: see note.
             case Trigger.Stream s -> null;
         };
@@ -71,7 +77,7 @@ public final class NeverFires {
     private static String lacks(Trigger trigger, Declarative.Decl decl, Set<String> absent) {
         List<String> files = decl.files().isEmpty() ? List.of() : absent.stream().filter(Declarative::ofFile).toList();
         if (!files.isEmpty()) return "files names no " + String.join(", ", files) + "; it has " + String.join(", ", decl.files().keySet());
-        String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : "tick:<n>";
+        String what = trigger instanceof Trigger.Bus b ? b.event().name() : trigger instanceof Trigger.Clock ? "a clock" : trigger instanceof Trigger.Ticks ? "tick:<n>" : trigger instanceof Trigger.DayTime ? "time:<ticks>" : "becomes:";
         return what + " has no field " + String.join(", ", absent) + "; it has " + String.join(", ", new TreeSet<>(has(trigger)).stream().limit(NAMED).toList())
                 + (absent.stream().anyMatch(Declarative::ofFile) ? " (a file the rule reads is named in files: {\"<name>\": \"<path>\"})" : "");
     }
@@ -100,7 +106,7 @@ public final class NeverFires {
      * on a stream, that no event kept there has, as {@code reader} (theirs) sees them, when it cannot; null when there is nothing to tell.
      */
     public static String note(Streams streams, RuleSpec spec, Streams.Reader reader) throws RpcException {
-        Set<String> never = absent(spec.trigger(), spec.decl());
+        Set<String> never = absent(spec.trigger(), spec.decl(), spec.decl().when().paths());
         if (!never.isEmpty()) return "when: " + lacks(spec.trigger(), spec.decl(), never) + ": it is decided without that";
         if (!(spec.trigger() instanceof Trigger.Stream s)) return null;
         Set<String> missing = new LinkedHashSet<>(spec.decl().when().paths());

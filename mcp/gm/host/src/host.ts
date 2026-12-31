@@ -524,7 +524,8 @@ export class Host implements MindEvents {
       this.dropWaiting(m.name);
       this.told.delete(`limit:${m.name}`);
       m.state = 'starting';
-      void this.startMind(m);
+      // One mind that cannot be started (a full disk, say) is tried again; it takes no other with it.
+      this.startMind(m).catch(e => m.abort(String(e).slice(0, 300)));
     }
     m.push(m.backlog.splice(0));
   }

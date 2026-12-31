@@ -40,6 +40,11 @@ public final class Flow<L> {
     @FunctionalInterface
     public interface Leaves<L> {
         L parse(JsonElement step, String at) throws RpcException;
+
+        /** The condition of an {@code if} that is asked of something other than the fields ({@link Run.Host#ask}); null: it is a {@link Condition}. */
+        default L question(JsonElement condition, String at) throws RpcException {
+            return null;
+        }
     }
 
     /** One step. */
@@ -48,7 +53,8 @@ public final class Flow<L> {
     /** A leaf; {@code as}: the name its result is kept under, or null. */
     public record Do<L>(L leaf, String as) implements Step<L> {}
 
-    public record If<L>(Condition when, List<Step<L>> then, List<Step<L>> otherwise) implements Step<L> {}
+    /** {@code question}: what is asked in place of {@code when}, or null. */
+    public record If<L>(Condition when, L question, List<Step<L>> then, List<Step<L>> otherwise) implements Step<L> {}
 
     /** {@code until} null: {@code times} rounds; {@code times} 0: no bound of its own. */
     public record Repeat<L>(List<Step<L>> steps, Condition until, int times) implements Step<L> {}
@@ -106,8 +112,9 @@ public final class Flow<L> {
             if (!(e instanceof JsonObject o)) return new Do<>(leaves.parse(e, at), null);
             if (o.has("if")) {
                 only(o, at, "if", "then", "else");
-                Condition when = condition(o, "if", at);
-                return new If<>(when, list(o.get("then"), at + ".then", depth + 1), o.has("else") ? list(o.get("else"), at + ".else", depth + 1) : List.of());
+                L question = leaves.question(o.get("if"), at + ".if");
+                Condition when = question != null ? Condition.ALWAYS : condition(o, "if", at);
+                return new If<>(when, question, list(o.get("then"), at + ".then", depth + 1), o.has("else") ? list(o.get("else"), at + ".else", depth + 1) : List.of());
             }
             if (o.has("repeat")) {
                 only(o, at, "repeat", "until", "times");
@@ -128,7 +135,8 @@ public final class Flow<L> {
             return new Do<>(leaves.parse(leaf, at), p.getAsString());
         }
 
-        private static Condition condition(JsonObject o, String key, String at) throws RpcException {
+        private Condition condition(JsonObject o, String key, String at) throws RpcException {
+            if (!key.equals("if") && leaves.question(o.get(key), at + "." + key) != null) throw RpcException.badRequest(at + "." + key + ": only an if asks that; until is a condition on fields");
             Condition c = Condition.parse(o.get(key), at + "." + key);
             if (c.isEmpty()) throw RpcException.badRequest(at + "." + key + ": a condition on a field, such as {\"entity.name\": \"Steve\"}");
             return c;
@@ -184,7 +192,7 @@ public final class Flow<L> {
         for (Step<L> s : steps) {
             out.add(switch (s) {
                 case Do<L> d -> new Do<>(to.of(d.leaf()), d.as());
-                case If<L> i -> new If<>(i.when(), map(i.then(), to), map(i.otherwise(), to));
+                case If<L> i -> new If<M>(i.when(), i.question() == null ? null : to.of(i.question()), map(i.then(), to), map(i.otherwise(), to));
                 case Repeat<L> r -> new Repeat<>(map(r.steps(), to), r.until(), r.times());
                 case Wait<L> w -> new Wait<M>(w.ticks(), w.until());
             });
@@ -219,6 +227,15 @@ public final class Flow<L> {
         return out;
     }
 
+    /** What its ifs ask in place of a condition on fields, in the order they are written. */
+    public List<L> questions() {
+        List<L> out = new ArrayList<>();
+        each(s -> {
+            if (s instanceof If<L> i && i.question() != null) out.add(i.question());
+        });
+        return out;
+    }
+
     /** The names results are kept under. */
     public Set<String> kept() {
         Set<String> out = new LinkedHashSet<>();
@@ -233,7 +250,7 @@ public final class Flow<L> {
         List<Condition> out = new ArrayList<>();
         each(s -> {
             switch (s) {
-                case If<L> i -> out.add(i.when());
+                case If<L> i when i.question() == null -> out.add(i.when());
                 case Repeat<L> r when r.until() != null -> out.add(r.until());
                 case Wait<L> w when w.until() != null -> out.add(w.until());
                 default -> { }

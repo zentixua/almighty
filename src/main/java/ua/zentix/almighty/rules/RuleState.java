@@ -25,10 +25,14 @@ final class RuleState {
     private final Map<String, Long> fired = new HashMap<>();
     /** The rules the server turned off: why, and a mark of the rule as it was then. */
     private final Map<String, Off> off = new HashMap<>();
+    /** For whom what a rule waits for was so when it was last asked, with the mark of that rule. */
+    private final Map<String, So> so = new HashMap<>();
     private final Map<String, Set<UUID>> released = new HashMap<>();
     private volatile JsonObject snapshot = new JsonObject();
 
     private record Off(String reason, String of) {}
+
+    private record So(String of, Set<UUID> who) {}
 
     /** {@code file} null: in memory only (a rules copy without a store). */
     RuleState(Path file) {
@@ -46,6 +50,15 @@ final class RuleState {
                 if (!(e.getValue() instanceof JsonObject o)) continue;
                 String reason = ua.zentix.almighty.platform.JsonFields.string(o, "reason"), of = ua.zentix.almighty.platform.JsonFields.string(o, "of");
                 if (reason != null && of != null) off.put(e.getKey(), new Off(reason, of));
+            }
+        }
+        if (saved.get("so") instanceof JsonObject f) {
+            for (var e : f.entrySet()) {
+                if (!(e.getValue() instanceof JsonObject o) || !(o.get("who") instanceof JsonArray a)) continue;
+                Set<UUID> who = new LinkedHashSet<>();
+                for (JsonElement u : a) who.add(UUID.fromString(u.getAsString()));
+                String of = ua.zentix.almighty.platform.JsonFields.string(o, "of");
+                if (of != null) so.put(e.getKey(), new So(of, who));
             }
         }
         if (saved.get("released") instanceof JsonObject r) {
@@ -90,14 +103,27 @@ final class RuleState {
         return o != null && o.of().equals(mark(spec)) ? o.reason() : null;
     }
 
-    /** Somebody made the rule anew or took it away. */
+    /** Somebody made the rule anew or took it away: nothing of what it was is left. */
     void on(String rule, RuleSpec spec) {
-        if (off.remove(key(rule, spec)) != null) save();
+        boolean changed = off.remove(key(rule, spec)) != null;
+        changed |= so.remove(key(rule, spec)) != null;
+        if (changed) save();
     }
 
     /** A rule of an owner's file and a saved one of its name are two (no name has a slash). */
     private static String key(String rule, RuleSpec spec) {
         return spec.file() != null ? "file/" + rule : rule;
+    }
+
+    /** For whom it was so, if it is still the same rule; else nobody. */
+    Set<UUID> so(String rule, RuleSpec spec) {
+        So s = so.get(key(rule, spec));
+        return s != null && s.of().equals(mark(spec)) ? s.who() : Set.of();
+    }
+
+    void so(String rule, RuleSpec spec, Set<UUID> who) {
+        so.put(key(rule, spec), new So(mark(spec), Set.copyOf(who)));
+        save();
     }
 
     /** Tells a changed rule from the same one: all it was given but whom it acts for and until when. */
@@ -156,6 +182,7 @@ final class RuleState {
         boolean changed = next.remove(rule) != null;
         changed |= fired.remove(rule) != null;
         changed |= off.remove(rule) != null;
+        changed |= so.remove(rule) != null;
         changed |= released.remove(rule) != null;
         if (changed) save();
     }
@@ -176,6 +203,16 @@ final class RuleState {
             x.add(k, e);
         });
         o.add("off", x);
+        JsonObject y = new JsonObject();
+        so.forEach((k, v) -> {
+            JsonObject e = new JsonObject();
+            e.addProperty("of", v.of());
+            JsonArray who = new JsonArray();
+            v.who().forEach(u -> who.add(u.toString()));
+            e.add("who", who);
+            y.add(k, e);
+        });
+        o.add("so", y);
         o.add("clock", c);
         o.add("fired", f);
         o.add("released", r);

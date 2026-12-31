@@ -66,7 +66,7 @@ final class FileTables {
     }
 
     /** {@code file} on one of the owner's tables: handed to their own writer ({@code ConfigFiles}), with versions. */
-    static JsonElement table(FileTree.Tables t, Args a, String action, String path) throws IOException, RpcException {
+    static JsonElement table(FileTree.Tables t, Args a, String action, String path, java.util.function.Predicate<String> visible) throws IOException, RpcException {
         if (t == null) throw RpcException.notFound("No owner's tables on this server");
         for (String k : List.of("readers", "writers", "subject")) {
             if (a.has(k)) throw RpcException.badRequest(k + ": the owner's tables are decided by their own rights rows, not by readers and writers");
@@ -109,18 +109,16 @@ final class FileTables {
                 return FileTree.history(at.store(), at.path(), path, at.store().history(at.path()));
             }
             case "list", "search" -> {
-                return folder(t, path);
+                JsonArray files = new JsonArray();
+                for (JsonElement f : list(t, path)) if (visible.test(f.getAsJsonObject().get("path").getAsString())) files.add(f);
+                JsonObject res = new JsonObject();
+                res.addProperty("path", path);
+                res.add("files", files);
+                return res;
             }
             case "purge" -> throw RpcException.badRequest(path + " is the owner's table: write an empty text to remove it (its history stays)");
             default -> throw RpcException.badRequest("action: read, write, edit, list, history or undo for the owner's tables");
         }
-    }
-
-    static JsonElement folder(FileTree.Tables t, String folder) throws RpcException {
-        JsonObject res = new JsonObject();
-        res.addProperty("path", folder);
-        res.add("files", list(t, folder));
-        return res;
     }
 
     /** The owner's tables under {@code folder} (null tables: none), for a list. */

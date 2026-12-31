@@ -1380,7 +1380,7 @@ public final class GmJournalGameTests {
         h.succeed();
     }
 
-    /** A function's global settings go into its change too (the whole function runs in one go). */
+    /** A function's global settings go into its change too (each line is recorded as a command is). */
     @GameTest(template = "floor", batch = "gm_journal_globals_function")
     public static void undoRestoresAFunctionsGlobalSettings(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

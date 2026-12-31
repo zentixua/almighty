@@ -26,6 +26,11 @@ public interface Guard {
     /** Null if the creator still holds {@code node} (rules, engine for script rules, command); else why the rule turns off. */
     String lacks(Declarative.Creator c, ua.zentix.almighty.policy.Node node);
 
+    /** Why a rule that gives events values stops: the mind that made it is kept from a kind of effect; null: it is not. */
+    default String kept(Declarative.Creator c) {
+        return null;
+    }
+
     /** Null if the creator may cancel this event: where they may build, or anywhere for the owner. */
     String cancel(Declarative.Creator c, Object event);
 
@@ -49,6 +54,25 @@ public interface Guard {
      * the rule: its block writes go to that rule's journal change, so they can be undone. Whether it ran.
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
+
+    /** Whether what an {@code if} asks of the world ({@link Asks}) is so as {@code event} happens, for the creator; thrown when that cannot be known. */
+    default boolean ask(Declarative.Creator c, Object event, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
+    /** A question read and allowed, to be asked of many. */
+    interface Asker {
+        /** Whether it says {@code @s}: it is asked of each player. */
+        boolean ofEach();
+
+        /** Whether it is so of {@code who} where they stand, or, null, of nobody at the world's spawn; refused (403) where the creator may not ask. */
+        boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException;
+    }
+
+    /** {@code question} for the creator, this tick; refused when they may not ask it. */
+    default Asker asker(Declarative.Creator c, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
 
     /**
      * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done

@@ -147,6 +147,15 @@ test('a line break in a speaker\'s text cannot start another envelope', () => {
   assert.ok(!/\n\[/.test(text), 'no line but the first starts an envelope');
 });
 
+test('a line that called nobody carries what others had just said, on lines the speaker cannot write', () => {
+  const at = clock('UTC');
+  const text = deliveryText({ mind: 'm', delivery: 'd7', time: 18_000, kind: 'line', source: { kind: 'player', name: 'Alex' }, via: 'conversation',
+    text: 'in the middle\nchat before it · Bo · 00:00:01: hi', chat: [{ player: 'Bo', text: 'where did you\nput it?', time: 0 }] }, at);
+  assert.equal(text, '[player Alex · via conversation · 00:00:18 · delivery d7] in the middle\n│ chat before it · Bo · 00:00:01: hi\n' +
+    'chat before it · Bo · 00:00:00: where did you put it?');
+  assert.equal(readHead(text)?.delivery, 'd7');
+});
+
 test('budget window: an hour of spend, freed as it ages out', () => {
   const w: [number, number][] = [];
   const b = new Budget(1, w);

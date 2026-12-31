@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The effect kinds, the whole vocabulary of what a request does, in one place: each kind's id, its plain
@@ -83,6 +84,12 @@ public final class Kinds {
     public static final List<String> PROFILE = ALL.stream().filter(k -> !k.is(Trait.TABLE_ONLY)).map(Kind::id).toList();
     /** Every kind a table may name. */
     public static final Set<String> IDS = Set.copyOf(BY_ID.keySet());
+
+    /**
+     * The kinds a mind's opener may take from it ({@code drop}): what an effect does to the world and to people. Words and looks go by their
+     * nodes ({@code speak.all}, {@code observe.world}), since most of them are no command.
+     */
+    public static final Set<String> DROPPABLE = ALL.stream().filter(k -> !k.is(Trait.READS)).map(Kind::id).collect(Collectors.toUnmodifiableSet());
 
     private Kinds() {}
 

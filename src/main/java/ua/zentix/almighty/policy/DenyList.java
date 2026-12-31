@@ -344,13 +344,13 @@ public final class DenyList {
         return ScriptGuard.check(code);
     }
 
-    /** A function line with its {@code $(name)} macro arguments filled in. */
+    /** A function line with its {@code $(name)} macro arguments filled in, as vanilla fills them: what is checked is what runs. */
     public static String expand(String line, JsonObject args) {
         Matcher m = MACRO.matcher(line);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
             JsonElement v = args.get(m.group(1));
-            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : v.isJsonPrimitive() ? v.getAsString() : v.toString()));
+            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : ua.zentix.almighty.act.CommandRunner.macroValue(v)));
         }
         m.appendTail(out);
         return out.toString();

@@ -38,6 +38,7 @@ final class Brief {
                 case "command" -> commands(result.getAsJsonArray());
                 case "function" -> function(result.getAsJsonObject());
                 case "entities" -> entities(result.getAsJsonObject());
+                case "event.types" -> types(result.getAsJsonObject());
                 case "history" -> history(result.getAsJsonObject());
                 case "job", "build", "undo", "cancel", "area.prepare", "map", "look", "see" -> job(result);
                 case "jobs", "rules", "bots", "areas", "changes" -> count(method, result);
@@ -162,6 +163,13 @@ final class Brief {
         for (var e : counts.entrySet()) types.put(e.getKey().replace("minecraft:", ""), e.getValue().getAsInt());
         if (total == 0) return "No entities there (loaded places only).";
         return total + (total == 1 ? " entity: " : " entities: ") + tally(types) + ".";
+    }
+
+    /** How many event names were found, and how to reach those not shown. */
+    private static String types(JsonObject r) {
+        int shown = array(r, "types").size();
+        long matched = r.get("matched").getAsLong();
+        return matched + (matched == 1 ? " event name" : " event names") + (shown < matched ? "; " + shown + " shown: a longer query finds the others" : "") + ".";
     }
 
     /** Who did the most in it, and how to read on. */

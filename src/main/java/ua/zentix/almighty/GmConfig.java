@@ -33,9 +33,11 @@ public final class GmConfig {
     public static final Setting<Integer> BUILD_MAX_BLOCKS;
     public static final Setting<Integer> MAX_CHUNKS;
     /**
-     * Bytes one loaded chunk is taken to cost: an upper estimate, not a measurement. A chunk of 24 sections holds per
+     * Bytes one loaded chunk is taken to cost: an upper estimate. A chunk of 24 sections holds per
      * section a block palette (at most 8 KiB packed), biomes and two 2 KiB light arrays, plus heightmaps, block entities
      * and entities: about 300 KiB for dense terrain, so 512 KiB leaves room.
+     * Measured on 1.21.1 without other mods, 4 GB of heap and all 4096 chunks held (new terrain): 130 KiB a chunk after a full
+     * collection, 5 ms a tick, at worst 51 ms as they were released.
      */
     static final long CHUNK_BYTES = 512L * 1024;
     /** The work.max_chunks ceiling: half the heap (a fixed 4000 was too low for a large heap),

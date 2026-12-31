@@ -10,8 +10,8 @@ changes a place accepts `dimension` (`minecraft:overworld` by default). Every ca
 ([Bridge API](bridge-api.md#rpc)).
 
 The **Node** column names the permission node `almighty.<node>` the call needs ([Permission
-nodes](../reference/permission-nodes.md)); the rights table decides the rest (zones, quotas, effect kinds).
-A mind needs no node to end what is its own (`cancel`, `rule.remove`, `bot.remove`, `area.release`, `mind.close` of a mind it
+nodes](../reference/permission-nodes.md)); the rights table decides the rest (zones, quotas, effect kinds). A mind
+needs no node to end what is its own (`cancel`, `rule.remove`, `bot.remove`, `area.release`, `mind.close` of a mind it
 opened), and only `observe.self` to look at the player it works for (`player`, `see`), whoever's words it acts on.
 
 ## Waiting for long work

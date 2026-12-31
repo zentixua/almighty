@@ -18,3 +18,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
+  only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
+  `almighty.logs`). `logs/` is no longer a folder the game masters write in.

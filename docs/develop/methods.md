@@ -92,7 +92,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
+| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; under `logs/` a part (`text`, `offset`, `next_offset`, `bytes`: offsets count bytes, no `offset` reads the end); a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables; `logs` for the server's log, `audit` for `logs/almighty/` |
 | `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
 | `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
 

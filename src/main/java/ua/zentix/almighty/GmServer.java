@@ -323,6 +323,8 @@ public final class GmServer {
         this.fileTree = new ua.zentix.almighty.documents.FileTree(configDir, worldAlmighty, server.getWorldData().getLevelName()).tables(files).media(media)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
+                .logs(new ua.zentix.almighty.documents.Logs(server.getServerDirectory().resolve("logs"), (a, audit) -> gate.require(a.caller(), a.raw(),
+                        audit ? ua.zentix.almighty.policy.Node.AUDIT : ua.zentix.almighty.policy.Node.LOGS, "the server's logs")))
                 .minds(minds::openedAt)
                 .known(new ua.zentix.almighty.documents.FileAccess.Known() {
                     @Override

@@ -23,6 +23,7 @@
     "scripts.run": "builder",
     "undo.any": "admin",
     "audit": "admin",
+    "logs": "owner",
     "approve": "admin",
     "policy": "guest",
     "policy.approve": "owner",

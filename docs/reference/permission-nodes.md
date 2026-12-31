@@ -35,6 +35,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |
 | `almighty.undo.any` | admin | Undo other agents' and players' changes; roll back what others did, from a logging mod's log; cancel jobs, stop, pause or re-budget scopes, close minds, remove bots, and remove or replace rules made for others |
 | `almighty.audit` | admin | Read the audit log |
+| `almighty.logs` | owner | Read the server's log files (`logs/`) through the game master |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |
 | `almighty.engine` | owner | Scripts and rules with scripts: code in the server's Java process |
 | `almighty.rules.everywhere` | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |

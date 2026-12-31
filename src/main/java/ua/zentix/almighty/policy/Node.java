@@ -44,6 +44,8 @@ public enum Node {
     MINDS("minds", "open, change and close minds: separate game master sessions with the opener's rights minus what it drops"),
     UNDO_ANY("undo.any", "undo changes, cancel jobs, stop or pause scopes, close minds and remove bots and rules made for others"),
     AUDIT("audit", "read the audit log"),
+    // Every player's words and address and every mod's own messages: more than the audit tells.
+    LOGS("logs", "read the server's log files"),
     APPROVE("approve", "approve players' commands above their rights (ask_admin)"),
     // Commands run as the requester (or at the floor's permission level): vanilla's own checks decide what runs.
     POLICY("policy", "read and propose changes to Almighty's own files (friction follows who asked)"),

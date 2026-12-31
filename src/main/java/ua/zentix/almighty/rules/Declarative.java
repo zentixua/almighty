@@ -288,8 +288,8 @@ public final class Declarative {
             // A path filled from the event is checked as it is read.
             if (!hasFields(path)) {
                 String clean = ua.zentix.almighty.documents.FileTree.clean(path, false);
-                if (ua.zentix.almighty.documents.FileTree.table(clean) || clean.startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
-                    throw RpcException.badRequest("files: " + clean + ": a rule reads the game masters' files, not the owner's tables or the catalog");
+                if (ua.zentix.almighty.documents.FileTree.table(clean) || ua.zentix.almighty.documents.FileTree.live(clean)) {
+                    throw RpcException.badRequest("files: " + clean + ": a rule reads the game masters' files, not the owner's tables, the catalog or the logs");
                 }
             }
             out.put(e.getKey(), path);

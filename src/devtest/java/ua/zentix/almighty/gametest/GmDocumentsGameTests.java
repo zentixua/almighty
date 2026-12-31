@@ -704,4 +704,31 @@ public final class GmDocumentsGameTests {
         check(call(gm, "file", read).getAsJsonObject().get("text").getAsString().equals(before), "and gone with its undo");
         h.succeed();
     }
+
+    /**
+     * file: "logs/ the server's log and the audit, read-only": the server's own latest.log, for whoever holds almighty.logs
+     * (the owner); a member's request reads neither it nor the audit.
+     */
+    @GameTest(template = "floor", batch = "gm_files_logs", timeoutTicks = 200)
+    public static void theServersLogIsReadByTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        String word = "wp5-log-" + java.util.UUID.randomUUID();
+        org.slf4j.LoggerFactory.getLogger("almighty").info("a line to find: {}", word);
+        String search = "{\"action\":\"search\",\"path\":\"logs/latest.log\",\"query\":\"" + word + "\"}";
+        try {
+            JsonObject found = call(gm, "file", search).getAsJsonObject();
+            check(found.getAsJsonArray("files").size() == 1, "the line is found: " + found);
+            JsonObject at = found.getAsJsonArray("files").get(0).getAsJsonObject();
+            check(call(gm, "file", "{\"action\":\"read\",\"path\":\"logs/latest.log\",\"offset\":" + at.get("offset") + "}").getAsJsonObject().get("text").getAsString()
+                    .lines().findFirst().orElse("").contains(word), "and read from there");
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\""));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(refused(gm, GM, search) == 403, "the agent on its own, below the owner");
+            check(refused(gm, GM, "{\"action\":\"list\",\"path\":\"logs/almighty/\"}") == 403, "nor the audit");
+        } finally {
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
 }

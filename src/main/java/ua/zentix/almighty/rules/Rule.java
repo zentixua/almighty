@@ -782,9 +782,8 @@ final class Rule {
      */
     final Set<UUID> so = new java.util.HashSet<>();
     private static final UUID NOBODY_ASKED = new UUID(0, 0);
-    /** Brought back by an undo: what is so when it is first asked of somebody was so before, too; {@code met}: of whom it was. */
-    boolean unsaid;
-    private final Set<UUID> met = new java.util.HashSet<>();
+    /** That it is asked where its creator may not ask was said; again only after an answer. */
+    private boolean refusedSaid;
     /** The code of what it could not tell last, and when that was said. */
     private String unsure;
     private long unsureTick;
@@ -827,12 +826,15 @@ final class Rule {
                     refused = e;
                     is = false;
                 }
-                boolean first = unsaid && met.add(who);
                 if (!is) changed |= so.remove(who);
-                else if (first) changed |= so.add(who);
                 else if (!so.contains(who)) now.add(p);
             }
-            if (why == null && answers == 0) why = refused;
+            if (answers > 0) refusedSaid = false;
+            // Everybody in the lobby is no fault to repeat.
+            else if (refused != null && !refusedSaid) {
+                refusedSaid = true;
+                if (why == null) why = refused;
+            }
             if (heldFor != null && heldAsking) unhold();
         } catch (RpcException e) {
             if (e.details() != null && e.details().has(Guard.TURNS_OFF)) {
@@ -857,18 +859,23 @@ final class Rule {
         }
         if (off == null) overBudget(tick);
         for (var p : now) {
-            if (off != null || ending != null || !rules.has(id)) break;
+            // The fire before may have ended, paused or held it.
+            if (off != null || ending != null || !rules.has(id) || !goes()) break;
             UUID who = p == null ? NOBODY_ASKED : p.getUUID();
             // Its turn comes once every allows it and an earlier program is over, if it is still so.
             if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) break;
             if (going.containsKey(p == null ? "" : who.toString()) || going.size() >= MAX_RUNS) continue;
             so.add(who);
-            changed = true;
             firedAway = false;
             fire(null, became(p), null);
             if (firedAway) so.remove(who);
+            else changed = true;
         }
-        if (changed && (spec.persist() || spec.file() != null) && rules.has(id)) rules.offState(spec).so(label(), spec, so);
+        if (changed && (spec.persist() || spec.file() != null) && rules.has(id)) {
+            TimeBudget.Start saving = TimeBudget.Start.now();
+            rules.offState(spec).so(label(), spec, so);
+            time.charge(saving, false);
+        }
     }
 
     private static JsonObject became(net.minecraft.server.level.ServerPlayer p) {

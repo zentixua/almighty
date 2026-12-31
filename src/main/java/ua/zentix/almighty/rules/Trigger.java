@@ -79,13 +79,14 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
         static final int DAY = 24_000;
 
         /**
-         * Whether the time went past it on the way from {@code last} to {@code now} (ticks since the world began). A smaller number is
-         * no way back: {@code /time set night} on a later day counts anew from the first, and the night falls all the same.
+         * Whether the time went past it on the way from {@code last} to {@code now} (ticks since the world began). A smaller number may
+         * be no way back: {@code /time set night} on a later day counts anew from the first, and the night falls all the same. So it is
+         * taken for the shorter way there: up to half a day on, else a step back, which passes nothing (a pack that holds the noon).
          */
         boolean passed(long last, long now) {
             if (now >= last) return Math.floorDiv(now - at, DAY) > Math.floorDiv(last - at, DAY);
             long gone = Math.floorMod(now - last, DAY), until = Math.floorMod(at - last, DAY);
-            return until > 0 && until <= gone;
+            return gone <= DAY / 2 && until > 0 && until <= gone;
         }
     }
 

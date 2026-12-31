@@ -93,7 +93,7 @@ public final class ScriptCalls {
      * from: [0, 0], to: [64, 64]])}, {@code gm.call('rule', [action: 'list'])}. A tool's name is routed as
      * the MCP endpoint and chat buttons route it ({@code Tools.route}, its argument checks; 106 failed
      * calls of scripts written with the tools' names and arguments); a name that is no tool is a bridge method by its
-     * own name and parameters ({@code gm.call('ships')}, {@code players}, {@code changes}). The result as plain data; a
+     * own name and parameters ({@code gm.call('changes')}, {@code players}). The result as plain data; a
      * refusal, a wrong argument or an error throws {@link CallError} (status, code, details).
      */
     public Object call(String name, Map<String, ?> params) {
@@ -154,13 +154,13 @@ public final class ScriptCalls {
     }
 
     /**
-     * Groovy's hook for a method {@code gm} does not have ({@code gm.ships()}, which a rule's {@code gm}
-     * has): the error names the form a script may use, the tool or method through {@link #call}, instead of a bare
+     * Groovy's hook for a method {@code gm} does not have ({@code gm.player('Alex')}, which a rule's {@code gm}
+     * has): the error names the form a script may use, the tool or method through {@link #call}, or the tools there are, instead of a bare
      * {@code MissingMethodException}.
      */
     public Object methodMissing(String name, Object args) {
         // Groovy also lands here for a method gm has, called with arguments that fit none of its forms
-        // (gm.call('ships', name: 'x') passes the named map first): name the forms it takes.
+        // (gm.call('status', player: 'x') passes the named map first): name the forms it takes.
         List<String> forms = new java.util.ArrayList<>();
         for (java.lang.reflect.Method m : ScriptCalls.class.getMethods()) {
             if (!m.getName().equals(name) || m.getDeclaringClass() != ScriptCalls.class) continue;
@@ -169,10 +169,11 @@ public final class ScriptCalls {
         if (!forms.isEmpty()) {
             java.util.Collections.sort(forms);
             throw new CallError("gm." + name + " takes " + String.join(" or ", forms) + (name.equals("call")
-                    ? "; parameters go in one map after the method: gm.call('ships', [name: 'Drone'])" : ""));
+                    ? "; parameters go in one map after the method: gm.call('status', [player: 'Alex'])" : ""));
         }
+        boolean known = ua.zentix.almighty.mcp.Tools.names().contains(name) || ua.zentix.almighty.policy.Methods.names().contains(name);
         throw new CallError("gm." + name + "(...) is not a script's: gm in a script calls your tools, gm.call('<tool>', [...])"
-                + " (here: gm.call('" + name + "'), its arguments in the map); game objects directly only in the owner's gm.sync");
+                + (known ? " (here: gm.call('" + name + "'), its arguments in the map)" : " (" + String.join(", ", ua.zentix.almighty.mcp.Tools.names()) + ")") + "; game objects directly only in the owner's gm.sync");
     }
 
     /** Commands as the script's caller, like the {@code command} method: each line's result ({@code ok}, {@code output}). */

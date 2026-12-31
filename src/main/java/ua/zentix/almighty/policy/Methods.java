@@ -68,11 +68,11 @@ public final class Methods {
         row("status", "detail rows kind", Node.OBSERVE_WORLD, Trait.READS);
         row("players", "", Node.OBSERVE_PLAYERS, Trait.READS);
         row("player", "player", Node.OBSERVE_PLAYERS, Trait.READS);
-        // Players are among entities: listing them needs observe.players unless the call asks for another type.
-        row("entities", "center radius from to type limit dimension", (a, isBot) -> {
+        // Players are among entities: asking for them needs observe.players; without it any other list leaves them out, as a map does.
+        row("entities", "center radius from to type where fields limit dimension wait", (a, isBot) -> {
             String type = a.string("type", null);
-            return type == null || type.equals("player") || type.equals("minecraft:player") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
-        }, Trait.READS);
+            return type != null && (type.equals("player") || type.equals("minecraft:player")) ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
+        }, Trait.READS, Trait.WAITS);
         row("blocks", "from to properties find dimension wait", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("map", "center size from to below dimension image wait", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("look", "from to direction dimension image wait", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
@@ -83,7 +83,6 @@ public final class Methods {
         }, Trait.READS, Trait.WAITS);
         // Others' rows need observe.players: the method knows whose the rows and the place are (ApiHistory).
         row("history", "from to since until by page dimension", Node.OBSERVE_SELF, Trait.READS, Trait.WAITS);
-        row("ships", "name center radius dimension", Node.OBSERVE_WORLD, Trait.READS);
         row("changes", "limit mine", Node.OBSERVE_WORLD, Trait.READS);
         row("audit", "limit agent method", Node.AUDIT, Trait.READS);
         row("events", "streams after wait limit", Node.KNOWLEDGE, Trait.READS, Trait.PARKS);

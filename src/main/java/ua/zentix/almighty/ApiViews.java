@@ -18,6 +18,7 @@ import ua.zentix.almighty.view.EyeView;
 import ua.zentix.almighty.view.MapView;
 import ua.zentix.almighty.view.View;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.EntityList;
 
 import java.util.Map;
 import java.util.UUID;
@@ -101,6 +102,23 @@ final class ApiViews {
             return new EyeView((ServerLevel) l[0], (Eye.Camera) l[1], width, height, distance, (Entity) l[2], (JsonObject) l[3],
                     hide ? e -> !(e instanceof ServerPlayer sp) || gm.bots().of(sp) != null : e -> true);
         });
+    }
+
+    /** Entities by type and any field ({@link EntityList}): at once, or, where there is much to read, in portions as a job. */
+    static CompletableFuture<JsonElement> entities(GmServer gm, Args a) throws RpcException {
+        EntityList.Asked asked = EntityList.Asked.of(a);
+        if (asked.data()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "what entities save (data), which names players");
+        boolean players = Api.seesPlayers(gm, a, "other players among the entities");
+        int wait = Api.waitSeconds(a);
+        return gm.onMain(() -> {
+            // No place and no dimension: everywhere.
+            ServerLevel in = asked.box() == null && !a.has("dimension") ? null : Dims.level(gm.server(), a);
+            if (asked.box() != null) used(gm, a, (int) Math.floor(asked.box().minX), (int) Math.floor(asked.box().minZ), (int) Math.floor(asked.box().maxX), (int) Math.floor(asked.box().maxZ));
+            EntityList list = new EntityList(gm.server(), asked, in, players, a.caller().requester(), gm.bots()::isBotName);
+            if (list.small()) return CompletableFuture.<JsonElement>completedFuture(list.now());
+            gm.jobs().admit();
+            return gm.await(gm.jobs().submit(list), wait);
+        }).thenCompose(answer -> answer);
     }
 
     /** A box as text ({@link BlockText}), or, where it is too large for that or {@code find} asks for some blocks only, counted as a job ({@link BlockCount}). */

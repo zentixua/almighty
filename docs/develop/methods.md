@@ -28,13 +28,12 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `status` | `detail?` (true, or a list of sections), `rows?` (the rights table's rows behind the answer) and `kind?` (one effect kind's) | Players online, tick rate and lag, your jobs, who you are and whose rights you carry; more with `detail` | `status` | `observe.world` |
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `player` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
-| `entities` | `center` + `radius?` \| `from` + `to`, `type?`, `limit?` (50) | Entities nearest first, with counts by type | `entities` | `observe.world` (`observe.players` when players may be listed) |
+| `entities` | `center` + `radius?` \| `from` + `to` (neither: everywhere), `type?` (an id, a `#tag`, `ship`), `where?`, `fields?`, `limit?` (50), `wait?` | Entities and Sable's ships chosen by any field, nearest first, with counts by type; much to read becomes a job | `entities` | `observe.world` (other players are left out without `observe.players`; `type` player and `data` need it) |
 | `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states), `wait?` | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `image?`, `wait?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `direction` (the side you look from), `image?`, `wait?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
 | `see` | `who` (a name or UUID) \| `eye` + `yaw` + `pitch`, `image?`, `width?`, `height?`, `fov?`, `distance?`, `radius?`, `sounds_ticks?` (100: how far back a bot's hearing goes), `wait?` | What a player, bot or free camera sees, as a job | `view {kind: "eye"}` | `observe.world` (`observe.players` for another player) |
 | `history` | `from`, `to`, `since` (seconds back) or `page`, `until?`, `by?` (a player, or `@cause`), `dimension?` | Who changed what in a box, from the installed logging mod, newest first; `incomplete` while that mod is still writing many rows; 503 without one | `view {kind: "history"}` | `observe.self` for the requester's own and their claim's, else `observe.players` |
-| `ships` | `name?`, `center?` + `radius?` (512) | Ships of the Sable mod; 503 without it | /rpc only | `observe.world` |
 
 ## Acting
 

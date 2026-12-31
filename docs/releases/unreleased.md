@@ -14,6 +14,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   works](../features/chat.md#while-it-works)).
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.

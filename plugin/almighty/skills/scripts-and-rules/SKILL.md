@@ -21,7 +21,7 @@ against your rights, run within the server's tick budget, journaled): `gm.call('
 [0, 0], to: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch: one for a parameter names what you gave and what it takes. A tool's name always means the tool; a name
-that is no tool is a server method by its own name (`gm.call('ships')`), its parameters called as the tools'. `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+that is no tool is a server method by its own name (`gm.call('changes')`), its parameters called as the tools'. `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. JSON: `new JsonSlurper().parseText(text)`
 gives maps and lists, `JsonOutput.toJson(value)` and `JsonOutput.prettyPrint(json)` write it (letters past ASCII as `\u....`; as they are:

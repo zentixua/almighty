@@ -25,7 +25,7 @@ import java.util.Set;
  * has one name here, in {@code gm.call} and on {@code /rpc}: {@code ToolsTest.aParameterHasOneName}).
  * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
- * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
+ * {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
@@ -229,7 +229,7 @@ public final class Tools {
                 yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
-                a.allow("center", "radius", "from", "to", "type", "limit", "dimension");
+                a.allow("center", "radius", "from", "to", "type", "where", "fields", "limit", "dimension");
                 a.points(3, "center", "from", "to");
                 yield a.pass("entities", List.copyOf(a.takes()));
             }

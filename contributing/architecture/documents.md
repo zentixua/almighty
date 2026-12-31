@@ -164,7 +164,8 @@ agreements, game state, saved games and skills, notes, and the owner's tables. `
   whole text it makes, so its checks, friction and approvals are a write's. The text it was made from goes with it as a
   whole `base` (as does a write's own `base`): the store compares it as it writes, an approval given later still does, and
   an edit whose table changed in between is worked out again on the new text (`FileTables.written`). `settings.toml` merges
-  what it is given, so a setting taken out of its text keeps its value. The audit gets neither `set` nor `old`, and no
+  what it is given, so a setting taken out of its text keeps its value; one the mod does not
+  have (`Settings.unknown`: mistyped, or dropped by an update) is named (`passed_over`, the log at the start) and stops nothing. The audit gets neither `set` nor `old`, and no
   refusal quotes the file or a field in its words. Grants, `media/`, `client/`, `packs/` and roles take none. Tests: `FileTreeTest`
   from `twoWhoChangeTwoFieldsBothWin` on, `PolicyFilesTest.theOwnersTablesAreFilesOfTheTree`.
 - **How long a file may be** (`FileTree.MAX_BYTES`, 1,000,000 bytes). Measured (unit-test JVM, 4 cores), one added line:

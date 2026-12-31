@@ -10,7 +10,8 @@ player's computer. Policy (who may do what) is in [`policy.toml`](policy.md).
 Written with comments on first start. The server rereads the file within seconds of a change; the Applies column says
 whether a change takes effect then, only when the server starts again, or only for companions opened after it. On Fabric
 a file with a mistake keeps the current settings, and the log names the key. A key this version does not have (an older
-setting, a mistyped name) does nothing and is named in the log when the server starts; NeoForge also takes its line out
+setting, a mistyped name) does nothing and is named in the log when the server starts, with the
+one that took its place if there is one; NeoForge also takes its line out
 of the file, without a name when you edit the file while the server runs, and keeps the old file beside it
 (`almighty-common-1.toml.bak`). An owner (or a role holding
 `almighty.file.settings`) can also change these settings by asking the game master, except the machine's own keys (where

@@ -131,3 +131,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - **Prepared areas nobody uses make room.** When `work.max_chunks` is reached, areas unused for 5 minutes give up
   their chunks, and whoever prepared them is told
   ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
+- A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
+  the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
+  there is one.

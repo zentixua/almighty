@@ -32,7 +32,7 @@ export interface Source {
   name?: string;
 }
 
-/** An effect already made for a delivery before a restart (a redelivery). */
+/** A call with effects made for a delivery before a restart (a redelivery); its words say when it still runs. */
 export interface Effect {
   summary: string;
 }

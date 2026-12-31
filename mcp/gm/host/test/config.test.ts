@@ -120,7 +120,7 @@ test('envelopes: player, rule, mind, other sources as events; redelivery names w
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'server', name: 'restart' } }, at),
     '[event server restart · 23:05:09 · delivery d7] hi');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'mind', name: 'judge' }, redelivered: true }, at),
-    '[mind judge · 23:05:09 · delivery d7 · redelivered after a restart; nothing was done for it yet] hi');
+    '[mind judge · 23:05:09 · delivery d7 · redelivered after a restart; the server names no call made for it] hi');
   assert.deepEqual(noteMessage('x', 'Clock-9').origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'clock__' });
 });
 

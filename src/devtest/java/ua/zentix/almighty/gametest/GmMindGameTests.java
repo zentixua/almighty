@@ -974,6 +974,55 @@ public final class GmMindGameTests {
     }
 
     /**
+     * The host dies while a script runs for a person's line and starts again: the line names the script and its job as still
+     * running, so the mind does not begin it anew; ended, it is named without that. A refused call is not named.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_again", timeoutTicks = 400)
+    public static void aLineThatGoesAgainNamesWhatStillRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "mt-again", UUID.randomUUID());
+        String name = Minds.companionName("mt-again");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        };
+        long job;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(gm.inbox().gm(alex, "fill the lake", "gm", () -> {}) == null, "the line was accepted");
+            check(named(gm, name).isEmpty(), "handed over the first time");
+            refused(as(gm, GM.withMind(name), "build", "{\"ops\":[{\"op\":\"nonsense\"}]}"), "no such op");
+            job = GmGameTests.now(as(gm, GM.withMind(name), "script", "{\"code\":\"gm.sleep(600000)\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
+            GmGameTests.now(as(gm, GM, "host.minds", "{}"));
+            String said = named(gm, name);
+            check(said.startsWith("script") && said.endsWith(", still running as job " + job), "the running script alone: " + said);
+            check(gm.jobs().cancel(job), "it ran");
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    GmGameTests.now(as(gm, GM, "host.minds", "{}"));
+                    String said = named(gm, name);
+                    if (!said.startsWith("script") || said.contains("running")) throw new GameTestAssertException("the ended script: " + said);
+                })
+                .thenExecute(cleanup)
+                .thenSucceed();
+    }
+
+    /** The calls the mind's one line names, as the host is handed it now. */
+    private static String named(GmServer gm, String mind) {
+        JsonObject line = items(gm, mind, "line").getFirst();
+        List<String> out = new ArrayList<>();
+        if (line.has("effects")) for (JsonElement e : line.getAsJsonArray("effects")) out.add(e.getAsJsonObject().get("summary").getAsString());
+        return String.join("; ", out);
+    }
+
+    /**
      * #618: a turn that read a person's line and said and did nothing for them (its answer written as text, not
      * {@code say}) still answers them: the ack's {@code reply} goes to the person as the mind's own {@code say}. A
      * line the mind did answer gets no second reply.

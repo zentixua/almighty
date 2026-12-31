@@ -134,18 +134,18 @@ public final class UndoCommands {
             return 0;
         }
         CompletableFuture<Boolean> chain = CompletableFuture.completedFuture(true);
-        for (long change : todo) chain = chain.thenCompose(ok -> ok ? revert(source, gm, change, lang, change == todo.getFirst(), anyones) : CompletableFuture.completedFuture(false));
+        for (long change : todo) chain = chain.thenCompose(ok -> ok ? revert(source, gm, change, lang, change == todo.getFirst()) : CompletableFuture.completedFuture(false));
         gm.audit().owner(source.getTextName(), "undo", (todo.size() == 1 ? "change " + todo.getFirst() : "changes " + todo));
         return 1;
     }
 
     /** One change's revert and what the player hears of it ({@code first}: "Undoing" is said once); whether all of it ran. */
-    private static CompletableFuture<Boolean> revert(CommandSourceStack source, GmServer gm, long change, String lang, boolean first, boolean owners) {
+    private static CompletableFuture<Boolean> revert(CommandSourceStack source, GmServer gm, long change, String lang, boolean first) {
         MinecraftServer server = source.getServer();
         // Read and grouped off the server thread (a large change would hold the tick), started on it.
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return gm.undo().typed(change, owners);
+                return gm.undo().revert(change, null, new JsonObject(), 0);
             } catch (RpcException e) {
                 throw new CompletionException(e);
             }

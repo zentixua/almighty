@@ -113,7 +113,7 @@ class ReceiptsTest {
 
     @Test
     void bookkeepingNeverMakesAReceipt() {
-        for (String m : List.of("say", "area.prepare", "area.release", "file", "cancel", "client.run")) {
+        for (String m : List.of("say", "area.prepare", "area.release", "file", "picture", "cancel", "client.run")) {
             assertTrue(Methods.is(m, Methods.Trait.NO_RECEIPT), m);
         }
         assertFalse(Methods.is("build", Methods.Trait.NO_RECEIPT));

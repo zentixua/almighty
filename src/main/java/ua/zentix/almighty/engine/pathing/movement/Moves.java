@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU Lesser General Public License
  * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
  *
- * Modified for Almighty, 2026-12-30: relocated and changed by scripts/sync_baritone.py from upstream commit
+ * Modified for Almighty, 2026-12-31: relocated and changed by scripts/sync_baritone.py from upstream commit
  * 5bb372eff0cf0da68f7c29f3917ed8d4828e5288.
  */
 
@@ -278,7 +278,22 @@ public enum Moves {
         public void apply(CalculationContext context, int x, int y, int z, MutableMoveResult result) {
             MovementDiagonal.cost(context, x, y, z, x - 1, z + 1, result);
         }
-    };
+    },
+
+    LEVEL_NORTH(0, -1, MovementStride.Way.LEVEL), LEVEL_SOUTH(0, 1, MovementStride.Way.LEVEL), LEVEL_EAST(1, 0, MovementStride.Way.LEVEL), LEVEL_WEST(-1, 0, MovementStride.Way.LEVEL), LEVEL_NORTHEAST(1, -1, MovementStride.Way.LEVEL), LEVEL_NORTHWEST(-1, -1, MovementStride.Way.LEVEL), LEVEL_SOUTHEAST(1, 1, MovementStride.Way.LEVEL), LEVEL_SOUTHWEST(-1, 1, MovementStride.Way.LEVEL), LEVEL_STAY(0, 0, MovementStride.Way.LEVEL),
+    UP_NORTH(0, -1, MovementStride.Way.UP), UP_SOUTH(0, 1, MovementStride.Way.UP), UP_EAST(1, 0, MovementStride.Way.UP), UP_WEST(-1, 0, MovementStride.Way.UP), UP_NORTHEAST(1, -1, MovementStride.Way.UP), UP_NORTHWEST(-1, -1, MovementStride.Way.UP), UP_SOUTHEAST(1, 1, MovementStride.Way.UP), UP_SOUTHWEST(-1, 1, MovementStride.Way.UP), UP_STAY(0, 0, MovementStride.Way.UP),
+    HIGH_NORTH(0, -1, MovementStride.Way.HIGH), HIGH_SOUTH(0, 1, MovementStride.Way.HIGH), HIGH_EAST(1, 0, MovementStride.Way.HIGH), HIGH_WEST(-1, 0, MovementStride.Way.HIGH), HIGH_NORTHEAST(1, -1, MovementStride.Way.HIGH), HIGH_NORTHWEST(-1, -1, MovementStride.Way.HIGH), HIGH_SOUTHEAST(1, 1, MovementStride.Way.HIGH), HIGH_SOUTHWEST(-1, 1, MovementStride.Way.HIGH);
+
+    private static final Moves[] PLAYER = java.util.Arrays.stream(values()).filter(m -> m.way == null).toArray(Moves[]::new);
+    private static final Moves[] ANY = java.util.Arrays.stream(values()).filter(m -> m.way != null).toArray(Moves[]::new);
+
+    /** The moves of the body a search is for. */
+    public static Moves[] of(CalculationContext context) {
+        return context.room == null ? PLAYER : ANY;
+    }
+
+    /** Of a body that is not a player's; null for the core's own moves. */
+    private final MovementStride.Way way;
 
     public final boolean dynamicXZ;
     public final boolean dynamicY;
@@ -287,7 +302,16 @@ public enum Moves {
     public final int yOffset;
     public final int zOffset;
 
+    Moves(int x, int z, MovementStride.Way way) {
+        this(x, 0, z, false, true, way);
+    }
+
     Moves(int x, int y, int z, boolean dynamicXZ, boolean dynamicY) {
+        this(x, y, z, dynamicXZ, dynamicY, null);
+    }
+
+    Moves(int x, int y, int z, boolean dynamicXZ, boolean dynamicY, MovementStride.Way way) {
+        this.way = way;
         this.xOffset = x;
         this.yOffset = y;
         this.zOffset = z;
@@ -299,9 +323,15 @@ public enum Moves {
         this(x, y, z, false, false);
     }
 
-    public abstract Movement apply0(CalculationContext context, BetterBlockPos src);
+    public Movement apply0(CalculationContext context, BetterBlockPos src) {
+        return MovementStride.of(context, src, xOffset, zOffset, way);
+    }
 
     public void apply(CalculationContext context, int x, int y, int z, MutableMoveResult result) {
+        if (way != null) {
+            MovementStride.cost(context, x, y, z, xOffset, zOffset, way, result);
+            return;
+        }
         if (dynamicXZ || dynamicY) {
             throw new UnsupportedOperationException("Movements with dynamic offset must override `apply`");
         }

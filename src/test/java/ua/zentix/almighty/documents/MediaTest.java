@@ -105,6 +105,145 @@ class MediaTest {
         assertNotNull(put("media/full.bin", new byte[Media.MAX_BYTES], ""));
     }
 
+    private JsonObject up(String path, byte[] bytes, java.util.UUID player, String program) throws Exception {
+        String ticket = media.arrived(new Media.Given(bytes, null, new Media.Sender(player, "Bob", program)));
+        try {
+            return call(GM, "write", path, ",\"text\":{\"arrived\":\"" + ticket + "\"}");
+        } finally {
+            media.gone(ticket);
+        }
+    }
+
+    private static final java.util.UUID BOB = java.util.UUID.randomUUID(), EVE = java.util.UUID.randomUUID();
+
+    /** What a client hands up is a file like any other and says from whom; it takes the place only of what the same program or client put. */
+    @Test
+    void whatAClientHandsUp() throws Exception {
+        put("media/logo.png", PNG, "");
+        assertEquals(403, assertThrows(RpcException.class, () -> up("media/logo.png", PNG, BOB, "cam")).status());
+        assertTrue(refused("media/x.txt", "{\"arrived\":\"" + java.util.UUID.randomUUID() + "\"}").contains("base64"), "a ticket is not made up");
+        JsonObject w = up("media/shot.png", PNG, BOB, "cam");
+        assertEquals("Bob", w.get("player").getAsString());
+        assertFalse(w.has("player_id"));
+        JsonObject read = call(GM, "read", "media/shot.png", ",\"size\":0");
+        assertTrue(read.get("text").getAsString().contains("\"program\":\"cam\"") && read.get("untrusted").toString().equals("[\"picture\"]"), read::toString);
+        assertEquals(403, assertThrows(RpcException.class, () -> up("media/shot.png", PNG, EVE, "cam")).status(), "not by another client with the same program");
+        up("media/shot.png", Arrays.copyOf(PNG, 61), BOB, null);
+        up("media/shot.png", Arrays.copyOf(PNG, 62), BOB, "other");
+        call(GM, "undo", "media/shot.png", "");
+        assertEquals(61, tree.bytes("media/shot.png", GM).length);
+        // A name of its own is enough of them.
+        for (int i = 1; i < Media.MAX_NAMES; i++) up("media/n" + i + ".txt", new byte[] {'a', (byte) ('0' + i % 70)}, BOB, "many");
+        assertTrue(assertThrows(RpcException.class, () -> up("media/more.txt", PNG, BOB, "many")).getMessage().contains("already"));
+        up("media/n1.txt", new byte[] {'b'}, BOB, "many");
+        // The same contents as Bob's, and none of his names are hers.
+        up("media/eve.txt", new byte[] {'a', '1'}, EVE, "many");
+        // Readers are given to a new file alone.
+        for (String readers : List.of("[\"eve\",\"p0\"]", "[\"P0\",\"eve\"]", "[\"p1\"]")) {
+            String ticket = media.arrived(new Media.Given(new byte[] {'c', (byte) readers.length(), 1}, null, new Media.Sender(EVE, "Eve", null)));
+            String write = ",\"readers\":" + readers + ",\"text\":{\"arrived\":\"" + ticket + "\"}";
+            if (!readers.contains("p1")) call(GM, "write", "media/hers.bin", write);
+            else assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/hers.bin", write)).getMessage().contains("eve, p0"));
+            // What is meant for few never lands in a file for all.
+            assertTrue(assertThrows(RpcException.class, () -> call(GM, "write", "media/eve.txt", write)).getMessage().contains("everyone"));
+        }
+        assertEquals("[\"eve\",\"p0\"]", call(GM, "read", "media/hers.bin", "").get("readers").toString());
+    }
+
+    /** One client's files and versions stay within its share: its own oldest versions go first, nobody else's. */
+    @Test
+    void aClientsShareOfTheDisk() throws Exception {
+        up("media/eve.bin", new byte[] {1, -1}, EVE, "cam");
+        up("media/eve.bin", new byte[] {2, -1}, EVE, "cam");
+        // The journal keeps a copy of every text beside the history (DocumentChanges).
+        DocumentStore.listen((store, path, change) -> {
+            try {
+                store.keep(path, change.before(), change.beforeSha());
+                store.keep(path, change.after(), change.afterSha());
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        });
+        try {
+            share();
+        } finally {
+            DocumentStore.listen(null);
+        }
+    }
+
+    private void share() throws Exception {
+        for (int i = 0; i < 12; i++) {
+            byte[] big = new byte[Media.MAX_BYTES];
+            big[0] = (byte) (200 + i);
+            up("media/bob.bin", big, BOB, "cam");
+        }
+        assertEquals((byte) 211, tree.bytes("media/bob.bin", GM)[0]);
+        assertEquals(8, call(GM, "history", "media/bob.bin", "").getAsJsonArray("earlier").size(), "64 MB: the one of now, seven before it, and that there was none");
+        call(GM, "undo", "media/bob.bin", "");
+        assertEquals((byte) 210, tree.bytes("media/bob.bin", GM)[0]);
+        call(GM, "undo", "media/eve.bin", "");
+        media.sweep();
+        assertEquals(1, tree.bytes("media/eve.bin", GM)[0]);
+        for (int i = 0; i < 7; i++) {
+            byte[] big = new byte[Media.MAX_BYTES];
+            big[1] = (byte) (200 + i);
+            up("media/b" + i + ".bin", big, BOB, "cam");
+        }
+        assertTrue(assertThrows(RpcException.class, () -> up("media/b8.bin", new byte[Media.MAX_BYTES], BOB, "cam")).getMessage().contains("64 MB"));
+        for (int i = 0; i < 20; i++) up("media/bob.bin", new byte[] {(byte) i, -1, 1}, BOB, "cam");
+        assertTrue(call(GM, "history", "media/bob.bin", "").getAsJsonArray("earlier").size() > 19, "small ones cost no large ones and none of themselves");
+    }
+
+    /** "The model sees it": a read gives the picture, scaled; a text as pages; nothing of either on the server's thread. */
+    @Test
+    void aReadShowsWhatItIs() throws Exception {
+        var image = new java.awt.image.BufferedImage(1920, 1080, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        for (int x = 0; x < 1920; x++) for (int y = 0; y < 1080; y++) image.setRGB(x, y, x < 960 ? 0xff0000 : 0x0000ff);
+        for (String kind : List.of("png", "jpg", "bmp")) {
+            var out = new java.io.ByteArrayOutputStream();
+            javax.imageio.ImageIO.write(image, kind, out);
+            put("media/screen." + kind, out.toByteArray(), "");
+            JsonObject read = call(GM, "read", "media/screen." + kind, "");
+            assertEquals("1008x567", read.get("shown").getAsString());
+            assertTrue(read.get("text").getAsString().contains("\"width\":1920") && read.has("version"), read::toString);
+            var seen = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(Base64.getDecoder().decode(read.get("png_base64").getAsString())));
+            assertTrue((seen.getRGB(10, 10) >> 16 & 255) > 250 && (seen.getRGB(1000, 560) & 255) > 250, kind);
+        }
+        assertEquals("280x158", call(GM, "read", "media/screen.png", ",\"size\":280").get("shown").getAsString());
+        assertFalse(call(GM, "read", "media/screen.png", ",\"size\":0").has("png_base64"));
+        var dot = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(16, 8, java.awt.image.BufferedImage.TYPE_INT_ARGB), "png", dot);
+        put("media/dot.png", dot.toByteArray(), "");
+        assertEquals("16x8", call(GM, "read", "media/dot.png", "").get("shown").getAsString());
+        assertEquals("160x80", call(GM, "read", "media/dot.png", ",\"size\":170").get("shown").getAsString(), "a texture grows by whole steps");
+        put("media/a.webp", head("5249464600000000574542505650382000000000000000" + "9d012a" + "26027001", 40), "");
+        assertTrue(call(GM, "read", "media/a.webp", "").get("not_shown").getAsString().contains("PNG"));
+        String json = "[" + "\"é\",".repeat(30_000) + "1]";
+        call(GM, "write", "media/long.json", ",\"text\":" + new com.google.gson.JsonPrimitive(json));
+        JsonObject whole = call(GM, "read", "media/long.json", ""), first = call(GM, "read", "media/long.json", ",\"offset\":0");
+        assertEquals(json, whole.get("text").getAsString());
+        assertEquals("text", whole.getAsJsonObject("file").get("kind").getAsString());
+        assertEquals(json.length(), first.get("chars").getAsInt());
+        assertEquals(json.substring(64_000), call(GM, "read", "media/long.json", ",\"offset\":" + first.get("next_offset")).get("text").getAsString());
+        call(GM, "write", "media/long.json", ",\"text\":\"[]\",\"base\":" + whole.get("version"));
+        assertThrows(RpcException.class, () -> call(GM, "read", "memory/ann/a.md", ",\"size\":5"));
+        tick = true;
+        assertFalse(call(GM, "read", "media/screen.png", "").has("png_base64"));
+    }
+
+    /** What compresses badly is made smaller until an interface takes it. */
+    @Test
+    void aPictureOfNoiseStillFits() throws Exception {
+        var image = new java.awt.image.BufferedImage(1500, 1500, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        var r = new java.util.Random(1);
+        for (int x = 0; x < 1500; x++) for (int y = 0; y < 1500; y++) image.setRGB(x, y, r.nextInt());
+        var out = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(image, "png", out);
+        put("media/noise.png", out.toByteArray(), "");
+        JsonObject read = call(GM, "read", "media/noise.png", ",\"size\":2000");
+        assertTrue(Base64.getDecoder().decode(read.get("png_base64").getAsString()).length <= Media.MAX_PNG, read.get("shown")::toString);
+    }
+
     @Test
     void versionsAndPurge() throws Exception {
         put("media/a.png", PNG, "");

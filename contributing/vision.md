@@ -80,6 +80,11 @@ should do.
    and a lifted default can be seen by the players it affects.
 8. **One being at any scale.** See Scalability below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
+10. **Trust the game master.** Ours is stock Claude Code with all its functions. Almighty gives it tools and an
+    understanding of where it is and how things here work; how to think, wait, split work, settle things with other
+    minds and answer is its own decision. When it goes wrong, we look first at what it did not know and at our tools; a
+    weakness of Claude Code is reported to Anthropic, not worked around. Why, and examples:
+    [AGENTS.md](../AGENTS.md#the-game-master-is-stock-claude-code).
 
 ## Scalability
 

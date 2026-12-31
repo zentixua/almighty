@@ -1,8 +1,9 @@
 # The GM host against full Claude Code
 
-A mind is a stock Claude Code session, and the rule for it is: **everything is on; each thing switched off is written
-here with its reason; what is new in the Agent SDK is looked at every week.** This page is that list. How the host
-works: [harness](harness.md).
+A mind is a stock Claude Code session, trusted to decide for itself how it works
+([why, with examples](../../AGENTS.md#the-game-master-is-stock-claude-code)). So **everything is on; each thing switched
+off is written here with its reason; what is new in the Agent SDK is looked at every week.** This page is that list. How
+the host works: [harness](harness.md).
 
 Compared: Agent SDK **0.3.358**, Claude Code **2.1.358** (24.12.2026), with the host of PR #781. "Seen" means read from a
 run of that Claude Code against a fake model endpoint, with the host's own options. **Planned** marks what the host

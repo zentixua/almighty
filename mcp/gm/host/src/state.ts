@@ -18,7 +18,7 @@ export interface MindState {
   tasks: Task[];
   /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
   lost: Task[];
-  /** Its work was not over when last seen: it was busy, or its last turn failed. */
+  /** Its work was not over when last seen: it was busy, or a note of the host waited to send it on. */
   working?: boolean;
   /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */
   names?: [string, string][];
@@ -33,6 +33,8 @@ const CLOSED_KEPT = 1000;
 
 export interface HostState {
   cursor?: number;
+  /** When a host was last there for the minds (epoch ms): it had their list, and asked the server for more. */
+  alive?: number;
   minds: Record<string, MindState>;
   /** The totals of closed minds' sessions, [session id, usd], oldest first: a mind comes back with its session when the
    * server returns to its world, and what it cost then is not spent again. */
@@ -45,16 +47,12 @@ export interface HostState {
 
 export class Store {
   s: HostState;
-  /** When this file was last written before this process (epoch ms): the host before this one was there until about then,
-   * since it writes after every poll. */
-  readonly savedAt?: number;
   private file: string;
   private log: fs.WriteStream;
 
   constructor(public dir: string) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.file = path.join(dir, 'host-state.json');
-    this.savedAt = fs.statSync(this.file, { throwIfNoEntry: false })?.mtimeMs;
     this.s = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { minds: {}, spend: [], stops: {} };
     this.s.minds ??= {};
     this.s.spend ??= [];

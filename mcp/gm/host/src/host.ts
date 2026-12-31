@@ -25,6 +25,9 @@ const REPORT_RETRY_MS = 2_000;
 const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
+/** The host's notes that only send a mind on with its own work: that work may be stopped under them (`dropWorkNotes`). */
+const WORK_NOTES = new Set([RETRY, 'restart', 'crash']);
+const isWorkNote = (p: Pending) => p.kind === 'notice' && WORK_NOTES.has(p.id);
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -72,6 +75,11 @@ export class Host implements MindEvents {
   private folders: Folders;
   private baseText?: string;
   private stopping = false;
+  /** From the start until what the mod hands over again is here (the first poll): nothing goes to a mind before, so what
+   * it is told fits what else waits for it. */
+  private recovering = true;
+  /** When the host before this one was last there for the minds (epoch ms). */
+  private readonly aliveBefore?: number;
   private gap = false;
   private timers = new Set<NodeJS.Timeout>();
   private reports = new Map<string, Promise<void>>();
@@ -98,6 +106,7 @@ export class Host implements MindEvents {
               private now: () => number = Date.now, readonly boxes: Boxes = { ok: false, reason: 'boxes are off' }) {
     this.budget = new Budget(cfg.budget_usd_per_hour, store.s.spend);
     this.at = clock(cfg.time_zone);
+    this.aliveBefore = store.s.alive;
     this.folders = new Folders(store, now, Number(cfg.claude_code.cleanupPeriodDays ?? TRANSCRIPT_DAYS));
   }
 
@@ -122,8 +131,8 @@ export class Host implements MindEvents {
     await Promise.allSettled(this.calls);
   }
 
-  /** Start or restart: the mod's live minds, and each mind the restart found at work told what happened to it. Unacked
-   * deliveries come back from the mod by themselves (it redelivers after `host.minds`). */
+  /** Start or restart: the mod's live minds and the stops not confirmed yet. Unacked deliveries come back from the mod by
+   * themselves (it redelivers after `host.minds`), with the first poll; `goOn` follows it. */
   async recover() {
     let told = '';
     for (;;) {
@@ -146,12 +155,8 @@ export class Host implements MindEvents {
       const lost = [...st.lost, ...st.tasks.filter(t => !st.lost.some(l => l.id === t.id))];
       st.lost = lost;
       st.tasks = [];
-      this.store.save();
-      // For every mind, so the mod does not wait for the end of work the old host carried.
-      this.report(m);
-      if (!lost.length && !st.working) continue;
-      this.enqueue(m, this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`));
     }
+    this.alive();
     // Stops not yet confirmed before the restart: confirm those already read, hand the others over again.
     for (const rec of Object.values(this.store.s.stops)) {
       if (rec.read || !this.minds.has(rec.stop.mind)) this.confirmStop(rec.stop.mind, rec.stop.stop);
@@ -160,8 +165,32 @@ export class Host implements MindEvents {
     if (this.hold() === 'budget') this.release(this.budget.freeAt(this.now()));
   }
 
+  /** What waited for each mind is known: a mind the restart found at work is told what happened to it, after what
+   * else comes for it: people first, and an unanswered line is worked on once. Not one with an unread stop, whose line
+   * names what ended, nor one whose open work is only a delivery that comes again. */
+  private goOn() {
+    this.recovering = false;
+    for (const m of this.minds.values()) {
+      const st = this.store.mind(m.name);
+      if (!m.sessionId) st.lost = [];
+      else if (!m.held.some(p => p.kind === 'stop') && (st.lost.length || (st.working && !m.held.some(p => p.again))))
+        m.backlog.push(this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`));
+      // For every mind, so the mod does not wait for the end of work the old host carried.
+      this.report(m);
+      this.pump(m);
+    }
+    this.store.save();
+  }
+
+  private alive() {
+    this.store.s.alive = this.now();
+    this.store.save();
+  }
+
   async shutdown() {
     this.stopping = true;
+    // One that never reached the server was not there for the minds.
+    if (!this.recovering) this.store.s.alive = this.now();
     for (const t of this.timers) clearTimeout(t);
     for (const i of this.intervals) clearInterval(i);
     this.folders.close();
@@ -181,11 +210,12 @@ export class Host implements MindEvents {
   async pollOnce() {
     let r;
     try {
-      r = await this.api.poll(this.store.s.cursor, this.cfg.poll_wait_s);
+      r = await this.api.poll(this.store.s.cursor, this.recovering ? 0 : this.cfg.poll_wait_s);
     } catch (e) {
       if (this.stopping) return;
       this.store.ev('poll_error', { err: String(e).slice(0, 300) });
       this.gap = true;
+      this.alive();
       await sleep(2000);
       return;
     }
@@ -208,7 +238,8 @@ export class Host implements MindEvents {
       }
     }
     this.store.s.cursor = r.next;
-    this.store.save();
+    this.alive();
+    if (this.recovering) this.goOn();
   }
 
   /** "No boxes" stays on the mod's side only while the mod is up: told at start and again after every gap (the
@@ -370,7 +401,7 @@ export class Host implements MindEvents {
     const told = ds.map(d => onlyChanges(d, m.said));
     const [first, ...rest] = told;
     const msg = rest.length ? humanMessage(told.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
-    this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
+    this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, again: first.redelivered, msg });
   }
 
   /** `/gm stop` reaching this mind: the mod has fenced it and turned its work off. Interrupt
@@ -390,16 +421,16 @@ export class Host implements MindEvents {
     this.store.s.stops[key] = { stop: s };
     this.store.save();
     const t0 = this.now();
-    let tasks: Task[];
-    if (m.state === 'down') {
-      tasks = this.store.mind(m.name).lost;
-    } else {
+    // With what ended before and the mind may not have heard of.
+    let tasks: Task[] = this.store.mind(m.name).lost;
+    if (m.state !== 'down') {
       const interrupted = await m.interrupt();
       const stopped = interrupted ? await m.stopTasks() : { tasks: [...m.tasks], ok: false };
-      tasks = stopped.tasks;
+      tasks = [...tasks.filter(t => !stopped.tasks.some(s => s.id === t.id)), ...stopped.tasks];
       // Claude Code did not answer in time: end the process (its tasks end with it); the stop line resumes it.
       if (!interrupted || !stopped.ok) m.kill(true);
     }
+    this.dropWorkNotes(m);
     this.store.ev('stop', { mind: m.name, stop: s.stop, by: s.by ?? null, tasks, ms: this.now() - t0 });
     if (m.state === 'down' && !m.sessionId && !m.backlog.length) {
       // Never ran and nothing to read: nothing to interrupt, nobody to tell.
@@ -410,6 +441,18 @@ export class Host implements MindEvents {
     this.enqueue(m, {
       kind: 'stop', id: s.stop, before, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)),
     }, true);
+  }
+
+  /** The notes that would send a mind on with work that is stopped, or that a fresh conversation knows nothing of. One a
+   * person's line or another note waits for stays: that one still has to be answered. */
+  private dropWorkNotes(m: Mind) {
+    m.backlog = m.backlog.filter(p => {
+      if (!isWorkNote(p)) return true;
+      const waiting = [...m.outstanding.values()].filter(o => o.resumedBy === p.msg.uuid);
+      if (!waiting.every(isWorkNote)) return true;
+      for (const o of waiting) m.outstanding.delete(o.msg.uuid);
+      return false;
+    });
   }
 
   /** Stops whose line was read: confirmed once nothing handed over before them is still unread. */
@@ -454,12 +497,11 @@ export class Host implements MindEvents {
     return [this.endedNote(m, 'crash', 'The host ended the process your conversation runs in; it has been started again.')];
   }
 
-  /** When the host before this one was last there. */
+  /** When the host before this one was last there, if it said. */
   private ago(): string {
-    const { savedAt } = this.store;
-    if (savedAt === undefined) return '';
-    const s = Math.max(0, Math.round((this.now() - savedAt) / 1000));
-    return ` at about ${this.at(savedAt)} (${s < 120 ? `${s} s` : `${Math.round(s / 60)} min`} ago)`;
+    if (this.aliveBefore === undefined) return '';
+    const s = Math.max(0, Math.round((this.now() - this.aliveBefore) / 1000));
+    return ` at about ${this.at(this.aliveBefore)} (${s < 120 ? `${s} s` : `${Math.round(s / 60)} min`} ago)`;
   }
 
   /** What a mind is told when the process it runs in ended under its work, and what that did not touch. Of each helper and
@@ -468,7 +510,7 @@ export class Host implements MindEvents {
     const { lost } = this.store.mind(m.name);
     return this.note(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
       + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
-      + 'Your files and scopes are as you left them, and lines that came meanwhile still reach you. '
+      + 'That changed none of your files, scopes or builds, and lines that came meanwhile still reach you. '
       + 'The Minecraft server is another process: its jobs, rules, scripts and bots did not end with yours, but may have '
       + 'finished since, or ended if the server restarted too. If the model provider had refused you, it answers again: you '
       + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.', 'restart');
@@ -499,7 +541,7 @@ export class Host implements MindEvents {
   /** Hand a mind's backlog to its session: start the process when there is room (parking an idle one past
    * max_live), unless the hourly budget or the provider's limit holds new turns. `force` (a stop) passes every hold. */
   private pump(m: Mind, force = false) {
-    if (m.closed || this.stopping || !m.backlog.length) return;
+    if (m.closed || this.stopping || this.recovering || !m.backlog.length) return;
     if (m.retryAt > this.now()) return;   // after a failure: the retry timer hands it over
     // A stop line waiting (after a crash, say) passes every hold: until it is read the mind stays fenced.
     force ||= m.backlog.some(p => p.kind === 'stop');
@@ -766,8 +808,8 @@ export class Host implements MindEvents {
   busy(m: Mind, busy: boolean) {
     this.store.ev('busy', { mind: m.name, busy });
     if (this.minds.get(m.name) === m) {
-      // A turn the provider refused left its work undone.
-      this.store.mind(m.name).working = busy || m.failures > 0;
+      // Also while a note waits to send it on; an unread delivery comes again from the mod by itself.
+      this.store.mind(m.name).working = busy || m.held.some(p => p.kind === 'notice');
       this.store.save();
     }
     this.report(m);
@@ -790,7 +832,7 @@ export class Host implements MindEvents {
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, [p.id, ...(p.also ?? [])], p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
-      else if (p.kind === 'notice') st.lost = [];
+      if (p.kind === 'notice' || p.kind === 'stop') st.lost = [];
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
@@ -825,12 +867,20 @@ export class Host implements MindEvents {
     // again added a copy at every retry (two lines were in the session 16 times after eight minutes). One
     // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
     let retry: Pending | undefined;
-    // A turn that read nothing was woken by a background task's end: it goes on too, or that work would stand still.
-    if (!read.length || read.some(p => p.kind !== 'control')) {
-      retry = this.note(RETRY, 'Your last turn failed at the model provider. Go on now with what above is ' +
-        'still unanswered or unfinished, and not cancelled.');
-      m.backlog.unshift(retry);
+    if (read.every(isWorkNote)) {
+      // Woken by a background task's end or sent on by the host: its work goes on too, or it would stand still. Not
+      // under a stop, and not what the owner's budget stopped, or it would start again each time the budget frees.
+      if (this.budget.exceeded(this.now()) || m.held.some(p => p.kind === 'stop')) {
+        if (read.length) this.store.mind(m.name).lost = [];
+      } else {
+        retry = this.note(RETRY, 'Your last turn failed at the model provider. Go on now with what above is still unfinished, ' +
+          'and not cancelled.');
+      }
+    } else if (read.some(p => p.kind !== 'control')) {
+      retry = this.note(RETRY, 'Your last turn failed at the model provider, so nobody was answered. Answer what above is ' +
+        'still unanswered now.');
     }
+    if (retry) m.backlog.unshift(retry);
     this.spent(m, spendUsd, read, r);
     this.told.delete(`model_limit:${m.name}`);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
@@ -938,13 +988,18 @@ export class Host implements MindEvents {
     const st = this.store.mind(m.name);
     m.failures++;
     this.store.ev('mind_end', { mind: m.name, error: error ?? null, failures: m.failures, lost: st.tasks });
-    if (st.tasks.length) {
-      st.lost.push(...st.tasks);
-      st.tasks = [];
-      this.store.save();
-      this.report(m);
+    const cut = st.tasks.length > 0 || (!!st.working && !m.backlog.length);
+    st.lost.push(...st.tasks);
+    st.tasks = [];
+    if (!m.sessionId) {
+      // The next conversation is a fresh one: it knows nothing of that work.
+      st.lost = [];
+      this.dropWorkNotes(m);
+    } else if (cut && !m.held.some(p => p.kind === 'stop')) {
       m.backlog.push(this.endedNote(m, 'crash', 'The process your conversation runs in ended unexpectedly and has been started again.'));
     }
+    this.store.save();
+    if (cut) this.report(m);
     this.retryLater(m, error);
     this.drain();
   }
@@ -976,7 +1031,9 @@ export class Host implements MindEvents {
       this.egress.delete(name);
       try {
         // Busy as it is when the report goes: the mod reads only the latest word.
-        const busy = this.minds.get(name)?.busy ?? false;
+        const m = this.minds.get(name);
+        // Work that only waits to be sent on is still for whom it was: another person's line must not take it over.
+        const busy = !!m && (m.busy || (m.held.length > 0 && m.held.every(isWorkNote)));
         await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);

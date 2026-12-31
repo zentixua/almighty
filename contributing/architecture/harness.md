@@ -94,9 +94,11 @@ every live task (5 s each, else the process is ended) + the stop line (human) af
 `host.stopped` once that turn ended and everything handed over before it was read; pending stops live in the state
 file and `host.stopped` is retried until accepted.
 A refused turn that had read nothing (a background task's end woke it) is started again by the same note, or the work that
-task did would stand still. Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by
-session id, and one host note (`endedNote`) to each mind that had work under way (`MindState.working`: busy, or its last turn
-refused; or tasks): since when its process was gone, which tasks ended with it, that the server's jobs, rules, scripts and
+task did would stand still; not what the hourly budget stopped, nor under an unread stop, which also takes back such a note that
+no line waits for (`dropWorkNotes`). While the note waits the mod hears `busy`, so the work stays for whom it was. Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by
+session id, and one host note (`endedNote`) to each mind that had work under way (`MindState.working`: busy, or a
+note waited to send it on; or tasks), sent after the first poll (`goOn`) behind what the mod hands over again, and not to a mind
+with an unread stop (its line names what ended), with no session, or whose only open work is a line that comes again: since when its process was gone, which tasks ended with it, that the server's jobs, rules, scripts and
 bots are apart from it. What is left of each task Claude Code says itself on resuming (a helper's transcript is kept and it
 goes on when written to; a command's output file), so the note must not call them gone (`engine.test.ts`). A dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,

@@ -68,7 +68,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
   and that note's turn takes the delivery (handing it over again added a copy per retry). The same note follows a refused
-  turn that only a background task's end had woken. A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  turn that only a background task's end had woken, except when the hourly budget or a stop ended that work. A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -93,7 +93,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
   it, and the envelope says so. Each mind that had work under way (it was busy, or its last turn was refused by the
   provider) resumes by its session id and is told in a host note when its process ended, which background tasks ended with
-  it, and that what runs on the server did not; a mind at rest is not woken. A process that dies on its own is resumed the same way (after 1 s, doubling
+  it, and that what runs on the server did not. Not told: a mind at rest, one whose only open work is a line that comes
+  again, and one with an unread stop, whose line names what ended. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
@@ -101,7 +102,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   every live mind is busy, a new one waits for the first to go idle and the mod hears `host.limit limit`, so the
   person sees their place in line.
 - **Budget.** `budget_usd_per_hour` caps every mind of this host together over a sliding hour, kept in the state file
-  (a restart does not reset it). Reached: no new turn starts, every background task is stopped, the mod hears
+  (a restart does not reset it). Reached: no new turn starts, every background task is stopped and stays so, the mod hears
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else

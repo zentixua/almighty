@@ -109,7 +109,7 @@ export class FakeBridge {
       }
       case 'host.minds': {
         const again = this.redeliver.splice(0);
-        if (again.length) setTimeout(() => this.push(...again), 10);
+        if (again.length) this.push(...again);
         return ok(this.minds);
       }
       case 'scopes':

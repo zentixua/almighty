@@ -24,6 +24,8 @@ export interface Pending {
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
   msg: Msg;
+  /** The mod had handed this delivery over before a restart. */
+  again?: boolean;
   /** Read by a turn that failed at the provider, so nobody was answered: the uuid of the host's note that starts the next
    * one, whose turn takes it. */
   resumedBy?: string;
@@ -78,7 +80,8 @@ export interface MindEvents {
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
-   * host's note that starts the turn again, when it read anything but a control command. */
+   * host's note that starts the turn again, also when a background task's end had started it; none after a control
+   * command, or when a stop or the owner's budget ended the work. */
   failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;

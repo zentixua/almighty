@@ -31,7 +31,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * A rule whose {@code then} is a program (the rule tool: call any tool, if, repeat, wait): it goes on after its event, one run at a
  * time and one round of a loop a tick; a call is decided as its creator's own and asks nobody; pause, stop and removal reach it.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmProgramGameTests {
     private GmProgramGameTests() {}

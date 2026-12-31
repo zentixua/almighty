@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * who may read whose rows, one call at a time with a limit, and a logger with another interface. Each test puts the
  * server's own source back in the tick it replaced it.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmHistoryGameTests {
     private GmHistoryGameTests() {}

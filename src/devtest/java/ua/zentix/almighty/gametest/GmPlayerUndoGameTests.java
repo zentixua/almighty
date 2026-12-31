@@ -38,7 +38,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * What an undo gives back of a player beside their items ({@code audit/PlayerState}): place, game mode, effects,
  * experience, health, food and the ender chest, each only while it is as the change left it.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmPlayerUndoGameTests {
     private GmPlayerUndoGameTests() {}

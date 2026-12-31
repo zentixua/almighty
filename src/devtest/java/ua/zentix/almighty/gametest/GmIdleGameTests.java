@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * these tests ask as {@code mixin/MinecraftServerMixin} does, many times within one tick. That an empty 26.x server does not
  * pause itself meanwhile needs a real one (the GameTest server never pauses).
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public class GmIdleGameTests {
     /** The build's box in the test's floor: 32×8×32 positions. */

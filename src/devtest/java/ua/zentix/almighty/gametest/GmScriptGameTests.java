@@ -45,7 +45,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * GM scripts and rules in the world. Rules attach to the shared server bus: each test removes its rules in
  * {@code finally}, or a failed test would leave them handling subsequent tests' events.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmScriptGameTests {
     private GmScriptGameTests() {}

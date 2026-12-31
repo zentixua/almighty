@@ -43,7 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
  * mod loads their data or refuses them, and the join itself. {@link Gt#PRE_LOGIN} and {@link Gt#JOIN_REFUSAL} are that
  * other mod. LuckPerms itself is checked on real servers (it is not in the GameTest run).
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmBotLoginGameTests {
     private GmBotLoginGameTests() {}

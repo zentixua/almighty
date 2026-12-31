@@ -53,7 +53,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * any other item keeps today's look (a box when visible, nothing when invisible); the picture is oriented as vanilla
  * draws it (not mirrored, turned by the frame's rotation). A box of blocks as text.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmViewGameTests {
     private GmViewGameTests() {}

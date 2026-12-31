@@ -28,7 +28,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * The red button and the audit (plan step 4): a paused agent may only read, its jobs freeze in the queue until
  * resumed, other agents go on; every call with effects and every refusal lands in the audit with its agent.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmAuditGameTests {
     private GmAuditGameTests() {}

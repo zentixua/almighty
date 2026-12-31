@@ -35,7 +35,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * Presets, zones, roles, quotas and claims (plan step 9): a zone that denies building, an arena the agent may build in
  * on its own, a granted role, a permission handler (the LuckPerms path), the hourly block quota, and a claim mod.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmLadderGameTests {
     private GmLadderGameTests() {}

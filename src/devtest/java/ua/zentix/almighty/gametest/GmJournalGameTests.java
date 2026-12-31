@@ -33,7 +33,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * The change journal (plan step 8): block writes of any GM call — a command, a script — are recorded on disk as
  * they happen; undo of a change restores only positions that still hold what the change put there.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmJournalGameTests {
     private GmJournalGameTests() {}

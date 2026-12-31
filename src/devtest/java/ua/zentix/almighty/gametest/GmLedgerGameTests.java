@@ -46,7 +46,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.player;
  * 26.3 Fabric): what the docs and the note say it logs, with the names it logs it under. It writes and reads on its own
  * threads while the GameTest server ticks without pauses, so the tests wait for its answers, not for ticks.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmLedgerGameTests {
     private GmLedgerGameTests() {}

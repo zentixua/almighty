@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.at;
  * scopes that serve them and no one else's. Each test acts as its own agent: an agent's current scope is
  * server-wide.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmScopeGameTests {
     private GmScopeGameTests() {}

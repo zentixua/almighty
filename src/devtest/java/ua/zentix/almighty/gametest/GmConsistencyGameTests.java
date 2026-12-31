@@ -43,7 +43,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.at;
  * mind (an agent's own calls: the same player's requests) never blocks itself, and when two requests set the time at once, each learns the true end
  * state (the earlier one's result and receipt name the later change).
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmConsistencyGameTests {
     private GmConsistencyGameTests() {}

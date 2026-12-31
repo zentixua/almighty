@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * Whatever reaches a mind carries whose words it holds ({@code stream/Words}), by whichever way it came; and a rule that
  * only cancels stays in force under load.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmWordsGameTests {
     private GmWordsGameTests() {}

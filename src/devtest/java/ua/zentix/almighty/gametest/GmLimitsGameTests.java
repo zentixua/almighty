@@ -33,7 +33,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * Content limits (plan step 7): below owner a build takes block states only and never a command, structure or jigsaw
  * block; give hands the requester plain items, never #almighty:never_give; creative bots need bots.admin.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmLimitsGameTests {
     private GmLimitsGameTests() {}

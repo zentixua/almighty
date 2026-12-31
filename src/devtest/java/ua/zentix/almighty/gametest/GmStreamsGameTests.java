@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * player and shown at their join, vanilla selectors as audiences, game events on {@code game/<type>}, and who reads
  * which stream through {@code events}. Buttons: GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmStreamsGameTests {
     private GmStreamsGameTests() {}

@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * a rule kept for the server acts on the next map for the person it was made for, shows what a file holds, and wakes a
  * companion that is not open there yet.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmLastingGameTests {
     private GmLastingGameTests() {}

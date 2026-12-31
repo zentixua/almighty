@@ -89,7 +89,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.at;
  * dimension change, vehicles (horse, boat, IA aircraft), vision, player name protection. Remove the bot at each
  * test's end ({@code finally}/last step): bots are shared server-wide. Each test has its own batch.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmBotGameTests {
     private GmBotGameTests() {}

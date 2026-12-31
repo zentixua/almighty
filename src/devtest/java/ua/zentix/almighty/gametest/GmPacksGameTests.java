@@ -34,7 +34,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * table ({@code packs} admin, {@code packs.required} owner by default). What a real client does with the push (download,
  * SHA-1 check) is the design's client test (contributing/design/resource-pack-hosting.md); here the server's own sends are read.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmPacksGameTests {
     private GmPacksGameTests() {}

@@ -41,7 +41,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.inRealTime;
  * stop, a pause, an undo and a join all leave the clients with what they should run. The clients here are the test's own:
  * it reads what the server would send and answers in their place.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmClientGameTests {
     private GmClientGameTests() {}

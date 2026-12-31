@@ -36,7 +36,7 @@ import static ua.zentix.almighty.gametest.GmDecideGameTests.ticket;
  * server that verifies nobody), one that narrows and the house norms apply at once; a single-player host is the
  * owner and is asked nothing; a LAN world asks its host once, at the first guest.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmSetupGameTests {
     private GmSetupGameTests() {}

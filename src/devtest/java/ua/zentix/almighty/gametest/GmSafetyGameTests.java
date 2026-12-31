@@ -25,7 +25,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * Server protection that holds for every harness (plan step 2): the deny list at the choke point and for commands that
  * scripts issue, the script accident guard, and world calls from other threads running under the tick budget.
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmSafetyGameTests {
     private GmSafetyGameTests() {}

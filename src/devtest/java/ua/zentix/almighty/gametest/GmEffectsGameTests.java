@@ -29,7 +29,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.xyz;
  * player, a pet that is someone's), every execute fork, the blocks it takes, and a mod command (unclassified: mods,
  * its strings may name anyone).
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmEffectsGameTests {
     private GmEffectsGameTests() {}

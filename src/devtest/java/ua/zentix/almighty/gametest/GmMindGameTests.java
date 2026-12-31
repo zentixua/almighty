@@ -35,7 +35,7 @@ import static ua.zentix.almighty.gametest.GmGameTests.check;
  * reaching a mind is a stop item for its host and the fence holds until {@code host.stopped}. The host agent is
  * {@code gm} ({@code [minds] host_agent}'s default).
  */
-
+@GameTestHolder(Almighty.ID)
 @PrefixGameTestTemplate(false)
 public final class GmMindGameTests {
     private GmMindGameTests() {}

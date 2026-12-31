@@ -94,10 +94,10 @@ curl -s http://127.0.0.1:25650/rpc \
   -d '{"method": "status", "params": {}}'
 ```
 
-The answer is `{"ok": true, "result": …}` with status 200, or `{"ok": false, "error": {"code": …, "message": …}}`
-with the HTTP status of the error. Some errors add fields to `error` (a refusal's details, such as the limit that was
-reached). An unknown method answers 404 with the list of methods. A
-request has no other fields (400).
+The answer is `{"ok": true, "result": …}` with status 200, or `{"ok": false, "error": {"code": …, "message": …}}` with
+the HTTP status of the error. Some errors add fields to `error` (a refusal's details, such as the limit that was
+reached). An unknown method answers 404 with the list of methods. A request has no other fields (400), and an op of
+`build`, a step of `bot.act` and a delivery or button of `say` refuse a field they do not take (400, naming it).
 
 ### Calls made for a player
 

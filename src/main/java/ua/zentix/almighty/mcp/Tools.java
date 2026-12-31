@@ -266,8 +266,8 @@ public final class Tools {
             }
             case "rule" -> rule(a);
             case "events" -> {
-                a.allow("streams", "after", "wait", "limit");
-                yield call("events", "streams", a.get("streams"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
+                a.allow("streams", "where", "after", "wait", "limit");
+                yield call("events", "streams", a.get("streams"), "where", a.get("where"), "after", a.get("after"), "wait", a.get("wait"), "limit", a.get("limit"));
             }
             case "view" -> view(a);
             case "build" -> {

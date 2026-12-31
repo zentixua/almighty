@@ -281,7 +281,7 @@ public final class Declarative {
     }
 
     /** The fields {@code template} fills in. */
-    private static java.util.stream.Stream<String> named(String template) {
+    static java.util.stream.Stream<String> named(String template) {
         return template == null ? java.util.stream.Stream.empty() : FIELD.matcher(template).results().map(m -> m.group(1));
     }
 

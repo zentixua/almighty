@@ -401,10 +401,21 @@ public final class GmProgramGameTests {
             check(breaks.getAsBoolean(), "stone below");
             add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ ~-1 ~ ~1 ~-1 ~ ~ ~-1 ~ all", "\"cancel\""));
             check(!breaks.getAsBoolean(), "an area is as itself");
+            // Where there is nothing to look at, nothing is had: an ordinary block, nobody near.
+            for (String nothing : new String[] {"if items block ~ ~ ~ container.* diamond", "if data block ~ ~ ~ Lock", "if items entity @a[distance=..3,name=nobody_at_all] weapon.mainhand trident",
+                    "if score @p[name=nobody_at_all] pg_duel matches 1"}) {
+                add(gm, "pg-asks", Gt.BREAK_EVENT, asks(nothing, "\"cancel\""));
+                check(breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 0, "no: " + nothing + ": " + described(gm, "pg-asks"));
+                add(gm, "pg-asks", Gt.BREAK_EVENT, asks(nothing.replaceFirst("if", "unless"), "\"cancel\""));
+                check(!breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 0, "unless is yes: " + nothing + ": " + described(gm, "pg-asks"));
+            }
+            // Larger than an int counts: refused, not walked.
+            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""));
+            check(breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 1, "too large: " + described(gm, "pg-asks"));
             // What cannot be judged is no "no", first in a chain or last, asked with if or unless.
             for (String unknown : new String[] {"if block 20000000 0 20000000 stone if score state pg_duel matches 1", "if score state pg_duel matches 1 unless block 20000000 0 20000000 stone",
                     "unless score state pg_gone matches 1", "if blocks ~ ~ ~ ~20 ~ ~ 900000 0 900000 all", "if entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]", "unless entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]",
-                    "if items block 900000 0 900000 container.0 *[custom_name='\\\" loaded \\\"']", "unless score {no.such} pg_duel matches 1"}) {
+                    "if items block 900000 0 900000 container.0 *[custom_name='\\\" loaded \\\"']", "unless score {pos} pg_duel matches 1", "unless entity 00000000-0000-0009-0000-000000000009"}) {
                 add(gm, "pg-asks", Gt.BREAK_EVENT, asks(unknown, "\"cancel\""));
                 check(!breaks.getAsBoolean(), "nobody knows, so it is stopped: " + unknown);
                 check(described(gm, "pg-asks").get("errors").getAsInt() == 1, "and said: " + described(gm, "pg-asks"));
@@ -438,6 +449,11 @@ public final class GmProgramGameTests {
                 {Gt.BREAK_EVENT, asks("if entity @e[distance=..2000]", "\"cancel\""), "give it an end"},
                 {Gt.BREAK_EVENT, asks("if entity @s run kill @s", "\"cancel\""), "only if and unless"},
                 {Gt.BREAK_EVENT, asks("if entity @s as @a if entity @s", "\"cancel\""), "only if and unless"},
+                {Gt.BREAK_EVENT, asks("if score {player.name} pg_duel match 1", "\"cancel\""), "whatever its fields are"},
+                {Gt.BREAK_EVENT, asks("if predicate x:y if score {player.name} pg_duel matches 1", "\"cancel\""), "not asked within"},
+                {Gt.BREAK_EVENT, asks("if entity @e[type=pig] unless score {player.name} pg_duel matches 1", "\"cancel\""), "give it an end"},
+                {Gt.BREAK_EVENT, asks("if score {playr.name} pg_duel matches 1", "\"cancel\""), "has no field playr"},
+                {Gt.BREAK_EVENT, asks("if entity @s[tag=a,predicate=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if wind blows", "\"cancel\""), "wind"},
                 {Gt.BREAK_EVENT, "\"then\":[{\"wait\":1}," + asks(fine, say("x", "y")).substring(8), "while the event happens"},
                 {Gt.BREAK_EVENT, "\"then\":[{\"repeat\":[" + asks(fine, say("x", "y")).substring(8) + ",\"times\":2}]", "while the event happens"},

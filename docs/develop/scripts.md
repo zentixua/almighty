@@ -262,10 +262,11 @@ numbers. All of its conditions have to hold; it answers yes or no and hands on n
 
 - It stands only where a `cancel` may: on a loader event, before the first `wait`, `call` or `repeat`. After them, a
   `call` and an `if` on its answer say the same, with the data.
+- Where there is nothing to look at (a block without contents, nobody near), `if` is no and `unless` is yes.
 - An answer nobody has (a place that is not loaded, an objective that does not exist, a field that fits no command) is
   not "no": it is an error of the rule, and a rule that has a `cancel` then cancels. Such errors never turn a rule off.
 - A search of entities needs an end, such as `distance=..32`, and all of that box has to be loaded. Players and names
-  are found wherever they are. `function` and `predicate` are refused: the first has no bound on its time, and
+  are found wherever they are. `function` and `predicate`, also in a selector, are refused: the first has no bound on its time, and
   the second may look at a place that is not loaded. The time counts toward `budget_ms`.
 - Below the owner it is decided as a command of the creator's (`almighty.command`), whether they are online or not.
   Whatever looks for entities, `@s` and names among them, takes the right to look at other players (`others.observe`),

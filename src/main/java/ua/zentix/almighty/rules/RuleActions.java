@@ -400,8 +400,8 @@ public final class RuleActions implements Guard {
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         if (role == Role.OWNER) return at;
         int level = gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others));
-        // Zones and claims by the places it names; one that finds entities names none.
-        for (Asks.One one : conditions) if (!one.others()) gm.effectDecisions().places().rule(c, role, at, one.text());
+        // Zones and claims by the places it names; one that finds entities is asked where it stands.
+        for (Asks.One one : conditions) gm.effectDecisions().places().rule(c, role, at, one.others() ? "execute if dimension minecraft:overworld" : one.text());
         return Mc.withLevel(at, level);
     }
 
@@ -411,9 +411,9 @@ public final class RuleActions implements Guard {
         GameEvents.Place at = where(e, null);
         var source = asking(at.level(), at.pos());
         net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
-        if (who != null) source = source.withEntity(who).withRotation(who.getRotationVector());
         java.util.List<Asks.One> conditions = Asks.conditions(source, question);
-        return Asks.hold(asker(c, source, conditions), conditions);
+        var asker = asker(c, source, conditions);
+        return Asks.hold(asker, who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), conditions);
     }
 
     private net.minecraft.commands.CommandSourceStack asking(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos at) {
@@ -421,11 +421,11 @@ public final class RuleActions implements Guard {
                 ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
     }
 
-    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; one with fields is read as it is filled. */
+    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. */
     public void mayAsk(RuleSpec spec) throws RpcException {
         var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
         for (Declarative.Action a : spec.decl().then().questions()) {
-            if (!Declarative.hasFields(a.text())) asker(spec.creator(), source, Asks.conditions(source, a.text()));
+            asker(spec.creator(), source, Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : Asks.conditions(source, a.text()));
         }
     }
 

@@ -40,6 +40,12 @@ public final class Asks {
     static final String KIND = "ask";
     /** The code of a refusal that says nobody can tell now. */
     static final String UNKNOWN = "unknown";
+    /** The code of a refusal of text that is no command: once its fields are filled, whoever caused the event may have done that. */
+    static final String UNREAD = "unread";
+    /** The errors that say there is nothing to look at: nobody matches, no container, no block entity. */
+    private static final List<String> NOTHING = List.of("argument.entity.notfound", "commands.item.source.", "commands.data.block.invalid");
+    /** What a field may become, tried in its place as a rule is made. */
+    private static final List<String> SAMPLES = List.of("1", "x", "minecraft:stone", "minecraft:pig", "survival", "minecraft:overworld", "minecraft:plains", "hotbar.0");
     /** Chunks along a side of the box a selector may search: no more are loaded around a player at the longest view distance. */
     static final int MAX_CHUNKS = 65;
     private static final Set<String> FIRST = Set.of("if", "unless");
@@ -108,13 +114,14 @@ public final class Asks {
             if (!FIRST.contains(first)) throw RpcException.badRequest(question + ": only if and unless stand here, not " + first + "; " + FORM);
             String kind = nodes.size() > from + 1 ? nodes.get(from + 1).getNode().getName() : "";
             if (!kind.isEmpty() && !KINDS.contains(kind)) {
-                throw RpcException.badRequest(question + ": " + kind + " is not asked within an event (a function may take longer than a tick has, a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
+                throw RpcException.badRequest(question + ": " + kind + " is not asked within an event (a function may take longer than a tick has: ask it by a call after the event; a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
             }
             boolean others = false;
             for (var a : c.getArguments().values()) {
                 EntitySelector s = selector(a.getResult());
                 if (s == null) continue;
                 others = true;
+                if (PREDICATE.matcher(a.getRange().get(whole)).find()) throw RpcException.badRequest(question + ": no predicate within an event: it may look at a place that is not loaded");
                 if (wide(s)) {
                     throw RpcException.badRequest(question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
                 }
@@ -125,10 +132,37 @@ public final class Asks {
         return out;
     }
 
+    private static final java.util.regex.Pattern PREDICATE = java.util.regex.Pattern.compile("[\\[,]\\s*predicate\\s*=");
+
+    /** As {@link #conditions} of a question with fields, before any is known: refused when it is no such chain whatever they become. */
+    static List<One> shape(CommandSourceStack source, String question) throws RpcException {
+        List<String> fields = Declarative.named(question).distinct().toList();
+        // Every combination of a few; of more, one sample for all.
+        int tries = fields.size() <= 3 ? (int) Math.pow(SAMPLES.size(), fields.size()) : SAMPLES.size();
+        RpcException last = null;
+        for (int i = 0; i < tries; i++) {
+            JsonObject given = new JsonObject();
+            int n = i;
+            for (String f : fields) {
+                given.addProperty(f, SAMPLES.get(n % SAMPLES.size()));
+                if (fields.size() <= 3) n /= SAMPLES.size();
+            }
+            String filled = question;
+            for (String f : fields) filled = filled.replace("{" + f + "}", given.get(f).getAsString());
+            try {
+                return conditions(source, filled);
+            } catch (RpcException e) {
+                if (!e.code().equals(UNREAD)) throw e;
+                last = e;
+            }
+        }
+        throw RpcException.badRequest(question + ": no command, whatever its fields are: " + last.getMessage());
+    }
+
     private static void whole(ParseResults<CommandSourceStack> p, String asked) throws RpcException {
         if (CommandWalk.complete(p)) return;
         String why = p.getExceptions().values().stream().findFirst().map(CommandSyntaxException::getMessage).orElse("not whole, or not allowed at this permission level");
-        throw RpcException.badRequest(asked + why);
+        throw new RpcException(400, UNREAD, asked + why);
     }
 
     /** The selector an argument holds, a score holder's too. */
@@ -137,7 +171,7 @@ public final class Asks {
         return argument instanceof ScoreHolderArgument.SelectorResult r ? ((ScoreHolderSelectorAccess) r).almighty$selector() : null;
     }
 
-    /** Whether it searches entities with no end or a further one than is ever loaded; a name, a UUID and the players online are found wherever they are. */
+    /** Whether it searches entities with no end or a further one than is ever loaded; a name and the players online are found wherever they are. */
     private static boolean wide(EntitySelector s) {
         if (!searches(s)) return false;
         AABB box = ((EntitySelectorAccess) s).almighty$aabb();
@@ -148,19 +182,25 @@ public final class Asks {
         return s.includesEntities() && s.usesSelector() && !s.isSelfSelector();
     }
 
-    /** Whether all of {@code conditions} hold for {@code source}. Server thread. */
-    static boolean hold(CommandSourceStack source, List<One> conditions) throws RpcException {
+    /**
+     * Whether all of {@code conditions} hold for {@code source}. They are read with {@code reader}, the same without its player: a
+     * permission plugin answers for that player whether they may use execute, and it is not they who ask. Server thread.
+     */
+    static boolean hold(CommandSourceStack reader, CommandSourceStack source, List<One> conditions) throws RpcException {
         for (One one : conditions) {
-            ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(one.text(), source);
+            ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(one.text(), reader);
             whole(p, one.asked());
             var context = p.getContext().build(one.text());
             for (var c = context; c != null; c = c.getChild()) context = c;
+            context = context.copyFor(source);
             if (!one.kind().equals("loaded")) loaded(source, p, one);
             try {
                 if (context.getCommand().run(context) <= 0) return false;
             } catch (CommandSyntaxException e) {
-                if (no(e)) return false;
-                throw unknown(one, e.getMessage());
+                if (says(e, List.of("commands.execute.conditional.fail"))) return false;
+                if (!says(e, NOTHING)) throw unknown(one, e.getMessage());
+                // What is not there has nothing: if it had is no, unless it had is yes.
+                if (one.text().startsWith("execute if ")) return false;
             }
         }
         return true;
@@ -181,6 +221,7 @@ public final class Asks {
                     continue;
                 }
                 EntitySelector s = selector(a.getResult());
+                if (s != null && s.includesEntities() && !s.usesSelector() && !found(s, source)) throw unknown(one, "no entity of that UUID is loaded, so nobody knows");
                 if (s == null || !searches(s)) continue;
                 var access = (EntitySelectorAccess) s;
                 AABB box = access.almighty$aabb().move(access.almighty$position().apply(source.getPosition()));
@@ -193,8 +234,10 @@ public final class Asks {
         }
         if (one.kind().equals("blocks") && places.size() == 3) {
             BlockPos from = places.get(0), to = places.get(1), size = to.subtract(from);
-            // Vanilla refuses a larger area before it reads a block; at this size it takes about 2 ms.
-            if ((Math.abs((long) size.getX()) + 1) * (Math.abs((long) size.getY()) + 1) * (Math.abs((long) size.getZ()) + 1) > 32_768) return;
+            // The game's own limit (about 2 ms), asked here: 1.21.1 counts in an int, which a vast area turns negative.
+            if ((Math.abs((long) size.getX()) + 1) * (Math.abs((long) size.getY()) + 1) * (Math.abs((long) size.getZ()) + 1) > 32_768) {
+                throw RpcException.badRequest(one.asked() + "an area of at most 32768 blocks");
+            }
             ready(level, from, to, one);
             ready(level, places.get(2), places.get(2).offset(Math.abs(size.getX()), 0, Math.abs(size.getZ())), one);
             return;
@@ -211,8 +254,15 @@ public final class Asks {
         }
     }
 
-    /** "Test failed", in its two forms: it does not hold. Any other error is no answer. */
-    private static boolean no(CommandSyntaxException e) {
-        return e.getRawMessage() instanceof Component c && c.getContents() instanceof TranslatableContents t && t.getKey().startsWith("commands.execute.conditional.fail");
+    private static boolean found(EntitySelector s, CommandSourceStack source) {
+        try {
+            return !s.findEntities(source).isEmpty();
+        } catch (CommandSyntaxException e) {
+            return false;
+        }
+    }
+
+    private static boolean says(CommandSyntaxException e, List<String> keys) {
+        return e.getRawMessage() instanceof Component c && c.getContents() instanceof TranslatableContents t && keys.stream().anyMatch(t.getKey()::startsWith);
     }
 }

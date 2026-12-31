@@ -81,7 +81,7 @@ final class Firing implements Run.Host<Declarative.Action> {
         } catch (ua.zentix.almighty.bridge.RpcException e) {
             if (e.code().equals(Asks.UNKNOWN)) throw unknown(e);
             // What fits no command came with the event: whoever caused it gets past nothing by that.
-            if (e.status() == 400 && Declarative.hasFields(question.text())) throw unknown(new ua.zentix.almighty.bridge.RpcException(409, Asks.UNKNOWN, e.getMessage()));
+            if (e.code().equals(Asks.UNREAD) && Declarative.hasFields(question.text())) throw unknown(new ua.zentix.almighty.bridge.RpcException(409, Asks.UNKNOWN, e.getMessage()));
             throw e;
         }
     }

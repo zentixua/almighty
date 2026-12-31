@@ -28,15 +28,19 @@ public final class NeverFires {
 
     /** Refuses {@code decl} on {@code trigger} for what is known beforehand. */
     static void check(Trigger trigger, Declarative.Decl decl, Caller caller) throws RpcException {
-        Set<String> absent = absent(trigger, decl);
+        Set<String> asked = new LinkedHashSet<>();
+        for (Declarative.Action a : decl.then().questions()) Declarative.named(a.text()).forEach(asked::add);
+        asked = absent(trigger, decl, asked);
+        if (!asked.isEmpty()) throw RpcException.badRequest("then: if: " + lacks(trigger, decl, asked));
+        Set<String> absent = absent(trigger, decl, decl.when().paths());
         if (!absent.isEmpty() && !decl.when().mayHold(absent::contains)) throw RpcException.badRequest("when never holds: " + lacks(trigger, decl, absent));
         for (Declarative.Action a : decl.actions("say")) says(a.deliveries(), caller);
     }
 
-    /** The paths in {@code when} that can never be there: loader events, times and ticks have the fields of their type, a rule the files it names. */
-    private static Set<String> absent(Trigger trigger, Declarative.Decl decl) {
+    /** Those of {@code paths} that can never be there: loader events, times and ticks have the fields of their type, a rule the files it names. */
+    private static Set<String> absent(Trigger trigger, Declarative.Decl decl, Set<String> paths) {
         Set<String> out = new LinkedHashSet<>(), below = null, has = has(trigger);
-        for (String path : decl.when().paths()) {
+        for (String path : paths) {
             String[] parts = path.split("\\.");
             // Without files of its own a rule's files.<name> is a field of the event as any other.
             if (!decl.files().isEmpty() && Declarative.ofFile(path)) {
@@ -100,7 +104,7 @@ public final class NeverFires {
      * on a stream, that no event kept there has, as {@code reader} (theirs) sees them, when it cannot; null when there is nothing to tell.
      */
     public static String note(Streams streams, RuleSpec spec, Streams.Reader reader) throws RpcException {
-        Set<String> never = absent(spec.trigger(), spec.decl());
+        Set<String> never = absent(spec.trigger(), spec.decl(), spec.decl().when().paths());
         if (!never.isEmpty()) return "when: " + lacks(spec.trigger(), spec.decl(), never) + ": it is decided without that";
         if (!(spec.trigger() instanceof Trigger.Stream s)) return null;
         Set<String> missing = new LinkedHashSet<>(spec.decl().when().paths());

@@ -81,8 +81,8 @@ programs kept on clients.
 
 Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, `setblock` and
 `fill` in `destroy` mode, what a bot mines or builds, and what a script changes in its own code. Others are `partial`:
-a player who was moved goes back only while they are still near where they were sent, and one who was in creative
-keeps what they took. Below the owner, either kind of action on another player, and the first kind on the world, waits
+a player who was moved goes back only while they are still near where they were sent, one who was in creative
+keeps what they took, and an effect given to another player ends, but not what it did to them meanwhile. Below the owner, either kind of action on another player, and the first kind on the world, waits
 for the owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it
 needs the right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).

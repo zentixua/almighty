@@ -113,7 +113,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   under the ceiling; `mods` only at the player's own level, which takes the whole call with it; a refusal of a `command` call of
   several commands names the refused ones, and the mod command that lowered the call with the way out, a call of its own
   (`Effects.levelsNeeded`; 06.12 B4, `DecideTest.aBatchRefusalNamesTheRefusedCommands`) → owner limits → undo cannot restore (principle 5, E3.9,
-  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (a move, a mode or a hurt of another player if `partial` too), a world kind
+  ADR-2: below the owner, an effect whose `undoable` is `none` and that lands on another player or the world (on another player if `partial` too: a move, a mode, a hurt, an effect, levels taken), a world kind
   with no entity target, `Effect.unrestorable`, asks an owner first: the rights table's row `undoable.none`, compiled
   from the profile's `owner_decides_unrestorable`, which minigames and single-player lift; never the owner's own request;
   a cow killed or `time set` runs at once; chat kinds never, G57: a message, title or sound to another player or everyone runs within the speaker's rights) → run). The ask goes to the first owner online, whose yes runs that very call

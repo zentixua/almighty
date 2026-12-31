@@ -147,12 +147,12 @@ public final class Undo {
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
      * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
      * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
-     * (all of {@code kept}), and {@code missing_mod} and {@code failed}.
+     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
-        JsonArray unrecorded = new JsonArray();
+        JsonArray unrecorded = new JsonArray(), moved = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -191,6 +191,7 @@ public final class Undo {
                         RevertReport.sum(kept, report.getAsJsonObject("kept"));
                         RevertReport.sum(missed, report.getAsJsonObject("missed"));
                         if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
+                        if (report.has("moved")) for (JsonElement who : report.getAsJsonArray("moved")) if (!moved.contains(who)) moved.add(who);
                         if (ok) reverted.add(id);
                         else {
                             JsonObject f = new JsonObject();
@@ -210,6 +211,7 @@ public final class Undo {
             if (!unrecorded.isEmpty()) missed.add("unrecorded", unrecorded);
             if (!kept.isEmpty()) summary.add("kept", kept);
             if (!missed.isEmpty()) summary.add("missed", missed);
+            if (!moved.isEmpty()) summary.add("moved", moved);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
             return summary;

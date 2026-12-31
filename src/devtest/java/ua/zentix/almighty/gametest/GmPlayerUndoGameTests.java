@@ -108,6 +108,7 @@ public final class GmPlayerUndoGameTests {
             check(p.hasEffect(Gt.JUMP) && p.getEffect(Gt.JUMP).getAmplifier() == 1 && p.getEffect(Gt.JUMP).getDuration() == 600, "the effect taken: " + all);
             check(p.hasEffect(MobEffects.GLOWING) && p.getEffect(MobEffects.GLOWING).getDuration() == 100, "the effect made longer: " + all);
             check(p.experienceLevel == 12 && Math.abs(p.experienceProgress - 0.5F) < 0.02, "their levels: " + all);
+            check(r.getAsJsonObject("report").get("moved").toString().equals("[\"puall\"]"), "whom it moved: " + r);
             check(p.getHealth() == 9, "health: " + p.getHealth());
             check(p.getEnderChestInventory().getItem(4).is(Items.EMERALD) && p.getEnderChestInventory().getItem(4).getCount() == 3, "the ender chest");
             check(names(r, "kept").equals("[]") && gm.journal().describe(id).has("undone_by"), "nothing left, marked undone: " + all);
@@ -138,6 +139,7 @@ public final class GmPlayerUndoGameTests {
                 check(names(r, "kept").contains("\"" + what + "\""), "named: " + what + ": " + r);
             }
             check(r.getAsJsonObject("report").getAsJsonObject("kept").get("player_parts").getAsInt() == 4, "counted: " + r);
+            check(!r.getAsJsonObject("report").has("moved"), "nobody was moved: " + r);
         } finally {
             leave(h, p);
         }
@@ -259,8 +261,9 @@ public final class GmPlayerUndoGameTests {
     }
 
     /**
-     * Whose word is needed follows what comes back: below the owner a gift of an effect or of levels runs at once, as an
-     * item does; a move, a mode or an effect taken from another player comes back only in part and still asks the owner.
+     * Whose word is needed follows what comes back: below the owner a gift of levels runs at once, as an item does. A
+     * move, a mode, levels taken and every effect on another player, a helpful one too, still ask the owner: an undo ends the effect, not what
+     * it did to them while it lasted.
      */
     @GameTest(template = "floor", batch = "gm_player_undo_asks", timeoutTicks = 200)
     public static void whatComesBackInPartStillAsks(GameTestHelper h) throws Exception {
@@ -271,13 +274,15 @@ public final class GmPlayerUndoGameTests {
         try {
             GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
             for (ServerPlayer x : new ServerPlayer[] {alex, bob}) put(h, x, h.absolutePos(new BlockPos(4, 2, 4)));
-            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "speed and levels for bob"),
-                    "effect give pubob minecraft:speed 30", "xp add pubob 3 levels"))) && bob.hasEffect(Gt.SPEED), "a gift runs at once");
-            for (String c : new String[] {"effect give pubob minecraft:instant_health 1", "tp pubob " + xyz(h.absolutePos(new BlockPos(5, 2, 5))), "gamemode adventure pubob", "effect clear pubob"}) {
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "levels for bob"),
+                    "xp add pubob 3 levels"))) && bob.experienceLevel == 3, "a gift runs at once");
+            bob.addEffect(new MobEffectInstance(MobEffects.GLOWING, 600, 0));
+            for (String c : new String[] {"effect give pubob minecraft:speed 30", "effect give pubob minecraft:speed 30 200", "effect give pubob minecraft:jump_boost infinite 1", "xp add pubob -2 levels",
+                    "effect give pubob minecraft:instant_health 1", "tp pubob " + xyz(h.absolutePos(new BlockPos(5, 2, 5))), "gamemode adventure pubob", "effect clear pubob"}) {
                 var asked = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "do it"), c));
                 check(asked.status() == 202 || asked.status() == 403, c + " did not ask: " + asked.status() + " " + asked.getMessage());
             }
-            check(bob.hasEffect(Gt.SPEED), "nothing was done");
+            check(!bob.hasEffect(Gt.SPEED) && bob.hasEffect(MobEffects.GLOWING) && bob.experienceLevel == 3, "nothing was done");
         } finally {
             GmDecideGameTests.restore(h, gm, before);
             leave(h, alex, artem, bob);

@@ -70,6 +70,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
 - Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
-  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
-  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
-  changing their mode still does.
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. Levels
+  given to another player, which an undo now takes back whole, no longer ask the owner first; an effect on them, moving
+  them or changing their mode still does. The undo's answer names whom it moved.

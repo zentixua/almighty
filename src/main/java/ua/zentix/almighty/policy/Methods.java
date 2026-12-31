@@ -125,7 +125,7 @@ public final class Methods {
         // The game masters' files and the owner's tables (those keep their own rows and friction, under policy); each file's
         // readers and writers decide the rest. Files are the game masters' notebook, not an act for the player; a grant
         // through the owner's tables has its own receipt (Decisions.grantReceipt). It waits for a web address (Media), as a pack's files do.
-        row("file", "action path text set old base readers writers subject query offset size wide", (a, isBot) -> table(a) ? Node.POLICY : FILE_WRITES.contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE,
+        row("file", "action path text set old base readers writers subject query offset size", (a, isBot) -> table(a) ? Node.POLICY : FILE_WRITES.contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE,
                 p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT, Trait.WAITS);
         row("role", "player role duration until", Node.POLICY);
         row("grant", "kind role until duration always", Node.POLICY);

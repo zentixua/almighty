@@ -162,7 +162,20 @@ class PolicyFilesTest {
         assertEquals("applied (approved by the owner)", Confirmations.run(q, d, fresh, false).join().getAsJsonObject().get("how").getAsString());
     }
 
-    /** Rights audit m4: a plain write naming a history entry as undo_of deletes nothing unless it is the newest. */
+    /** An undo that grants waits for the owner's yes, which runs the call again as any other: with nothing in it file does not take. */
+    @Test
+    void anUndoThatWaitsForAYesCanStillBeApplied(@TempDir Path dir) throws Exception {
+        ConfigFiles f = files(dir, friends("[quotas]\nbuild_blocks = 50"));
+        write(f, gm, friends("[quotas]\nbuild_blocks = 10"));
+        JsonObject undo = new JsonObject();
+        undo.addProperty("action", "undo");
+        undo.addProperty("path", "policy.toml");
+        assertEquals(202, assertThrows(RpcException.class, () -> f.call(new Args(undo, gm))).status());
+        assertTrue(proposal.get().has(ConfigFiles.UNDO_OF), "it knows which entry it goes back to");
+        Args.check("file", proposal.get(), Methods.takes("file"));
+    }
+
+    /** Rights audit m4: a plain write naming a history entry as its undo deletes nothing unless it is the newest. */
     @Test
     void aCallerSuppliedUndoOfDeletesNoOlderEntry(@TempDir Path dir) throws Exception {
         ConfigFiles f = files(dir, friends("[quotas]\nbuild_blocks = 5"));
@@ -176,7 +189,7 @@ class PolicyFilesTest {
         p.addProperty("action", "write");
         p.addProperty("path", "policy.toml");
         p.addProperty("text", friends("[quotas]\nbuild_blocks = 5"));
-        p.addProperty("undo_of", before.get(0).getFileName().toString());
+        p.addProperty(ConfigFiles.UNDO_OF, before.get(0).getFileName().toString());
         assertEquals("applied (it only restricts)", f.call(new Args(p, gm)).get("how").getAsString());
         assertTrue(Files.exists(before.get(0)), "an older entry is not deleted by a plain write");
         assertEquals(3, Files.list(dir.resolve("policy.history")).filter(x -> x.toString().endsWith(".toml")).count());

@@ -27,7 +27,7 @@ class SettingTest {
                 [gone.deeper]
                 b = 1
                 """;
-        assertEquals(List.of("gone.a", "gone.deeper.b", "loose", "work.jobs_per_worker"),
+        assertEquals(List.of("gone.a", "gone.deeper", "loose", "work.jobs_per_worker"),
                 Settings.unknown(file, GmConfig.ALL).stream().map(u -> u.split(":")[0]).sorted().toList());
     }
 

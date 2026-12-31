@@ -157,16 +157,16 @@ class ToolsTest {
      */
     @Test
     void aParameterHasOneName() {
-        Set<String> acts = Set.of("action", "kind", "cancel", "undo_change", "undo_history", "picture");
+        Set<String> acts = Set.of("action", "kind", "cancel", "undo_change", "undo_history");
         java.util.Map<String, Set<String>> methods = java.util.Map.ofEntries(
                 java.util.Map.entry("status", Set.of("status", "player")), java.util.Map.entry("entities", Set.of("entities")),
                 java.util.Map.entry("command", Set.of("command", "function")), java.util.Map.entry("say", Set.of("say")),
                 java.util.Map.entry("script", Set.of("script", "client.run")), java.util.Map.entry("rule", Set.of("rule.add", "rule.remove", "rules", "event.types")),
                 java.util.Map.entry("events", Set.of("events")), java.util.Map.entry("view", Set.of("map", "look", "blocks", "see", "history")),
-                java.util.Map.entry("build", Set.of("build", "undo", "picture")), java.util.Map.entry("area", Set.of("area.prepare", "area.release", "areas")),
+                java.util.Map.entry("build", Set.of("build", "undo")), java.util.Map.entry("area", Set.of("area.prepare", "area.release", "areas")),
                 java.util.Map.entry("job", Set.of("job", "jobs", "cancel")), java.util.Map.entry("bot", Set.of("bot.spawn", "bot.act", "bot.remove", "bot", "bots")),
                 java.util.Map.entry("scope", Set.of("scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop", "scope.undo", "scopes")),
-                java.util.Map.entry("mind", Set.of("mind.open", "mind.set", "mind.close", "minds")), java.util.Map.entry("file", Set.of("file")));
+                java.util.Map.entry("mind", Set.of("mind.open", "mind.set", "mind.close", "minds")), java.util.Map.entry("file", Set.of("file", "picture")));
         assertEquals(Tools.names(), methods.keySet());
         for (var e : Tools.list(Profile.FULL)) {
             JsonObject tool = e.getAsJsonObject();

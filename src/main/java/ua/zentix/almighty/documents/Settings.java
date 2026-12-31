@@ -120,20 +120,18 @@ public final class Settings {
         return out;
     }
 
-    /** Every value of a settings file by its path: section and key, one outside a section by its name alone, one in a table below a section by more. */
+    /** Every value of a settings file by its section and key; one outside a section by its name alone. */
     private static Map<List<String>, Object> flat(String text) {
         Map<List<String>, Object> out = new java.util.LinkedHashMap<>();
-        if (text != null && !text.isBlank()) flat(new com.electronwill.nightconfig.toml.TomlParser().parse(text), List.of(), out);
-        return out;
-    }
-
-    private static void flat(com.electronwill.nightconfig.core.Config table, List<String> at, Map<List<String>, Object> out) {
-        for (Map.Entry<String, Object> e : table.valueMap().entrySet()) {
-            List<String> path = new ArrayList<>(at);
-            path.add(e.getKey());
-            if (e.getValue() instanceof com.electronwill.nightconfig.core.Config inner) flat(inner, path, out);
-            else out.put(List.copyOf(path), e.getValue());
+        if (text == null || text.isBlank()) return out;
+        for (Map.Entry<String, Object> section : new com.electronwill.nightconfig.toml.TomlParser().parse(text).valueMap().entrySet()) {
+            if (section.getValue() instanceof com.electronwill.nightconfig.core.Config inner) {
+                for (Map.Entry<String, Object> e : inner.valueMap().entrySet()) out.put(List.of(section.getKey(), e.getKey()), e.getValue());
+            } else {
+                out.put(List.of(section.getKey()), section.getValue());
+            }
         }
+        return out;
     }
 
     private static String shown(Object v) {

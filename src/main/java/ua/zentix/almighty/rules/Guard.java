@@ -50,6 +50,25 @@ public interface Guard {
      */
     boolean command(Declarative.Creator c, Object event, JsonObject fields, String command, String rule) throws RpcException;
 
+    /** Whether what an {@code if} asks of the world ({@link Asks}) is so as {@code event} happens, for the creator; thrown when that cannot be known. */
+    default boolean ask(Declarative.Creator c, Object event, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
+    /** A question read and allowed, to be asked of many. */
+    interface Asker {
+        /** Whether it says {@code @s}: it is asked of each player. */
+        boolean ofEach();
+
+        /** Whether it is so of {@code who} where they stand, or, null, of nobody at the world's spawn; refused (403) where the creator may not ask. */
+        boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException;
+    }
+
+    /** {@code question} for the creator, this tick; refused when they may not ask it. */
+    default Asker asker(Declarative.Creator c, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
+    }
+
     /**
      * What a fire has to know before its {@code commands} are decided (the players they name, {@code act/ProfileNames}): done
      * once it does, failed when it cannot be known or the creator's scope was stopped meanwhile; null: nothing. The default: nothing.

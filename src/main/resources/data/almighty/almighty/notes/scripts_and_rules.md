@@ -73,7 +73,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
   `missed: skip|once|all` for times that fell while the server was down or the rule waited (default: once for `at`, skip otherwise); or
-  `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
+  `tick:<n>` (every n ticks); `becomes:if entity @s[scores={wins=3..}]`, conditions of `execute if` asked every tick, which fires
+  when they turn true (with `@s` for each player, who is `{player}`: a score, a tag, a place by `x,y,z,dx,dy,dz`, health by an
+  objective of that criterion; at once for what is so already, but not again when a player comes back or the server restarts); `time:night` or `time:13000` (the world's time of day passes it). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
   (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
   and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`.
@@ -94,6 +96,11 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     Fields fill arguments only with plain names, ids and numbers. No `for`, no `scope`; never the owner's tables, people's grants or
     another scope, by an undo either; below the owner no new rules, no `mind open` or `set` (open it now, the rule wakes it), and `say` only as the step of that name.
   - `{"if": condition, "then": [steps], "else": [steps]}`, with conditions as in `when`.
+  - `{"if": {"command": "if score duel state matches 1 unless entity @s[tag=referee]"}, "then": ["cancel"]}` asks the world while a
+    loader event happens, in the words of `execute if` and `unless` (`@s` the event's player, `~ ~ ~` its place): only before the
+    first `wait`, `call` or `repeat`; later use a `call` and an `if` on its answer. What nobody can answer (not loaded, no such
+    objective) is an error, and a rule with a `cancel` then cancels. No `function` or `predicate`; `@e` needs an end
+    (`distance=..32`); below the owner whatever looks for entities, `@s` too, needs `others.observe`.
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
     that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.

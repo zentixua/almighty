@@ -386,8 +386,8 @@ public final class RuleActions implements Guard {
         }));
     }
 
-    @Override
-    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+    /** Where a rule's commands run: the event's place, its player's, a stream event's own, else the world's spawn. */
+    private GameEvents.Place where(Object e, JsonObject fields) throws RpcException {
         GameEvents.Place at = place(e);
         // A player event's commands run where the player stands (checked there); only a cancel ignores it.
         if (at == null && e != null) at = ua.zentix.almighty.platform.Platform.get().events().actor(e);
@@ -398,8 +398,92 @@ public final class RuleActions implements Guard {
             at = new GameEvents.Place(level, net.minecraft.core.BlockPos.containing(fields.get("x").getAsDouble(),
                     fields.get("y").getAsDouble(), fields.get("z").getAsDouble()));
         }
-        net.minecraft.server.level.ServerLevel level = at == null ? gm.server().overworld() : at.level();
-        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at == null ? Mc.spawnPos(level) : at.pos());
+        return at != null ? at : new GameEvents.Place(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+    }
+
+    /** {@code at} at the level the creator may ask {@code conditions} at; refused when they may not ask that anywhere. */
+    private net.minecraft.commands.CommandSourceStack asker(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
+        Role role = askerRole(c);
+        return role == Role.OWNER ? at : Mc.withLevel(at, gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others)));
+    }
+
+    private Role askerRole(Declarative.Creator c) {
+        return c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+    }
+
+    /** Refused where the creator may not ask: zones and claims by the places a condition names; one that finds entities is asked where it stands. */
+    private void asksHere(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
+        Role role = askerRole(c);
+        if (role == Role.OWNER) return;
+        for (Asks.One one : conditions) gm.effectDecisions().places().rule(c, role, at, one.others() ? "execute if dimension minecraft:overworld" : one.text());
+    }
+
+    /** As the event's player ({@code @s}) at its place, decided as a command of the creator's. */
+    @Override
+    public boolean ask(Declarative.Creator c, Object e, String question) throws RpcException {
+        GameEvents.Place at = where(e, null);
+        var source = asking(at.level(), at.pos());
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        var asker = asker(c, source, conditions);
+        asksHere(c, asker, conditions);
+        net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
+        return Asks.hold(who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), Asks.ready(asker, conditions));
+    }
+
+    @Override
+    public Asker asker(Declarative.Creator c, String question) throws RpcException {
+        var world = gm.server().overworld();
+        var source = asking(world, Mc.spawnPos(world));
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        var asker = asker(c, source, conditions);
+        java.util.List<Asks.Ready> ready = Asks.ready(asker, conditions);
+        boolean each = conditions.stream().anyMatch(Asks.One::self);
+        return new Asker() {
+            @Override
+            public boolean ofEach() {
+                return each;
+            }
+
+            @Override
+            public boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException {
+                // Exactly where they stand: a box of half a block tells.
+                var at = who == null ? asker : asker.withLevel((net.minecraft.server.level.ServerLevel) who.level()).withPosition(who.position())
+                        .withEntity(who).withRotation(who.getRotationVector());
+                asksHere(c, at, conditions);
+                return Asks.hold(at, ready);
+            }
+        };
+    }
+
+    private net.minecraft.commands.CommandSourceStack asking(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos at) {
+        return ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, net.minecraft.world.phys.Vec3.atBottomCenterOf(at),
+                ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
+    }
+
+    /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. What to tell of one that could not be read whole, else null. */
+    public String mayAsk(RuleSpec spec) throws RpcException {
+        var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
+        if (spec.trigger() instanceof Trigger.Becomes b) {
+            // Of each player it is asked where they stand, not at the spawn.
+            java.util.List<Asks.One> conditions = Asks.conditions(source, b.question());
+            asker(spec.creator(), source, conditions);
+            if (conditions.stream().noneMatch(Asks.One::self)) asksHere(spec.creator(), source, conditions);
+        }
+        String note = null;
+        for (Declarative.Action a : spec.decl().then().questions()) {
+            Asks.Shape shape = Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : new Asks.Shape(Asks.conditions(source, a.text()), null);
+            asker(spec.creator(), source, shape.conditions());
+            asksHere(spec.creator(), source, shape.conditions());
+            if (shape.note() != null) note = shape.note();
+        }
+        return note;
+    }
+
+    @Override
+    public boolean command(Declarative.Creator c, Object e, JsonObject fields, String command, String rule) throws RpcException {
+        GameEvents.Place at = where(e, fields);
+        net.minecraft.server.level.ServerLevel level = at.level();
+        net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at.pos());
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The

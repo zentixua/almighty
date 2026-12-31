@@ -38,6 +38,12 @@ cancels. So a raid in three waves, or a door that closes again after ten seconds
 run scripts. It stops with its game, stands still while it is paused, and never asks anybody for a yes: what would need
 one is refused.
 
+A rule can also wait for something to become so: a player reaches three wins, walks into the goal or drops to low
+health, or night falls in the world. The game master needs no script to watch for it.
+
+A rule that stops something can look at the world as it is at that moment: nobody breaks blocks while a duel's score
+says it runs, except for its referee. If it cannot tell, because a place is not loaded, it stops the act and says so.
+
 How long a rule is kept is part of it, and the game master's answer says which it is:
 
 | Kept | Where | A restart | A new map |

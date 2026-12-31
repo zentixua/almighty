@@ -188,7 +188,12 @@ public final class Declarative {
         }
 
         public boolean commands() {
-            return kinds.contains("command");
+            return kinds.contains("command") || asks();
+        }
+
+        /** Whether an {@code if} of it asks the world ({@link Asks}). */
+        public boolean asks() {
+            return !then.questions().isEmpty();
         }
 
         /**
@@ -234,7 +239,7 @@ public final class Declarative {
 
         /** Whether something a fire does is filled from the event's fields: a file's path, a condition among its steps, what comes after the event, or any action but a cancel and a script. */
         boolean fills() {
-            return !files.isEmpty() || !Set.of("cancel", "alter", "script").containsAll(kinds) || alters() || !late.isEmpty() || !then.conditions().isEmpty();
+            return !files.isEmpty() || !Set.of("cancel", "alter", "script").containsAll(kinds) || alters() || !late.isEmpty() || !then.conditions().isEmpty() || asks();
         }
     }
 
@@ -276,7 +281,7 @@ public final class Declarative {
     }
 
     /** The fields {@code template} fills in. */
-    private static java.util.stream.Stream<String> named(String template) {
+    static java.util.stream.Stream<String> named(String template) {
         return template == null ? java.util.stream.Stream.empty() : FIELD.matcher(template).results().map(m -> m.group(1));
     }
 
@@ -332,7 +337,19 @@ public final class Declarative {
     public static Decl parse(JsonElement when, JsonElement then, JsonElement read) throws RpcException {
         Condition w = Condition.parse(when, "when");
         if (then == null) throw RpcException.badRequest("then: what the rule does (or script: code)");
-        Flow<Action> actions = Flow.parse(then, "then", (step, at) -> action(step));
+        Asks.plain(when, "when");
+        Flow<Action> actions = Flow.parse(then, "then", new Flow.Leaves<>() {
+            @Override
+            public Action parse(JsonElement step, String at) throws RpcException {
+                return action(step);
+            }
+
+            @Override
+            public Action question(JsonElement condition, String at) throws RpcException {
+                String text = Asks.text(condition, at);
+                return text == null ? null : new Action(Asks.KIND, text);
+            }
+        });
         check(actions);
         java.util.Map<String, String> files = files(read);
         if (!files.isEmpty()) {
@@ -353,6 +370,9 @@ public final class Declarative {
     /** What the steps of a rule must keep to beyond a program's own form. */
     private static void check(Flow<Action> then) throws RpcException {
         for (Action a : late(then)) {
+            if (a.kind.equals(Asks.KIND)) {
+                throw RpcException.badRequest("then: an if on a command is asked while the event happens: put it before the first wait, call or repeat; after them, a call and an if on its answer say it");
+            }
             if (WITHIN.contains(a.kind)) {
                 throw RpcException.badRequest("then: " + a.kind + " is decided while the event happens: put it before the first wait, call or repeat (an if around it is fine)");
             }
@@ -382,7 +402,10 @@ public final class Declarative {
                     if (late) out.add(d.leaf());
                     late |= d.leaf().kind.equals("call");
                 }
-                case Flow.If<Action> i -> late = late(i.then(), late, out) | late(i.otherwise(), late, out);
+                case Flow.If<Action> i -> {
+                    if (late && i.question() != null) out.add(i.question());
+                    late = late(i.then(), late, out) | late(i.otherwise(), late, out);
+                }
                 case Flow.Repeat<Action> r -> late = late(r.steps(), true, out);
                 case Flow.Wait<Action> w -> late = true;
             }

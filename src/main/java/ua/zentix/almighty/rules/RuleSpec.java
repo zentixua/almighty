@@ -66,6 +66,11 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return places(trigger, creator) && decl.fillsFields();
     }
 
+    /** Whether it runs or asks as a command does. */
+    public boolean commands() {
+        return decl.commands() || trigger instanceof Trigger.Becomes;
+    }
+
     public boolean scripts() {
         return decl.scripts();
     }
@@ -76,7 +81,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
      * a person's own lines, {@code player/<their name>}, are theirs).
      */
     static boolean places(Trigger trigger, Declarative.Creator creator) {
-        if (trigger instanceof Trigger.Bus) return true;
+        if (trigger instanceof Trigger.Bus || trigger instanceof Trigger.Becomes) return true;
         if (!(trigger instanceof Trigger.Stream s)) return false;
         String p = s.pattern();
         int slash = p.indexOf('/');
@@ -158,6 +163,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         Declarative.Decl decl = Declarative.parse(a.raw().get("when"), then, a.raw().get("files"));
         if (!saved) NeverFires.check(trigger, decl, a.caller());
         if (decl.cancels() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: cancel and alter act on a loader event; " + params.get("on").getAsString() + " is not one");
+        if (decl.asks() && !(trigger instanceof Trigger.Bus)) throw RpcException.badRequest("then: an if on a command is asked while a loader event happens; " + params.get("on").getAsString() + " is over by then: a call and an if on its answer say it");
         boolean claim = a.bool("claim", false);
         if (claim && !(trigger instanceof Trigger.Stream s && s.pattern().startsWith("player/"))) {
             throw RpcException.badRequest("claim: takes people's lines, so on is player/<name>, player/{p} or player/*");

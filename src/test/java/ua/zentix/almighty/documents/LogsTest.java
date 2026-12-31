@@ -95,13 +95,43 @@ class LogsTest {
         put("latest.log", line, 3);
         StringBuilder read = new StringBuilder();
         long at = 0;
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 40; i++) {
             JsonObject part = call("{'action':'read','path':'logs/latest.log','offset':" + at + "}");
             read.append(part.get("text").getAsString());
             at = part.get("next_offset").getAsLong();
             if (part.has("end")) break;
         }
         assertEquals(line, read.toString());
+    }
+
+    /** What a model's client gets of a part ({@code ResultBudget}) is all of it: the next offset passes over nothing. */
+    @Test
+    void aPartReachesTheModelWhole() throws Exception {
+        StringBuilder all = new StringBuilder();
+        for (int i = 0; i < 5_000; i++) all.append("{\"n\":").append(i).append(",\"params\":\"a \\\"quoted\\\" word\"}\n");
+        put("latest.log", all.toString(), 3);
+        for (String offset : new String[] {"", ",'offset':0", ",'offset':1000"}) {
+            JsonObject part = call("{'action':'read','path':'logs/latest.log'" + offset + "}");
+            assertTrue(ua.zentix.almighty.bridge.Bridge.GSON.toJson(part).length() <= ua.zentix.almighty.mcp.ResultBudget.budget("file"), offset);
+            assertEquals(part.get("next_offset").getAsLong() - part.get("offset").getAsLong(), part.get("text").getAsString().length());
+        }
+    }
+
+    @Test
+    void theEndOfOneLongLineIsNotEmpty() throws Exception {
+        put("latest.log", "start\n" + "y".repeat(20_000) + "\n", 3);
+        assertTrue(call("{'action':'read','path':'logs/latest.log'}").get("text").getAsString().startsWith("yyy"));
+        put("latest.log", "xx" + "\u20ac".repeat(9_000), 3);
+        assertTrue(call("{'action':'read','path':'logs/latest.log'}").get("text").getAsString().startsWith("\u20ac"));
+    }
+
+    /** A packed log cut short by a full disk is named; the others are searched. */
+    @Test
+    void aBrokenLogBreaksNoSearch() throws Exception {
+        put("2026-12-29-1.log.gz", "", 2);
+        JsonObject found = call("{'action':'search','path':'logs/','query':'refused raid'}");
+        assertEquals(2, found.getAsJsonArray("files").size(), found.toString());
+        assertTrue(found.get("unread").getAsString().contains("2026-12-29-1"), found.toString());
     }
 
     @Test

@@ -3,18 +3,23 @@ package ua.zentix.almighty.documents;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Bridge;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.PlainText;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
@@ -23,7 +28,7 @@ import java.util.Comparator;
 import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Stream;
+import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
 /**
@@ -38,6 +43,11 @@ public final class Logs {
     private static final String AUDIT = FileTree.LOGS + "almighty/";
     /** What a read without an {@code offset} answers with, from the end. */
     static final int TAIL = 16_000;
+    /**
+     * One part's length as JSON at most, within what a model's client takes of a {@code file} answer ({@code mcp/ResultBudget}):
+     * cut there, its {@code next_offset} would pass over what was cut.
+     */
+    static final int PART = 28_000;
     /** The longest line a search shows, and the longest it reads as one. */
     private static final int SHOWN = 400;
     private static final int LINE = 1 << 20;
@@ -86,7 +96,7 @@ public final class Logs {
             case "read" -> {
                 rights.require(a, audit(path));
                 if (hidden.test(path)) throw RpcException.notFound("No " + path);
-                long offset = a.has("offset") ? a.integer("offset", 0, 0, Integer.MAX_VALUE) : -1;
+                long offset = a.has("offset") ? a.longValue("offset", 0, 0, Long.MAX_VALUE) : -1;
                 return () -> read(find(path), offset);
             }
             case "list", "search" -> {
@@ -121,17 +131,26 @@ public final class Logs {
         List<Log> out = new ArrayList<>();
         if (!Files.isDirectory(root)) return out;
         Path real = root.toRealPath();
-        try (Stream<Path> all = Files.walk(root, DEEP)) {
-            for (Path p : (Iterable<Path>) all::iterator) {
-                String path = FileTree.LOGS + root.relativize(p).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
-                if (!path.startsWith(prefix) || !Files.isRegularFile(p) || !spelled(path)) continue;
-                // A link leads out of the folder: what lies there is not a log.
-                if (!p.toRealPath().startsWith(real)) continue;
-                out.add(new Log(path, p, Files.size(p), Files.getLastModifiedTime(p)));
+        Files.walkFileTree(real, Set.of(), DEEP, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path p, BasicFileAttributes attributes) {
+                String path = FileTree.LOGS + real.relativize(p).toString().replace('\\', '/').toLowerCase(Locale.ROOT);
+                try {
+                    // A link leads out of the folder: what lies there is not a log.
+                    if (path.startsWith(prefix) && spelled(path) && Files.isRegularFile(p) && p.toRealPath().startsWith(real)) {
+                        out.add(new Log(path, p, Files.size(p), Files.getLastModifiedTime(p)));
+                    }
+                } catch (IOException e) {
+                    // Rotated away since the folder was listed.
+                }
+                return FileVisitResult.CONTINUE;
             }
-        } catch (java.io.UncheckedIOException e) {
-            throw e.getCause();
-        }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path p, IOException e) {
+                return FileVisitResult.CONTINUE;
+            }
+        });
         out.sort(Comparator.comparing(Log::changed).reversed().thenComparing(Log::path));
         return out;
     }
@@ -174,26 +193,26 @@ public final class Logs {
 
     private static JsonObject read(Log log, long offset) throws IOException, RpcException {
         long size = log.packed() ? unpacked(log) : log.bytes;
-        if (offset > size) throw RpcException.badRequest("offset: " + log.path + " has " + size + " bytes (a server's start begins a new one)");
-        long start = offset >= 0 ? offset : Math.max(0, size - TAIL);
+        if (offset > size) throw past(log, size);
+        boolean tail = offset < 0;
+        long start = tail ? Math.max(0, size - TAIL) : offset;
         byte[] part;
         try (InputStream in = log.open()) {
             in.skipNBytes(start);
-            part = in.readNBytes((int) Math.min(size - start, FileTree.PART_CHARS));
+            part = in.readNBytes((int) Math.min(size - start, tail ? TAIL : PART));
+        } catch (EOFException e) {
+            throw past(log, log.packed() ? size : Files.size(log.file));   // begun anew meanwhile
         }
-        int from = 0, to = part.length;
         // Whole lines, where there are any: the end begins with one, a part before the end ends with one.
-        if (offset < 0 && start > 0) from = Math.max(0, indexOf(part, 0) + 1);
-        if (start + to < size) {
-            int last = to;
-            while (last > from && part[last - 1] != '\n') last--;
-            if (last > from) to = last;
-            // One line longer than a part: never between the bytes of one character.
-            else while (to > from + 1 && to > part.length - 4 && !boundary(part, to)) to--;
+        int from = tail && start > 0 ? begin(part, 0, part.length) : 0, to = start + part.length < size ? end(part, from, part.length) : part.length;
+        for (int length; (length = Bridge.GSON.toJson(text(part, from, to)).length()) > PART; ) {
+            int keep = Math.max(4, (int) ((long) (to - from) * PART / length * 9 / 10));
+            if (tail) from = begin(part, to - keep, to);
+            else to = end(part, from, from + keep);
         }
         JsonObject out = new JsonObject();
         out.addProperty("path", log.path);
-        out.addProperty("text", new String(part, from, to - from, StandardCharsets.UTF_8));
+        out.addProperty("text", text(part, from, to));
         out.add("untrusted", Inbox.untrusted("text"));
         out.addProperty("offset", start + from);
         out.addProperty("next_offset", start + to);
@@ -203,17 +222,29 @@ public final class Logs {
         return out;
     }
 
-    /** Whether a character ends before {@code at}, which is where {@code part} is cut: the byte cut off there begins none of it. */
-    private static boolean boundary(byte[] part, int at) {
-        int lead = at - 1;
-        while (lead > 0 && (part[lead] & 0xC0) == 0x80) lead--;
-        int b = part[lead] & 0xFF, length = b < 0x80 ? 1 : b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : 2;
-        return lead + length == at;
+    private static RpcException past(Log log, long size) {
+        return RpcException.badRequest("offset: " + log.path + " has " + size + " bytes (a server's start begins a new one)");
     }
 
-    private static int indexOf(byte[] part, int from) {
-        for (int i = from; i < part.length; i++) if (part[i] == '\n') return i;
-        return -1;
+    private static String text(byte[] part, int from, int to) {
+        return new String(part, from, to - from, StandardCharsets.UTF_8);
+    }
+
+    /** Where the first line after {@code at} begins; where none does before {@code to}, the first character. */
+    private static int begin(byte[] part, int at, int to) {
+        for (int i = at; i < to - 1; i++) if (part[i] == '\n') return i + 1;
+        while (at < to && (part[at] & 0xC0) == 0x80) at++;
+        return at;
+    }
+
+    /** Where the last line that ends by {@code at} ends; where none does after {@code from}, the last character. */
+    private static int end(byte[] part, int from, int at) {
+        for (int i = at; i > from; i--) if (part[i - 1] == '\n') return i;
+        int lead = at - 1;
+        while (lead > from && (part[lead] & 0xC0) == 0x80) lead--;
+        int b = part[lead] & 0xFF, length = b < 0x80 ? 1 : b >= 0xF0 ? 4 : b >= 0xE0 ? 3 : 2;
+        // The character cut off there goes to the next part, unless it is all there is.
+        return lead + length <= at || lead == from ? at : lead;
     }
 
     private static long unpacked(Log log) throws IOException, RpcException {
@@ -243,26 +274,33 @@ public final class Logs {
             Deque<JsonObject> found = new ArrayDeque<>();
             int[] past = {0};
             int room = FileTree.MAX_FOUND - hits.size();
-            left = lines(l, left, (at, line) -> {
-                String low = line.toLowerCase(Locale.ROOT);
-                for (String w : words) if (!low.contains(w)) return;
-                JsonObject hit = new JsonObject();
-                hit.addProperty("path", l.path);
-                hit.addProperty("offset", at);
-                hit.addProperty("line", PlainText.clip(PlainText.noControls(line), SHOWN));
-                found.addFirst(hit);
-                if (found.size() > room) {
-                    found.removeLast();
-                    past[0]++;
-                }
-            });
-            if (left <= 0) unread.add(l.path + " (its end)");
+            long[] rest = {left};
+            String why = null;
+            try {
+                why = lines(l, rest, (at, line) -> {
+                    String low = line.toLowerCase(Locale.ROOT);
+                    for (String w : words) if (!low.contains(w)) return;
+                    JsonObject hit = new JsonObject();
+                    hit.addProperty("path", l.path);
+                    hit.addProperty("offset", at);
+                    hit.addProperty("line", PlainText.clip(PlainText.noControls(line), SHOWN));
+                    found.addFirst(hit);
+                    if (found.size() > room) {
+                        found.removeLast();
+                        past[0]++;
+                    }
+                }) ? null : " (its beginning)";
+            } catch (IOException e) {
+                why = " (" + e.getMessage() + ")";   // half written, or gone: the others are searched all the same
+            }
+            left = rest[0];
+            if (why != null) unread.add(l.path + why);
             hits.addAll(found);
             more += past[0];
         }
         JsonObject out = FileTree.found(query, hits, more);
         out.add("untrusted", Inbox.untrusted("files"));
-        if (!unread.isEmpty()) out.addProperty("unread", unread.size() + " older not searched (" + unread.getFirst() + (unread.size() > 1 ? " …" : "") + "): name one");
+        if (!unread.isEmpty()) out.addProperty("unread", "not searched: " + String.join(", ", unread.subList(0, Math.min(5, unread.size()))) + (unread.size() > 5 ? " and " + (unread.size() - 5) + " more" : ""));
         return out;
     }
 
@@ -270,18 +308,26 @@ public final class Logs {
         void line(long at, String text);
     }
 
-    /** Hands over the lines of {@code log} until {@code left} bytes are read; returns how many are left then. */
-    private static long lines(Log log, long left, Line each) throws IOException {
+    /**
+     * Hands over the lines of {@code log}, at most {@code left[0]} bytes of it, which it takes from there: the newest of a plain
+     * file, the first of a packed one. Returns whether that was all of it.
+     */
+    private static boolean lines(Log log, long[] left, Line each) throws IOException {
+        long skip = log.packed() ? 0 : Math.max(0, log.bytes - left[0]);
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         try (InputStream in = new BufferedInputStream(log.open(), 1 << 16); OutputStream ignored = line) {
+            in.skipNBytes(skip);
             byte[] buffer = new byte[1 << 16];
-            long at = 0, begun = 0;
-            for (int n; left > 0 && (n = in.read(buffer, 0, (int) Math.min(buffer.length, left))) > 0; left -= n) {
+            long at = skip, begun = skip;
+            // The line the skip fell into has no beginning.
+            boolean whole = skip == 0;
+            for (int n; left[0] > 0 && (n = in.read(buffer, 0, (int) Math.min(buffer.length, left[0]))) > 0; left[0] -= n) {
                 int from = 0;
                 for (int i = 0; i < n; i++) {
                     if (buffer[i] != '\n') continue;
                     if (line.size() < LINE) line.write(buffer, from, i - from);
-                    each.line(begun, line.toString(StandardCharsets.UTF_8).stripTrailing());
+                    if (whole) each.line(begun, line.toString(StandardCharsets.UTF_8).stripTrailing());
+                    whole = true;
                     line.reset();
                     from = i + 1;
                     begun = at + from;
@@ -289,8 +335,8 @@ public final class Logs {
                 if (line.size() < LINE) line.write(buffer, from, n - from);
                 at += n;
             }
-            if (line.size() > 0) each.line(begun, line.toString(StandardCharsets.UTF_8).stripTrailing());
+            if (whole && line.size() > 0) each.line(begun, line.toString(StandardCharsets.UTF_8).stripTrailing());
+            return skip == 0 && (left[0] > 0 || in.read() < 0);
         }
-        return left;
     }
 }

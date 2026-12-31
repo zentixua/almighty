@@ -69,9 +69,16 @@ public final class EntityList extends Job {
             }
             Condition where = Condition.parse(types(args.raw().get("where"), "where"), "where");
             EntityFields.check(where.paths(), "where");
+            // It would hold for nobody, and read as "none there".
+            if (centre == null && where.paths().contains("distance")) throw RpcException.badRequest("where: distance is from a place: give center or a box (from, to)");
             List<String> fields = args.has("fields") ? List.copyOf(new LinkedHashSet<>(args.strings("fields"))) : null;
             if (fields != null) EntityFields.check(fields, "fields");
-            return new Asked(centre, box, args.string("type", null), where, fields, args.integer("limit", 50, 0, MAX_ENTITIES));
+            int limit = args.integer("limit", 50, 0, Integer.MAX_VALUE);
+            if (limit > MAX_ENTITIES) {
+                throw RpcException.badRequest("limit: at most " + MAX_ENTITIES + " in one answer (the counts are of all). For the rest ask by type or another field in where,"
+                        + " or, with a place, for the field distance and then where {\"distance\": {\"gte\": the last one's}}");
+            }
+            return new Asked(centre, box, args.string("type", null), where, fields, limit);
         }
 
         /** {@code where}'s conditions on {@code type} with whole ids, as the argument {@code type} takes them; an unknown one is refused there too. */

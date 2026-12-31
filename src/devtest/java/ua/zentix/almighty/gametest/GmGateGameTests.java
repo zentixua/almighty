@@ -311,15 +311,26 @@ public final class GmGateGameTests {
                         && net.minecraft.world.entity.EntityType.getKey(t).getNamespace().equals("minecraft"))
                 .limit(33).collect(java.util.stream.Collectors.toList());
         check(types.size() > 30, "too few types to tell: " + types.size());
-        for (var t : types) h.spawn(t, new BlockPos(5, 2, 5));
-        JsonObject r = entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":1");
+        for (int i = 0; i < types.size(); i++) h.spawn(types.get(i), new BlockPos(2 + i % 7, 2, 2 + i / 7));
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        JsonObject r = entities(gm, at, 9, ",\"limit\":1");
         check(r.getAsJsonObject("by_type").size() == types.size() && r.getAsJsonArray("nearest").size() == 1, "every type, one shown: " + r);
-        check(entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":500").getAsJsonArray("nearest").size() == r.get("total").getAsInt(), "all of them shown");
-        // The tool's text: those beyond a list are had by the distance of its last.
-        BlockPos from = h.absolutePos(new BlockPos(5, 2, 9));
-        JsonArray near = entities(gm, from, 9, ",\"limit\":3,\"fields\":[\"uuid\",\"distance\"]").getAsJsonArray("nearest");
-        double last = near.get(2).getAsJsonObject().get("distance").getAsDouble();
-        check(entities(gm, from, 9, String.format(Locale.ROOT, ",\"where\":{\"distance\":{\"gte\":%s}}", last)).get("total").getAsInt() >= types.size() - 3, "and those further on");
+        // The refusal's text: those beyond a list are had by the distance of its last, and the two together are all.
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        JsonArray near = entities(gm, at, 9, ",\"limit\":10,\"fields\":[\"uuid\",\"distance\"]").getAsJsonArray("nearest");
+        near.forEach(e -> seen.add(e.getAsJsonObject().get("uuid").getAsString()));
+        double last = near.get(9).getAsJsonObject().get("distance").getAsDouble();
+        JsonArray far = entities(gm, at, 9, String.format(Locale.ROOT, ",\"limit\":500,\"fields\":[\"uuid\"],\"where\":{\"distance\":{\"gte\":%s}}", last)).getAsJsonArray("nearest");
+        far.forEach(e -> seen.add(e.getAsJsonObject().get("uuid").getAsString()));
+        check(far.size() < r.get("total").getAsInt() && seen.size() == r.get("total").getAsInt(), "all of them, in two lists: " + seen.size() + " of " + r.get("total"));
+        for (String bad : List.of("{\"limit\":501}", "{\"where\":{\"distance\":{\"gte\":1}}}")) {
+            try {
+                gm.dispatch().invoke(GM, "entities", params(bad));
+                throw new GameTestAssertException("not refused: " + bad);
+            } catch (RpcException e) {
+                check(e.status() == 400 && e.getMessage().contains("place"), bad + ": " + e.getMessage());
+            }
+        }
         h.succeed();
     }
 

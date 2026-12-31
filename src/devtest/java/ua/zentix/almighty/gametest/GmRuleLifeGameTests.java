@@ -234,7 +234,7 @@ public final class GmRuleLifeGameTests {
             c.minutes(23 * 60);
             c.restart();
             check(c.only().get("name").getAsString().equals(name), "the same after a restart: " + c.only());
-            c.minutes(61);
+            c.minutes(60.5);
             c.rules.tick();
             check(c.said.equals(List.of(name)), "a day from when it was made, not from the restart: " + c.said);
             c.rules.remove(new Args(JsonParser.parseString("{\"name\":\"" + name + "\"}").getAsJsonObject()), x -> true);

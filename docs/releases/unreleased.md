@@ -66,4 +66,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
   followed and stopped.
 - A search of event names says how many there are when it does not show them all.
-- A look at what is around counts every type there is, not the thirty commonest, and lists up to 1000 instead of 200.
+- A look at what is around counts every type there is, not the thirty commonest, and lists more of them
+  than 200 when asked.

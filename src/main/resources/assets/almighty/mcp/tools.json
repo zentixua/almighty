@@ -111,7 +111,7 @@
       "type": "integer",
       "default": 50,
       "minimum": 1,
-      "description": "How many to list, up to 1000 (the counts cover all); those beyond, with a place: where {\"distance\": {\"gte\": the last one's}}"
+      "description": "How many to list, up to 1000 (the counts cover all); a list too long for one answer is cut, and says so. Those beyond, with a place: ask for the field distance, then where {\"distance\": {\"gte\": the last one's}}"
      },
      "dimension": {
       "type": "string",

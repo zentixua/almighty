@@ -270,6 +270,11 @@ public final class GmGateGameTests {
         JsonObject r = entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":1");
         check(r.getAsJsonObject("by_type").size() == types.size() && r.getAsJsonArray("nearest").size() == 1, "every type, one shown: " + r);
         check(entities(gm, h.absolutePos(new BlockPos(5, 2, 5)), 6, ",\"limit\":1000").getAsJsonArray("nearest").size() == r.get("total").getAsInt(), "all of them shown");
+        // The tool's text: those beyond a list are had by the distance of its last.
+        BlockPos from = h.absolutePos(new BlockPos(5, 2, 9));
+        JsonArray near = entities(gm, from, 9, ",\"limit\":3,\"fields\":[\"uuid\",\"distance\"]").getAsJsonArray("nearest");
+        double last = near.get(2).getAsJsonObject().get("distance").getAsDouble();
+        check(entities(gm, from, 9, String.format(Locale.ROOT, ",\"where\":{\"distance\":{\"gte\":%s}}", last)).get("total").getAsInt() >= types.size() - 3, "and those further on");
         h.succeed();
     }
 

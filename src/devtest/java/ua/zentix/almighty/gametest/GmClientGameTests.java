@@ -449,7 +449,7 @@ public final class GmClientGameTests {
             h.succeedWhen(() -> {
                 check(run.isDone(), "within its wait");
                 check(done(run).get("error").getAsString().contains("in 1 s"), "past it, that there was no answer: " + done(run));
-                done(tool(gm, GM, "file", "{'action':'purge','path':'games/cf/look.js'}"));
+                done(tool(gm, GM, "file", "{'action':'write','path':'games/cf/look.js','text':''}"));
                 w.close();
             });
         } catch (RuntimeException | Error e) {

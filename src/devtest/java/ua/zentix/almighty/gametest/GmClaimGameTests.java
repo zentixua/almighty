@@ -225,12 +225,19 @@ public final class GmClaimGameTests {
     @GameTest(template = "floor", batch = "gm_claim_uncalled", timeoutTicks = 100)
     public static void aLineToAnotherPlayerCanBePassedOver(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        List<String> heard = new ArrayList<>();
-        ServerPlayer alex = player(h, "un-alex", UUID.randomUUID(), c -> heard.add(c.getString())), bo = player(h, "un-bo", UUID.randomUUID(), c -> { });
+        long from = gm.streams().last();
+        ServerPlayer alex = player(h, "un-alex", UUID.randomUUID(), c -> { }), bo = player(h, "un-bo", UUID.randomUUID(), c -> { });
         Policy before = gm.policies().current();
         gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\", \"" + bo.getUUID() + "\"]"));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
         String mind = "un-host";
+        Runnable cleanup = () -> {
+            remove(gm, "un-host");
+            close(gm, mind);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bo);
+        };
         try {
             gm.minds().open(opening(mind));
             call(gm, "rule.add", "{\"on\":\"player/un-alex\",\"name\":\"un-host\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/un-host\"}]}");
@@ -249,25 +256,28 @@ public final class GmClaimGameTests {
             check(line.get("text").getAsString().equals("in the middle") && line.get("via").getAsString().equals("conversation"), "the line: " + lines);
             check(line.getAsJsonArray("chat").size() == 1 && line.getAsJsonArray("chat").get(0).getAsJsonObject().get("text").getAsString().equals("where did you put it?"),
                     "what the other had said since their line before: " + line);
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + lines.getFirst().get("delivery").getAsString() + "\",\"reply\":\"See you.\"}");
             // A line that came meanwhile stays owed: only the one named is passed.
             chat(gm, alex, "now build me a house");
             JsonObject next = lines(gm, mind).getLast();
             String id = line.get("delivery").getAsString();
             JsonObject passed = gm.dispatch().invoke(GM.withMind(mind), "say", com.google.gson.JsonParser.parseString("{\"pass\":[\"" + id + "\"]}").getAsJsonObject()).join().getAsJsonObject();
             check(passed.getAsJsonArray("passed").size() == 1, "the line named: " + passed);
-            heard.clear();
             call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + id + "\",\"reply\":\"That was for Bo.\"}");
-            check(heard.stream().noneMatch(s -> s.contains("That was for Bo") || s.contains("without answering you")), "nobody hears a word: " + heard);
             call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + next.get("delivery").getAsString() + "\",\"reply\":\"A house it is.\"}");
-            check(heard.stream().anyMatch(s -> s.contains("A house it is")), "the other line is answered: " + heard);
-        } finally {
-            remove(gm, "un-host");
-            close(gm, mind);
-            gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(alex);
-            h.getLevel().getServer().getPlayerList().remove(bo);
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
         }
-        h.succeed();
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    List<String> said = gm.streams().stream("to/un-alex", from).stream().filter(e -> e.has("text")).map(e -> e.get("text").getAsString()).toList();
+                    check(said.contains("A house it is."), "the line that came meanwhile is answered: " + said);
+                    check(said.stream().noneMatch(s -> s.contains("That was for Bo")), "nobody hears a word of the one passed: " + said);
+                    check(gm.minds().host().waiting(alex.getUUID()) == null, "nothing waits");
+                })
+                .thenExecute(cleanup)
+                .thenSucceed();
     }
 
     private static void chat(GmServer gm, ServerPlayer p, String text) {

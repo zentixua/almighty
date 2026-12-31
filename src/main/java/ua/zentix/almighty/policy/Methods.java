@@ -60,7 +60,7 @@ public final class Methods {
 
     private record Row(List<String> takes, Needs needs, Set<Trait> traits, Predicate<JsonObject> reads) {}
 
-    private static final Set<String> FILE_WRITES = Set.of("write", "append", "undo", "purge");
+    private static final Set<String> FILE_WRITES = Set.of("write", "append", "edit", "undo", "purge");
     private static final Map<String, Row> ROWS = new LinkedHashMap<>();
 
     static {
@@ -122,7 +122,7 @@ public final class Methods {
         // The game masters' files and the owner's tables (those keep their own rows and friction, under policy); each file's
         // readers and writers decide the rest. Files are the game masters' notebook, not an act for the player; a grant
         // through the owner's tables has its own receipt (Decisions.grantReceipt). It waits for a web address (Media), as a pack's files do.
-        row("file", "action path text base readers writers subject query offset", (a, isBot) -> table(a) ? Node.POLICY : FILE_WRITES.contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE,
+        row("file", "action path text set old base readers writers subject query offset", (a, isBot) -> table(a) ? Node.POLICY : FILE_WRITES.contains(a.string("action", "list")) ? Node.FILES_WRITE : Node.KNOWLEDGE,
                 p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT, Trait.WAITS);
         row("role", "player role duration until", Node.POLICY);
         row("grant", "kind role until duration always", Node.POLICY);
@@ -203,7 +203,7 @@ public final class Methods {
      */
     static boolean mindsOwn(String method, JsonObject params) {
         return is(method, Trait.ENDS) || Set.of("scope.pause", "scope.stop", "player", "see").contains(method)
-                || method.equals("file") && Set.of("write", "append").contains(action(params, "list"));
+                || method.equals("file") && Set.of("write", "append", "edit").contains(action(params, "list"));
     }
 
     /** Whether a call has no effects on the world. */

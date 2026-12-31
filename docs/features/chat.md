@@ -36,6 +36,10 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 ### While it works
 
+You can write while the game master is in the middle of something: when it does not get to your line within about three
+seconds, a copy of it that knows the whole conversation answers, and the work goes on. Only when the machine has no room
+for a copy, or a limit holds everything, does a line wait.
+
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or
 that it has used its budget, waits for its model provider, or has no room for another
@@ -138,9 +142,10 @@ Every command: [Commands](../reference/commands.md#gm).
 - One `say` call: at most 32 deliveries; a line at most 8 buttons, each label at most 48 characters. A button works
   for 60 minutes by default (from 6 seconds to 7 days).
 - One string in a line (its text, or any string of a JSON component): at most 65,535 bytes of UTF-8, the most the game
-  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's name),
-  whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the game's own
-  lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective): 32,767 characters.
+  can send. A longer one is refused to the game master, also in its commands and builds (a title, a sign, an item's
+  name), whoever asked. One that got into the world another way (a script, another mod) shows as an empty text in the
+  game's own lines, titles, signs and names, or not at all, and disconnects nobody. A name (a team, an objective):
+  32,767 characters.
 - Markup over 8192 characters, a tag over 512 characters or more than 32 open tags stays plain text.
 - A display name: 2 to 24 letters, digits, spaces, `_`, `'` or `-`.
 

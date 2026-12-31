@@ -5,10 +5,10 @@ permission node it needs. How to call them: [Bridge API](bridge-api.md). Agents 
 described in full in [Tools](../reference/tools.md); where a method has a tool, that page explains each parameter.
 
 Notation: `?` marks an optional parameter; `a | b` means one of them. Positions are `[x, y, z]`, map corners `[x, z]`.
-A parameter has the same name in the tool, in `gm.call` and here. A parameter a method does not take, or one it needs and
-did not get, is a 400 that names what it got and what it takes. Every method that reads or changes a place accepts
-`dimension` (`minecraft:overworld` by default). Every call may carry `for` and `summary`
-([Bridge API](bridge-api.md#rpc)).
+A parameter has the same name in the tool, in `gm.call` and here. A parameter a method does not take, or one it needs
+and did not get, is a 400 that names what it got and what it takes. Every method that reads or changes a place accepts
+`dimension` (`minecraft:overworld` by default). Every call may carry `for` and `summary` ([Bridge
+API](bridge-api.md#rpc)).
 
 The **Node** column names the permission node `almighty.<node>` the call needs ([Permission
 nodes](../reference/permission-nodes.md)); the rights table decides the rest (zones, quotas, effect kinds). A mind
@@ -93,7 +93,7 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `append`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
+| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
 | `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
 | `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
 

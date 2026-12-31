@@ -51,8 +51,8 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 | Part of the application | Here |
 |---|---|
-| Hand over a message while a turn runs (`priority: next`), take it back unread (`cancelAsyncMessage`, in the SDK but not in its types) | yes. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). Nothing has to move for a line, as a copy answers it (next row); `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it (not when a copy of the conversation writes to one of its own), not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
-| Keep the conversation free while work runs | yes: a line it does not read within 3 s is answered by a copy of it (`resume` with `forkSession`: `Mind.passOn`, [harness](harness.md)), and a mind is told to hand big work to a `fork` before planning it (`HAND_OVER`) |
+| Hand over a message while a turn runs (`priority: next`) | yes: it waits in Claude Code's own queue and is read at the turn's next step. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it, not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
+| Keep the conversation free while work runs | Claude Code's own background subagents: a mind is told that long work can go to a `fork` before it plans it (`HAND_OVER`). A line still waits for the step that runs |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
@@ -94,7 +94,7 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A call to the bridge; a protocol call; a poll | 120 s; 70 s; its wait and 15 s | Protocol: the bridge's own waits end within 50 s |
 | How long Claude Code may take to stop | 5 s, then the process is ended | `/gm stop` has to work at once, whatever the engine does |
 | How long a rest lasts before it is told | 0.5 s | Measured: a finished task wakes the next turn a few ms later |
-| A line left unread before a copy takes it; a retry that counts as a limit | 3 s; 30 s | Most steps end sooner, and a copy costs a process and one more reading of the conversation; replayed over two games: 8 % to 39 % of lines at 3 to 5 s, 2 % to 4 % more requests, at most twice that with the turns the note of a copy starts |
+| A retry that counts as a limit | 30 s | A shorter one is a moment's crowding, which Claude Code waits out by itself |
 | Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
 | A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |

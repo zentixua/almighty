@@ -70,16 +70,21 @@ final class Given {
     private static volatile boolean any;
 
     private static final StackWalker STACK = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE); // for the descriptors, since Java 25
-    private static final String OURS = Guard.class.getPackageName() + ".", LOOP = "net.minecraft.client.Minecraft.";
+    private static final String OURS = Guard.class.getPackageName() + ".";
+    /** The game's loop. Tests have one of their own. */
+    static volatile String loop = "net.minecraft.client.Minecraft.";
     /** Between a caller and what it calls may stand any number of Java's own: a stream, a proxy. */
     private static final Pattern JAVA = Pattern.compile("(java|jdk|sun)\\..*|.*\\.\\$Proxy\\d+\\..*");
 
-    /** @param inside how many methods of the game's, the inmost first, are the asked one's own and not the asking */
-    static void near(Program by, int inside) {
+    /**
+     * @param inside how many methods of the game's, the inmost first, are the asked one's own and not the asking
+     * @param text   more than a number. A number asked for by the game's loop itself decides nothing for all that the loop does after.
+     */
+    static void near(Program by, int inside, boolean text) {
         List<String> all = stack();
         int first = Math.min(inside, all.size()), at = first;
-        while (at + 1 < all.size() && at < first + 2 && !all.get(at + 1).startsWith(LOOP)) at++;
-        if (at >= all.size()) return;
+        while (at + 1 < all.size() && at < first + 2 && !all.get(at).startsWith(loop) && !all.get(at + 1).startsWith(loop)) at++;
+        if (at >= all.size() || !text && all.get(first).startsWith(loop)) return;
         List<Near> near = NEAR.get();
         near.removeIf(n -> !runs(n, all));
         Near n = new Near(all.size() - at, all.get(at), by);
@@ -99,11 +104,12 @@ final class Given {
 
     /** A new frame of the client thread's: of the last one hardly anything runs any more, and what is called again by the same way is another call. */
     static void anew() {
+        if (any) NEAR.get().removeIf(n -> n.method.startsWith(loop));
         near();
     }
 
     private static boolean runs(Near n, List<String> all) {
-        return all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method);
+        return ALL.contains(n.by) && all.size() >= n.depth && all.get(all.size() - n.depth).equals(n.method);
     }
 
     /** The methods of the game and its mods that run now, the inmost first. */

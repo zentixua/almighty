@@ -126,10 +126,11 @@ public final class Guard {
     /** A program gave the game a value it asked for ({@link Given}). {@code inside}: {@link Given#near(Given.Program, int)}. */
     static void touch(Object given, int inside, Given.Program by) {
         if (held()) return;
-        Given.near(by, inside);
         int[] held = HELD.get();
         // More than a number, it may come far: till the player's key that is at work ends, nothing is said for the player.
-        if (Given.remember(by, given) && held[KEYS] > 0) held[KEYS] = 2;
+        boolean text = Given.remember(by, given);
+        Given.near(by, inside, text);
+        if (text && held[KEYS] > 0) held[KEYS] = 2;
     }
 
     /** Places in {@link #HELD}. */

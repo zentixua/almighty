@@ -37,6 +37,7 @@ public class Stood implements Runnable {
                     yield write(name());
                 }
                 case "stream" -> write(java.util.stream.Stream.of(1).map(x -> name()).findFirst().orElseThrow());
+                case "loop", "loop number" -> loop(way.equals("loop number"));
                 case "after" -> {
                     furthest();
                     yield later();
@@ -68,6 +69,16 @@ public class Stood implements Runnable {
 
     String name() {
         return "own";
+    }
+
+    /** Like the game's loop: it asks, and in the next frame does work of its own. */
+    private Object loop(boolean number) throws Exception {
+        if (number) down(0);
+        else {
+            name();
+            Hooks.frame();
+        }
+        return later();
     }
 
     private String further() {

@@ -283,6 +283,22 @@ class HooksTest {
         assertEquals("written", run("after"), "the answer counts for the method that asked and the two above it");
     }
 
+    /** What the game's loop itself asked counts till the frame ends, a number not at all: else the player could say nothing any more. */
+    @Test
+    void theLoopIsNotTheProgramsForGood() throws Exception {
+        String loop = Given.loop;
+        Given.loop = "some.mod.Stood.loop";
+        try {
+            stand(stood, "name", null, (args, result) -> new Hooks.Result("a text"));
+            stand(stood, "down", null, (args, result) -> new Hooks.Result(1));
+            assertEquals("written", run("loop"));
+            assertEquals("written", run("loop number"));
+            assertEquals(null, ended);
+        } finally {
+            Given.loop = loop;
+        }
+    }
+
     /** Off the client thread a program hears of a call and changes nothing. */
     @Test
     void elsewhereItOnlyHears() throws Exception {

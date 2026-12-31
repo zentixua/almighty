@@ -232,6 +232,7 @@ class CeilingsTest {
             Map.entry("client/page/Seen.MAX_ADDRESS", OUTPUT + " (the address of one of them)"),
             Map.entry("client/door/Door.MAX_LIST", BOX + " (elements of the game's lists in one answer)"),
             Map.entry("client/door/Values.MAX_TEXT", BOX + " (one text of the game's)"),
+            Map.entry("client/door/Values.MAX_LATER", BOX + " (calls of its functions from other threads that wait for the client's; as Box.MAX_EVENTS)"),
             Map.entry("client/door/Words.MAX_WORDS", "a guard: words of programs remembered; past it every new host is refused"),
             Map.entry("client/door/Words.MAX_KNOWN", "a guard: hosts remembered from before the first program"),
             Map.entry("client/program/Box.MAX_HANDLES", BOX + " (the game's objects it holds)"),

@@ -21,3 +21,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
+- **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
+  that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
+  looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
+- **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
+  how to read the rest without repeating it.

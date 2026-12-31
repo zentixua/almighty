@@ -3,6 +3,7 @@ package ua.zentix.almighty.view;
 import com.google.common.hash.Hashing;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.saveddata.maps.MapId;
 import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
@@ -32,7 +33,11 @@ public final class PictureMaps {
     public PictureMaps(Path file) {
         this.file = file == null ? null : new JsonFile(file, "maps", false);
         JsonObject saved = this.file == null ? null : this.file.read();
-        if (saved != null) for (Map.Entry<String, JsonElement> e : saved.entrySet()) ids.put(e.getKey(), e.getValue().getAsInt());
+        if (saved == null) return;
+        for (Map.Entry<String, JsonElement> e : saved.entrySet()) {
+            // Anything else a hand wrote there: that map is made again.
+            if (e.getValue() instanceof JsonPrimitive id && id.isNumber()) ids.put(e.getKey(), id.getAsInt());
+        }
     }
 
     /** A picture's maps with their names, cut and hashed off the server thread. */

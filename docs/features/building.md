@@ -157,9 +157,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
   whole structure as one build, so one undo takes all of it back.
-- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts toward the
-  hourly quota of given items, and so does each one handed out or put in a frame; frames count toward the quota of summoned
-  entities.
+- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts as
+  one block toward the hourly quota, each map handed out or framed as an item given, and each frame as a summoned entity.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

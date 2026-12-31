@@ -33,6 +33,7 @@ import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.building.BuildPlan;
 import ua.zentix.almighty.view.BlockCount;
 import ua.zentix.almighty.view.EyeView;
+import ua.zentix.almighty.view.PictureMaps;
 import ua.zentix.almighty.view.Png;
 import ua.zentix.almighty.world.Observe;
 
@@ -160,8 +161,12 @@ public final class GmViewGameTests {
             note = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         }
         String line = note.lines().filter(l -> l.startsWith("summon glow_item_frame ")).findFirst().orElseThrow();
-        List<String[]> rows = note.lines().filter(l -> l.matches("\\|.*\\| \\d \\| [xz][+-]1 \\| .*")).map(l -> l.split("\\s*\\|\\s*")).toList();
+        List<String[]> rows = note.lines().filter(l -> l.matches("\\|.*\\| \\d \\| [xz][+-]1 \\| .*")).map(l -> l.split("\\s*\\|\\s*")).collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
         check(rows.size() == 6, "a row for each side: " + rows.size());
+        // The note's line for a floor read from another side: ItemRotation, the next map to their right, the next row toward them.
+        rows.add(new String[] {"", "floor, facing east", "1b,ItemRotation:1", "z+1", "x-1", "-90, 90"});
+        rows.add(new String[] {"", "floor, facing south", "1b,ItemRotation:2", "x-1", "z-1", "0, 90"});
+        rows.add(new String[] {"", "floor, facing west", "1b,ItemRotation:3", "z-1", "x+1", "90, 90"});
         CompletableFuture<JsonElement> made = GmGameTests.media(h, "media/test/squares.png", picture.encode()).thenCompose(v -> maps(h)),
                 again = made.thenCompose(v -> maps(h));
         h.startSequence().thenWaitUntil(() -> inRealTime(again.isDone(), "the maps are made")).thenExecute(() -> {
@@ -171,7 +176,7 @@ public final class GmViewGameTests {
             check(again.join().getAsJsonObject().get("maps").equals(maps), "the same maps again: " + maps + " " + again.join().getAsJsonObject().get("maps"));
             for (String[] row : rows) {
                 BlockPos first = new BlockPos(8, 4, 8);
-                Direction facing = Direction.from3DDataValue(Integer.parseInt(row[2]));
+                Direction facing = Direction.from3DDataValue(row[2].charAt(0) - '0');
                 JsonObject call = new JsonObject();
                 JsonArray lines = new JsonArray();
                 Vec3 middle = Vec3.ZERO;
@@ -209,6 +214,28 @@ public final class GmViewGameTests {
                 }
             }
         }).thenSucceed();
+    }
+
+    /** A picture's maps are known again after a restart, and one whose id is somebody's own map by then is made anew. */
+    @GameTest(template = "floor", batch = "gm_view_picture_kept")
+    public static void aPicturesMapsAreKnownAfterARestart(GameTestHelper h) throws Exception {
+        ServerLevel level = h.getLevel();
+        Png picture = new Png(8, 8);
+        picture.set(1, 1, 0x00FF00);
+        var cut = PictureMaps.Cut.of(ua.zentix.almighty.view.MapPicture.read(picture.encode(), 1));
+        java.nio.file.Path file = java.nio.file.Files.createTempDirectory("almighty-maps").resolve("maps.json");
+        PictureMaps before = new PictureMaps(file);
+        int id = before.ids(level, cut, n -> { })[0][0];
+        before.close();
+        PictureMaps after = new PictureMaps(file);
+        int again = after.ids(level, cut, n -> check(false, "nothing new is made"))[0][0];
+        check(again == id, "the same map: " + id + ", " + again);
+        level.setMapData(new net.minecraft.world.level.saveddata.maps.MapId(id), MapItem.getSavedData(redMap(level), level));
+        int[] made = {0};
+        int other = after.ids(level, cut, n -> made[0] += n)[0][0];
+        after.close();
+        check(other != id && made[0] == 1, "somebody's own map is not given out: " + other);
+        h.succeed();
     }
 
     private static BlockPos step(BlockPos from, String axis, int times) {

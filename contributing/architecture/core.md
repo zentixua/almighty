@@ -55,7 +55,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   hashed on a pool thread; made on the server's. It answers ids and nothing about places: `command` puts them there, by
   its own rights, quotas and undo, as the note `every_client` tells (its table is what `GmViewGameTests` places by). The game never
   deletes a map, so `maps.json` names each by the hash of its colours and one that shows the same is given again, after a look that the
-  world still has it so; a new one counts as an item given below the owner. Undo leaves maps, as it leaves saved templates.
+  world still has it so; a new one counts as a block built below the owner. Undo leaves maps, as it leaves saved templates.
   Below the owner a map is given only when it is such a picture (`MapPicture.is`): another may show where somebody lives.
 - `building/`: plan (`BuildPlan`: fill/set/layers/template/save, no world needed for unit tests) and build/undo job
   (`BuildJob`). `CellReader` turns block strings and vanilla's structure templates into `Cell`s, each with what the

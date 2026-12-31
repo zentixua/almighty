@@ -37,10 +37,10 @@ final class ApiPicture {
                 throw new CompletionException(e);
             }
         }, Mc.ioPool()).thenComposeAsync(read -> gm.onMain(() -> {
-            // Each new map is a file the world keeps for good: below the owner it counts as an item given.
+            // Each new map is a file the world keeps for good: below the owner it counts as a block built.
             int[][] ids = gm.pictureMaps().ids(gm.server().overworld(), read.cut(), made -> {
                 if (rights != null && !rights.owner()) {
-                    gm.charges().charge(a.caller().name(), a.caller().requester(), new ContentLimits.Amounts(made, 0, 0));
+                    gm.charges().charge(a.caller().name(), a.caller().requester(), new ContentLimits.Amounts(0, made, 0));
                 }
             });
             JsonObject out = new JsonObject();

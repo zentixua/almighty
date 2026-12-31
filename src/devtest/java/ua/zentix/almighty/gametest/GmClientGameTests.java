@@ -433,10 +433,11 @@ public final class GmClientGameTests {
     }
 
     /** What a script on the server takes, one on a client takes too: a file's text at the version read, args, and wait. */
-    @GameTest(template = "floor", batch = "gm_client_run_file")
+    @GameTest(template = "floor", batch = "gm_client_run_file", timeoutTicks = 2000)
     public static void aRunTakesAFileArgsAndWait(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        try (Wires w = new Wires(h)) {
+        Wires w = new Wires(h);
+        try {
             ServerPlayer ann = w.client("cf-ann", true);
             String version = done(tool(gm, GM, "file", "{'action':'write','path':'games/cf/look.js','text':'return args.a + 1'}")).get("version").getAsString();
             String call = "{'on':'cf-ann','path':'games/cf/look.js','version':'%s','args':{'a':[2,'x']},'wait':1}";
@@ -445,12 +446,17 @@ public final class GmClientGameTests {
             JsonObject sent = w.one(ann, "program.run");
             check(sent.get("code").getAsString().equals("const args = {\"a\":[2,\"x\"]}; return args.a + 1"), "the file's text, its args before it: " + sent);
             check(!run.isDone(), "it waits");
-            // By the clock, which a test's ticks outrun.
-            JsonObject answer = run.get(10, java.util.concurrent.TimeUnit.SECONDS).getAsJsonObject();
-            check(answer.get("error").getAsString().contains("in 1 s"), "past its wait, that there was no answer: " + answer);
-            done(tool(gm, GM, "file", "{'action':'write','path':'games/cf/look.js','text':''}"));
+            h.succeedWhen(() -> {
+                // The wait is by the clock, which a test's ticks outrun, and the call ends on this thread: slow ticks, no blocking.
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000L);
+                check(run.isDone(), "within its wait");
+                check(done(run).get("error").getAsString().contains("in 1 s"), "past it, that there was no answer: " + done(run));
+                w.close();
+            });
+        } catch (Exception | AssertionError e) {
+            w.close();
+            throw e;
         }
-        h.succeed();
     }
 
     /**

@@ -268,3 +268,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master's look at what slows the server down, by mod, no longer misses code of classes that also have a client
   side, and no longer fills the server's log with their stack traces.
 - A script refused for what it touches is told the line.
+- Whoever's words woke it, the game master can end and pause its own work, note where it stands and look at the player
+  it serves. Before, a note from another agent or a rule could take those rights away. Everything else stays bound by
+  whose words they are. A refusal says whose words the work serves and which of them lacks the right.
+- `work.max_chunks` is `0` by default: as many chunks as half the server's heap holds (4096 with 4 GB) instead of
+  1500, so one large prepared area no longer leaves other work without room. A config file written before keeps its
+  `1500`: set it to `0`.

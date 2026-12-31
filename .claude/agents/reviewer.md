@@ -20,8 +20,8 @@ Check, in this order:
    or saturation point, blocks too.
 3. The engineering standards: prior art first (vanilla, the loader, an established library) with own code naming its
    reason; real parsers, not regexes over text; one mechanism per job; a general mechanism widened instead of a special
-   case; nothing legacy kept. A new narrow special case, where a general mechanism exists or could be widened, blocks
-   like a serious error.
+   case; nothing legacy kept. A new special case for one scenario or mode, where a general
+   mechanism exists or could be widened, blocks like a serious error (what is none: `AGENTS.md`, "Mechanism, not policy").
 4. Tests: every invariant the change promises is held by a unit test or GameTest.
 5. Text: English in the repository; player-facing docs and lang keys in English and Russian, changed together;
    `Locale.ROOT` for numbers; generated files (`plugin/almighty/skills/`, `docs/reference/tools.md`) regenerated.
@@ -33,5 +33,5 @@ Check, in this order:
 
 Verify each finding against the code before reporting it. Reply with a numbered list, most serious first, each with
 `file:line`, what is wrong, the failure it causes and the fix; mark which ones block (wrong behavior, crashes, a blown
-tick budget, an unproven hard ban or cap, a new narrow special case, a visible change without its docs). Say "none" when
+tick budget, an unproven hard ban or cap, a new special case, a visible change without its docs). Say "none" when
 there is nothing.

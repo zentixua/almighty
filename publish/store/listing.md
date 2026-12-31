@@ -61,12 +61,12 @@ and CurseForge), and the house style of Artem's Incoming, which this page follow
 | Categories | Management (primary), Utility; Game Mechanics as an additional (search-only) category | Server Utility (main), Utility & QoL |
 | Loaders | NeoForge, Fabric | NeoForge, Fabric |
 | Game versions | 1.21.1, 26.1.2, 26.3, 26.4.1 (per file, see below) | the same |
-| Environment | Client: unsupported. Server: required ("server only") | Server |
+| Environment | Client: optional. Server: required | Server, optionally Client |
 | Dependencies | Fabric files require Fabric API; optional per file (see below) | the same |
 
 Category ids are checked against `GET https://api.modrinth.com/v2/tag/category` and CurseForge's Minecraft mod
-filter (27.11.2026); `scripts/store.py` keeps Modrinth's list. The mod has no blocks, items or network packets, so
-clients never need it.
+filter (27.11.2026); `scripts/store.py` keeps Modrinth's list. The mod has no blocks or items, and its one
+packet channel is optional: a client needs the jar only for voice and programs.
 
 Files: a release carries one jar per node (`versions/<node>`), `almighty-<version>+<game version>-<loader>.jar`. The
 publish workflow uploads each as its own file named `Almighty <version> (<game version> <loader>)`, version number

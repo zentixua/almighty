@@ -377,7 +377,7 @@ public final class Tools {
                     "list query detail", "types query"),
             AREA = actions("prepare start end dimension ttl_seconds wait", "release id", "list"),
             VIEW = actions("map center size start end below image dimension wait", "look start end direction image dimension wait",
-                    "blocks start end properties find dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
+                    "blocks start end properties find contents with dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
                     "history start end since until by page dimension"),
             BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions replace wait"),
             SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),

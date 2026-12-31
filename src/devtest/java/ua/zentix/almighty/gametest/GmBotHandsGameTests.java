@@ -674,4 +674,85 @@ public final class GmBotHandsGameTests {
                 })
                 .thenSucceed();
     }
+
+    /** What a held key broke is counted where it broke, the block that went at the first touch too; a click of its own says so itself. */
+    @GameTest(template = "field", batch = "gm_bot_breaks", timeoutTicks = 200, skyAccess = true)
+    public static void everyBlockAHeldKeyBreaksIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestBreaks", 10.5, 10.5, "creative");
+        // One behind the other: a creative bot breaks the first as the key goes down, the second as it stays down.
+        for (int x = 12; x <= 13; x++) h.setBlock(new BlockPos(x, GROUND + 1, 10), Blocks.STONE);
+        BlockPos side = new BlockPos(10, GROUND + 1, 12);
+        h.setBlock(side, Blocks.STONE);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its creative reach comes with its first tick"))
+                .thenExecute(() -> f.add(act(h, "GmTestBreaks", "[{\"click\":\"attack\",\"at\":" + json(h.absolutePos(side)) + "},{\"look_at\":"
+                        + json(h.absolutePos(new BlockPos(12, GROUND + 1, 10))) + "},{\"hold\":\"attack\",\"ticks\":12},{\"wait\":20},{\"release\":\"all\"}]")))
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    JsonArray r = results(f.get(0));
+                    leave(h, "GmTestBreaks");
+                    check(r.get(0).getAsJsonObject().has("broken") && h.getBlockState(side).isAir(), "the click broke its own: " + r);
+                    JsonObject up = r.get(4).getAsJsonObject();
+                    check(h.getBlockState(new BlockPos(12, GROUND + 1, 10)).isAir() && h.getBlockState(new BlockPos(13, GROUND + 1, 10)).isAir(), "both broke: " + r);
+                    check(up.has("blocks_broken") && up.get("blocks_broken").getAsInt() == up.getAsJsonArray("broken_at").size()
+                            && up.get("broken_at").toString().contains(json(h.absolutePos(new BlockPos(12, GROUND + 1, 10))))
+                            && !up.get("broken_at").toString().contains(json(h.absolutePos(side))), "both are counted, the click's is not: " + up);
+                })
+                .thenSucceed();
+    }
+
+    /** A step the game made nothing of says so: a drop from an empty hand, flight in survival, a sign that is not open, a button without a menu. */
+    @GameTest(template = "field", batch = "gm_bot_says_so", timeoutTicks = 200, skyAccess = true)
+    public static void aStepThatDidNothingSaysSo(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestSays", 10.5, 10.5, "survival");
+        BlockPos sign = new BlockPos(12, GROUND, 10);
+        h.setBlock(sign, Blocks.OAK_SIGN);
+        String at = json(h.absolutePos(sign));
+        bot.player().getInventory().setItem(3, new ItemStack(Items.DIRT, 5));
+        CompletableFuture<JsonElement> f = act(h, "GmTestSays", "[{\"drop\":\"one\"},{\"fly\":true},{\"sign\":" + at + ",\"lines\":[\"no\"]},{\"menu_button\":0},"
+                + "{\"slot\":3},{\"drop\":\"one\"},{\"drop\":\"stack\"},{\"click\":\"use\",\"at\":" + at + "},{\"sign\":" + at + ",\"lines\":[\"yes\"]}]");
+        h.startSequence()
+                .thenWaitUntil(() -> results(f))
+                .thenExecute(() -> {
+                    JsonArray r = results(f);
+                    for (int i = 0; i < 4; i++) check(r.get(i).getAsJsonObject().has("ignored"), "step " + i + " says nothing: " + r);
+                    check(r.get(4).toString().contains("\"hand\":{\"item\":\"minecraft:dirt\",\"count\":5}"), "what the slot holds: " + r);
+                    check(r.get(5).toString().contains("\"count\":1") && r.get(6).toString().contains("\"count\":4"), "what was dropped: " + r);
+                    check(!r.get(8).getAsJsonObject().has("ignored"), "the open sign: " + r);
+                })
+                // The server filters a sign's text off its thread first.
+                .thenWaitUntil(() -> check(h.getLevel().getBlockEntity(h.absolutePos(sign)).saveWithFullMetadata(h.getLevel().registryAccess())
+                        .toString().contains("yes"), "not written yet"))
+                .thenExecute(() -> leave(h, "GmTestSays"))
+                .thenSucceed();
+    }
+
+    /** What a bot was told and no longer keeps is counted, not left out in silence; so are the creatures past an eye's list. */
+    @GameTest(template = "field", batch = "gm_bot_more", timeoutTicks = 200, skyAccess = true)
+    public static void whatIsLeftOutIsCounted(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestMore", 10.5, 10.5, "survival");
+        List<net.minecraft.world.entity.Mob> pigs = new ArrayList<>();
+        try {
+            check(!bot.describe(0).has("inbox_dropped"), "nothing is lost yet");
+            for (int i = 0; i < 260; i++) bot.player().sendSystemMessage(net.minecraft.network.chat.Component.literal("line " + i));
+        } catch (RuntimeException e) {
+            leave(h, "GmTestMore");
+            throw e;
+        }
+        for (int i = 0; i < 45; i++) pigs.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(20.5 + i % 9, GROUND, 20.5 + i / 9)));
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    JsonObject state = bot.describe(0), late = bot.describe(state.get("inbox_next").getAsLong() - 5);
+                    int n = state.getAsJsonArray("inbox").size();
+                    JsonObject seen = now(call(h, "see", params("{\"name\":\"GmTestMore\",\"image\":false}"))).getAsJsonObject();
+                    pigs.forEach(net.minecraft.world.entity.Entity::discard);
+                    leave(h, "GmTestMore");
+                    check(state.has("inbox_dropped") && state.get("inbox_dropped").getAsLong() + n == state.get("inbox_next").getAsLong(), "lines kept " + n + ": " + state.get("inbox_dropped"));
+                    check(!late.has("inbox_dropped") && late.getAsJsonArray("inbox").size() == 5, "the last five are all there");
+                    check(seen.getAsJsonArray("entities").size() == 40 && seen.has("entities_more") && seen.get("entities_more").getAsInt() >= 5, "creatures past the list: " + seen.get("entities_more"));
+                })
+                .thenSucceed();
+    }
 }

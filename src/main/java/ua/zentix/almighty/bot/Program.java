@@ -48,6 +48,8 @@ final class Program {
     /** Program tick; true means finished (all steps or an error). */
     boolean tick(Bot bot) {
         if (state.equals("cancelled")) return true;
+        // What was refused before it is none of its steps'.
+        if (state.equals("queued")) bot.takeRefusal();
         state = "running";
         int instant = 0;
         while (index < steps.size()) {
@@ -67,6 +69,9 @@ final class Program {
             // Removed mid-step (a rule triggered by this step replaced the programs).
             if (state.equals("cancelled")) return true;
             if (!finished) return false;
+            // An act the rights refused during this step (a break, a use, a hit): the inbox has the same line.
+            String refused = bot.takeRefusal();
+            if (refused != null && !out.has("refused")) out.addProperty("refused", refused);
             out.addProperty("step", index);
             results.add(out);
             out = new JsonObject();

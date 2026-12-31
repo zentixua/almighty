@@ -14,3 +14,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop from an
+  empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's items show
+  their given names and lore.

@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -36,6 +37,8 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.Caller;
@@ -80,6 +83,8 @@ public final class Bot {
     private static final Logger LOG = LogUtils.getLogger();
     static final int INBOX = 200;
     static final int SOUNDS = 64;
+    /** Lines of an item's lore in a menu's description. */
+    private static final int MAX_LORE = 12;
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
@@ -700,6 +705,9 @@ public final class Bot {
         }
         o.add("inbox", mail);
         o.addProperty("inbox_next", inboxSeq);
+        // It keeps the newest lines: what the reader asked for and will not find.
+        long first = inbox.isEmpty() ? inboxSeq + 1 : inbox.peekFirst().get("n").getAsLong();
+        if (first > after + 1) o.addProperty("inbox_dropped", first - after - 1);
         return o;
     }
 
@@ -720,6 +728,7 @@ public final class Bot {
         for (Slot slot : menu.slots) {
             if (!slot.hasItem()) continue;
             JsonObject s = Steps.item(slot.getItem()).getAsJsonObject();
+            worded(s, slot.getItem());
             s.addProperty("slot", slot.index);
             s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
             items.add(s);
@@ -728,6 +737,24 @@ public final class Bot {
         o.add("carried", Steps.item(menu.getCarried()));
         if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
         return o;
+    }
+
+    /** What is written on an item (its given name, its lore): in a menu a plugin or datapack makes of items, that is what each does. */
+    private static void worded(JsonObject o, ItemStack stack) {
+        List<String> untrusted = new ArrayList<>();
+        if (stack.has(DataComponents.CUSTOM_NAME) || stack.has(DataComponents.ITEM_NAME)
+                && !stack.getHoverName().equals(stack.getItem().getDefaultInstance().getHoverName())) {
+            o.addProperty("name", stack.getHoverName().getString());
+            untrusted.add("name");
+        }
+        ItemLore lore = stack.get(DataComponents.LORE);
+        if (lore != null && !lore.lines().isEmpty()) {
+            JsonArray lines = new JsonArray();
+            for (Component line : lore.lines()) if (lines.size() < MAX_LORE) lines.add(line.getString());
+            o.add("lore", lines);
+            untrusted.add("lore");
+        }
+        if (!untrusted.isEmpty()) o.add("untrusted", Inbox.untrusted(untrusted.toArray(String[]::new)));
     }
 
     private static MenuType<?> menuType(AbstractContainerMenu menu) {

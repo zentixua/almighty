@@ -89,7 +89,7 @@ final class Controls {
     /*private net.minecraft.world.entity.player.Input inputSent = net.minecraft.world.entity.player.Input.EMPTY;*/
     /** As of the last {@link #track}. */
     private boolean spectator;
-    /** Blocks finished by holding attack since the last read (step result). */
+    /** Blocks broken since the last read (step result). */
     private int broken;
 
     Controls(Bot bot) {
@@ -176,6 +176,15 @@ final class Controls {
             if (want.contains(key)) press(p, key, null);
             else release(p, key);
         }
+    }
+
+    /** A left click of its own: its result says what broke, so the count of a held key leaves it out. */
+    JsonObject click(ServerPlayer p) {
+        int before = broken, listed = brokenAt.size();
+        JsonObject out = attack(p);
+        broken = before;
+        while (brokenAt.size() > listed) brokenAt.removeLast();
+        return out;
     }
 
     /** Left click: attack an entity, start mining, or swing at air. */
@@ -302,7 +311,6 @@ final class Controls {
         if (p.gameMode.getGameModeForPlayer().isCreative() && p.level().getWorldBorder().isWithinBounds(pos)) {
             destroyDelay = 5;
             action(ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK, pos, face);
-            broke(pos);
             return true;
         }
         if (!sameTarget(p, pos)) return startDestroyBlock(p, pos, face);
@@ -317,7 +325,6 @@ final class Controls {
             action(ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK, pos, face);
             destroyProgress = 0;
             destroyDelay = 5;
-            broke(pos);
         }
         return true;
     }
@@ -338,8 +345,15 @@ final class Controls {
         *///?}
     }
 
+    /**
+     * A block is broken when it is another one after the packet: the server may refuse it (a claim, a right, another mod,
+     * spawn protection), whatever the client reckoned.
+     */
     private void action(ServerboundPlayerActionPacket.Action action, BlockPos pos, Direction face) {
+        ServerPlayer p = bot.player();
+        BlockState before = p.level().getBlockState(pos);
         bot.send(new ServerboundPlayerActionPacket(action, pos, face, ++sequence));
+        if (!before.isAir() && p.level().getBlockState(pos).getBlock() != before.getBlock()) broke(pos);
     }
 
     /**

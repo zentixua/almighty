@@ -37,6 +37,7 @@ import net.minecraft.world.entity.player.Abilities;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.phys.Vec3;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
@@ -130,11 +131,11 @@ final class Steps {
             return new Click(button.equals("attack"), a.has("at") ? Target.parse(a, "at") : null);
         }
         if (a.has("pick")) return Pick.parse(a);
-        if (a.has("slot")) return packet("slot", new ServerboundSetCarriedItemPacket(a.integer("slot", 0, 8)));
+        if (a.has("slot")) return new Slot(a.integer("slot", 0, 8));
         if (a.has("drop")) {
             String what = a.string("drop");
             if (!what.equals("one") && !what.equals("stack")) throw RpcException.badRequest("drop: one or stack");
-            return packet("drop", new ServerboundPlayerActionPacket(what.equals("one")
+            return new Drop(new ServerboundPlayerActionPacket(what.equals("one")
                     ? ServerboundPlayerActionPacket.Action.DROP_ITEM : ServerboundPlayerActionPacket.Action.DROP_ALL_ITEMS, BlockPos.ZERO, Direction.DOWN));
         }
         if (a.has("swap_hands")) return packet("swap_hands", new ServerboundPlayerActionPacket(ServerboundPlayerActionPacket.Action.SWAP_ITEM_WITH_OFFHAND, BlockPos.ZERO, Direction.DOWN));
@@ -157,18 +158,16 @@ final class Steps {
             String[] four = {"", "", "", ""};
             for (int i = 0; i < lines.size(); i++) four[i] = text(lines.get(i), 384, "lines");
             //? if >=26.3 {
-            /*return packet("sign", new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), List.of(four),
+            /*return new Sign(new BlockPos(pos[0], pos[1], pos[2]), new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), List.of(four),
                     a.bool("front", true) ? net.minecraft.world.level.block.entity.SignTextSlot.FRONT : net.minecraft.world.level.block.entity.SignTextSlot.BACK));
             *///?} else
-            return packet("sign", new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), a.bool("front", true), four[0], four[1], four[2], four[3]));
+            return new Sign(new BlockPos(pos[0], pos[1], pos[2]), new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), a.bool("front", true), four[0], four[1], four[2], four[3]));
         }
         if (a.has("respawn")) return new Respawn();
         if (a.has("press")) return new Press(a.string("press"));
         if (a.has("payload")) return Payload.parse(a);
         if (a.has("fly")) {
-            Abilities abilities = new Abilities();
-            abilities.flying = a.bool("fly", true);
-            return packet("fly", new ServerboundPlayerAbilitiesPacket(abilities));
+            return new Fly(a.bool("fly", true));
         }
         if (a.has("player_command")) {
             ServerboundPlayerCommandPacket.Action action;
@@ -263,6 +262,66 @@ final class Steps {
             bot.send(packet);
             return true;
         };
+    }
+
+    /** The hotbar slot in hand, and what is in it. */
+    private record Slot(int slot) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "slot");
+            bot.send(new ServerboundSetCarriedItemPacket(slot));
+            out.add("hand", item(p.getMainHandItem()));
+            return true;
+        }
+    }
+
+    private record Drop(ServerboundPlayerActionPacket packet) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "drop");
+            ItemStack before = p.getMainHandItem().copy();
+            if (before.isEmpty()) return ignored(out, "the hand is empty");
+            bot.send(packet);
+            ItemStack now = p.getMainHandItem();
+            int dropped = before.getCount() - (ItemStack.isSameItemSameComponents(before, now) ? now.getCount() : 0);
+            // Another mod may keep an item from being dropped.
+            if (dropped <= 0) return ignored(out, "the server kept the item in the bot's hand");
+            out.add("dropped", item(before.copyWithCount(dropped)));
+            return true;
+        }
+    }
+
+    /** The text of a sign the bot has open: the server takes it from nobody else, and says nothing. */
+    private record Sign(BlockPos pos, ServerboundSignUpdatePacket packet) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "sign");
+            var chunk = Mc.level(p).getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk == null || !(chunk.getBlockEntity(pos) instanceof SignBlockEntity sign)) return ignored(out, "no sign there");
+            if (sign.isWaxed()) return ignored(out, "the sign is waxed: nobody can write on it");
+            if (!p.getUUID().equals(sign.getPlayerWhoMayEdit())) {
+                return ignored(out, "the sign is not open for the bot: place it, or click use on it, in the step before");
+            }
+            bot.send(packet);
+            return true;
+        }
+    }
+
+    private record Fly(boolean on) implements Step {
+        @Override
+        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
+            out.addProperty("do", "fly");
+            Abilities abilities = new Abilities();
+            abilities.flying = on;
+            bot.send(new ServerboundPlayerAbilitiesPacket(abilities));
+            if (on && !p.getAbilities().flying) return ignored(out, "the bot may not fly in " + p.gameMode.getGameModeForPlayer().getName());
+            return true;
+        }
+    }
+
+    private static boolean ignored(JsonObject out, String why) {
+        out.addProperty("ignored", why);
+        return true;
     }
 
     private static final class Wait implements Step {
@@ -403,7 +462,7 @@ final class Steps {
             out.addProperty("do", attack ? "click_attack" : "click_use");
             if (p.isDeadOrDying()) throw new Failed("the bot is dead: respawn first");
             if (at != null && !Aim.at(p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
-            JsonObject r = attack ? bot.controls.attack(p) : bot.controls.use(p);
+            JsonObject r = attack ? bot.controls.click(p) : bot.controls.use(p);
             for (String k : r.keySet()) out.add(k, r.get(k));
             return true;
         }
@@ -455,6 +514,7 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "menu_button");
+            if (p.containerMenu == p.inventoryMenu) return ignored(out, "no menu is open");
             bot.send(new ServerboundContainerButtonClickPacket(p.containerMenu.containerId, id));
             return true;
         }

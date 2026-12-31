@@ -44,6 +44,11 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   click is not made and `ignored` says why; look at it and move the bot. `missed`: nothing was in reach, and the item in
   hand was used in that direction all the same (a throw, a shot). To throw or shoot past something near, `look_at`
   the target and `click` without `at`.
+- A step that came to nothing says so in the answer: `ignored` (why the game made nothing of it: an empty hand, a sign not
+  open for the bot, no flight in survival) or `refused` (a right, a claim or a zone, and who can allow it). `release`
+  counts the blocks that really broke. To write on a sign, `click use` it first.
+- A menu's items show their given `name` and `lore` in `state`: in a menu a plugin or datapack makes of items, that is
+  what each one does. `inbox_dropped` counts mail older than the 200 lines a bot keeps.
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand

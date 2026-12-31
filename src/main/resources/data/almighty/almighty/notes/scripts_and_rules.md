@@ -19,7 +19,7 @@ against your rights, run within the server's tick budget, journaled): `gm.call('
 [0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
 text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
-server method by its own name (`gm.call('changes')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+server method by its own name (`gm.call('ships')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
 you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:

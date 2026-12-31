@@ -36,7 +36,7 @@ Read the server's state, or one player's. Use it at the start of a session, to k
 
 ## entities
 
-List entities (players, mobs, items on the ground, vehicles, a ship mod's ships) by type and any field, nearest first, with counts by type over all matches. Use it to see what is really there before you act or answer: a game's mobs, who of a team is riding, whose pet a wolf is. Without a place it looks everywhere. Only loaded chunks are seen: an empty answer far from players may mean the place is not loaded (area prepare first), not that nothing is there. view shows blocks and pictures; status {player} one player with inventory. Examples: {"center": [120, 64, -40], "radius": 24, "type": "zombie"}; {"where": {"team": "red", "vehicle": {"exists": true}}, "fields": ["name", "health", "vehicle.type"]}.
+List the entities near a point or in a box, nearest first, with counts by type over all matches. Use it to see what is really there before you act or answer: a game's mobs, items on the ground, vehicles, who stands near a place. view shows blocks and pictures; status {player} one player in detail. Only loaded chunks are seen: an empty answer far from players may mean the place is not loaded (area prepare first), not that nothing is there. A mod's ships or vehicles that are not entities: see that mod's note. Example: {"center": [120, 64, -40], "radius": 24, "type": "zombie"}.
 
 | Parameter | Type | Notes |
 |---|---|---|
@@ -44,11 +44,9 @@ List entities (players, mobs, items on the ground, vehicles, a ship mod's ships)
 | `radius` | integer | Blocks around center |
 | `start` | array | [x, y, z]: one corner of a box (instead of center and radius) |
 | `end` | array | [x, y, z]: the opposite corner |
-| `type` | string | zombie, minecraft:zombie, a #tag of types, or ship |
-| `where` | object | Conditions on any of the fields, as a rule's when: {path: value}, {path: {"ne\|lt\|lte\|gt\|gte\|in\|contains\|exists": x}}, all, any, not |
-| `fields` | array | What to show of each instead of type, name, uuid, pos, health, tags: also distance, dimension, rotation, velocity and speed (blocks a second), max_health, team, vehicle, passengers, equipment, effects, owner, gamemode, bot; data.\<path>: anything it saves, as /data get entity shows it (data.Color; a mod's too) |
-| `limit` | integer | default `50`; How many to list (the counts cover all) |
-| `dimension` | string | Dimension id; minecraft:overworld with a place, all without one |
+| `type` | string | Entity type, minecraft:zombie or zombie |
+| `limit` | integer | default `50`; How many entities to list (the counts cover all) |
+| `dimension` | string | Dimension id, minecraft:overworld by default |
 
 ## command
 

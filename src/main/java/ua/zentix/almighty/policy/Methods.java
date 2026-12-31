@@ -67,11 +67,11 @@ public final class Methods {
         row("status", Node.OBSERVE_WORLD, Trait.READS);
         row("players", Node.OBSERVE_PLAYERS, Trait.READS);
         row("player", Node.OBSERVE_PLAYERS, Trait.READS);
-        // Players are among entities: asking for them needs observe.players; without it any other list leaves them out, as a map does.
+        // Players are among entities: listing them needs observe.players unless the call asks for another type.
         row("entities", (a, isBot) -> {
             String type = a.string("type", null);
-            return type != null && (type.equals("player") || type.equals("minecraft:player")) ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
-        }, Trait.READS, Trait.WAITS);
+            return type == null || type.equals("player") || type.equals("minecraft:player") ? Node.OBSERVE_PLAYERS : Node.OBSERVE_WORLD;
+        }, Trait.READS);
         row("blocks", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("map", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
         row("look", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
@@ -82,6 +82,7 @@ public final class Methods {
         }, Trait.READS, Trait.WAITS);
         // Others' rows need observe.players: the method knows whose the rows and the place are (ApiHistory).
         row("history", Node.OBSERVE_SELF, Trait.READS, Trait.WAITS);
+        row("ships", Node.OBSERVE_WORLD, Trait.READS);
         row("changes", Node.OBSERVE_WORLD, Trait.READS);
         row("audit", Node.AUDIT, Trait.READS);
         row("events", Node.KNOWLEDGE, Trait.READS, Trait.PARKS);

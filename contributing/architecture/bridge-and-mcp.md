@@ -54,7 +54,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 
 ## Methods
 
-`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, where, fields, limit}` (`world/EntityList` over `EntityFields`, ships of Sable among them: chosen by a `query/Condition`, much to read as a job),
+`status`, `players`, `player {name}`, `entities {center+radius | from/to, type, limit}`,
 `command {commands, pos?, dimension?}`, `function {lines, args?, pos?}`, `say {deliveries: [{to, text | component, style?, as?, buttons?}]}`,
 `map {center+size | from/to [x,z], below?, image?}`, `look {from, to, look, image?}`, `blocks {from, to, properties?}`,
 `build {ops, override?}`, `jobs`, `job {id, wait?}`, `cancel {id}`, `area.prepare {from, to [x,z], ttl_seconds?, wait?}`,
@@ -66,6 +66,7 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
 `bot.remove {name}`, `bot.act {name, actions, replace? (the same requester's programs only, G88), wait?}`,
 `see {name | uuid | at+yaw+pitch, image? (yes), width?, height?, fov?, distance?, radius?, sounds_ticks?}`,
 `history {from, to, since | page, until?, by? (a player | @cause), dimension?}` (503 without a logging mod),
+`ships {name?, center+radius?}` (Sable ships; 503 without Sable),
 `audit {limit?, agent?, method?}`, `pending {id, wait?}`,
 `changes {limit?}`, `undo {change | history: {from, to, since, until?, by?, dimension?}}`, `file {action: read|write|append|edit|list|search|history|undo|purge, path?, text?, set?, old?, base?, readers?, writers?, subject?, query?, offset?}` (the file tree, [documents](documents.md#the-file-tree)),
 `role {player, role (guest|member|builder|admin|clear), duration? | until? ("HH:MM", the policy's timezone)}`,
@@ -87,7 +88,7 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (read/write/append/edit/list/search/history/undo/purge, and maps → the method `picture`), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
 friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
-JSON text); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
+JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
 `undo {history}` are also the `build` tool's `undo_change` and `undo_history`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
@@ -111,8 +112,8 @@ events say who their player is once per type and player, and the summary line is
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
 present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
-norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` gives an
-entity list's result to who started it or holds `observe.players`, to anyone else its counts (`Job.payloadNeeds`), and leaves out what the caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
+norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` leaves out what the
+caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
 {query}` lists the rules whose name holds it. The constant facts (profile, reply style, house
 norms clipped to `McpEndpoint.Facts.MAX`) are said once in the MCP instructions, after the core and before the notes
 index. `GmStatusGameTests.typicalResultsFitTheirBudgets` is the CI check: typical reads fit their budget whole and a

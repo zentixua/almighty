@@ -667,6 +667,50 @@ public final class Mc {
         //?}
     }
 
+    /** A clock of the world (26.x): its time, how fast it goes and whether it stands. */
+    public record Clock(String id, long ticks, float rate, boolean paused) {
+        /** Ticks it goes in one of the game's. */
+        public float speed() {
+            return paused ? 0 : rate;
+        }
+    }
+
+    /** The clock the overworld's time is. */
+    public static final String DAY = "minecraft:overworld";
+
+    /** Every clock; before 26.1 there is only the overworld's time, which neither stands nor speeds up by itself: none. */
+    public static java.util.List<Clock> clocks(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*return server.clockManager().packState().clocks().entrySet().stream().filter(e -> e.getKey().unwrapKey().isPresent())
+                .map(e -> new Clock(id(e.getKey().unwrapKey().get()).toString(), e.getValue().totalTicks(), e.getValue().rate(), e.getValue().paused())).toList();
+        *///?} else {
+        return java.util.List.of();
+        //?}
+    }
+
+    /** The biome of a section's cell, 0 to 3 each way. */
+    public static net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> biome(net.minecraft.world.level.chunk.LevelChunkSection section, int x, int y, int z) {
+        //? if >=26.4 {
+        /*return section.getBiome(x, y, z);
+        *///?} else {
+        return section.getNoiseBiome(x, y, z);
+        //?}
+    }
+
+    /** What the biome of each cell of a section is to be. */
+    public interface BiomeAt {
+        net.minecraft.core.Holder<net.minecraft.world.level.biome.Biome> at(int x, int y, int z);
+    }
+
+    /** Sets a section's biomes as vanilla's {@code /fillbiome} does. */
+    public static void setBiomes(net.minecraft.world.level.chunk.LevelChunkSection section, BiomeAt to) {
+        //? if >=26.4 {
+        /*section.fillBiome((x, y, z) -> to.at(x, y, z), 0, 0, 0);
+        *///?} else {
+        section.fillBiomesFromNoise((x, y, z, climate) -> to.at(x, y, z), net.minecraft.world.level.biome.Climate.empty(), 0, 0, 0);
+        //?}
+    }
+
     /** Whether every dimension follows the overworld's border (before 26.1). */
     public static boolean sharedBorder() {
         //? if >=26.1 {

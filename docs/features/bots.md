@@ -20,11 +20,12 @@ and the game master is told so: a flying bot does not look for a way round.
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.
 
-A click lands on the block, point or creature the game master names, or is not made and the game master is told why: too
-far, turned away, behind something. With nothing at all within reach, an item can still be thrown or shot that way. The
-pick-block key works as it does for you, and a bot in creative also takes items by name from the creative inventory. Any
-item a creative bot picks or clones in a menu follows the rules for giving items: the same [never-given items and hourly
-quota](../admin/limits.md#quotas) apply.
+A click lands on the block, point or creature the game master names, or is not made and the game master is told why:
+too far, turned away, behind something. It is told as well when a sign is not open for the bot, its hand is empty, it
+may not fly, or a right or a claim kept it from a block or a person. With nothing at all within reach, an item can
+still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
+by name from the creative inventory. Any item a creative bot picks or clones in a menu follows the rules for giving
+items: the same [never-given items and hourly quota](../admin/limits.md#quotas) apply.
 
 Sent to a place, a bot finds the way as you would: round walls, up hills and stairs, over water, down ladders, and
 through doors and gates that a hand opens. It breaks and places nothing on the way, keeps out of lava, fire and portals,
@@ -39,7 +40,7 @@ its size, the game master is told the size. On a horse, a mule or a camel the wa
 on a pig or on a strider the bot goes straight instead.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu, and the chat, whispers and titles it received.
+vehicle, the open menu with what is written on its items, and the chat, whispers and titles it received.
 
 ### Vehicles
 

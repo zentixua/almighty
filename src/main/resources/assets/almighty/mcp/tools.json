@@ -639,7 +639,7 @@
       "items": {
        "type": "object"
       },
-      "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], {\"rows\": [...], \"times\": 5}, ...]} (a symbol not in the palette leaves the block as it is; times: that many alike, one above another), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\"}, {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\"} (saved ones, datapacks' and mods')"
+      "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], {\"rows\": [...], \"times\": 5}, ...]} (a symbol not in the palette leaves the block as it is; times: that many alike, one above another), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\"}, {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\", \"rotation\": \"clockwise_90|180|counterclockwise_90\", \"mirror\": \"front_back|left_right\"} (saved ones, datapacks' and mods')"
      },
      "picture": {
        "type": "object",

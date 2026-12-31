@@ -105,7 +105,7 @@ final class ApiCommands {
             throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
         }
         CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.globalChanges().runRecorded(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
+        JsonArray out = gm.globalChanges().run(a.caller(), a.raw(), shapes, lines, i -> one(runner.run(lines.get(i))));
         searches.submit();
         return out;
     }
@@ -186,7 +186,7 @@ final class ApiCommands {
         var source = CommandRunner.sourceFor(gm.server(), a, as);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, decided == null ? gm.effects().parse(source, lines) : decided.lines(), true);
         if (decided != null) gm.effectDecisions().record(decided);
-        JsonElement out = gm.globalChanges().recordAround(shapes, () -> gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as)));
+        JsonElement out = gm.commandRecord().around(source, lines, () -> CommandRunner.function(gm.server(), a, as));
         return decided == null ? out : undoable(decided.effects(), out);
     }
 

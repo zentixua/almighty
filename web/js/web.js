@@ -33,12 +33,13 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
   own(E, 'insertAdjacentHTML', function (where, html) { const t = doc.createElement('template'); t.innerHTML = html; put[where](this, t.content.cloneNode(true)); });
   own(E, 'click', function () { fire(this, 'click', { button: 0, clientX: 0, clientY: 0 }); });
   const place = (e) => e.getBoundingClientRect();
-  const holder = (e) => { for (let p = e.parentElement; p; p = p.parentElement) if (p === doc.body || ask(p, 'computed', ['position']) !== 'static') return p; return doc.body; };
+  const root = doc.documentElement;
+  const holder = (e) => { let p = e.parentElement; while (p && p.parentElement !== root && ask(p, 'computed', ['position']) === 'static') p = p.parentElement; return p ?? doc.body; };
   define(E, 'offsetParent', { get() { return this === doc.body ? null : holder(this); } });
   define(E, 'offsetTop', { get() { const p = holder(this); return Math.round(place(this).top - place(p).top + (p.scrollTop || 0)); } });
   define(E, 'offsetLeft', { get() { const p = holder(this); return Math.round(place(this).left - place(p).left + (p.scrollLeft || 0)); } });
   own(E, 'scrollIntoView', function (how = {}) {
-    for (let p = this.parentElement; p; p = p.parentElement) {
+    for (let p = this.parentElement; p && p !== root; p = p.parentElement) {
       if (!/auto|scroll/.test(ask(p, 'computed', ['overflow-y'])) || p.scrollHeight <= p.clientHeight) continue;
       const me = place(this), box = place(p), block = how === false ? 'end' : how.block ?? 'start';
       p.scrollTop += block === 'center' ? me.top - box.top - (box.height - me.height) / 2 : block === 'end' ? me.bottom - box.bottom
@@ -69,7 +70,7 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
     return all;
   } });
   define(E, 'form', { get() { return this.closest('form'); } });
-  own(E, 'reset', function () { for (const e of fields(this)) { if (/^(checkbox|radio)$/.test(e.type)) e.checked = e.hasAttribute('checked'); else e.value = e.localName === 'textarea' ? e.textContent : e.getAttribute('value') ?? ''; } fire(this, 'reset'); });
+  own(E, 'reset', function () { for (const e of fields(this)) { if (/^(checkbox|radio)$/.test(e.type)) e.checked = e.hasAttribute('checked'); else if (e.localName === 'select') e.selectedIndex = Math.max(0, options(e).findIndex((o) => o.hasAttribute('selected'))); else e.value = e.localName === 'textarea' ? e.textContent : e.getAttribute('value') ?? ''; } fire(this, 'reset'); });
   own(E, 'requestSubmit', function () { fire(this, 'submit'); });
   G.FormData = class {
     #all = [];
@@ -158,7 +159,9 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
   own(Number.prototype, 'toLocaleString', function (l, o) { return Number.isFinite(+this) ? new Intl.NumberFormat(l, o).format(this) : plain.call(this); });
   const kept = new Map();
   G.sessionStorage = { getItem: (k) => kept.get(String(k)) ?? null, setItem: (k, v) => { kept.set(String(k), String(v)); }, removeItem: (k) => { kept.delete(String(k)); }, clear: () => kept.clear(), key: (i) => [...kept.keys()][i] ?? null, get length() { return kept.size; } };
-  define(G, 'localStorage', { get() { throw new Error('nothing is kept on the player\'s computer: emit it, let a rule write it into the program\'s data, and it is there at the next join'); } });
+  // Asked for by libraries that only look whether it is there; to write is an error that says what is done instead.
+  const none = () => { throw new Error('nothing is kept on the player\'s computer: emit it, let a rule write it into the program\'s data, and it is there at the next join'); };
+  G.localStorage = { getItem: () => null, setItem: none, removeItem() {}, clear() {}, key: () => null, length: 0 };
   console.table = (v) => console.log(v);
   const clocks = {};
   console.time = (name = 'default') => { clocks[name] = performance.now(); };

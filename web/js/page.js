@@ -45,6 +45,7 @@ const made = () => {
 };
 let opens = false;
 const flush = () => {
+  if (!call) return; // the game is not there yet: what was named while this was read goes out with the first page's elements
   if (out.some((r) => (r[0] === 0 || r[0] === 3) && MADE.test(JSON.stringify(r)))) made();
   for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown && !beside(c)) state(c).shown = false; }
   tidy();
@@ -599,5 +600,6 @@ G.almightyPage = (ask_) => {
     chart() { if (!G.Chart) (0, eval)(call('library')); return G.Chart; },
     };
   };
+  if (out.length) flush();
   return made(0);
 };

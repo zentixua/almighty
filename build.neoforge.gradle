@@ -82,7 +82,6 @@ neoForge {
             client()
             gameDirectory = rootProject.file("run/${project.name}/client")
             if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
-            programArguments.addAll('--width', '1280', '--height', '800') // TMP
             // -Pslow=IN_MIXIN: with the planted slow mod, slow in that way (slowmod/SlowMod).
             if (project.hasProperty('slow')) {
                 loadedMods = [mods.almighty, mods.slowmod]

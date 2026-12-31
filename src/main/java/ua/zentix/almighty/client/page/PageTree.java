@@ -406,6 +406,9 @@ final class PageTree {
             return "";
         }
         if (!ASK.contains(name)) throw new IllegalArgumentException("a page has no " + name);
+        // Fields in the engine, set by the layout that the question for the size brings about.
+        if (name.equals("scrollHeight")) return Math.max(e.getClientHeight(), e.scrollHeight);
+        if (name.equals("scrollWidth")) return Math.max(e.getClientWidth(), e.scrollWidth);
         return plain(call(e, name, new JsonArray()));
     }
 

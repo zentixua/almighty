@@ -664,6 +664,7 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 give_items = 128
                 # Entities summoned (summon, execute summon).
                 summons = 300
+                # Any effect kind too, how many times (in quotes): "others.move" = 20, "chat.all" = 30, "world.shared" = 10.
                 # Per agent: bridge calls per minute of each of its scopes (a mind, a helper of it, a scope a call names;
                 # 0: no limit; a runaway loop gets 429; a feed poll that waits is not counted), of all its
                 # scopes together (agent_calls_per_minute; unset: 20 times calls_per_minute), and how many minutes its
@@ -682,6 +683,8 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # rule_budget_ms_below_owner = 2.5
                 # rule_ttl_days_below_owner = 7
                 # max_rules = 100
+                # Timers one mind may have waiting for a player without the right to rules.
+                # max_timers_per_mind = 5
                 # max_areas_per_agent = 16
                 # conversation_seconds = 180
                 # admin_asks_per_hour = 20

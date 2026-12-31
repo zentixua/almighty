@@ -67,8 +67,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 
 ## Rules
 - `on`: a stream or pattern - `player/<p>` or `player/{p}` (a person's lines to the game master; `{p}` binds the
-  name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change; `*` globs a
-  part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
+  name for `when` and `then`), `chat`, `game/<type>`, `out/<name>`, `file/<path>` (a file's change, by an
+  undo too, the owner's tables included; `*` globs a part), `system/<kind>` (`system/rule.off`), `server/restart` (the server's start, with `down_since`); a loader event
   (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
@@ -136,6 +136,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   and `{x} {y} {z}` on a line. Below the owner a rule's `execute in|positioned|at|as` is refused: write
   `setblock {pos.0} {pos.1} {pos.2} ...`, in the dimension its player is in (limit `level` with `when`). Only a rule
   nobody asked for runs at the event's place.
+- Without the right to rules you still set yourself a timer: `on: "clock:at +1m"` (one moment, never `every`), `then` only
+  `{"deliver": "mind/<you>", "note"}`. A few may wait at once (`max_timers_per_mind`); when one wakes you, set the next.
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
   `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`

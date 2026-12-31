@@ -203,7 +203,7 @@ public final class Decisions {
         String name = by == null ? "the console" : Mc.name(by.getGameProfile());
         String why = confirmations.decide(p, id, name, allow, node -> Nodes.holds(id, node));
         if (why != null) {
-            String key = why.startsWith("already") ? "almighty.decide.already" : why.equals("expired") ? "almighty.decide.expired"
+            String key = why.equals("already withdrawn") ? "almighty.decide.withdrawn" : why.startsWith("already") ? "almighty.decide.already" : why.equals("expired") ? "almighty.decide.expired"
                     : why.startsWith("only") ? "almighty.decide.not_yours" : "almighty.decide.no_right";
             return refused(key, lang, "not decided: " + why);
         }
@@ -244,6 +244,15 @@ public final class Decisions {
         }));
         // "Allowed", never "Done": the receipt says done when it is (the click is answered at once).
         return new Answer(Prompts.outcome("almighty.outcome.allowed", p, lang), log, true);
+    }
+
+    /** Whoever asked it takes a question back ({@link Confirmations#withdraw}): the streams, its mind and the person hear it. */
+    String withdraw(Confirmations.Pending p, String by) {
+        String why = confirmations.withdraw(p, by);
+        if (why != null) return why;
+        event(p);
+        tell(p.requester, "almighty.outcome.cancelled", p);
+        return null;
     }
 
     /** Where kind grants are kept, and the policy's time zone (the evening ends at 06:00 there). */

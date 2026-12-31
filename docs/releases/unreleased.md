@@ -105,6 +105,45 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+- A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
+  score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
+  and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
+- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
+  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
+  ([/almighty role](../reference/commands.md#almighty-role)).
+- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave
+  it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
+  right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
+  ([Asking the owner](../admin/permissions.md#asking-the-owner)).
+- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
+  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
+  such a mind runs nothing the server cannot read beforehand, such as scripts
+  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
+- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
+  owner about all. A question can be taken back by whoever asked it
+  ([Confirmations](../admin/permissions.md#confirmations)).
+- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
+  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
+- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
+  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
+- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
+  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
+  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
+  rules](../features/scripts-and-rules.md#who-may-use-it)).
+- A change of the time, the weather, a game rule, the difficulty or the world border answers the game master at once,
+  not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
+  another request changes it back within `consistency.global_window_seconds`. The setting
+  `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.
+- A function the game master sends runs the same way for the owner as for everybody: line by line, with each line's
+  own result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the
+  owner too, and the answer says what it returned (`returned`). A command that fails for its last target only now says
+  `partly`. The owner's is still checked whole before its first line and runs within one tick.
+- The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
+  only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
+  `almighty.logs`). `logs/` is no longer a folder the game masters write in.
+- `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
+  why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
+  long replies took is no longer counted.
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
 - A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a

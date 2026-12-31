@@ -191,6 +191,27 @@ class PolicyFilesTest {
         }
     }
 
+    /** A change of an owner's table is told under the path file knows it by (GmServer.tableChanged), and of nothing else in the folder. */
+    @Test
+    void aDocumentIsNamedAsFileNamesIt(@TempDir Path dir) throws Exception {
+        Path config = Files.createDirectories(dir.resolve("config/almighty")), world = Files.createDirectories(dir.resolve("world/almighty"));
+        ConfigFiles f = files(config, friends("")).world(new ua.zentix.almighty.knowledge.Norms(config, world), null);
+        var server = ua.zentix.almighty.documents.DocumentStore.at(config);
+        for (String path : java.util.List.of("policy.toml", "norms.md", "world.toml", "rights/x.json", "effects/x.json", "profiles/x.toml", "roles/x.md", "scripts/x.groovy")) {
+            assertEquals(path, f.table(server, path));
+        }
+        // Not files of the tool, or files of the tree, which it announces itself.
+        for (String path : java.util.List.of(ScriptApprovals.FILE, "roles.json", "kind-grants.json", "rules.json", "files/notes/a.md", "files.meta/notes/a.md.json")) {
+            assertNull(f.table(server, path), path);
+        }
+        assertEquals("settings.toml", f.table(ua.zentix.almighty.documents.DocumentStore.at(config.getParent()), "almighty-common.toml"));
+        var here = ua.zentix.almighty.documents.DocumentStore.at(world);
+        assertEquals("world/norms.md", f.table(here, "norms.md"));
+        assertEquals("world/world.toml", f.table(here, "world.toml"));
+        assertEquals("datapacks/quest", f.table(here, ua.zentix.almighty.packs.DataPacks.doc("quest")));
+        assertNull(f.table(here, "rules.json"));
+    }
+
     /**
      * The owner's tables are paths of the one file tree, handed to their own writer with its validators, rights rows
      * and friction (the agent unasked writes no rights table; the console does); a read gives the version a write may

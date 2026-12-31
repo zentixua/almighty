@@ -5,28 +5,38 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import com.mojang.logging.LogUtils;
+import net.minecraft.commands.CommandResultCallback;
 import org.slf4j.Logger;
 import ua.zentix.almighty.act.Begun;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.CommandZones;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
+import ua.zentix.almighty.policy.effect.Effect;
 import ua.zentix.almighty.policy.effect.EffectDecisions;
 import ua.zentix.almighty.work.Budget;
 import ua.zentix.almighty.work.Job;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * A function below the owner. Its lines (macros filled in, continuations joined) run as a sequence of
- * commands, each decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
+ * A function. Its lines (macros filled in, continuations joined) run as a sequence of commands, each recorded as a command
+ * is; a {@code return} that is reached ends it, as in vanilla ({@link CommandRunner#run(String, CommandResultCallback)}).
+ *
+ * <p>The owner's, and one called in-process, is read as a whole first, as vanilla loads one (every line parses, passes the
+ * deny list and is decided before any runs), then runs whole in the call's tick.
+ *
+ * <p>Below the owner, and for a mind kept from a kind of effect, each line is decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
  * first line is the call's (403); a later refused line stops the rest, and the call answers with what ran ({@code ok:
  * false}, {@code stopped}: the line, its refusal and {@code ran_lines}), so the requester's receipt and [Undo] cover the
  * lines that ran and a retry under the same key does not run them again. A map reset asks before any line runs: one after
- * earlier lines is refused (a yes would run them twice). Lost: {@code return run} across lines.
+ * earlier lines is refused (a yes would run them twice).
  *
  * <p>The lines run in the call's own tick for as long as the GM's share of a tick lasts, which is all of nearly every
  * function; what is left goes on as a job by the same share, in the same order, and the call answers when it is done.
@@ -40,6 +50,8 @@ final class FunctionRun extends Job {
     private final GmServer gm;
     private final Begun begun;
     private final Args a;
+    /** The owner's, decided before its first line; null below the owner. */
+    private final Whole whole;
     /** Read again each tick: a role or ceiling lowered meanwhile holds for the lines still to come. */
     private Gate.Rights r;
     /** Whether the caller held the right to commands as it began; a function admitted by effect alone may lack it. */
@@ -54,26 +66,30 @@ final class FunctionRun extends Job {
     private final JsonArray failed = new JsonArray();
     private int ran;
     private long volume;
+    /** What its {@code return} said, or null. */
+    private JsonObject returned;
     /** The refusal that ended it, or null. */
     private JsonObject stopped;
 
-    private FunctionRun(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) {
+    private FunctionRun(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines, Whole whole) {
         super("function");
         this.gm = gm;
         this.begun = begun;
         this.a = a;
         this.r = r;
-        this.held = gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
+        this.whole = whole;
+        this.held = whole == null && gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
         this.lines = lines;
     }
 
     /** Runs {@code lines}, those of a function that run a command, for its caller. Server thread. */
     static CompletableFuture<JsonElement> run(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         int wait = Math.min(WAIT_SECONDS, a.integer("wait", WAIT_SECONDS, 0, Api.MAX_WAIT));
-        FunctionRun run = new FunctionRun(gm, begun, a, r, lines);
+        Whole whole = r == null || r.owner() && !r.kept() ? Whole.read(gm, a, r, lines) : null;
+        FunctionRun run = new FunctionRun(gm, begun, a, r, lines, whole);
         // A call made on the server thread (GameTest, gm.sync) could not wait for the next tick: it runs whole. An approved
         // one is begun there by the yes, and whoever asked hears of its end when it comes.
-        boolean waits = begun.thread() != gm.server() || begun.approved() != null;
+        boolean waits = whole == null && (begun.thread() != gm.server() || begun.approved() != null);
         run.go(new Budget(System::nanoTime, waits ? gm.ticks().budgetNanos() : Long.MAX_VALUE / 2));
         if (run.over()) return CompletableFuture.completedFuture(run.result());
         // Not refused for the number of its jobs: its first lines ran.
@@ -82,7 +98,7 @@ final class FunctionRun extends Job {
     }
 
     private boolean over() {
-        return stopped != null || ran == lines.size();
+        return stopped != null || returned != null || ran == lines.size();
     }
 
     /** The next lines while {@code budget} lasts, one at least; throws only the first line's refusal. */
@@ -115,20 +131,63 @@ final class FunctionRun extends Job {
         stopped.addProperty("error", e instanceof RpcException ? e.getMessage() : e.toString());
     }
 
+    /**
+     * A function read before its first line: whom it runs as, each line's shape and effects. Its boxes are held from the
+     * start; the owner's own work is not refused by others'.
+     */
+    private record Whole(CommandRunner runner, List<CommandZones.Shape> shapes, List<List<Effect>> effects) {
+        static Whole read(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
+            EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
+            CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
+            CommandRunner.checkFunction(gm.server(), a, as);
+            var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
+                    decided == null ? gm.effects().parse(CommandRunner.sourceFor(gm.server(), a, as), lines) : decided.lines(), true);
+            List<List<Effect>> effects = new ArrayList<>(Collections.nCopies(lines.size(), List.of()));
+            if (decided != null) {
+                gm.effectDecisions().record(decided);
+                // Each line's own, in their order: the same line many times over is not read against all its copies.
+                int i = 0;
+                for (Effect e : decided.effects()) {
+                    int at = i;
+                    while (at < lines.size() && !ApiCommands.bare(lines.get(at)).equals(ApiCommands.bare(e.command()))) at++;
+                    if (at == lines.size()) continue;
+                    effects.set(at, List.of(e));
+                    i = at + 1;
+                }
+            }
+            return new Whole(CommandRunner.call(gm.server(), a, as, null, true), shapes, effects);
+        }
+    }
+
     private void line(String line) throws RpcException {
+        if (whole != null) {
+            run(line, whole.runner, Collections.singletonList(whole.shapes.get(ran)), whole.effects.get(ran));
+            return;
+        }
         Args call = oneLine(a, line);
         EffectDecisions.ByEffect decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), List.of(line), ran == 0);
         // The call's volume bound over its lines so far: a line that would pass it stops here.
         volume += CommandVolume.of(decided.effects());
         CommandVolume.check(volume);
         // Box holds: a line meeting another request's held box stops here as a refusal would.
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), false);
+        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), r.owner());
         gm.effectDecisions().places().call(call, decided);
         ApiCommands.charge(gm, a, decided);
-        CommandRunner runner = CommandRunner.call(gm.server(), call, decided.as(), null);
+        run(line, CommandRunner.call(gm.server(), call, decided.as(), null), shapes, decided.effects());
+    }
+
+    private void run(String line, CommandRunner runner, List<CommandZones.Shape> shapes, List<Effect> effects) throws RpcException {
         // The lane and the journal: the line's global setting is numbered and recorded once it ran.
-        JsonArray one = gm.globalChanges().run(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line)));
-        ApiCommands.undoable(decided.effects(), one);
+        JsonArray one = gm.globalChanges().run(a.caller(), a.raw(), shapes, List.of(line), i -> ApiCommands.one(runner.run(line, (success, value) -> {
+            // The first one reached: a line that forks ends there too.
+            if (returned != null) return;
+            returned = new JsonObject();
+            returned.addProperty("line", line);
+            returned.addProperty("ran_lines", ran + 1);
+            returned.addProperty("ok", success);
+            returned.addProperty("result", value);
+        })));
+        ApiCommands.undoable(effects, one);
         for (JsonElement result : one) {
             results.add(result);
             if (result.getAsJsonObject().get("ok").getAsBoolean()) continue;
@@ -150,8 +209,9 @@ final class FunctionRun extends Job {
     private JsonObject result() {
         JsonObject out = new JsonObject();
         out.addProperty("function", lines.size() + " lines");
-        out.addProperty("ok", ok && stopped == null && ran == lines.size());
+        out.addProperty("ok", ok && stopped == null && over() && (returned == null || returned.get("ok").getAsBoolean()));
         out.add("results", results);
+        if (returned != null) out.add("returned", returned);
         if (stopped != null) out.add("stopped", stopped);
         return out;
     }
@@ -203,6 +263,7 @@ final class FunctionRun extends Job {
         out.addProperty("function", lines.size() + " lines");
         out.addProperty("ran_lines", ran);
         out.addProperty("ok", ok && stopped == null);
+        if (returned != null) out.add("returned", returned.deepCopy());
         if (stopped != null) out.add("stopped", stopped.deepCopy());
         if (!failed.isEmpty()) out.add("failed", failed.deepCopy());
     }

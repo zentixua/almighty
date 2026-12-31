@@ -168,6 +168,11 @@ rights keeps none, nor does a call that serves its note, since the drop ends wit
 (`Rule.creatorLacks`: held without it). On a map its person never joined, `Absent` puts them where vanilla would, at the spawn.
 Tests: `KeptRulesTest`, `GmLastingGameTests`.
 
+**Timers.** A rule of a mind that only hands that mind a note at one moment (`RuleSpec.timer`, read from the parameters by the gate and at each
+fire alike) needs `almighty.rules.timer`, a guest's, where its maker lacks `almighty.rules` (`Gate.check`, `Rule.creatorLacks`). Such timers have a number of
+their own for each mind (`max_timers_per_mind`, `Rules.admit`) and take no place among `max_rules`. One that comes again and again stays a rule: each time costs a
+turn. Tests: `DeclarativeTest`, `GmMindGameTests.aGuestsMindSetsItselfATimer`.
+
 **Files (#852).** `files: {name: path}` is read by `Rule.sees` at each fire, as the creator (`RuleActions.read`, the
 `file` tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. What
 it read, and whether the conditions on it hold, is kept until one of those files or the policy changes, at most a second

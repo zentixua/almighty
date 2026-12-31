@@ -217,6 +217,7 @@ public final class GmServer {
             documents.changed(store, path, change);
             // A grant's file put back by a journal undo (not the file tree's own write): read the grants again.
             if (grants != null && path.contains(ua.zentix.almighty.policy.Grants.DIR)) grants.stale();
+            tableChanged(store, path, change);
         });
         // Which chunks a change wrote in were claimed then (only those can be a victim's claim later).
         journal.claims((dim, key) -> {
@@ -339,6 +340,8 @@ public final class GmServer {
                 .answers(answers::read)
                 .manual(() -> ua.zentix.almighty.knowledge.Knowledge.manual(this))
                 .catalog(ua.zentix.almighty.knowledge.Knowledge.catalog(this))
+                .logs(new ua.zentix.almighty.documents.Logs(server.getServerDirectory().resolve("logs"), (a, audit) -> gate.require(a.caller(), a.raw(),
+                        audit ? ua.zentix.almighty.policy.Node.AUDIT : ua.zentix.almighty.policy.Node.LOGS, "the server's logs")))
                 .minds(minds::openedAt)
                 .known(new ua.zentix.almighty.documents.FileAccess.Known() {
                     @Override
@@ -379,6 +382,24 @@ public final class GmServer {
         ua.zentix.almighty.ui.UiChannel.programs(clients);
         // A mind's drop: file:<path> hides that file or folder from it, beyond the file's own readers.
         fileTree.hide((who, path) -> who.mind() != null && minds.hidden(who.mind(), path));
+    }
+
+    /**
+     * An owner's table was written or walked back, whoever did it (a call, a command, an undo): an event on
+     * {@code file/<path>} as for any other file. Its place is the store, the one way they all go; an edit by hand is none.
+     */
+    private void tableChanged(ua.zentix.almighty.documents.DocumentStore store, String path, ua.zentix.almighty.documents.DocumentStore.Changed change) {
+        String table = files == null ? null : files.table(store, path);
+        if (table == null) return;
+        // The version a read of it gives (norms are read without the line break they end with).
+        String after = table.equals("norms.md") || table.equals("world/norms.md") ? change.after().strip() : change.after();
+        JsonObject d = new JsonObject();
+        d.addProperty("path", table);
+        d.addProperty("version", ua.zentix.almighty.documents.FileTree.version(after));
+        ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
+        d.addProperty("by", by == null || by.agent() == null ? "server" : by.principal());
+        streams.append("file/" + table, by == null ? ua.zentix.almighty.stream.Streams.Source.SERVER : ua.zentix.almighty.stream.Streams.Source.of(by),
+                typed(after.isEmpty() ? "remove" : "write", d));
     }
 
     public ua.zentix.almighty.bridge.CallRate callRate() {
@@ -430,6 +451,7 @@ public final class GmServer {
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
         if (down > 0) up.addProperty("down_since", down);
+        gm.endedRights = new ua.zentix.almighty.policy.rights.EndedRights(gm, down);
         gm.streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("start", up));
         // Packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
         if (!gametest && server.isDedicatedServer() && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
@@ -460,7 +482,6 @@ public final class GmServer {
         journal.flush();
         inbox.tick(tick);
         status.tick(tick, jobs.active());
-        // Settled global changes answer before receipts are due.
         globalChanges.tick();
         receiptSender.tick();
         decisions.tick(tick);
@@ -469,6 +490,13 @@ public final class GmServer {
             usage.prune();
             decisions.confirmations().asked().prune();
         }
+    }
+
+    /** Null until the world is up. */
+    private ua.zentix.almighty.policy.rights.EndedRights endedRights;
+
+    public ua.zentix.almighty.policy.rights.EndedRights endedRights() {
+        return endedRights;
     }
 
     /** What follows files, settings, rights and end times: a second late is soon enough. */
@@ -487,6 +515,7 @@ public final class GmServer {
         clients.recheck();
         lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
         Nodes.refresh(server);
+        if (endedRights != null) endedRights.tick();
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
     }
@@ -508,7 +537,7 @@ public final class GmServer {
      * that only reads is answered in a paused server's idle time and wakes nothing. Server thread, once per tick.
      */
     public boolean awake() {
-        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || globalChanges.settling() || areas.ticketed() > 0;
+        boolean now = acted || ticks.waiting() || jobs.goingOn() || bots.arriving() || areas.ticketed() > 0;
         acted = false;
         return now;
     }
@@ -543,7 +572,6 @@ public final class GmServer {
         scriptWorkers.stopAll();
         status.stop();
         ruleChanges.close();
-        globalChanges.stop();
         journal.stop();
         audit.stop();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));

@@ -12,6 +12,7 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 | A script with code (`script {code}`, `script {path}`), a rule with a script | `almighty.engine` | owner |
 | A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
 | A rule without a script (`when` and `then`) | `almighty.rules` | builder |
+| A mind's own timer: `on: "clock:at …"`, `then` one `deliver` to itself | `almighty.rules.timer` | guest |
 
 `scripts.enabled = false` in `config/almighty-common.toml` turns off every script and every rule with a script
 ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
@@ -144,7 +145,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part. `file/<path>` is every change of a file by the game master, a command, an import or an undo, also of the owner's tables (`file/norms.md`), but not an edit by hand on the disk; type `end` on the path of a role, a right given to a role or a consent when it runs out |
 | `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |

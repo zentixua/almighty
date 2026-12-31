@@ -545,6 +545,8 @@ final class Rule {
     /** Whether its {@code ttl_hours} are over: then it ends, whether or not an event came. */
     boolean expired(long now) {
         if (spec.expires() <= 0 || now < spec.expires()) return false;
+        // A moment within its life is still due, however late the tick, or the server, comes to it; one paused or held is over.
+        if (spec.dueInTime() && goes()) return false;
         ranOut("expired (made for " + spec.creator().describe() + "; ttl_hours)");
         return true;
     }
@@ -640,8 +642,14 @@ final class Rule {
         Guard guard = rules.guard;
         owner = guard.owner(spec.creator());
         byGrant = false;
-        if (owner) return lacking = null;
+        // The owner lacks nothing but what the opener of the mind that made it took from that, maybe since.
+        if (owner) {
+            lacking = spec.creator().mind() == null ? null : spec.scripts() ? guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.ENGINE)
+                    : spec.decl().sets() ? guard.kept(spec.creator()) : null;
+            return lacking;
+        }
         lacking = guard.lacks(spec.creator(), spec.scripts() ? ua.zentix.almighty.policy.Node.ENGINE : ua.zentix.almighty.policy.Node.RULES);
+        if (lacking != null && spec.timer()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_TIMER);
         // Kept past its world: only while they may keep one so.
         if (lacking == null && spec.keep() == RuleSpec.Keep.SERVER) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.RULES_SERVER);
         if (lacking == null && !spec.decl().files().isEmpty()) lacking = guard.lacks(spec.creator(), ua.zentix.almighty.policy.Node.KNOWLEDGE);

@@ -615,6 +615,45 @@ public final class GmClientGameTests {
         h.succeed();
     }
 
+    /** mind: "drop names ... file:<path>, so a secret can be kept from it": a program's text, its line in the list and what it reports, to a rule too. */
+    @GameTest(template = "floor", batch = "gm_client_drop")
+    public static void aDroppedProgramIsHiddenWithItsStream(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller mind = GM.withMind("cd-judge");
+        Policy before = gm.policies().current();
+        try (Wires w = new Wires(h)) {
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("cd-judge", "agent:gm", null, null, null, List.of(), java.util.Set.of(), "A test mind.",
+                    null, null, 0, 0, false, 60, null));
+            ServerPlayer ann = w.client("cd-ann", true);
+            tool(gm, mind, "file", "{'action':'write','path':'client/secret','text':{'players':['cd-ann'],'code':'1'}}");
+            w.state(ann, w.one(ann, "program.put"), "running", null);
+            // Ann's words reach a game master only where she may speak to it.
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\""));
+            Nodes.refresh(h.getLevel().getServer());
+            long after = gm.streams().last();
+            w.says(ann, "program.event", "{'name':'secret','event':'zebra'}");
+            String events = "{'streams':['client/*'],'after':" + after + "}";
+            check(done(tool(gm, mind, "events", events)).toString().contains("zebra"), "its maker hears it");
+            var maker = new ua.zentix.almighty.rules.Declarative.Creator("gm", null, null, "mind:cd-judge");
+            JsonObject event = stream(gm, "secret", after).get(0);
+            check(gm.ruleActions().reads(maker, event, false), "and so does its rule");
+            done(tool(gm, GM, "mind", "{'action':'set','name':'cd-judge','drop':['file:client/secret']}"));
+            check(refused(tool(gm, mind, "file", "{'action':'read','path':'client/secret'}")) == 404, "the text");
+            check(!done(tool(gm, mind, "file", "{'action':'list','path':'client/'}")).toString().contains("secret"), "the list");
+            check(!done(tool(gm, mind, "events", events)).toString().contains("zebra"), "the stream");
+            check(!gm.ruleActions().reads(maker, event, false), "a rule of its");
+            gm.policies().set(before);
+            Nodes.refresh(h.getLevel().getServer());
+            check(done(tool(gm, GM, "file", "{'action':'read','path':'client/secret'}")).has("code"), "the agent still reads it");
+        } catch (RpcException | Policy.Invalid e) {
+            throw new GameTestAssertException(e.toString());
+        } finally {
+            gm.policies().set(before);
+            gm.minds().close("cd-judge", "test");
+        }
+        h.succeed();
+    }
+
     /**
      * A program joins the scope of the call that made it: a pause takes it off the clients until the resume, a stop ends it
      * in that tick, and a player's {@code /gm stop} ends what serves them and leaves a neighbour's.

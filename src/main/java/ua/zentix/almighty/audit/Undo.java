@@ -393,6 +393,7 @@ public final class Undo {
         // A redo replays what the undo took away, block-entity data and any block included: its content kinds
         // decide, which no row grants by default, so below the owner it is refused as before.
         Gate.Rights rights = gate.rights(caller, params);
+        if (rights.kept()) throw new RpcException(403, "policy", "Reverting an undo (a redo) does unread what this mind may be kept from. " + Gate.DROPPED);
         if (rights.owner()) return null;
         var lifted = gate.contentLifted(rights);
         for (String kind : List.of(ContentLimits.BLOCKS_DATA, ContentLimits.NEVER_BUILT)) {

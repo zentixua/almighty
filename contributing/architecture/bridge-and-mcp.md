@@ -86,8 +86,8 @@ all the way down": nine world tools, `status` (+ player), `entities`, `command` 
 (spawn/remove/list/state/act), and six mechanisms, `say`, `events`, `rule` (add/remove/list/types), `file`
 (read/write/append/edit/list/search/history/undo/purge, and maps → the method `picture`), `mind` (open/set/close/list), `scope`. There is no `call`: a few `file`
 paths are levers routed to their own method in `Tools.fileLever`, so the gate checks that method's rights and
-friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, each written as
-JSON text); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
+friction (`packs/<name>` → `pack`, `rights/roles/<player>` → `role`, `rights/lifts/<kind>` → `grant`, both read and listed by `rights`, each written as
+JSON text; `rights/asked/<id>` → `asked` and, with an empty text, `withdraw`; `rights/refused/` → `refused`); `changes`, `audit`, `players` and `pending` stay on `/rpc` (the owner's CLI); `undo {change}` and
 `undo {history}` are also the `build` tool's `undo_change` and `undo_history`. A
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
@@ -127,7 +127,7 @@ events say who their player is once per type and player, and the summary line is
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when
 present a setup to finish, connection problems or profile errors); `detail: true` or a list of `world, work, rights, connection,
-norms, profile, style, setup, voice, bridge, friction` adds sections (`ApiDetail`). `job {id}` gives an
+norms, profile, style, setup, voice, bridge` adds sections (`ApiDetail`). `job {id}` gives an
 entity list's result to who started it or holds `observe.players`, to anyone else its counts (`Job.payloadNeeds`) (likewise a comparison with a template, to who may build, and what blocks hold, decided claim by claim, to who asked and the owner alone: `Job.payloadOwn`), and leaves out what the caller knows (agent, scope, dimension, box) unless `detail: true`; the list keeps whose each job is. `rule list
 {query}` lists the rules whose name holds it. The constant facts (profile, reply style, house
 norms clipped to `McpEndpoint.Facts.MAX`) are said once in the MCP instructions, after the core and before the notes

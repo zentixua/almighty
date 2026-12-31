@@ -87,6 +87,10 @@ public final class Methods {
         row("events", "streams where after wait limit", Node.KNOWLEDGE, Trait.READS, Trait.PARKS);
         row("event.types", "query limit", Node.KNOWLEDGE, Trait.READS);
         row("pending", "id wait", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
+        // One's own questions and refusals are for anybody; the method knows whose each is (Asked).
+        row("asked", "id", Node.KNOWLEDGE, Trait.READS);
+        row("withdraw", "id", Node.KNOWLEDGE, Trait.CLEANS, Trait.NO_RECEIPT);
+        row("refused", "limit", Node.KNOWLEDGE, Trait.READS);
         // Building and undo.
         row("build", "ops dimension override wait", Node.BUILD, Trait.WAITS);
         // Maps nobody has yet: what places them (command) is the act its player is told of.
@@ -125,6 +129,8 @@ public final class Methods {
                 p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT, Trait.WAITS);
         row("role", "player role duration until", Node.POLICY);
         row("grant", "kind role until duration always", Node.POLICY);
+        // One's own rights are for anybody; another's ask for observe.players (HeldRights).
+        row("rights", "player given kind", Node.KNOWLEDGE, Trait.READS);
         // Listing packs is a look (reading one's files is for whoever may write them); a required pack, whose refusal
         // disconnects, is a right of its own, the owner's by default.
         row("pack", "action name files zip_base64 keep players required prompt", (a, isBot) -> "list".equals(a.string("action", null)) ? Node.OBSERVE_WORLD

@@ -183,7 +183,9 @@ final class ApiStreams {
                     if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
                 case "client" -> {
-                    // What a program on a client reported: whoever made the program, and whom its player's lines reach.
+                    // What a program on a client reported: whoever made the program, and whom its player's lines reach; not
+                    // a mind that dropped the program's path, which the stream has too.
+                    if (mind != null && gm.minds().hidden(mind, stream)) return null;
                     if (!lines && !a.caller().principal().equals(ua.zentix.almighty.platform.JsonFields.string(e, "by"))
                             && (author == null || !author.equals(self) && (mind == null || !serving.computeIfAbsent(author, p -> gm.minds().serves(mind, p))))) return null;
                 }

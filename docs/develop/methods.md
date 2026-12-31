@@ -39,8 +39,8 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors | `command {commands}` | `command` |
-| `function` | `lines`, `args?` (macro values), `pos?`, `override?`, `wait?` (20, at most 20) | `ok`, `results` as `command`'s, per line; `stopped` for a line that ended it (`ran_lines`, `line`, `error`); the job when it still runs after `wait` | `command {lines}` | `command` |
+| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another | `command {commands}` | `command` |
+| `function` | `lines`, `args?` (macro values), `pos?`, `override?`, `wait?` (20, at most 20) | `ok`, `results` as `command`'s, per line; `returned` for a `return` that ended it (`ok`, `result`, `line`, `ran_lines`); `stopped` for a line refused (`ran_lines`, `line`, `error`); the job when it still runs after `wait` | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `picture` | `picture` (a file under `media/`), `wide?` (1) | `maps` (the ids of the maps that show it, row by row from the top left; the same picture at the same `wide` gives the same ones), `wide`, `high`, and `png_base64`, as it looks on them. Undo leaves maps | `file {action: "maps"}` | `build` |
 | `undo` | `change` (a change id, or `"latest"` with `for`) \| `history` (`{from, to, since, until?, by?, dimension?}`: roll back what the logging mod recorded; it waits until that mod has written its rows, 409 after 30 s; `override?`), `wait?` | The revert (its job, or what was reverted); for `history` the rollback's job | `build {undo_change}`, `build {undo_history}` | `build` (`history`, and others' changes: `undo.any`) |
@@ -81,7 +81,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`; a kind that does not exist is a 400), `where?` ([conditions](scripts.md#when) on an event's fields as you may see it; `next` passes the others too, so keep a cursor for each filter, and such a read never counts as having picked a player's line up), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
-| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
+| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`rules.timer` for a mind's own timer, `engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
 | `event.types` | `query`, `limit?` (50, up to 500) | `{matched, types}`: loader event names for `on`, and how many match | `rule {action: "types"}` | `knowledge` |
@@ -92,9 +92,10 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`, `size?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; a write under `media/` with `kind`, `bytes` and a picture's `width` and `height`; a read there with `png_base64` (its longer side `size` pixels, 1008 unless given, 0 for none), or with the text itself and its line in `file` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables |
-| `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role | `file {path: "rights/roles/<player>"}` | `policy` |
-| `grant` | `kind` (an effect kind), `role` (`member`, `builder` or `admin`), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
+| `file` | `action`: `read`, `write`, `append`, `edit`, `list`, `search`, `history`, `undo`, `purge`; `path?`, `text?`, `set?`, `old?`, `base?`, `readers?`, `writers?`, `subject?`, `query?`, `offset?`, `size?`; under `media/` (pictures and data by name) `text` is also `{url}` or `{base64}` | The file, listing or result; under `logs/` a part (`text`, `offset`, `next_offset`, `bytes`: offsets count bytes, no `offset` reads the end); a write under `media/` with `kind`, `bytes` and a picture's `width` and `height`; a read there with `png_base64` (its longer side `size` pixels, 1008 unless given, 0 for none), or with the text itself and its line in `file` | `file` | `knowledge`; `files.write` to write, append, edit, undo or purge; `web` too for a `{url}`; `policy` for the owner's tables; `logs` for the server's log, `audit` for `logs/almighty/` |
+| `role` | `player`, `role` (`guest`, `member`, `builder`, `admin` or `clear`), `duration?` \| `until?` | The new role; `holds`: the role the player acts with now (absent until a permission plugin has answered for them), and `note` when it is another one | `file {path: "rights/roles/<player>"}` | `policy` |
+| `grant` | `kind` (an effect kind), `role` (`member`, `builder`, `admin`, or `clear` to end it sooner), `until?` \| `duration?` \| `always?` | The grant | `file {path: "rights/lifts/<kind>"}` | `policy` |
+| `rights` | `player?` \| `given?` (`roles`, `lifts`, `all`), `kind?` | `rights`: each `who`, `what`, `where`, `how_much`, `until`, `by`, `source`, and `end`, the path that ends it sooner; of a `player` every right they have, else what was given and still holds | `file {action: "read", path: "rights/roles/<player>"}` | `knowledge` for one's own; `observe.players` for others |
 
 ## Scopes and minds
 
@@ -121,6 +122,9 @@ protocol](https://github.com/zentixua/almighty/blob/main/contributing/architectu
 | `changes` | `limit?` (20, up to 200), `mine?` | Journal changes, newest first; `mine`: those made for this call's player, or the agent's own | /rpc only | `observe.world` |
 | `audit` | `limit?` (50, up to 1000), `agent?`, `method?` | Audit log entries | /rpc only | `audit` |
 | `pending` | `id`, `wait?` (0) | A call waiting for a person's answer: its state, and its result once decided | /rpc only | `observe.world` |
+| `asked` | `id?` | `asked`: the questions waiting for a person's yes, each `id`, `state`, `kind`, `call`, `shown`, `requester`, `waits_for`, `until`; with an `id` that one, whatever became of it | `file {action: "list" \| "read", path: "rights/asked/<id>"}` | `knowledge`: one's own and those one may decide; the owner all |
+| `withdraw` | `id` | The question, `withdrawn`: nobody can answer it any more; 409 when it ended or somebody else asked the same | `file {path: "rights/asked/<id>", text: ""}` | `knowledge`, for whoever asked it |
+| `refused` | `limit?` (20, up to 200) | `refused`: the last calls, messages and clicks refused by a right or a limit, each `time`, `player`, `mind`, `method`, `params`, `why` | `file {action: "list", path: "rights/refused/"}` | `knowledge` for one's own; `audit` for all |
 
 A call that a person must approve first answers with a pending `id`; `pending {id, wait}` follows it.
 

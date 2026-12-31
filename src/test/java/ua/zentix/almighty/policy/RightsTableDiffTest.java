@@ -392,7 +392,7 @@ class RightsTableDiffTest {
 
     static String charged(Charges c, UUID p, ContentLimits.Amounts a, long explosions) {
         try {
-            c.charge("gm", p, a, explosions, 0);
+            c.charge("gm", p, new Taken(a, explosions, 0, java.util.Map.of()));
             return "ok";
         } catch (RpcException e) {
             return e.status() + " " + e.code() + " " + e.getMessage();

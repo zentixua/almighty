@@ -79,13 +79,10 @@ public final class Api {
             JsonObject rights = a.caller().agent() == null ? null : gm.gate().describe(a.caller(), a.raw());
             // The house norms (a small file, read here, off the server thread) and the world's profile.
             JsonObject norms = detail.contains("norms") ? gm.norms().digest() : null;
-            // Friction per player over the last hour; it names players and what they met, so as the audit (admin).
-            JsonObject friction = detail.contains("friction") && mayAudit(gm, a) ? gm.inbox().friction().snapshot(3_600_000L) : null;
             JsonObject setup = gm.setup().pending();
             return gm.onMain(() -> {
                 JsonObject s = Observe.status(gm).getAsJsonObject();
                 if (rights != null) s.add("rights", rights);
-                if (friction != null) s.add("friction", friction);
                 if (norms != null) s.add("norms", norms);
                 var profile = gm.profile();
                 JsonObject p = new JsonObject();
@@ -126,6 +123,10 @@ public final class Api {
         ua.zentix.almighty.clients.ClientMethods.add(gm, m);
         m.put("pending", a -> gm.decisions().pending(a.caller().name(), a.string("id"), a.integer("wait", 0, 0, MAX_WAIT))
                 .thenApply(o -> (JsonElement) o));
+        ua.zentix.almighty.policy.Asked asked = new ua.zentix.almighty.policy.Asked(gm);
+        m.put("asked", a -> gm.onMain(() -> asked.read(a)));
+        m.put("withdraw", a -> gm.onMain(() -> asked.withdraw(a)));
+        m.put("refused", a -> gm.onMain(() -> asked.refused(a)));
         m.put("blocks", a -> ApiViews.blocks(gm, a));
         m.put("map", a -> {
             // Player markers show where players are: observe.players, else bots only.
@@ -144,6 +145,10 @@ public final class Api {
             // The name lookup may ask Mojang (an unknown or stale name): here, on the bridge thread, never on the tick.
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player"));
             return gm.onMain(() -> gm.roleChanges().role(a, looked));
+        });
+        m.put("rights", a -> {
+            com.mojang.authlib.GameProfile looked = a.has("player") ? ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player")) : null;
+            return gm.onMain(() -> new ua.zentix.almighty.policy.rights.HeldRights(gm).read(a, looked));
         });
         m.put("grant", a -> gm.onMain(() -> gm.roleChanges().grant(a)));
         m.put("changes", a -> {
@@ -315,7 +320,7 @@ public final class Api {
             boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
             java.util.List<String> templates = new java.util.ArrayList<>();
             // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
-            if (!owner || creator.player() == null && creator.agent() != null) {
+            if (!owner || creator.agent() != null && (creator.player() == null || !gm.gate().dropped(creator.mind()).isEmpty())) {
                 for (ua.zentix.almighty.rules.Declarative.Action c : spec.decl().actions("command")) templates.add(c.text());
             }
             String note;
@@ -384,6 +389,7 @@ public final class Api {
         ApiStreams.register(gm, m);
         // The minds and the host protocol.
         ua.zentix.almighty.mind.MindMethods.add(gm, m);
+        ua.zentix.almighty.mind.Drops.hold(m, gm.minds()::hidden);
         return m;
     }
 
@@ -436,6 +442,11 @@ public final class Api {
         if (owner && spec.decl().scripts() && a.caller().agent() != null
                 && gm.effectDecisions().unaskedOwner(gm.gate().rights(a.caller(), a.raw()))) {
             throw ua.zentix.almighty.policy.effect.EffectDecisions.codeRefused("A rule with a script", a.caller().name());
+        }
+        java.util.Set<String> dropped = gm.gate().dropped(creator.mind());
+        if (spec.decl().scripts() && dropped.contains(ua.zentix.almighty.policy.Node.ENGINE.kind())) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.ENGINE, "a rule with a script");
+        if (spec.decl().sets() && dropped.stream().anyMatch(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains)) {
+            throw new RpcException(403, "policy", "alter: giving an event's property a value may be any kind of effect. " + ua.zentix.almighty.policy.Gate.DROPPED);
         }
         if (!owner) {
             // Taking a person's lines: their own (the rule made for their request); one person's whose live lines
@@ -556,7 +567,10 @@ public final class Api {
         int cap = syncMs;
         CompletableFuture<JsonElement> out;
         try {
-            out = gm.submit(() -> new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS), wait);
+            out = gm.submit(() -> {
+                if (!ownerCall) gm.charges().chargeCounters(a.caller().name(), a.caller().requester(), Map.of("code", 1L));
+                return new ua.zentix.almighty.script.ScriptJob(gm, compiled, vars, calls, sync, cap, timeoutS);
+            }, wait);
         } catch (RuntimeException e) {
             compiled.close();
             throw e;
@@ -663,16 +677,6 @@ public final class Api {
                     : "for one player's requests") + " is this server's limit (" + running + " running): wait for one (job {id, wait}) or cancel it");
             e.detail("limit", new com.google.gson.JsonPrimitive(limit));
             throw e;
-        }
-    }
-
-    /** Whether this call may read the audit (node audit); in-process calls may. */
-    static boolean mayAudit(GmServer gm, Args a) {
-        try {
-            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.AUDIT, "friction");
-            return true;
-        } catch (RpcException e) {
-            return false;
         }
     }
 

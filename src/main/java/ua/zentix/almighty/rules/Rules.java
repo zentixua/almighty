@@ -356,7 +356,7 @@ public final class Rules {
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
         if (!loading && spec.file() == null) {
             RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null && old.ending == null ? old.spec.params() : null, savedBefore,
-                    old == null ? 0 : old.fired, old == null ? null : old.off);
+                    old == null ? 0 : old.fired, old == null ? null : old.off, old == null ? java.util.Set.of() : old.so);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -458,7 +458,7 @@ public final class Rules {
         }
         if (saved != null) {
             unloaded.remove(saved);
-            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0, null);
+            if (saved.get("spec").isJsonObject()) RuleUndo.record("removed", 0, name, saved.getAsJsonObject("spec"), null, saved, 0, null, java.util.Set.of());
             save();
             JsonObject out = new JsonObject();
             out.addProperty("removed", name);
@@ -500,7 +500,7 @@ public final class Rules {
         drop(rule);
         // One that is over was not taken out by this: an undo does not begin it anew.
         if (rule.ending != null) return;
-        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired, rule.off);
+        if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null, rule.fired, rule.off, rule.so);
         if (rule.spec.persist()) save();
     }
 
@@ -509,7 +509,7 @@ public final class Rules {
      * (parsed as a saved rule). Null when it is back, else why not: its name is taken, it expired, or it no longer
      * parses here (scripts off, an event gone).
      */
-    String putBack(JsonObject spec, long fired, String off) {
+    String putBack(JsonObject spec, long fired, String off, java.util.Set<UUID> so) {
         String name = ua.zentix.almighty.platform.JsonFields.string(spec, "name");
         Rule live = name == null ? null : byName(name);
         if (servers(spec) && live != null && live.spec.keep() == RuleSpec.Keep.WORLD && unloaded(name, true) == null) {
@@ -523,7 +523,10 @@ public final class Rules {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(RuleSpec.saved(spec.deepCopy(), now));
             Rule back = byName(name);
-            if (back != null) back.unsaid = true;
+            if (back != null && !so.isEmpty()) {
+                back.so.addAll(so);
+                if (back.spec.persist()) offState(back.spec).so(name, back.spec, so);
+            }
             if (back != null && off != null) back.backOff(off);
             // It goes on counting towards its limit, as it would have.
             if (back != null && back.spec.limit() > 0) {

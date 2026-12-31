@@ -88,7 +88,7 @@ class KeptRulesTest {
         assertTrue(next.describe().toString().contains("ten errors"), "why: " + next.describe());
         JsonObject taken = next.ordered().stream().filter(r -> r.label().equals("made")).findFirst().orElseThrow().spec.params().deepCopy();
         remove(next, "made");
-        assertEquals(null, next.putBack(taken, 0, "ten errors"), "an undo brings it back as it was: off");
+        assertEquals(null, next.putBack(taken, 0, "ten errors", java.util.Set.of()), "an undo brings it back as it was: off");
         assertEquals("always:off here:off made:off own:off route:on", sorted(next));
         add(next, "here", "true");
         remove(next, "own");
@@ -235,7 +235,7 @@ class KeptRulesTest {
     /** What the change of {@code id} did is put back as {@code RuleUndo} does it. */
     private static void undone(Rules r, JsonObject added, JsonObject replaced, JsonObject unloaded) {
         assertEquals(Rules.Back.DONE, r.takeBack(added.get("rule").getAsLong(), added.get("name").getAsString(), r.spec(added.get("rule").getAsLong())));
-        if (replaced != null) assertEquals(null, r.putBack(replaced, 0, null));
+        if (replaced != null) assertEquals(null, r.putBack(replaced, 0, null, java.util.Set.of()));
         if (unloaded != null) assertEquals(null, r.putBackUnloaded(unloaded));
     }
 

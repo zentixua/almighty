@@ -548,6 +548,12 @@ public final class GmProgramGameTests {
             for (int i = 0; i < 2; i++) {
                 gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-away\",\"persist\":false,\"budget_ms\":50," + asks("if entity @s[tag=caught]", "\"cancel\"") + "}")),
                         new Declarative.Creator("gm", ids[i], "pg-" + roles[i], "agent:gm"), false, System.currentTimeMillis()));
+                if (i == 0) {
+                    var asker = gm.ruleActions().asker(new Declarative.Creator("gm", ids[0], "pg-admin", "agent:gm"), "if entity @s[scores={x=3..}]");
+                    long t = System.nanoTime();
+                    for (int n = 0; n < 10_000; n++) asker.is(other);
+                    com.mojang.logging.LogUtils.getLogger().info("MEASURE a hundred players: {} us", (System.nanoTime() - t) / 100_000);
+                }
                 other.removeTag("caught");
                 check(breaks.getAsBoolean(), "not caught: " + described(gm, "pg-away"));
                 other.addTag("caught");
@@ -678,10 +684,6 @@ public final class GmProgramGameTests {
                 check(rules.describe().toString().contains("\"name\":\"first\"") == every, "over at its limit: " + rules.describe());
                 said.clear();
             }
-            var asker = gm.ruleActions().asker(Declarative.Creator.OWNER, "if entity @s[scores={pg_wins=3..}]");
-            long t = System.nanoTime();
-            for (int i = 0; i < 10_000; i++) asker.is(one);
-            com.mojang.logging.LogUtils.getLogger().info("MEASURE a hundred players: {} us", (System.nanoTime() - t) / 100_000);
         } finally {
             rules.stop();
             board.removeObjective(wins);

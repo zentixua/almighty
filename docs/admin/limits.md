@@ -56,11 +56,11 @@ Any effect kind can have an amount too, written in quotes, as how many times an 
 "chat.all" = 30
 ```
 
-It counts commands (each time `execute` runs one, or each player it acts on), builds that place explosives, what bots do,
-rules' commands and what the game master, its bots and rules say to others; answers to whoever asked are never counted.
-`"code"` also counts scripts. One message counts once, however many people hear it. What a summoned mob or a datapack does
-by itself is not counted. The kinds are those of the profile's roles, all but `blocks` (that is `build_blocks`) and those that only look or
-answer. Without a line a kind has no limit.
+It counts commands (each time `execute` runs one, or each player it acts on), builds that place explosives, what bots
+do, rules' commands and what the game master, its bots and rules say to others; answers to whoever asked are never
+counted. `"code"` also counts scripts. One message counts once, however many people hear it. What a summoned mob or a
+datapack does by itself is not counted. The kinds are those of the profile's roles, all but `blocks` (that is
+`build_blocks`) and those that only look or answer. Without a line a kind has no limit.
 
 More keys in `[quotas]` limit each agent: `calls_per_minute` (1200; 0 for no limit; more calls get 429) counts each of
 its workers apart, so one token can serve many conversations at once (a client names its worker with the header

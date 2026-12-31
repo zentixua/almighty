@@ -30,9 +30,13 @@ import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Observe;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
@@ -52,7 +56,7 @@ import java.util.concurrent.CompletionException;
  * other half, a torch on a removed wall) drops no item; a block broken by the knock-on shape update of a
  * write (a lantern under a removed ceiling, where vanilla clears that flag) drops nothing only where an undo would put
  * it back ({@code CommandRecord.restores}, {@code mixin/BlockMixin}). An undo's own places hear nothing of its
- * writes until all of them are done ({@link #holdsBack}). Undo does not restore entities.
+ * writes until all of them are done ({@link #holdsBack}). A template's entities come after every block ({@link #ending}).
  *
  * <p>A structure template's blocks ({@link Cell#state}) are written as an undo writes: exactly the state and data saved,
  * without shape updates among themselves, and only where the world differs. A box being saved ({@link Cell#save}) is read
@@ -149,16 +153,24 @@ public final class BuildJob extends Job {
     /** The structure templates this build saves, and the file work once every position is read. */
     private Collection<TemplateSave> saves = List.of();
     private CompletableFuture<Void> saving;
-    /** Entities the templates it lays down hold, and blocks written without the data their template has: neither is written. */
+    /** Entities the templates it lays down hold that it was not asked for, and blocks written without the data their template has. */
     private int entitiesLeft, dataLeft;
+    /** Their entities still to lay, what it laid, how many stood there already and how many could not be made. */
+    private final ArrayDeque<TemplateEntity> entities = new ArrayDeque<>();
+    private final Set<UUID> laid = new HashSet<>();
+    private int stood, failed;
+    /** Every block is written and settled: the entities are next ({@link #ending}). */
+    private boolean ending;
 
     /**
      * Build from a plan; acquire chunks immediately (no lease capacity is a call error). {@code saves}: the templates its
-     * {@code save} operations read into; {@code entitiesLeft}: entities in the templates it lays down.
+     * {@code save} operations read into; {@code entities}: those it lays after its blocks; {@code entitiesLeft}: those it was not asked for.
      */
-    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, Collection<TemplateSave> saves, int entitiesLeft) throws RpcException {
+    public static BuildJob build(ServerLevel level, Areas areas, BuildPlan<Cell> plan, Collection<TemplateSave> saves, Collection<TemplateEntity> entities,
+                                 int entitiesLeft) throws RpcException {
         BuildJob job = new BuildJob("build", level, areas, plan.bounds(), plan, null);
         job.saves = saves;
+        job.entities.addAll(entities);
         job.entitiesLeft = entitiesLeft;
         job.lease(areas);
         return job;
@@ -217,11 +229,24 @@ public final class BuildJob extends Job {
         lease.owner(kind() + " #" + id());
     }
 
+    /** What a revert takes away before it writes: the entities its change brought, which are there once their chunks are. */
+    private Runnable takesFirst;
+
+    /** Before this piece writes, once the entities in its chunks are loaded: what hangs on a block goes before the block. */
+    public void takesFirst(Runnable takes) {
+        takesFirst = takes;
+    }
+
+    /** Its chunks are full; and, where it lays, saves or takes away entities, those that are there already are loaded. */
+    private boolean ready() {
+        return lease.isReady() && (takesFirst == null && entities.isEmpty() && saves.isEmpty() || lease.hasEntities());
+    }
+
     /** Not while it waits for an earlier piece, its chunks or its files. */
     @Override
     protected boolean working() {
         if (after != null && !after.state().finished() || saving != null) return false;
-        return state() == State.RUNNING || lease.isReady();
+        return state() == State.RUNNING || ready();
     }
 
     @Override
@@ -236,7 +261,7 @@ public final class BuildJob extends Job {
             wait = new ChunkWait();
         }
         if (state() == State.WAITING) {
-            if (!lease.isReady()) {
+            if (!ready()) {
                 String refusal = lease.refusal();
                 if (refusal != null) {
                     fail(refusal);
@@ -246,6 +271,7 @@ public final class BuildJob extends Job {
                 return;
             }
             running();
+            if (takesFirst != null) takesFirst.run();
         }
         if (saving == null) slices(budget);
         else if (saving.isDone()) saved();
@@ -288,7 +314,7 @@ public final class BuildJob extends Job {
 
     private void slices(Budget budget) {
         do {
-            if (!settling) {
+            if (!settling && !ending) {
                 writing = this;
                 try {
                     CommandRecord.writing(this::dropsNothing, () -> writeSlices(budget));
@@ -298,6 +324,7 @@ public final class BuildJob extends Job {
             }
             // At once, as part of the last write: whoever sees a small undo's blocks back finds the undo ended too.
             if (settling) settle(budget);
+            if (ending) ending(budget);
         } while (budget.left() && state() == State.RUNNING && saving == null);
     }
 
@@ -367,13 +394,31 @@ public final class BuildJob extends Job {
                     settling = false;
                     template = NONE;
                     if (!written) return;
-                    if (saves.isEmpty()) finish();
-                    else save();
+                    ending = true;
                     return;
                 }
                 piece.missed.tellNext(level, FLAGS);
             }
         } while (budget.left());
+    }
+
+    /** After the last block: the templates' entities are laid and those of the saved boxes read, one by one; then the files, or the end. */
+    private void ending(Budget budget) {
+        while (true) {
+            if (!entities.isEmpty()) {
+                switch (entities.removeFirst().lay(level, laid)) {
+                    case STANDS -> stood++;
+                    case FAILED -> failed++;
+                    case LAID -> { }
+                }
+            } else if (saves.stream().noneMatch(TemplateSave::readEntity)) {
+                ending = false;
+                if (saves.isEmpty()) finish();
+                else save();
+                return;
+            }
+            if (!budget.left()) return;
+        }
     }
 
     /**
@@ -639,6 +684,7 @@ public final class BuildJob extends Job {
         // Undo lives in the journal: nothing of a finished job is kept for it.
         plan = null;
         restore = null;
+        entities.clear();
         popped = null;
         missed.clear();
     }
@@ -660,6 +706,9 @@ public final class BuildJob extends Job {
         if (kept > 0) out.addProperty("kept", kept);
         if (revertOf != 0) out.addProperty("revert_of_change", revertOf);
         if (conflicts > 0) out.addProperty("conflicts", conflicts);
+        if (!laid.isEmpty()) out.addProperty("entities", laid.size());
+        if (stood > 0) out.addProperty("entities_standing", stood);
+        if (failed > 0) out.addProperty("entities_failed", failed);
         if (entitiesLeft > 0) out.addProperty("entities_left_out", entitiesLeft);
         if (dataLeft > 0) out.addProperty("data_left_out", dataLeft);
         // What is on disk, also when a later one failed: its name is taken.
@@ -671,7 +720,7 @@ public final class BuildJob extends Job {
             out.addProperty("chunks", lease.chunks());
         }
         if (state().finished()) {
-            if (revertOf == 0) out.addProperty("undo", placed > 0 && changeId() != 0 ? "undo {change: " + changeId() + "}" : "nothing to undo");
+            if (revertOf == 0) out.addProperty("undo", (placed > 0 || !laid.isEmpty()) && changeId() != 0 ? "undo {change: " + changeId() + "}" : "nothing to undo");
         }
     }
 }

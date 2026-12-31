@@ -663,8 +663,9 @@ final class Rule {
                 if (details.has(ua.zentix.almighty.act.Absent.AWAY)) {
                     // None only when nothing was done before it; what was begun counts.
                     f.away = f.within && !f.acted;
-                    // One with no other firing to come (its one time, a limit this one counted for): its mind hears what was not done.
-                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || spec.limit() > 0 && !f.away) error(e.getMessage(), null, 0, false, tick);
+                    // One with no other firing to come (its one time, the last of its limit): its mind hears what was not done.
+                    boolean last = f.within ? spec.limit() > 0 && fired + 1 >= spec.limit() : ending != null;
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();

@@ -2,7 +2,8 @@
 
 Agents learn any modpack from the running server: `file {action: "search", path: "catalog/", query: "<your mod id>:"}`
 returns your blocks with their states, items, entities, recipes and recipe types, loot tables, advancements with their
-titles, commands with their usage, game events and, on NeoForge, your config values (keys that look like secrets are
+titles, commands with their usage, what you add to any other registry (sounds, particles, structures, a registry of your
+own), game events and, on NeoForge, your config values (keys that look like secrets are
 hidden). You do not need to do anything for that.
 
 ## Leave the agent a note

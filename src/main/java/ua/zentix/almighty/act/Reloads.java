@@ -3,13 +3,11 @@ package ua.zentix.almighty.act;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.CommandContextBuilder;
-import com.mojang.brigadier.context.ParsedCommandNode;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.logging.LogUtils;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.MinecraftServer;
 import org.slf4j.Logger;
+import ua.zentix.almighty.policy.CommandWalk;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,19 +56,13 @@ public final class Reloads {
      * behind {@code execute}); null for any other command. {@code Change(null, …)}: a plain reload.
      */
     public static Change asked(ParseResults<CommandSourceStack> parsed) {
-        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
-        CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
-        if (c.getChild() != null) return null;
-        List<String> literals = new ArrayList<>();
-        for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-            if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) literals.add(l.getLiteral());
-        }
-        if (literals.equals(List.of("reload"))) return new Change(null, true);
-        if (literals.size() >= 2 && literals.get(0).equals("datapack") && (literals.get(1).equals("enable") || literals.get(1).equals("disable"))
-                && c.getArguments().get("name") != null && c.getArguments().get("name").getResult() instanceof String name) {
-            // Vanilla's enable takes a position (first, last, before, after); the wrapper enables at the end (highest).
-            return new Change(name, literals.get(1).equals("enable"));
-        }
+        List<String> command = CommandWalk.own(parsed);
+        if (command.equals(List.of("reload"))) return new Change(null, true);
+        if (command.size() < 2 || !command.get(0).equals("datapack")) return null;
+        boolean enable = command.get(1).equals("enable");
+        var name = parsed.getContext().getArguments().get("name");
+        // Vanilla's enable takes a position (first, last, before, after); the wrapper enables at the end (highest).
+        if ((enable || command.get(1).equals("disable")) && name != null && name.getResult() instanceof String pack) return new Change(pack, enable);
         return null;
     }
 

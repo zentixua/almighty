@@ -3,19 +3,15 @@ package ua.zentix.almighty.engine.api.utils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
-import ua.zentix.almighty.engine.cache.WorldData;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.Optional;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
-import java.util.stream.StreamSupport;
 
 /** Written for Almighty: upstream's context of the same name with the bot's {@link ServerPlayer} behind it. Server thread. */
 public final class IPlayerContext {
@@ -41,15 +37,6 @@ public final class IPlayerContext {
 
     public IPlayerController playerController() {
         return new IPlayerController(player());
-    }
-
-    /** A server has no cache of its world. */
-    public WorldData worldData() {
-        return null;
-    }
-
-    public Stream<Entity> entitiesStream() {
-        return StreamSupport.stream(level().getAllEntities().spliterator(), false);
     }
 
     public HitResult objectMouseOver() {

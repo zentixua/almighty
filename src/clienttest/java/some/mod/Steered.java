@@ -71,7 +71,8 @@ public final class Steered {
     }
 
     private static void link() {
-        //? if >=26.1
+        // From 26.3 on no command of the game's opens it, but the window's library.
+        //? if >=26.1 && <26.3
         /*net.minecraft.util.Util.getPlatform().openUri("https://example.com/");*/
         //? if <26.1
         net.minecraft.Util.getPlatform().openUri("https://example.com/");

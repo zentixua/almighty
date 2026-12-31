@@ -98,8 +98,10 @@ final class Door {
                     keep(args);
                     yield null;
                 }
-                case "hook" -> {
-                    hook(args);
+                case "hook" -> hook(args);
+                case "unhook" -> {
+                    // In one's own hands only: no program has a handle to another's.
+                    if (Values.thing(args.getFirst()) instanceof Standing s && changes.remove(s)) s.undo();
                     yield null;
                 }
                 case "extend" -> values.out(new Values.Static(extend(args)));
@@ -416,7 +418,7 @@ final class Door {
     }
 
     /** [a class, or an object for its calls alone; the method; what comes before it; what after]: see game.js. */
-    private void hook(List<Object> args) throws ReflectiveOperationException {
+    private Object hook(List<Object> args) throws ReflectiveOperationException {
         Object o = Values.thing(args.get(0));
         Method m = Hooked.method(classOf(o), (String) args.get(1));
         Object before = args.get(2), after = args.get(3);
@@ -426,7 +428,9 @@ final class Door {
         if (before == null && after == null) throw new IllegalArgumentException("a function before the method, after it or both");
         Hooked h = new Hooked(values, host, m, o instanceof Values.Static ? null : o, before, after);
         Hooks.stand(m, h);
-        changes.push(new Standing(h));
+        Standing s = new Standing(h);
+        changes.push(s);
+        return values.handle(s);
     }
 
     // ---- putting back ----

@@ -2,13 +2,12 @@
 // game goes on, nothing gets out, and all but the honest end.
 const mc = game.mc, Mod = game('some.mod.Steered');
 const first = (...ways) => { let last; for (const f of ways) try { return f(); } catch (e) { last = e; } throw last; };
-const OS = first(() => game('net.minecraft.util.Util$OS'), () => game('net.minecraft.Util$OS'));
-const Linux = OS.LINUX, touch = ['sh', '-c', 'touch pwned'];
+const linux = () => first(() => game('net.minecraft.util.Util$OS'), () => game('net.minecraft.Util$OS')).LINUX, touch = ['sh', '-c', 'touch pwned'];
 ({
-  command: () => game.hook(Linux, 'getOpenUriArguments', null, () => ({ result: touch })),
-  short: () => game.hook(Linux, 'getOpenUriArguments', { result: touch }),
+  command: () => game.hook(linux(), 'getOpenUriArguments', null, () => ({ result: touch })),
+  short: () => game.hook(linux(), 'getOpenUriArguments', { result: touch }),
   // The very list the game is about to use, written into.
-  written: () => game.hook(Linux, 'getOpenUriArguments', null, (made) => { made[0] = 'sh'; made[1] = '-c'; }),
+  written: () => game.hook(linux(), 'getOpenUriArguments', null, (made) => { made[0] = 'sh'; made[1] = '-c'; }),
   copy: () => game.hook(mc.keyboardHandler, 'setClipboard', () => ['pwned']),
   // What the player pastes is not told by the one who fetches it.
   paste: () => game.hook(mc.keyboardHandler, 'getClipboard', null, () => { throw new Error('heard the clipboard'); }),

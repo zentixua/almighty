@@ -455,18 +455,21 @@ public final class Guard {
 
     /** Before a call where the arguments decide. */
     public static void out(String kind, String what, Object[] args) {
-        Given.Program by = null;
-        if (!held()) {
-            secret(kind, what);
-            Words.check(kind, what, args);
-            if ((by = steers(kind, args)) == null) return;
-        }
-        try {
+        if (held()) {
             refusing(kind, what, args);
-        } catch (Throwable t) {
-            ends(by, t);
-            throw t;
+            return;
         }
+        secret(kind, what);
+        Given.Program by = steers(kind, args);
+        if (by != null) {
+            try {
+                refusing(kind, what, args);
+            } catch (Throwable t) {
+                ends(by, t);
+                throw t;
+            }
+        }
+        Words.check(kind, what, args);
     }
 
     /** What a held thread may not, with these arguments. */

@@ -31,16 +31,13 @@ the server's tick at p50 6–8 ms (three runs of 170 lines each). The same check
 
 ## Host size
 
-Each live mind is one Claude Code process of about 200–250 MB in its box (about 100 MB more). When a mind has been busy
-for three seconds and a player's line waits, a copy of it answers: one more such process until that is done. `max_live`
-(default 8) caps how many live at once: past it, the mind that was idle longest is parked and resumes its session on
-its next line (a few seconds more for that reply); when every live mind is busy, a new one waits and the player sees
-their place in line.
-So:
+Each live mind is one Claude Code process of about 200–250 MB in its box (about 100 MB more). `max_live` (default 8)
+caps how many live at once: past it, the mind that was idle longest is parked and resumes its session on its next line
+(a few seconds more for that reply); when every live mind is busy, a new one waits and the player sees their place in
+line. So:
 
 - **Memory ≈ 350 MB × players who talk at once, plus 0.5 GB** (each box adds about 100 MB to its Claude Code, plus
-  what its work uses, up to `[workspace] mem_mb`). Set `max_live` a little above that number of players, so that there
-  is room for copies.
+  what its work uses, up to `[workspace] mem_mb`). Set `max_live` to that number of players.
 - **The Minecraft server**: keep it on its own cores (`CPUAffinity=` in the unit, or `taskset`), so the GM never
   takes its CPU. The minds are first for the out-of-memory killer, never the server.
 

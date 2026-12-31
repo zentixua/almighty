@@ -5,8 +5,8 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
-  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- A message you write while the game master works does not interrupt it: it reads it when it has finished its current
+  step, so an answer sometimes waits ([While it works](../features/chat.md#while-it-works)).
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the

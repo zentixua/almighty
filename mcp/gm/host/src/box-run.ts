@@ -19,7 +19,6 @@ async function main() {
   const [, , file, sockets] = process.argv;
   if (!file || !sockets) throw new Error('usage: box-run <spec.json> <socket folder>');
   const spec = JSON.parse(fs.readFileSync(file, 'utf8')) as BoxSpec;
-  fs.rmSync(file, { force: true });
   // The Minecraft server always wins the CPU: the box and everything it starts run at the lowest priority.
   try { os.setPriority(0, 19); } catch { /* not permitted: keep the inherited priority */ }
   let egress: fs.WriteStream | undefined;

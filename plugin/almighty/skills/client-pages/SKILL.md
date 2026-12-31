@@ -22,7 +22,8 @@ All of it is there as globals; there is nothing to import.
 
 - **Where:** `page.window()` takes the mouse and the keys; Esc closes it (`on('close', fn)`). `page.hud()` lies over the game.
   `page.world({at: [x, y, z], yaw, width: 320, height: 200, scale: 0.01})` stands in the world, before anything is rendered:
-  `yaw` 0 faces south, `scale` is blocks a pixel, a click with the crosshair works. `page.hide()` takes the page away. One page a program.
+  `yaw` 0 faces south, `scale` is blocks a pixel, a click with the crosshair works. `page.hide()` takes the page away.
+  Another page beside it, at most eight: `const board = page.create(); render(html`…`, board.body); board.hud()`, with the same words, `style` too.
 - **Live data:** `useData()` gives `data` and draws again when you write new `data`. No code is sent again.
 - **Items:** `<item count="3">minecraft:diamond</item>`, written as for `/give`. `Slot` is the game's slot with its tooltip:
   `item`, `count`, `drag` (what it carries: any value) and `onDrop` (gets it), so moving goods needs no more than these two.
@@ -30,9 +31,9 @@ All of it is there as globals; there is nothing to import.
   `responsive: false` and a `width` and `height` on the canvas. Keep a chart under 200 points: more take seconds to appear, and
   thousands end the program.
 - **Pictures** are files of yours, `src="media/map.jpg"` or `url(media/map.jpg)` (skill `client_programs`), or lie in resource
-  packs (`minecraft:textures/item/apple.png`). A page reads no web address itself. PNG, JPEG, GIF and SVG; no WebP. An `<img>` is as
-  large as in a browser: by CSS, else its `width` and `height`, else as its picture. A phone's photo may lie on
-  its side (its turn, EXIF, is not applied) and one in print colours (CMYK) may be refused. To play a sheet of frames change only `backgroundPosition`.
+  packs (`minecraft:textures/item/apple.png`). A page reads no web address itself. PNG, JPEG, WebP, GIF, BMP and SVG; no AVIF, no HEIC. An `<img>` is as
+  large as in a browser: by CSS, else its `width` and `height`, else as its picture. A phone's photo stands
+  as it was taken; one in print colours (CMYK) may be refused. To play a sheet of frames change only `backgroundPosition`.
 - **Sound** is played by the game, at the player's master volume: `<audio src="media/theme.ogg" loop autoplay>` (`controls` for buttons), `new Audio('media/hit.mp3').play()`
   with `volume`, `loop`, `currentTime`, `playbackRate` (0.5 to 2), `ended`; no page has to be shown for it. Ogg Vorbis, MP3, WAV, by `media/` or a pack's name
   (`minecraft:sounds/note/harp.ogg`). Tones and sounds you compute: `new AudioContext()` with oscillators, gains, buffers, `decodeAudioData`; gains to the

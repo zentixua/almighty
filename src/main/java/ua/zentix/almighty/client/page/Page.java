@@ -43,6 +43,8 @@ public final class Page implements BoxPart {
     /** Pages of one program: what they hold and cost is counted together, a window's own state is not. */
     static final int MAX_SHEETS = 8;
     private final List<Sheet> sheets = new ArrayList<>();
+    /** The kinds of events the program listens to, for a page that comes later. */
+    final List<JsonArray> heard = new ArrayList<>();
     final PageTree.Load load = new PageTree.Load();
     private @Nullable BoxFunction happened;
     /** Bytes the program hands over at once, or keeps behind {@code blob:} addresses: as much as its whole memory. */
@@ -245,6 +247,7 @@ public final class Page implements BoxPart {
             JsonArray r = e.getAsJsonArray();
             if (r.get(0).getAsInt() == PageTree.LISTEN) {
                 sheet(0).tree();
+                if (heard.size() < 64) heard.add(r);
                 for (Sheet x : sheets) if (x.known() != null) x.known().apply(r);
                 continue;
             }

@@ -37,3 +37,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   files (Ogg Vorbis, MP3, WAV) and tones the program computes.
 - A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns
   and pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.
+- Pages of the game master show WebP pictures, still and moving, and a phone's photo stands as it was taken. One program
+  can show several pages at once, such as a window over a panel or several boards in the world.

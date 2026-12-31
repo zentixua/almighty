@@ -41,6 +41,7 @@ final class Sheet {
         Owner.join(made.document, page.first(made.document));
         seen = new Seen(this);
         Pages.live(this);
+        page.heard.forEach(made::apply);
     }
 
     /** Its tree, if there is one yet. */

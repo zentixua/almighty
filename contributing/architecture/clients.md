@@ -121,7 +121,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Reading**: a page by `src` and `url()`, on the engine's worker, which waits; a canvas gets one only once it is there. A program by the part `media`
   (`text`, `json`, `bytes`, 2 MB: its memory is 16). A pack by `{file: "media/<name>"}` in its `files`.
 - Tests: `MediaTest`, `MediaFilesTest`, `FetchTest`, `PageLoaderTest`, `BoxTest.readsTheServersFiles`, GameTest
-  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas*.js`, `sound.js` on a real client, `ToneTest`.
+  `aFileByNameReachesAClientThatRunsAProgram`, `aWebAddressNeedsTheWebRight`, `client_tests/media.js`, `canvas*.js`, `sound.js`, `pages.js` on a real client, `ToneTest`.
 
 ## The server's side
 
@@ -243,6 +243,9 @@ newest version when it changes.
 - **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
   `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
   (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+- **Several pages** (`page.create()`, eight at most): one `Page` part, a `Sheet` for each document with its place. In the box they are further bodies and heads of the one DOM, so a
+  record names its page by its element. What pages may cost and hold is the program's, not each page's: `Owner` for the engine's accounts, `PageTree.Load` for elements and
+  letters. What a player has of each is told by its number (`page` in `program.state`; the first has none).
 - **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
   (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in, if they are few: they count among the page's. Whether the program still holds it cannot
   be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
@@ -261,10 +264,10 @@ newest version when it changes.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time
   counts in which it was drawn, the program waited and no picture was on its way (`Wanted`); at most 10 s otherwise. Hiding it starts no new count.
 - **Pictures**: the game's own reader takes PNG alone, Java's ImageIO the rest, on the engine's picture threads (half the processors, at least two; a JPEG of 8 million pixels: 0.1 to 0.2 s, in
-  passes 0.6 s; the game sets AWT headless, so no window system starts). ImageIO reads no WebP, and a library for it is not worth its size: the reason names the way out.
+  passes 0.6 s; the game sets AWT headless, so no window system starts). WebP, moving ones too, by `org.glavo:webp` (0.1 MB, nested). A camera's turn (EXIF) is applied as a picture is unpacked, for pages and canvases alike.
   `Pictures.check` refuses by the header, before anything is unpacked. `Wanted` has what a page asked for (`<img>` and styles) and does not have:
   the whole set is told with the reasons whenever it changes (`pictures` in `program.state`, `not_shown` in the answer), and each is logged once. Only Java's own
-  readers of PNG, JPEG and GIF are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
+  readers of PNG, JPEG, GIF and BMP are used, chosen by the file's first bytes: another mod's reader has limits nobody here knows.
 - **Where the copy differs from ApricityUI**: an `<img>` has its natural size and proportions, and its `width` and `height` are a style below the page's rules (`Img.present`); the `html` and `body` of a window are as high as it (the body's margins and padding taken off, `Size.bodyEdges`)
   and the body's background covers it all (`Root`; over the game and in the world they stay boxes like any other). A box off the screen or of no height takes
   its children along only where it clips (`Base.shouldSkipSubtree`: a page of `position: absolute` blocks was not drawn at all); one that opens a layer

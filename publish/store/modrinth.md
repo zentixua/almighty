@@ -160,7 +160,7 @@ running server. To explain more, ship a note at `data/<namespace>/almighty/notes
 ## License and credits
 
 Made by ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.7/LICENSE). Includes Groovy 4,
-QuickJs4J and Endive (Apache License 2.0), JLayer and a changed ApricityUI (LGPL-2.1); the Fabric build also includes NightConfig (LGPL-3.0).
+QuickJs4J, Endive and webp (Apache License 2.0), JLayer and a changed ApricityUI (LGPL-2.1); the Fabric build also includes NightConfig (LGPL-3.0).
 
 ---
 
@@ -323,4 +323,4 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 ## Лицензия и благодарности
 
 Автор — ZentixUA. [GPL-3.0-only](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.7/LICENSE). Включает Groovy 4,
-QuickJs4J и Endive (Apache License 2.0), JLayer и изменённый ApricityUI (LGPL-2.1); сборка для Fabric также включает NightConfig (LGPL-3.0).
+QuickJs4J, Endive и webp (Apache License 2.0), JLayer и изменённый ApricityUI (LGPL-2.1); сборка для Fabric также включает NightConfig (LGPL-3.0).

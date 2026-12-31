@@ -256,6 +256,8 @@ class CeilingsTest {
             Map.entry("client/page/Sounds.MAX_LOADING", BOX + " (sounds that wait to be loaded)"),
             Map.entry("client/page/Sounds.MAX_WHOLE", BOX + " (bytes of programs' sounds on the sound card)"),
             Map.entry("client/page/Sounds.MAX_FILES", BOX + " (bytes of the sound files kept for one program)"),
+            Map.entry("client/page/Page.MAX_SHEETS", BOX + " (pages of one program)"),
+            Map.entry("clients/PageSeen.MAX_PAGES", BOX + " (pages of one program, as its client tells of them)"),
             Map.entry("client/page/Page.MAX_GIVEN", BOX + " (bytes a page keeps for its program)"),
             Map.entry("client/page/Page.MAX_FILING", BOX + " (pictures of a canvas made into files at once)"),
             Map.entry("client/page/PageTree.MAX_CLIP", BOX + " (lines of a path a canvas is clipped by)"),

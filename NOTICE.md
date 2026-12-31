@@ -29,6 +29,11 @@ The jar carries, unchanged, [JLayer](https://github.com/pdudits/soundlibs) 1.0.1
 License 2.1 or later, [LICENSE.LGPL-2.1](LICENSE.LGPL-2.1)): the reader of MP3 for the pages of client programs. It is a
 jar of its own inside the mod's jar, so another version can take its place.
 
+## webp
+
+The jar carries, unchanged, [webp](https://github.com/Glavo/jwebp) 0.2.0 by Glavo (Apache License 2.0): the reader of WebP
+for the pages of client programs.
+
 ## ApricityUI
 
 `web/` holds the web engine of [ApricityUI](https://github.com/Tower-of-Sighs/AUI), by Tower of Sighs, licensed under the

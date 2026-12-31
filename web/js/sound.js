@@ -3,7 +3,7 @@
 const doc = document, E = Element.prototype, now = () => performance.now() / 1000;
 let ids = 0;
 
-export const sound = ({ call, give, taken, state, define }) => {
+export const sound = ({ call, give, taken, state, define, everywhere }) => {
   const ask = (op, ...a) => call('sound', op, ...a);
 
   // ---- a file that plays
@@ -77,7 +77,7 @@ export const sound = ({ call, give, taken, state, define }) => {
   const min = (t) => Math.floor((t || 0) / 60) + ':' + String(Math.floor((t || 0) % 60)).padStart(2, '0');
   const known = new Set();
   const come = () => {
-    for (const el of doc.body.querySelectorAll('audio')) {
+    for (const el of everywhere('audio')) {
       if (known.has(el)) continue;
       known.add(el);
       const a = of(el), src = el.src || el.querySelector('source')?.src;

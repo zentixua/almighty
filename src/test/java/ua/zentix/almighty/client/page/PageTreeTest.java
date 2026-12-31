@@ -68,6 +68,19 @@ final class PageTreeTest {
         assertEquals(0, tree.document.body.getChildNodes().size(), "nothing of it went in");
     }
 
+    /** Two pages of one program have the room of one. */
+    @Test
+    void theRoomIsTheProgramsNotThePages() {
+        PageTree.Load load = new PageTree.Load();
+        PageTree first = new PageTree(Document.create("test.html"), 0, load, e -> {}), second = new PageTree(Document.create("test.html"), 1, load, e -> {});
+        first.apply(list(PageTree.MAX_NODES - 10), true);
+        String more = list(20).replace("\"body\"", "\"body1\"");
+        assertThrows(IllegalStateException.class, () -> second.apply(more, true));
+        first.apply("[[1,\"body\",0]]", true);
+        second.apply(more.replace("\"id\":\"", "\"id\":\"other"), true);
+        assertEquals(20, second.document.body.getChildNodes().get(0).getChildNodes().size());
+    }
+
     private static String list(int texts) {
         StringBuilder all = new StringBuilder("[[0,\"body\",{\"id\":\"list\",\"type\":1,\"element\":\"div\",\"children\":[");
         for (int i = 0; i < texts; i++) all.append(i > 0 ? "," : "").append("{\"id\":\"t").append(i).append("\",\"type\":3,\"data\":\"x\"}");

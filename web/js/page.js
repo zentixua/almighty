@@ -15,6 +15,9 @@ const define = (on, name, d) => Object.defineProperty(on, name, { configurable: 
 // Records: [0 insert, parent, node, index], [1 remove, parent, index], [2 text, node, text], [3 attribute, element, name,
 // value] are Remote DOM's; [4 call, element, method, args], [5 listen, type], [6 canvas, element, operations] are ours.
 let call, out = [];
+// The program's pages: each a body and a head of its own in the one document; the first is the document's.
+const pages = [{ body: doc.body, head: doc.head }];
+const everywhere = (what) => pages.flatMap((p) => [...p.body.querySelectorAll(what)]);
 const cuts = new Set(); // canvases with an open record: later drawing goes after what is flushed
 const LONGEST = 400_000;
 const AUDIO = /"element":"audio"/;
@@ -57,7 +60,7 @@ const about = (el, r) => {
 // A field that comes back is a new one to the game: it is told what the field holds.
 const FIELD = /"element":"(input|textarea|select|option)"/;
 const again = () => {
-  for (const tag of ['input', 'textarea', 'select', 'option']) for (const el of doc.body.querySelectorAll(tag)) {
+  for (const tag of ['input', 'textarea', 'select', 'option']) for (const el of everywhere(tag)) {
     const s = live.get(el);
     if (s?.shown) for (const name of ['value', 'checked', 'selected']) if (name in s) record([4, remoteId(el), '=' + name, [name === 'value' ? String(s[name] ?? '') : s[name]]]);
   }
@@ -137,7 +140,7 @@ for (const type of ['click', 'dblclick', ...POINTER, 'mouseenter', 'mouseleave',
   });
 }
 const find = (path) => {
-  let n = path[0] === 'head' ? doc.head : doc.body;
+  let n = pages.flatMap((p) => [p.head, p.body]).find((root) => remoteId(root) === path[0]) ?? doc.body;
   for (const id of path) {
     if (remoteId(n) === id) continue;
     for (n = n.firstChild; n && remoteId(n) !== id;) n = n.nextSibling;
@@ -179,7 +182,7 @@ const drag = (type, el, f) => {
       ghost = doc.createElement('div');
       const item = from.querySelector('item');
       if (item) { const copy = item.cloneNode(true); copy.setAttribute('style', 'width:32px;height:32px'); ghost.append(copy); }
-      doc.body.append(ghost);
+      (pages.find((p) => p.body.contains(el)) ?? pages[0]).body.append(ghost);
       fire(from, 'dragstart', f);
     }
     ghost.setAttribute('style', `position:fixed;left:${f.clientX - 16}px;top:${f.clientY - 16}px;z-index:9999;pointer-events:none`);
@@ -495,17 +498,32 @@ const Slot = ({ item, count, drag: load, onDrop, class: more, ...rest }) => h('d
 Object.assign(G, hooks, { h, render, Fragment, createContext, html, useData, Slot });
 
 // Java's side calls it once, before the program (Page.js()).
+const MOST_PAGES = 8;
 G.almightyPage = (ask_) => {
   call = ask_;
-  come = sound({ call, give, taken, state, define });
+  come = sound({ call, give, taken, state, define, everywhere });
   const wire = { mutate: (all) => all.forEach(record), call() {} };
-  setRemoteId(doc.body, 'body');
-  setRemoteId(doc.head, 'head');
-  connectRemoteNode(doc.body, wire);
-  connectRemoteNode(doc.head, wire);
+  const wired = ({ body, head }, n) => {
+    setRemoteId(body, 'body' + (n || ''));
+    setRemoteId(head, 'head' + (n || ''));
+    connectRemoteNode(body, wire);
+    connectRemoteNode(head, wire);
+  };
+  wired(pages[0], 0);
   on('data', () => seers.forEach((see) => see()));
-  const show = (where, options = {}) => { flush(); call('show', where, options, happened); };
-  return {
+  const made = (n) => {
+    const show = (where, options = {}) => { flush(); call('show', where, options, happened, n); };
+    return {
+    /** What `render` draws into, for a page beside the first. */
+    body: pages[n].body,
+    /** Another page of this program, to be shown beside this one: a window over a HUD, several boards in the world. */
+    create() {
+      if (pages.length >= MOST_PAGES) throw new Error('a program has at most ' + MOST_PAGES + ' pages');
+      const p = { body: doc.createElement('body'), head: doc.createElement('head') }, n = pages.push(p) - 1;
+      wired(p, n);
+      doc.documentElement.append(p.head, p.body);
+      return made(n);
+    },
     /** The page as a window with the pointer in it. Esc closes it: the event close. */
     window: () => show('window'),
     /** The page over the game's picture, under any window. */
@@ -513,10 +531,12 @@ G.almightyPage = (ask_) => {
     /** The page standing in the world: { at: [x, y, z], yaw, pitch, width, height, scale, distance }. */
     world: (options) => show('world', options),
     /** Takes the page away; its elements stay for the next time. */
-    hide: () => { call('hide'); },
+    hide: () => { call('hide', n); },
     /** Adds rules of CSS. */
-    style(css) { const s = doc.createElement('style'); s.textContent = css; doc.head.append(s); },
+    style(css) { const s = doc.createElement('style'); s.textContent = css; pages[n].head.append(s); },
     /** Chart.js: `new (page.chart())(canvas, {...})`. */
     chart() { if (!G.Chart) (0, eval)(call('library')); return G.Chart; },
+    };
   };
+  return made(0);
 };

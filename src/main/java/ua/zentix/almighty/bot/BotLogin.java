@@ -7,6 +7,7 @@ import com.mojang.authlib.properties.Property;
 import com.mojang.logging.LogUtils;
 import com.mojang.util.UndashedUuid;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -17,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
@@ -415,11 +417,13 @@ public final class BotLogin {
             refused(bot);
             throw RpcException.conflict("Bot " + bot.name + " was disconnected as it joined");
         }
+        boolean moves = spec.pos() != null || spec.dimension() != null && bot.player().level() != level;
+        if (moves) afresh(bot);
         ServerPlayer p = bot.player();
         if (spec.gamemode() != null) p.setGameMode(spec.gamemode());
         if (spec.pos() != null) {
             Mc.teleport(p, level, spec.pos()[0], spec.pos()[1], spec.pos()[2], spec.yaw(), spec.pitch());
-        } else if (spec.dimension() != null && p.level() != level) {
+        } else if (moves) {
             Mc.teleport(p, level, Mc.spawnPos(level).getX() + 0.5, Mc.spawnPos(level).getY(), Mc.spawnPos(level).getZ() + 0.5, spec.yaw(), spec.pitch());
         }
         // Head faces with the body: vision (getViewYRot) uses head rotation, which its tick sets only later.
@@ -428,6 +432,24 @@ public final class BotLogin {
         Mc.level(p).getChunkSource().move(p);
         bot.settle();
         LOG.info("GM: bot {} joined{}", spec.name(), spec.marker() ? "" : " without the marker");
+    }
+
+    /**
+     * A bot that is put somewhere else than where it left: a body placed there, without what was happening to it in the old place, which
+     * its saved data brings back (a fall's distance and motion, a glide, fire, frost, held breath, its death). The teleport itself takes it out of a saddle and a bed.
+     */
+    private static void afresh(Bot bot) {
+        if (bot.player().isDeadOrDying()) {
+            // As a player who logs in dead and presses the button: a new body.
+            bot.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+        }
+        ServerPlayer p = bot.player();
+        p.resetFallDistance();
+        p.setDeltaMovement(Vec3.ZERO);
+        p.stopFallFlying();
+        p.clearFire();
+        p.setTicksFrozen(0);
+        p.setAirSupply(p.getMaxAirSupply());
     }
 
     void tick() {

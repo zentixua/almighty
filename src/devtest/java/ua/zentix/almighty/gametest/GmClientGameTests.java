@@ -432,6 +432,32 @@ public final class GmClientGameTests {
         h.succeed();
     }
 
+    /** What a script on the server takes, one on a client takes too: a file's text at the version read, args, and wait. */
+    @GameTest(template = "floor", batch = "gm_client_run_file", timeoutTicks = 100)
+    public static void aRunTakesAFileArgsAndWait(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        try {
+            ServerPlayer ann = w.client("cf-ann", true);
+            String version = done(tool(gm, GM, "file", "{'action':'write','path':'games/cf/look.js','text':'return args.a + 1'}")).get("version").getAsString();
+            String call = "{'on':'cf-ann','path':'games/cf/look.js','version':'%s','args':{'a':[2,'x']},'wait':1}";
+            check(refused(tool(gm, GM, "script", call.formatted("0".repeat(version.length())))) == 409, "another version does not run");
+            var run = tool(gm, GM, "script", call.formatted(version));
+            JsonObject sent = w.one(ann, "program.run");
+            check(sent.get("code").getAsString().equals("const args = {\"a\":[2,\"x\"]}; return args.a + 1"), "the file's text, its args before it: " + sent);
+            check(!run.isDone(), "it waits");
+            h.succeedWhen(() -> {
+                check(run.isDone(), "within its wait");
+                check(done(run).get("error").getAsString().contains("in 1 s"), "past it, that there was no answer: " + done(run));
+                done(tool(gm, GM, "file", "{'action':'purge','path':'games/cf/look.js'}"));
+                w.close();
+            });
+        } catch (RuntimeException | Error e) {
+            w.close();
+            throw e;
+        }
+    }
+
     /**
      * "almighty.client: other players' clients, admin by default; almighty.client.self: the asking player's own, member":
      * a member's request reaches their own client and no other, neither by a new program, a wider one, a run nor somebody

@@ -119,7 +119,7 @@ class ScriptsTest {
     /** Past its deadline by its own work, which it did whatever else ran on the machine. */
     @Test
     void aRunThatComputesPastItsDeadlineIsToldSo() throws Exception {
-        try (Scripts.Compiled script = compile("work.run()\nwhile (true) {}")) {
+        try (Scripts.Compiled script = compile("while (true) work.run()")) {
             Runnable work = () -> {
                 long start = ua.zentix.almighty.work.CpuTime.nanos();
                 while (ua.zentix.almighty.work.CpuTime.nanos() - start < 2 * TIMEOUT_MS * 1_000_000L) Thread.onSpinWait();

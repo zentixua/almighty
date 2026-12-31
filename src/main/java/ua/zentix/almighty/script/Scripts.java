@@ -61,6 +61,9 @@ public final class Scripts {
         /** The ways the script has gone before, from check to check. */
         private final LongSet ways;
         private final long limit, cpuStart = CpuTime.nanos();
+        /** The thread's CPU time and when it was read: at every check at least {@value #CPU_EVERY} ns after the last. */
+        private long cpu = cpuStart, cpuAt = System.nanoTime();
+        private static final long CPU_EVERY = 20_000;
         /** When to ask again, and, once asked, when the run is over whatever it did ({@link System#nanoTime}). */
         private long next, last;
         private boolean asked;
@@ -69,7 +72,7 @@ public final class Scripts {
         /** The check passed last, when, and the way that led to it. */
         private int place;
         private long checked = System.nanoTime(), way;
-        /** The time of the ways gone for the first time. */
+        /** The CPU time of the ways gone for the first time. */
         private long first;
 
         Deadline(long ms, LongSet ways) {
@@ -79,10 +82,14 @@ public final class Scripts {
         }
 
         boolean passed(int at) {
-            long now = System.nanoTime(), came = (long) place << 32 | at;
+            long now = System.nanoTime(), came = (long) place << 32 | at, cpuBefore = cpu;
+            if (now - cpuAt >= CPU_EVERY) {
+                cpu = CpuTime.nanos();
+                cpuAt = now;
+            }
             if (came != way && ways.add(came)) {
                 long took = now - checked;
-                first += took;
+                first += cpu - cpuBefore;
                 next += took;
                 last += took;
             }

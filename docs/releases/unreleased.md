@@ -216,3 +216,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
   a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
   examples is run by the tests.
+- Work the game master had handed to a background helper no longer stands still after the model provider's usage limit or
+  a restart of the GM host: the mind learns what happened, that its helpers can go on from where they were and that what
+  runs on the server did not end, and goes on by itself ([Minds](../features/game-master.md)).

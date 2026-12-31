@@ -93,8 +93,12 @@ when a mind starts to work and when it rests, and with a result after which it w
 every live task (5 s each, else the process is ended) + the stop line (human) after earlier deliveries +
 `host.stopped` once that turn ended and everything handed over before it was read; pending stops live in the state
 file and `host.stopped` is retried until accepted.
-Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, a host
-note naming the background tasks the restart ended; a dead process is resumed with backoff (`host.limit failed` after
+A refused turn that had read nothing (a background task's end woke it) is started again by the same note, or the work that
+task did would stand still. Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by
+session id, and one host note (`endedNote`) to each mind that had work under way (`MindState.working`: busy, or its last turn
+refused; or tasks): since when its process was gone, which tasks ended with it, that the server's jobs, rules, scripts and
+bots are apart from it. What is left of each task Claude Code says itself on resuming (a helper's transcript is kept and it
+goes on when written to; a command's output file), so the note must not call them gone (`engine.test.ts`). A dead process is resumed with backoff (`host.limit failed` after
 three); a session Claude Code cannot resume starts fresh. `max_live` parks the least recently used idle mind (no turn,
 no task), else the new one waits (`host.limit limit`); `budget_usd_per_hour` over a sliding hour kept in the state
 file holds new turns and stops background tasks (`host.limit budget`); a provider rate limit or overload holds new turns from

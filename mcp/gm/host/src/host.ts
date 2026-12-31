@@ -122,7 +122,7 @@ export class Host implements MindEvents {
     await Promise.allSettled(this.calls);
   }
 
-  /** Start or restart: the mod's live minds, and each mind told which background tasks the restart ended. Unacked
+  /** Start or restart: the mod's live minds, and each mind the restart found at work told what happened to it. Unacked
    * deliveries come back from the mod by themselves (it redelivers after `host.minds`). */
   async recover() {
     let told = '';
@@ -149,8 +149,8 @@ export class Host implements MindEvents {
       this.store.save();
       // For every mind, so the mod does not wait for the end of work the old host carried.
       this.report(m);
-      if (!lost.length) continue;
-      this.notice(m, 'restart', 'The host restarted and resumed this session.');
+      if (!lost.length && !st.working) continue;
+      this.enqueue(m, this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`));
     }
     // Stops not yet confirmed before the restart: confirm those already read, hand the others over again.
     for (const rec of Object.values(this.store.s.stops)) {
@@ -447,27 +447,31 @@ export class Host implements MindEvents {
     })();
   }
 
-  private notice(m: Mind, reason: string, text: string) {
-    const lost = this.store.mind(m.name).lost;
-    const body = `${text} ${lost.length
-      ? `Background tasks that were running are gone, not finished: ${lost.map(t => t.description).join('; ')}. ` +
-        'Tell the people they concern what stopped, and continue only what was asked and not cancelled.'
-      : 'No background task was running.'}`;
-    this.enqueue(m, this.note(reason, body));
-  }
-
   lost(m: Mind, tasks: Task[]): Pending[] {
     if (!tasks.length) return [];
     this.store.mind(m.name).lost.push(...tasks);
     this.store.save();
-    return [this.lostNote(m, 'A process of yours was ended.')];
+    return [this.endedNote(m, 'crash', 'The host ended the process your conversation runs in; it has been started again.')];
   }
 
-  /** Background tasks ended with the process that ran them (`MindState.lost`). */
-  private lostNote(m: Mind, what: string): Pending {
-    return this.note('crash', `${what} Background tasks that were running are gone, not finished: ` +
-      `${this.store.mind(m.name).lost.map(t => t.description).join('; ')}. Tell the people they concern what stopped, and ` +
-      'continue only what was asked and not cancelled.', 'restart');
+  /** When the host before this one was last there. */
+  private ago(): string {
+    const { savedAt } = this.store;
+    if (savedAt === undefined) return '';
+    const s = Math.max(0, Math.round((this.now() - savedAt) / 1000));
+    return ` at about ${this.at(savedAt)} (${s < 120 ? `${s} s` : `${Math.round(s / 60)} min`} ago)`;
+  }
+
+  /** What a mind is told when the process it runs in ended under its work, and what that did not touch. Of each helper and
+   * command that ended with it (`MindState.lost`) Claude Code itself says on resuming what is left of it and how to go on. */
+  private endedNote(m: Mind, id: string, what: string): Pending {
+    const { lost } = this.store.mind(m.name);
+    return this.note(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
+      + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
+      + 'Your files and scopes are as you left them, and lines that came meanwhile still reach you. '
+      + 'The Minecraft server is another process: its jobs, rules, scripts and bots did not end with yours, but may have '
+      + 'finished since, or ended if the server restarted too. If the model provider had refused you, it answers again: you '
+      + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.', 'restart');
   }
 
   /** The host's own words to a mind. */
@@ -761,6 +765,11 @@ export class Host implements MindEvents {
 
   busy(m: Mind, busy: boolean) {
     this.store.ev('busy', { mind: m.name, busy });
+    if (this.minds.get(m.name) === m) {
+      // A turn the provider refused left its work undone.
+      this.store.mind(m.name).working = busy || m.failures > 0;
+      this.store.save();
+    }
     this.report(m);
     // Not when its last task ends: that wakes a turn a few milliseconds later, which has no message of its own.
     if (!busy) this.afterIdle(m);
@@ -816,9 +825,10 @@ export class Host implements MindEvents {
     // again added a copy at every retry (two lines were in the session 16 times after eight minutes). One
     // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
     let retry: Pending | undefined;
-    if (read.some(p => p.kind !== 'control')) {
-      retry = this.note(RETRY, 'Your last turn failed at the model provider, so nobody was answered. Answer what above is ' +
-        'still unanswered now.');
+    // A turn that read nothing was woken by a background task's end: it goes on too, or that work would stand still.
+    if (!read.length || read.some(p => p.kind !== 'control')) {
+      retry = this.note(RETRY, 'Your last turn failed at the model provider. Go on now with what above is ' +
+        'still unanswered or unfinished, and not cancelled.');
       m.backlog.unshift(retry);
     }
     this.spent(m, spendUsd, read, r);
@@ -933,7 +943,7 @@ export class Host implements MindEvents {
       st.tasks = [];
       this.store.save();
       this.report(m);
-      m.backlog.push(this.lostNote(m, 'This session\'s process ended unexpectedly and was resumed.'));
+      m.backlog.push(this.endedNote(m, 'crash', 'The process your conversation runs in ended unexpectedly and has been started again.'));
     }
     this.retryLater(m, error);
     this.drain();

@@ -67,7 +67,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and that note's turn takes the delivery (handing it over again added a copy per retry). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry). The same note follows a refused
+  turn that only a background task's end had woken. A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -90,8 +91,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
   (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
-  it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
-  note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
+  it, and the envelope says so. Each mind that had work under way (it was busy, or its last turn was refused by the
+  provider) resumes by its session id and is told in a host note when its process ended, which background tasks ended with
+  it, and that what runs on the server did not; a mind at rest is not woken. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with

@@ -254,7 +254,7 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   await waitFor(() => second.claude.last('alex')?.seen.length === 2, 'notice and redelivery');
   const q2 = second.claude.last('alex');
   assert.equal(q2.options.resume, q1.sessionId);
-  assert.match(q2.seen[0].text, /^\[host · \d\d:\d\d:\d\d\] The host restarted and resumed this session\. .*tower builder/);
+  assert.match(q2.seen[0].text, /^\[host · \d\d:\d\d:\d\d\] The process your conversation runs in ended at about \d\d:\d\d:\d\d \(\d+ s ago\) and has been started again\. Stopped with it, unfinished: tower builder;/);
   assert.deepEqual(q2.seen[0].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'restart' });
   assert.equal(q2.seen[1].text,
     '[player Alex · via chat · 10:02:15 · delivery d1 · redelivered after a restart; already done for it: build: 12 of 30 layers] build a tower');
@@ -266,6 +266,29 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the resumed turn');
   assert.deepEqual(second.store.s.minds.alex.lost, [], 'the notice was read');
   await second.stopAll();
+});
+
+test('restart: a mind cut off in its work is told, also when it had read nothing and had no task; one at rest is not', async () => {
+  const first = await setup({ minds: [info('alex'), info('bo')] });
+  first.bridge.push(line('bo', 'd1', 'hi'));
+  await waitFor(() => first.bridge.of('host.ack').length === 1, 'bo answered');
+  await waitFor(() => first.store.s.minds.bo.working === false, 'bo at rest', 3000);
+  first.claude.manual = true;
+  first.bridge.push(line('alex', 'd2', 'build a tower'));
+  await waitFor(() => first.store.s.minds.alex?.working === true, 'alex at work');
+  await first.halt();
+
+  const second = await setup({ bridge: first.bridge, dir: first.dir });   // the mod has nothing to hand over again
+  await waitFor(() => second.claude.last('alex')?.seen.length === 1, 'told');
+  assert.match(second.claude.last('alex').seen[0].text, /started again\. Your files and scopes are as you left them/);
+  await waitFor(() => second.store.s.minds.alex.working === false, 'its work is over', 3000);
+  assert.equal(second.claude.of('bo').length, 0);
+  await second.halt();
+
+  const third = await setup({ bridge: first.bridge, dir: first.dir });
+  await pause(150);
+  assert.equal(third.claude.queries.length, 0, 'told once');
+  await third.stopAll();
 });
 
 test('another world: a mind opened under the name of an earlier one does not go on with its conversation', async () => {
@@ -943,7 +966,7 @@ test('background work that ends with a stopped box is told to the conversation, 
   await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
   host.minds.get('alex')!.kill();
   bridge.push(line('alex', 'd2', 'how is my moat?'));
-  const told = () => claude.queries.flatMap(x => x.seen).filter(s => /gone, not finished: digging the moat/.test(s.text)).length;
+  const told = () => claude.queries.flatMap(x => x.seen).filter(s => /The host ended the process .* unfinished: digging the moat;/.test(s.text)).length;
   await waitFor(told, 'told');
   await pause(100);
   assert.equal(told(), 1);

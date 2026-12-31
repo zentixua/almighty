@@ -1,6 +1,6 @@
 // The host's own small state (one JSON file, written atomically) and its append-only log. The mod keeps what
 // matters (minds, cursor, deliveries, acks, session ids); this file only survives what the mod cannot know: the last
-// cursor seen (crash safety), each mind's live background tasks (to tell it which ones a restart ended), each
+// cursor seen (crash safety), whether each mind was at work and its live background tasks (to tell it what a restart ended), each
 // session's cost total so far (spend is reported as differences) and the hourly spend window.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -18,6 +18,8 @@ export interface MindState {
   tasks: Task[];
   /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
   lost: Task[];
+  /** Its work was not over when last seen: it was busy, or its last turn failed. */
+  working?: boolean;
   /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */
   names?: [string, string][];
   /** The session's cumulative `total_cost_usd` last seen. Absent: a session is resumed whose total is not known. */
@@ -43,12 +45,16 @@ export interface HostState {
 
 export class Store {
   s: HostState;
+  /** When this file was last written before this process (epoch ms): the host before this one was there until about then,
+   * since it writes after every poll. */
+  readonly savedAt?: number;
   private file: string;
   private log: fs.WriteStream;
 
   constructor(public dir: string) {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     this.file = path.join(dir, 'host-state.json');
+    this.savedAt = fs.statSync(this.file, { throwIfNoEntry: false })?.mtimeMs;
     this.s = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { minds: {}, spend: [], stops: {} };
     this.s.minds ??= {};
     this.s.spend ??= [];

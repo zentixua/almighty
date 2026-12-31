@@ -7,7 +7,9 @@ import { remoteId, setRemoteId, connectRemoteNode } from '@remote-dom/core/eleme
 import { h, render, Fragment, createContext } from 'preact';
 import * as hooks from 'preact/hooks';
 import htm from 'htm';
+import { selectAll, selectOne, is } from 'css-select';
 import { sound } from './sound.js';
+import { web, pointed } from './web.js';
 
 const G = globalThis, doc = document, E = Element.prototype;
 const define = (on, name, d) => Object.defineProperty(on, name, { configurable: true, ...d });
@@ -22,7 +24,28 @@ const cuts = new Set(); // canvases with an open record: later drawing goes afte
 const LONGEST = 400_000;
 const AUDIO = /"element":"audio"/;
 let come, audios = false;
+// What the engine has no part for is made here of what it has, once one of them came or changed: `progress` and `meter` by a style, the words
+// between a textarea's tags as its value, a click on a `summary`.
+const MADE = /"element":"(progress|meter|textarea|summary)"|^\[3,"[^"]*","(value|max|min)"/;
+const made = () => {
+  for (const el of everywhere('progress,meter')) {
+    const low = Number(el.getAttribute('min') ?? 0), most = Number(el.getAttribute('max') ?? 1), v = Number(el.getAttribute('value') ?? low);
+    const full = Math.round(Math.min(1, Math.max(0, (v - low) / (most - low) || 0)) * 1000) / 10 + '%';
+    if (state(el).full !== full) { state(el).full = full; el.style.setProperty('--full', full); }
+  }
+  for (const el of everywhere('textarea')) if (!('value' in state(el)) && el.textContent) el.value = el.textContent.replace(/^\n/, '');
+  if (!opens && everywhere('summary').length) {
+    opens = true;
+    doc.documentElement.addEventListener('click', (e) => {
+      const head = e.target.closest?.('summary');
+      if (head && !e.defaultPrevented) { const d = head.parentNode; d.toggleAttribute('open'); d.dispatchEvent(new Event('toggle')); }
+    });
+    hear('click');
+  }
+};
+let opens = false;
 const flush = () => {
+  if (out.some((r) => (r[0] === 0 || r[0] === 3) && MADE.test(JSON.stringify(r)))) made();
   for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown && !beside(c)) state(c).shown = false; }
   tidy();
   for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
@@ -120,14 +143,16 @@ const ask = (el, name, args = []) => {
 
 // ---- events: the game names the element by the ids from the root down; target, bubbling and listeners are the box's own
 const POINTER = ['mousedown', 'mousemove', 'mouseup'], heard = new Set(), listen = EventTarget.prototype.addEventListener;
-const hear = (type) => { if (!heard.has(type)) { heard.add(type); record([5, type]); } };
+const hear = (type) => {
+  if (/^pointer/.test(type)) { pointed.add(type); type = type === 'pointercancel' ? 'mouseup' : 'mouse' + type.slice(7); }
+  if (!heard.has(type)) { heard.add(type); record([5, type]); } };
 EventTarget.prototype.addEventListener = function (type, fn, options) {
   if (this instanceof Node) { if (/^dr(ag|op)/.test(type)) POINTER.forEach(hear); else hear(type); }
   return listen.call(this, type, fn, options);
 };
 for (const type of ['click', 'dblclick', ...POINTER, 'mouseenter', 'mouseleave', 'mouseover', 'mouseout', 'wheel', 'input', 'change', 'focus', 'blur',
   'keydown', 'keyup', 'submit', 'scroll', 'load', 'error', 'contextmenu', 'dragstart', 'drag', 'dragenter', 'dragover', 'dragleave', 'drop', 'dragend',
-  'transitionend', 'animationend']) {
+  'transitionend', 'animationend', 'reset', 'close', 'toggle', 'pointerdown', 'pointermove', 'pointerup', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'pointercancel']) {
   const key = 'on' + type;
   define(E, key, {
     get() { return state(this)[key] ?? null; },
@@ -152,7 +177,7 @@ const fire = (el, type, fields = {}) => {
   if (type === 'load' || type === 'error') { const { naturalWidth, naturalHeight } = fields; Object.assign(state(el), { loading: false, naturalWidth, naturalHeight }); }
   if ('value' in fields) state(el).value = fields.value;
   if ('checked' in fields) state(el).checked = fields.checked;
-  const e = new Event(type, { bubbles: !/^(focus|blur|mouseenter|mouseleave|load|scroll)$/.test(type), cancelable: true });
+  const e = new Event(type, { bubbles: !/^(focus|blur|close|toggle|mouseenter|mouseleave|pointerenter|pointerleave|load|scroll)$/.test(type), cancelable: true });
   for (const k in fields) if (!(k in e)) e[k] = fields[k];
   if (/^dr(ag|op)/.test(type)) e.dataTransfer = carried;
   el.dispatchEvent(e);
@@ -164,7 +189,7 @@ const happened = ({ path, type, ...fields }) => {
     return;
   }
   const el = find(path);
-  if (el) { fire(el, type, fields); drag(type, el, fields); }
+  if (el) { fire(more.pointer(el, type, fields), type, fields); drag(type, el, fields); }
 };
 
 // ---- drag and drop, which the engine does not have: made of the mouse in the standard's order. The dragged item follows the pointer.
@@ -224,7 +249,27 @@ for (const name of ['clientWidth', 'clientHeight', 'offsetWidth', 'offsetHeight'
 E.getBoundingClientRect = function () { return ask(this, 'getBoundingClientRect'); };
 for (const name of ['focus', 'blur', 'scrollTo', 'scrollBy']) E[name] = function (...a) { tell(this, name, a); };
 E.getRootNode = () => doc;
-E.closest ??= function (selector) { for (let n = this; n instanceof Element; n = n.parentNode) if (n.matches(selector)) return n; return null; };
+// The DOM's own selectors know no lists, no :first-child, no [a^=b]: css-select reads them all, over this DOM.
+const TREE = {
+  isTag: (n) => n.nodeType === 1, getName: (e) => e.localName, getChildren: (n) => n.childNodes, getParent: (n) => n.parentNode?.nodeType === 1 ? n.parentNode : null,
+  getSiblings: (n) => n.parentNode ? n.parentNode.childNodes : [n], getText: (n) => n.textContent, getAttributeValue: (e, name) => e.getAttribute(name) ?? undefined, hasAttrib: (e, name) => e.hasAttribute(name),
+  prevElementSibling: (n) => { while ((n = n.previousSibling) && n.nodeType !== 1); return n; },
+  removeSubsets: (all) => all.filter((n) => !all.some((o) => o !== n && o.contains(n))),
+  existsOne: (test, all) => [...all].some((n) => n.nodeType === 1 && (test(n) || TREE.existsOne(test, n.childNodes))),
+  findAll: (test, all) => [...all].flatMap((n) => n.nodeType !== 1 ? [] : [...(test(n) ? [n] : []), ...TREE.findAll(test, n.childNodes)]),
+  findOne: (test, all) => { for (const n of all) if (n.nodeType === 1) { if (test(n)) return n; const in_ = TREE.findOne(test, n.childNodes); if (in_) return in_; } return null; },
+};
+const SELECT = { adapter: TREE, xmlMode: false, pseudos: {
+  checked: (e) => 'checked' in state(e) ? !!state(e).checked : e.hasAttribute('checked') || 'selected' in state(e) && !!state(e).selected || e.hasAttribute('selected'),
+  disabled: (e) => e.hasAttribute('disabled'), enabled: (e) => !e.hasAttribute('disabled') } };
+// Most ask for a class, an id or a tag: those the DOM answers itself.
+const PLAIN = /^[#.]?[a-z][\w-]*$/i, plainAll = E.querySelectorAll, plainOne = E.querySelector;
+for (const on of [E, Object.getPrototypeOf(doc), Object.getPrototypeOf(doc.createDocumentFragment())]) {
+  define(on, 'querySelectorAll', { writable: true, value(what) { return PLAIN.test(what) ? plainAll.call(this, what) : selectAll(what, [...this.childNodes], { ...SELECT, context: this.nodeType === 1 ? this : undefined }); } });
+  define(on, 'querySelector', { writable: true, value(what) { return PLAIN.test(what) ? plainOne.call(this, what) : selectOne(what, [...this.childNodes], { ...SELECT, context: this.nodeType === 1 ? this : undefined }); } });
+}
+E.matches = function (what) { return is(this, what, SELECT); };
+E.closest = function (selector) { for (let n = this; n instanceof Element; n = n.parentNode) if (n.matches(selector)) return n; return null; };
 const kebab = (k) => k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-');
 const declared = (el) => new Map((el.getAttribute('style') ?? '').split(/;(?![^(]*\))/).filter((x) => x.includes(':'))
   .map((x) => [x.slice(0, x.indexOf(':')).trim(), x.slice(x.indexOf(':') + 1).trim()]));
@@ -449,6 +494,15 @@ E.decode = function () {
   });
 };
 
+// The words for signs in HTML that is written as text.
+const SIGNS = { nbsp: '\u00a0', copy: '©', reg: '®', trade: '™', hellip: '…', mdash: '—', ndash: '–', times: '×', middot: '·', bull: '•', laquo: '«', raquo: '»', ldquo: '“', rdquo: '”',
+  lsquo: '‘', rsquo: '’', larr: '←', rarr: '→', uarr: '↑', darr: '↓', deg: '°', plusmn: '±', check: '✓', star: '☆', starf: '★', hearts: '♥', euro: '€', pound: '£', infin: '∞', ne: '≠', le: '≤', ge: '≥' };
+const inner = Object.getOwnPropertyDescriptor(E, 'innerHTML') ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(E), 'innerHTML');
+if (inner) define(E, 'innerHTML', { get: inner.get, set(v) {
+  inner.set.call(this, String(v).replace(/&(#x?[\da-f]+|\w+);/gi, (all, w) => w[0] !== '#' ? SIGNS[w] ?? all
+    : ((n) => n === 60 || n === 38 || n === 62 || !(n > 0 && n < 0x110000) ? all : String.fromCodePoint(n))(/^#x/i.test(w) ? parseInt(w.slice(2), 16) : Number(w.slice(1)))));
+} });
+
 // ---- what libraries expect of a browser
 G.requestAnimationFrame = (fn) => setTimeout(() => fn(performance.now()), 16);
 G.cancelAnimationFrame = (id) => clearTimeout(id);
@@ -457,7 +511,6 @@ G.innerWidth = 854;
 G.innerHeight = 480;
 G.devicePixelRatio = 1;
 G.navigator ??= { userAgent: 'almighty', platform: '', language: 'en' };
-G.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 G.ResizeObserver = class {
   constructor(fn) { this.fn = fn; }
   observe(target) { setTimeout(() => this.fn([{ target, contentRect: { width: target.clientWidth, height: target.clientHeight } }], this)); }
@@ -474,6 +527,7 @@ G.Intl ??= {
   },
 };
 
+const more = web({ state, define, hear, ask, fire, kebab, Blob, record });
 // A library asks the window for what a program finds as a name of its own.
 for (const name of ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'devicePixelRatio', 'matchMedia', 'ResizeObserver', 'getComputedStyle', 'setTimeout', 'clearTimeout']) {
   if (G.window !== G) G.window[name] = G[name];

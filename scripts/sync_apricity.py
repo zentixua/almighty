@@ -335,7 +335,35 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("        return RenderNode.isFullyCulled(cachedRect, currentClip);", """        return RenderNode.isFullyCulled(cachedRect, currentClip)
                 && (target.getComputedStyle().clipsOverflow() || target.getRenderChildren().isEmpty() || layer && !reaches(target, currentClip));""", 1)],
     # In a window the root's background is the page's (render/Root).
-    "render/Rect.java": [("""        Background background = Background.of(element);
+    # A picture behind a rounded box is as round as the box.
+    "render/Rect.java": [("""            ImageDrawer.drawComplexBackground(
+                    poseStack,
+                    (float) p.x,
+                    (float) p.y,
+                    (float) s.width(),
+                    (float) s.height(),
+                    imageOnlyLayer,
+                    element
+            );
+""", "            drawPicture(poseStack, p, s, radii, imageOnlyLayer);\n", 1),
+        ("ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);", "drawPicture(poseStack, p, s, radii, layer);", 1),
+        ("    private Background.Layer resolveImageOnlyLayer(Background background) {\n", """    private void drawPicture(PoseStack poseStack, Position p, Size s, float[] radii, Background.Layer layer) {
+        boolean round = false;
+        if (radii != null) for (float r : radii) round |= r > 0.001f;
+        if (round) {
+            ImageDrawer.flushBatch();
+            Mask.pushMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+        ImageDrawer.drawComplexBackground(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), layer, element);
+        if (round) {
+            ImageDrawer.flushBatch();
+            Mask.popMask(poseStack, (float) p.x, (float) p.y, (float) s.width(), (float) s.height(), radii);
+        }
+    }
+
+    private Background.Layer resolveImageOnlyLayer(Background background) {
+""", 1),
+        ("""        Background background = Background.of(element);
         Position p = getBodyRectPosition();
         float[] radii = getBodyRadius();
 """, """        Background background = Background.of(element);
@@ -363,6 +391,33 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
     # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
+    # Round gradients are pictures of the box they fill; a gradient's tile repeats, as every background of the standard does.
+    "style/Background.java": [("        int urlStart = lowered.indexOf(\"url(\");\n", """        String round = com.sighs.apricityui.resource.RoundGradient.address(image, currentColor);
+        if (round != null) {
+            layer.imagePath = round;
+            return layer;
+        }
+        int urlStart = lowered.indexOf("url(");
+""", 1),
+        ("            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, defaultRepeat), defaultRepeat);\n", """            String usual = layer.gradient != null || layer.imagePath.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS) ? "repeat" : defaultRepeat;
+            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, usual), usual);
+""", 1)],
+    "render/ImageDrawer.java": [("        String path = layer.imagePath;\n", """        String path = layer.imagePath;
+        GradientTile tile = path != null && path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS) ? resolveGradientTile(layer, width, height) : null;
+        if (tile != null) path = com.sighs.apricityui.resource.RoundGradient.sized(path, tile.width(), tile.height());
+""", 1),
+        ("        float[] renderSize = resolveRenderSize(layer.size, width, height, tw, th);\n", "        float[] renderSize = tile != null ? new float[]{tile.width(), tile.height()} : resolveRenderSize(layer.size, width, height, tw, th);\n", 1)],
+    # A percentage of a circle is of the box's diagonal (CSS shapes), not of its nearest side.
+    "render/ClipPath.java": [("        float r = parseLength(args.split(\" at \")[0], closestSide);\n", """        String radius = args.split(" at ")[0].trim();
+        float r = radius.isEmpty() || radius.startsWith("closest") || radius.startsWith("at ") ? closestSide : parseLength(radius, (float) (Math.hypot(w, h) / Math.sqrt(2)));
+""", 1)],
+    # A place before the last one is that one's (CSS images 3.5.1): `red 25%, blue 0` is a sharp edge at 25%.
+    "parser/Gradient.java": [("        Collections.sort(stops);\n", """        for (int i = 1; i < stops.size(); i++) {
+            if (stops.get(i).position >= stops.get(i - 1).position) continue;
+            stops.get(i).position = stops.get(i - 1).position;
+            stops.get(i).absolutePx = stops.get(i - 1).absolutePx;
+        }
+""", 1)],
     "canvas/CanvasPattern.java": [("    private final BufferedImage image;\n", "    private BufferedImage image;\n", 1),
                                   ("    BufferedImage getImage() {\n", """    public long pixels() {
         return image == null ? 0 : (long) image.getWidth() * image.getHeight();
@@ -377,6 +432,17 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         if (image == null) throw new IllegalStateException("this pattern was let go: a page's patterns hold at most 4194304 pixels together, a canvas of 2048 x 2048. Make one once, and smaller");
 """, 1)],
     "resource/Image.java": [
+        ("    private static DecodedImage loadStaticTexture(byte[] data) {\n", """    /** A radial or conic gradient, by its address. */
+    public static DecodedImage gradient(String address) {
+        try {
+            return DecodedImage.ofStatic(convertToNative(RoundGradient.picture(address)));
+        } catch (RuntimeException wrong) {
+            return DecodedImage.ofStatic(convertToNative(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
+        }
+    }
+
+    private static DecodedImage loadStaticTexture(byte[] data) {
+""", 1),
         # A canvas draws the same: only this thread may reckon what an SVG has in it.
         ("if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", "if (Pictures.webp(data)) {\n            format = \"webp\";\n            decoded = loadWebp(data);\n        } else if (fileName.endsWith(\".gif\") || ImageFormatSniffer.isGif(data)) {\n", 1),
         ("    private static DecodedImage loadGifTexture(byte[] data) {\n", """    private static DecodedImage loadWebp(byte[] data) throws IOException {
@@ -702,6 +768,24 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         # This runs on the client's thread already.
         ("            Minecraft.getInstance().execute(() -> {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", "            {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", 1),
         ("                    element.document.markDirty(element, dirtyMask);\n                }\n            });\n", "                    element.document.markDirty(element, dirtyMask);\n                }\n            }\n", 1),
+        # A round gradient is made at once: one that turns is another picture each frame, and would blink.
+        ("        submitDecodeIfNeeded(handle);\n        return handle;\n", """        if (path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS)) paint(handle);
+        else submitDecodeIfNeeded(handle);
+        return handle;
+""", 1),
+        ("    public void prefetch(Collection<String> paths) {\n", """    private void paint(ImageHandle handle) {
+        if (!handle.tryEnterLoading()) return;
+        DecodedImage image = Image.gradient(handle.path());
+        if (!handle.hold(Pictures.size(image))) {
+            image.close();
+            handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
+        } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
+        else image.close();
+    }
+
+    public void prefetch(Collection<String> paths) {
+""", 1),
+        ("        if (path == null || path.isBlank() || \"unset\".equals(path)) return;\n        target.add(path);\n", "        if (path == null || path.isBlank() || \"unset\".equals(path) || path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS)) return;\n        target.add(path);\n", 1),
         # Why it is not shown (Wanted) is said by what threw.
         ("""            if (decodedImage == null) {
                 handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());

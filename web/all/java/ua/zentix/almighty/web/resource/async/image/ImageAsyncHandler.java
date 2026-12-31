@@ -86,7 +86,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
     }
 
     private static void addIfValid(Set<String> target, String path) {
-        if (path == null || path.isBlank() || "unset".equals(path)) return;
+        if (path == null || path.isBlank() || "unset".equals(path) || path.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS)) return;
         target.add(path);
     }
 
@@ -134,8 +134,19 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         if (requester != null && handle.state() != AsyncState.READY) {
             handle.addRequester(requester, needRelayout);
         }
-        submitDecodeIfNeeded(handle);
+        if (path.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS)) paint(handle);
+        else submitDecodeIfNeeded(handle);
         return handle;
+    }
+
+    private void paint(ImageHandle handle) {
+        if (!handle.tryEnterLoading()) return;
+        DecodedImage image = Image.gradient(handle.path());
+        if (!handle.hold(Pictures.size(image))) {
+            image.close();
+            handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
+        } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
+        else image.close();
     }
 
     public void prefetch(Collection<String> paths) {

@@ -112,6 +112,15 @@ public class Image {
         }
     }
 
+    /** A radial or conic gradient, by its address. */
+    public static DecodedImage gradient(String address) {
+        try {
+            return DecodedImage.ofStatic(convertToNative(RoundGradient.picture(address)));
+        } catch (RuntimeException wrong) {
+            return DecodedImage.ofStatic(convertToNative(new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)));
+        }
+    }
+
     private static DecodedImage loadStaticTexture(byte[] data) {
         try (InputStream bis = new ByteArrayInputStream(data)) {
             if (ImageFormatSniffer.isPng(data)) return DecodedImage.ofStatic(NativeImage.read(bis));

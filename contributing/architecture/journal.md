@@ -69,9 +69,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   states and block entity data from loaded chunks only (`getChunkNow`), and compares after: a changed state is a write
   (types 2/3, and type 8 for a container it left full), an unchanged state with changed block entity data an edit
   (type 10); `AT` (`"at": "pos"`: `summon`) lists the entities within 2 blocks of each spawn place before and tags the
-  new ones after (type 7; nothing ticks between); `PLAYERS` (an entry whose kind acts on players and whose table says some of it
-  comes back: `give`, `clear`, `item … entity`, `loot give|replace entity`, `enchant`, `teleport`, `spreadplayers`, `rotate`, `gamemode`, `effect`,
-  `experience`, `damage`) copies the online non-bot players its selectors match and who runs it (all online players for a
+  new ones after (type 7; nothing ticks between); `ITEMS` (`give`, `clear`, `item … entity`, `loot give|replace
+  entity`, `enchant`) copies the slots of the online non-bot players its selectors match (all online players for a
   random selector) before and after (type 5); `SETTINGS` are the shared settings (below) and, where a score holder argument names
   someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
   (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise (`Globals.then`: a time set again and again too, the ticks the clock ran in between kept); an undo that finds the last of them changed since leaves the older ones; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
@@ -83,7 +82,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `execute store`, `execute summon` or a dimension argument of the command itself (`clone from|to`) mark the change
   `unrecorded` instead. Bounds and costs: at most `2 × 131 072` positions per command (beyond, `unrecorded`); copying
   `131 072` positions before and after costs a few ms (`GmUndoGameTests.boxCopyCost` logs it), about 0.5 MB of state
-  ids plus block entity tags, transient; a summon costs one entity query per fork; a player command about 16 µs per
+  ids plus block entity tags, transient; a summon costs one entity query per fork; an item command about 20 µs per
   targeted player (`snapshotCostPerPlayer`); every other command a table lookup on the parse it already had. A
   function's lines are recorded one by one, each before it runs, whoever's it is. A script's own Java edits are never recorded: a `script` call or a script rule's fire marks its
   change partial (`script`: "a script ran: undo puts back what its commands recorded"; its commands are recorded each
@@ -91,7 +90,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   operation; `PackKinds` reads every line that changes anything as `undoable.none`, which the owner decides; the pack
   file itself is a document and its undo removes it). Never recorded: explosions, fire and fluids spreading, falling
   blocks landing, entities killed, moved or rewritten, what a neighbour does after a write (a torch outside the box
-  popping off), bots' work, what of a player `PlayerState` does not name.
+  popping off), bots' work, players' state other than slots.
 
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
   the server thread (world calls via `GmServer.onMain`, and its jobs, which retain the change) goes into
@@ -136,20 +135,20 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   and the quota; the call's change is partial, and below the owner it asks the owner where it breaks others' blocks): its loot lies for anyone to pick up, so its box is not copied
   and an undo never puts a chest back full beside its contents (`GmJournalGameTests.aDestroyedChestIsNotUndoneAndDuplicatesNothing`;
   a block a recorded command's knock-on update breaks inside its box drops nothing, `CommandRecord.restores`, so
-  putting it back duplicates nothing). Players and summons (F6): around a command on players (`PLAYERS` above) those it targets
-  are copied before and after (`audit/PlayerSnapshot`), and an undo records its own
-  changes the same way (`Revert.others`, so a redo gives them back). Copied are the slots (inventory, and the ender chest from
-  slot 200 as vanilla numbers it) and `audit/PlayerState`: a list of fields (game mode, effects, experience, health, food,
-  place), each read as values by key, so a new one is one entry there and no command has a case of its own. What differs is
-  one delta record per player, and the index lists `players`. A value goes back only while it is what the change left: a
-  mode or an effect nobody changed (an effect with no more time than it was given; the one it replaced comes back less the
-  time that ran), a place while the player is within 16 blocks across of where they were sent, and of an amount only the
-  change's own difference (`KEPT` when it cannot be taken: levels spent, a healing whose loss would kill). Two writes of
-  one change go back as one. Someone goes back to an unloaded place, or one whose blocks the undo still writes, by a job (`PlacesBack`: leases the chunk, waits for the pieces), their mode and effects with the
-  place; a change whose job fails stays revertible, and `taken` holds `<player>:state` once a state is back, so none goes back twice. The tables say `journal` for experience and a given effect,
-  `partial` for moves, modes and damage (they walked on, creative was used), `none` for an effect taken from someone, one that acts at
-  once on someone (healing: it does so a tick after its command, in no change), `ride`, `trigger` and the kinds' defaults (a harmful effect's kind is raised, so it stays `none`). Below the owner what is `none` on another player, and a `partial` move, mode or hurt, asks the owner (`Effect.unrestorable`,
-  `GmPlayerUndoGameTests.whatComesBackInPartStillAsks`); one's own teleport or effect does not, nor does
+  putting it back duplicates nothing). Players and summons (F6): around an item command (`ITEMS` above) the players it targets
+  are copied before and after (`audit/PlayerSnapshot`, about 20 µs per player), and an undo records its own slot
+  changes the same way (`Revert.others`, so a redo gives them back); only item slots are copied, every one vanilla's
+  `/item` reaches on a player and `clear` empties: the inventory, the ender chest, the cursor and the crafting grid (what an
+  undo gives back there goes into the inventory once the screen is closed), and a stack that fell beside them for want of
+  room is a slot of its own, by its entity, known by whom `/give` keeps it for (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`) (the GM
+  gives and takes items; nothing else about a player is its to put back), what changed is one delta record per
+  player, and the index lists `players`. A player's
+  effects, experience, game mode and place are not recorded: `teleport`, `spreadplayers`, `rotate`, `ride`, `effect`,
+  `gamemode`, `experience` and `trigger` read `undoable: none` for every target, as do the kinds `self.move`,
+  `self.state`, `self.creative`, `others.move` and `others.prank` by default (items for players stay journal: `give`,
+  `clear`, `item replace|modify entity`, `loot give|replace entity`, `enchant`). Below the owner, teleporting,
+  pranking, giving effects to or changing the game mode of another player asks the owner (`Effect.unrestorable`,
+  `GmUndoGameTests.onlyItemsComeBackAndMovingOthersAsksTheOwner`); one's own teleport or effect does not, nor does
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a
   fingerprint of what they hold (`Fingerprints.held`: every `/item` slot through `Entity.getSlot`, wear left out; the owner of an `OwnableEntity`). What a player does to it is seen
@@ -171,11 +170,11 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
   dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
-  changes not made for that player that touched them: their slots (index `items`), blocks in a claim they belong to
+  changes not made for that player that touched them: their slots, blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
   (`Undo.revert` with a `Journal.Part`: their delta, blocks in those chunks, entities near them or in them),
-  asking and telling nobody, never marking the change undone, never their state (a member could undo an owner's `gamemode`, `aRestoreGivesNoStateBack`); items it took from them come back only with what it
+  asking and telling nobody, never marking the change undone; items it took from them come back only with what it
   gave others (`PlayerSnapshot.restore` with a victim; those slots are `taken` and skipped by a later undo). An
   agent's `undo {change, for}` with the victim's ticket and no `undo.any` falls back to that part (`part_of`).
   Explosions, fire and spreading fluids are not undoable: undo reverts only what the GM's own operations recorded,
@@ -186,7 +185,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   until an owner decides (`gate.unrestorableRefusal`) and its change is marked partial. `clone` and `place` are
   `partial` and do not ask: a clone's own writes come back, what flows or burns out of them does not; `place template`'s come
   back, the template's entities do not; what the other `place` commands generated is not recorded at all. What the command itself wrote (the TNT or lava block) is recorded as any write; what spreads from it is not.
-  A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` copies players, no box), so an undo cannot put a chest back full beside its drops
+  A blast inside a GM call (a command damaging an end crystal) is never recorded: no operation records it (`damage` is
+  `undoable: none`, so no box is copied), so an undo cannot put a chest back full beside its drops
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).
@@ -195,7 +195,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
   that changes any target that is not an online player (a pet, a named mob, a vehicle, a GM bot: `EffectReader`'s
   `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
-  source) reads `none`, since only players are snapshotted. Below the owner a mob's kill or move still runs without
+  source) reads `none`, since only players' slots are snapshotted. Below the owner a mob's kill or move still runs without
   asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
   (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
@@ -219,7 +219,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   `BuildJob`'s own restore replaces too) only while it still holds exactly what the change left, so nothing taken or put in
   since is duplicated or lost; a block the change also wrote keeps the pre-edit data in its write's record; an edit in an
   unloaded chunk leaves the change revertible (`GmJournalGameTests.blockEntityEditsAreUndone`). Not recorded: a
-  script's own Java edits, a mod's container edited by a command without a box, the ender chest. A command records each
+  script's own Java edits, a mod's container edited by a command without a box. A command records each
   position once, with the state it left when it finished (a block that rewrites itself while placed, such as redstone
   wire, reverts exactly: any state of the same block passes). The index is saved at most every 5 s
   (tick end), one line per change, each serialized again only when touched, written by its own thread (50 000 changes:

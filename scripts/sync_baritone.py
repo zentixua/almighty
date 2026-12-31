@@ -21,8 +21,9 @@ MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
     "Movement", "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
-MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/movement/CalculationContext.java",
-                                 "pathing/movement/Moves.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
+MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
+MODIFIED_SINCE |= {"pathing/" + name + ".java": "2026-12-31" for name in (
+    "movement/CalculationContext", "movement/Moves", "calc/AStarPathFinder", "calc/Path")}
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -60,6 +61,13 @@ READS = [("ctx.world().getFluidState(ctx.playerFeet())", BSI + ".get(ctx, ctx.pl
          ("= world.getBlockState(", "= " + BSI + ".ready(world, ")]
 RAW_READ = re.compile(r"(world\(\)|level\(\)|\bworld|\blevel)\s*\.\s*(getBlockState|getFluidState|getChunk|getChunkAt|getBlockEntity)\(")
 
+# The core's moves know a player's body by heart, each in the cells it asks for and the way it steers. Any other body has one
+# move of its own (MovementStride) that asks Room, eight ways and three heights, and up and down a ladder: which of the two
+# sets a search uses is decided once, by the body its context was made for.
+STRIDES = ",\n".join("    " + ", ".join(f"{way}_{name}({dx}, {dz}, MovementStride.Way.{way})" for name, dx, dz in (
+    ("NORTH", 0, -1), ("SOUTH", 0, 1), ("EAST", 1, 0), ("WEST", -1, 0), ("NORTHEAST", 1, -1), ("NORTHWEST", -1, -1),
+    ("SOUTHEAST", 1, 1), ("SOUTHWEST", -1, 1), ("STAY", 0, 0)) if (way, name) != ("HIGH", "STAY")) for way in ("LEVEL", "UP", "HIGH"))
+
 # Changes of one file: (old, new, how many times it is there). "…" in old stands for whatever is between its two ends.
 FILES = {
     "pathing/path/PathExecutor.java": [
@@ -94,8 +102,51 @@ FILES = {
         ("    public PathExecutor trySplice(…        return this;\n    }\n\n", "", 1),
     ],
     # MovementParkour is not taken.
-    "pathing/movement/Moves.java": [("    },\n\n    PARKOUR_NORTH(…Direction.WEST, result);\n        }\n    };", "    };", 1)],
+    "pathing/movement/Moves.java": [
+        ("    },\n\n    PARKOUR_NORTH(…Direction.WEST, result);\n        }\n    };\n", "    },\n\n" + STRIDES + """;
+
+    private static final Moves[] PLAYER = java.util.Arrays.stream(values()).filter(m -> m.way == null).toArray(Moves[]::new);
+    private static final Moves[] ANY = java.util.Arrays.stream(values()).filter(m -> m.way != null).toArray(Moves[]::new);
+
+    /** The moves of the body a search is for. */
+    public static Moves[] of(CalculationContext context) {
+        return context.room == null ? PLAYER : ANY;
+    }
+
+    /** Of a body that is not a player's; null for the core's own moves. */
+    private final MovementStride.Way way;
+""", 1),
+        ("    Moves(int x, int y, int z, boolean dynamicXZ, boolean dynamicY) {\n", """    Moves(int x, int z, MovementStride.Way way) {
+        this(x, 0, z, false, true, way);
+    }
+
+    Moves(int x, int y, int z, boolean dynamicXZ, boolean dynamicY) {
+        this(x, y, z, dynamicXZ, dynamicY, null);
+    }
+
+    Moves(int x, int y, int z, boolean dynamicXZ, boolean dynamicY, MovementStride.Way way) {
+        this.way = way;
+""", 1),
+        ("    public abstract Movement apply0(CalculationContext context, BetterBlockPos src);\n",
+         """    public Movement apply0(CalculationContext context, BetterBlockPos src) {
+        return MovementStride.of(context, src, xOffset, zOffset, way);
+    }
+""", 1),
+        ("    public void apply(CalculationContext context, int x, int y, int z, MutableMoveResult result) {\n        if (dynamicXZ || dynamicY) {",
+         """    public void apply(CalculationContext context, int x, int y, int z, MutableMoveResult result) {
+        if (way != null) {
+            MovementStride.cost(context, x, y, z, xOffset, zOffset, way, result);
+            return;
+        }
+        if (dynamicXZ || dynamicY) {""", 1),
+    ],
+    "pathing/calc/AStarPathFinder.java": [("Moves.values()", "Moves.of(calcContext)", 1)],
+    "pathing/calc/Path.java": [("Moves.values()", "Moves.of(context)", 1)],
     "pathing/movement/CalculationContext.java": [
+        ("    public final BlockStateInterface bsi;\n",
+         "    public final BlockStateInterface bsi;\n    /** What the body this is for gets through; null for a player's, which the core's own moves know. */\n"
+         "    public final ua.zentix.almighty.engine.utils.Room room;\n", 1),
+        ("        this.bsi = bsi;\n", "        this.bsi = bsi;\n        this.room = baritone.getPlayerContext().room(bsi);\n", 1),
         ("    public final boolean allowParkour;\n    public final boolean allowParkourPlace;\n", "", 1),
         ("    public final boolean allowParkourAscend;\n", "", 1),
         ("        this.allowParkour = …;\n        this.allowParkourPlace = …;\n", "", 1),

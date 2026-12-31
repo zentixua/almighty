@@ -28,7 +28,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   mind's owner (`Authority.asking`, `Authority.bounded`, `RightsTable.Subject.also`; P1,
   [minds.md](minds.md#rights)); ending its own work and a look at its own player are not bound by them (`Gate.mindsOwn`,
   `requireEnds`, there too). `say` needs `speak.all` unless it is a chat/actionbar reply to the ticket's
-  player alone; `entities` needs `observe.players` for the player type and for saved `data` (it names players in many places), and leaves other players out of any other list without it (`GmGateGameTests.entitiesKeepWhatIsPrivate`); `undo`/`cancel` of another
+  player alone; `entities` needs `observe.players` unless it asks for a non-player type; `undo`/`cancel` of another
   agent's job need `undo.any` (`Gate.require`); `Gate.requireOwn` is the one
   check of "made for someone else" for `cancel`, `undo`, `bot.remove` and a scope's stop, pause, resume and budget ([scopes.md](scopes.md)): the same agent and the same requester or mind (#577);
   driving another agent's bot needs `bots.admin` (`Bots.drivable`), and one agent's requesters share the driving of its bots,

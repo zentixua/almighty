@@ -137,6 +137,7 @@ public final class Clients implements UiChannel.Programs {
     private final Map<Long, Run> runs = new HashMap<>();
     private final List<Starting> starting = new ArrayList<>();
     private final MediaParts media;
+    private final MediaPuts puts;
     private long revs, starts, ids;
     /** The program being written: its document need not be read again. */
     private Program writing;
@@ -149,6 +150,7 @@ public final class Clients implements UiChannel.Programs {
         this.gm = gm;
         this.store = DocumentStore.at(worldAlmighty);
         this.media = new MediaParts(gm);
+        this.puts = new MediaPuts(gm);
         try {
             // Removed ones too: an undo after a restart puts them back through this reloader.
             List<String> docs = new ArrayList<>(store.removed(Program.DIR));
@@ -232,6 +234,7 @@ public final class Clients implements UiChannel.Programs {
     public void tick() {
         if (more) sync();
         media.tick();
+        puts.tick();
     }
 
     /**
@@ -334,6 +337,7 @@ public final class Clients implements UiChannel.Programs {
         forget(p.getUUID(), "the player left");
         rates.remove(p.getUUID());
         media.left(p.getUUID());
+        puts.left(p.getUUID());
         started();
     }
 
@@ -353,6 +357,16 @@ public final class Clients implements UiChannel.Programs {
             if (all.size() > 1) media.ask(p, all, m);
             return;
         }
+        if (m.type().equals(UiProtocol.MEDIA_DATA)) {
+            puts.data(p, m);
+            return;
+        }
+        if (m.type().equals(UiProtocol.MEDIA_PUT) && m.body().has("run")) {
+            long id = (long) m.number("run", -1);
+            Run r = runs.get(id);
+            if (r != null && r.player().equals(p.getUUID())) puts.offer(p, m, null, r.maker(), () -> runs.get(id) == r);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_RESULT)) {
             Run r = runs.get((long) m.number("id", -1));
             if (r == null || !r.player().equals(p.getUUID())) return;
@@ -363,6 +377,10 @@ public final class Clients implements UiChannel.Programs {
         Sent s = name == null ? null : sent.get(name);
         Live l = s == null ? null : wanted(name, p.getUUID());
         if (l == null || s.state == State.ENDED) return;
+        if (m.type().equals(UiProtocol.MEDIA_PUT)) {
+            if (m.number("rev", -1) == s.rev) puts.offer(p, m, name, s.maker, () -> s.state != State.ENDED && clients.getOrDefault(p.getUUID(), Map.of()).get(name) == s);
+            return;
+        }
         if (m.type().equals(UiProtocol.PROGRAM_STATE)) {
             if (m.number("rev", -1) != s.rev) return;
             boolean ended = UiProtocol.STATE_ENDED.equals(m.string("state"));
@@ -458,7 +476,7 @@ public final class Clients implements UiChannel.Programs {
         if (out.has("error")) return out;
         JsonElement value = m.body().has("value") ? m.body().get("value") : com.google.gson.JsonNull.INSTANCE;
         if (Program.deeper(value, Program.MAX_DEPTH)) return error("the value is nested deeper than " + Program.MAX_DEPTH + " levels");
-        if (value.toString().length() > MAX_EVENT) return error("the value is longer than " + MAX_EVENT + " characters: return less of it");
+        if (value.toString().length() > MAX_EVENT) return error("the value is longer than " + MAX_EVENT + " characters: return less of it, or hand it up as a file, return await media.put('media/<name>', value), and read that");
         out.add("value", value);
         return out;
     }

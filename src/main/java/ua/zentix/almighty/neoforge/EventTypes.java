@@ -146,7 +146,8 @@ final class EventTypes {
                 row.put("cancellable", ICancellableEvent.class.isAssignableFrom(type));
                 if (IModBusEvent.class.isAssignableFrom(type)) row.put("mod_bus", true);
                 if (java.lang.reflect.Modifier.isAbstract(type.getModifiers())) row.put("abstract", true);
-            } catch (ClassNotFoundException | LinkageError ex) {
+            } catch (ClassNotFoundException | LinkageError | RuntimeException ex) {
+                // For a client's event on a server the loader throws a RuntimeException.
                 row.put("error", "failed to load");
             }
             out.add(row);

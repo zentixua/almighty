@@ -70,7 +70,8 @@ public class Background {
 
         for (int i = 0; i < images.size(); i++) {
             Layer layer = parseImageLayer(contextPath, images.get(i), currentColor);
-            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, defaultRepeat), defaultRepeat);
+            String usual = layer.gradient != null || layer.imagePath.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS) ? "repeat" : defaultRepeat;
+            layer.repeat = normalizeLayerValue(pickLayerToken(repeats, i, usual), usual);
             layer.size = normalizeLayerValue(pickLayerToken(sizes, i, defaultSize), defaultSize);
             layer.position = normalizeLayerValue(pickLayerToken(positions, i, defaultPosition), defaultPosition);
             if (layer.intrinsicRepeat) {
@@ -112,6 +113,11 @@ public class Background {
             return layer;
         }
 
+        String round = ua.zentix.almighty.web.resource.RoundGradient.address(image, currentColor);
+        if (round != null) {
+            layer.imagePath = round;
+            return layer;
+        }
         int urlStart = lowered.indexOf("url(");
         if (urlStart >= 0) {
             int start = urlStart + 4;

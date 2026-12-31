@@ -399,9 +399,11 @@ public final class GmProgramGameTests {
             check(!breaks.getAsBoolean(), "gold below");
             h.setBlock(new BlockPos(3, 1, 3), Blocks.STONE);
             check(breaks.getAsBoolean(), "stone below");
+            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ ~-1 ~ ~1 ~-1 ~ ~ ~-1 ~ all", "\"cancel\""));
+            check(!breaks.getAsBoolean(), "an area is as itself");
             // What cannot be judged is no "no", first in a chain or last, asked with if or unless.
             for (String unknown : new String[] {"if block 20000000 0 20000000 stone if score state pg_duel matches 1", "if score state pg_duel matches 1 unless block 20000000 0 20000000 stone",
-                    "unless score state pg_gone matches 1", "if entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]", "unless entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]",
+                    "unless score state pg_gone matches 1", "if blocks ~ ~ ~ ~20 ~ ~ 900000 0 900000 all", "if entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]", "unless entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]",
                     "if items block 900000 0 900000 container.0 *[custom_name='\\\" loaded \\\"']", "unless score {no.such} pg_duel matches 1"}) {
                 add(gm, "pg-asks", Gt.BREAK_EVENT, asks(unknown, "\"cancel\""));
                 check(!breaks.getAsBoolean(), "nobody knows, so it is stopped: " + unknown);
@@ -429,7 +431,6 @@ public final class GmProgramGameTests {
         String fine = "if entity @s";
         String[][] refused = {
                 {Gt.BREAK_EVENT, asks("if function pg:x", "\"cancel\""), "not asked within"},
-                {Gt.BREAK_EVENT, asks("if blocks ~ ~ ~ ~ ~ ~ ~ ~1 ~ all", "\"cancel\""), "not asked within"},
                 {Gt.BREAK_EVENT, asks("unless predicate pg:x", "\"cancel\""), "not asked within"},
                 {Gt.BREAK_EVENT, asks("if score @e[type=pig,limit=1] pg_duel matches 1", "\"cancel\""), "give it an end"},
                 {Gt.BREAK_EVENT, asks("execute if entity @s", "\"cancel\""), "without execute"},
@@ -448,8 +449,8 @@ public final class GmProgramGameTests {
         for (String[] r : refused) {
             try {
                 add(gm, "pg-no", r[0], r[1]);
-            } catch (GameTestAssertException e) {
-                check(e.getMessage().contains(r[2]), r[1] + ": " + e.getMessage());
+            } catch (Exception | AssertionError e) {
+                check(String.valueOf(e.getMessage()).contains(r[2]), r[1] + ": " + e.getMessage());
                 continue;
             }
             remove(gm, "pg-no");
@@ -495,82 +496,44 @@ public final class GmProgramGameTests {
         h.succeed();
     }
 
-    /** TEMP */
-    @GameTest(template = "floor", batch = "gm_program_measure")
-    public static void measure(GameTestHelper h) throws Exception {
-        GmServer gm = gm(h);
-        for (int i = 0; i < 1000; i++) {
-            var m = net.minecraft.world.entity.EntityType.PIG.create(h.getLevel());
-            var at = h.absolutePos(new BlockPos(3, 2, 3));
-            m.moveTo(at.getX() + i % 10 * 0.1, at.getY(), at.getZ(), 0, 0);
-            m.setNoAi(true);
-            h.getLevel().addFreshEntity(m);
-        }
-        var level = h.getLevel();
-        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
-        var src = ua.zentix.almighty.act.CommandRunner.sourceFor(level.getServer(), level, net.minecraft.world.phys.Vec3.atCenterOf(at), ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
-        for (String q : new String[] {"if score a b matches 1", "if block ~ ~ ~ stone", "if entity @e[type=pig,distance=..16]", "if entity @e[type=pig,distance=..16,nbt={Age:5}]", "if entity @e[distance=..16,tag=x]", "if entity @e[type=pig]",
-                "if blocks ~ ~ ~ ~31 ~31 ~31 ~ ~ ~ all"}) {
-            long best = Long.MAX_VALUE;
-            String err = "";
-            for (int i = 0; i < 60; i++) {
-                long t = System.nanoTime();
-                try {
-                    var p = level.getServer().getCommands().getDispatcher().parse("execute " + q, src);
-                    var c = p.getContext().build("execute " + q);
-                    c.getCommand().run(c);
-                } catch (Exception e) {
-                    err = e.getMessage();
-                }
-                best = Math.min(best, System.nanoTime() - t);
-            }
-            com.mojang.logging.LogUtils.getLogger().info("MEASURE raw {} us: {} {}", best / 1000, q, err);
-        }
-        var p = GmGameTests.player(h, "pgMeasure", new UUID(8, 9));
-        for (String q : new String[] {"if dimension minecraft:the_end", "if entity @e[type=pig,distance=..3,tag=x]", "if block ~ ~ ~ dirt unless entity @s[tag=y]"}) {
-            add(gm, "pg-m", Gt.BREAK_EVENT, asks(q, "\"cancel\""));
-            long best = Long.MAX_VALUE;
-            for (int i = 0; i < 300; i++) {
-                long t = System.nanoTime();
-                Gt.breaks(level, at, Blocks.STONE.defaultBlockState(), p);
-                best = Math.min(best, System.nanoTime() - t);
-            }
-            com.mojang.logging.LogUtils.getLogger().info("MEASURE event {} us: {} {}", best / 1000, q, described(gm, "pg-m"));
-        }
-        remove(gm, "pg-m");
-        level.getServer().getPlayerList().remove(p);
-        level.getEntitiesOfClass(net.minecraft.world.entity.animal.Pig.class, new net.minecraft.world.phys.AABB(at).inflate(8)).forEach(net.minecraft.world.entity.Entity::discard);
-        h.succeed();
-    }
-
-    /** Asked for a creator who is away, below the owner: theirs is only the right, the question is the event's; a right lost stops nobody. */
+    /** Asked for creators who are away, below the owner: theirs is only the right, the question is the event's; a right they lack stops nobody. */
     @GameTest(template = "floor", batch = "gm_program_asks_away")
     public static void anAwayCreatorsQuestionIsAnswered(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        UUID ann = UUID.randomUUID();
+        var players = h.getLevel().getServer().getPlayerList();
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + UUID.randomUUID() + "\"]"));
         ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
-        Gt.answered(ann);
-        var there = GmGameTests.player(h, "pg-away", ann);
-        GmGameTests.call(h, "role", params("{\"player\":\"pg-away\",\"role\":\"admin\"}")).join();
-        h.getLevel().getServer().getPlayerList().remove(there);
+        String[] roles = {"admin", "builder"};
+        UUID[] ids = {UUID.randomUUID(), UUID.randomUUID()};
+        for (int i = 0; i < 2; i++) {
+            Gt.answered(ids[i]);
+            var there = GmGameTests.player(h, "pg-" + roles[i], ids[i]);
+            GmGameTests.call(h, "role", params("{\"player\":\"pg-" + roles[i] + "\",\"role\":\"" + roles[i] + "\"}")).join();
+            players.remove(there);
+        }
         var other = GmGameTests.player(h, "pgOther", new UUID(8, 2));
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         java.util.function.BooleanSupplier breaks = () -> Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), other);
         try {
-            gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-away\",\"persist\":false,\"budget_ms\":50," + asks("if entity @s[tag=caught]", "\"cancel\"") + "}")),
-                    new Declarative.Creator("gm", ann, "pg-away", "agent:gm"), false, System.currentTimeMillis()));
-            check(breaks.getAsBoolean(), "not caught: " + described(gm, "pg-away"));
-            other.addTag("caught");
-            check(!breaks.getAsBoolean(), "caught: " + described(gm, "pg-away"));
-            GmGameTests.call(h, "role", params("{\"player\":\"pg-away\",\"role\":\"builder\"}")).join();
-            check(breaks.getAsBoolean(), "a right lost stops nobody: " + described(gm, "pg-away"));
+            for (int i = 0; i < 2; i++) {
+                gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-away\",\"persist\":false,\"budget_ms\":50," + asks("if entity @s[tag=caught]", "\"cancel\"") + "}")),
+                        new Declarative.Creator("gm", ids[i], "pg-" + roles[i], "agent:gm"), false, System.currentTimeMillis()));
+                other.removeTag("caught");
+                check(breaks.getAsBoolean(), "not caught: " + described(gm, "pg-away"));
+                other.addTag("caught");
+                check(breaks.getAsBoolean() == (i == 1), roles[i] + ": " + described(gm, "pg-away"));
+                check(described(gm, "pg-away").get("state").getAsString().equals(i == 1 ? "held" : "on"), roles[i] + ": " + described(gm, "pg-away"));
+            }
         } finally {
             remove(gm, "pg-away");
-            GmGameTests.call(h, "role", params("{\"player\":\"pg-away\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+            for (int i = 0; i < 2; i++) {
+                var there = GmGameTests.player(h, "pg-" + roles[i], ids[i]);
+                GmGameTests.call(h, "role", params("{\"player\":\"pg-" + roles[i] + "\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+                players.remove(there);
+            }
             gm.policies().set(before);
-            h.getLevel().getServer().getPlayerList().remove(other);
+            players.remove(other);
         }
         h.succeed();
     }

@@ -44,7 +44,7 @@ public final class Asks {
     static final int MAX_CHUNKS = 65;
     private static final Set<String> FIRST = Set.of("if", "unless");
     /** What the game can say of a place or a thing named, with what it takes to know whether it is loaded. */
-    private static final Set<String> KINDS = Set.of("biome", "block", "data", "dimension", "entity", "items", "loaded", "score", "stopwatch");
+    private static final Set<String> KINDS = Set.of("biome", "block", "blocks", "data", "dimension", "entity", "items", "loaded", "score", "stopwatch");
     private static final String FORM = "{\"if\": {\"command\": \"if … unless …\"}}: conditions of the game's execute, such as if score duel state matches 1 unless entity @s[tag=referee]";
 
     private Asks() {}
@@ -87,7 +87,7 @@ public final class Asks {
      */
     record One(String text, String kind, boolean others) {
         String asked() {
-            return "if " + text.substring("execute ".length()) + ": ";
+            return text.substring("execute ".length()) + ": ";
         }
     }
 
@@ -105,11 +105,10 @@ public final class Asks {
             int from = out.isEmpty() ? 1 : 0;
             if (nodes.size() <= from) continue;
             String first = nodes.get(from).getNode().getName();
-            if (!FIRST.contains(first)) throw RpcException.badRequest("if " + question + ": only if and unless stand here, not " + first + "; " + FORM);
+            if (!FIRST.contains(first)) throw RpcException.badRequest(question + ": only if and unless stand here, not " + first + "; " + FORM);
             String kind = nodes.size() > from + 1 ? nodes.get(from + 1).getNode().getName() : "";
             if (!kind.isEmpty() && !KINDS.contains(kind)) {
-                throw RpcException.badRequest("if " + question + ": " + kind + " is not asked within an event (a function or a comparison of areas may take longer than a tick has,"
-                        + " a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
+                throw RpcException.badRequest(question + ": " + kind + " is not asked within an event (a function may take longer than a tick has, a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
             }
             boolean others = false;
             for (var a : c.getArguments().values()) {
@@ -117,12 +116,12 @@ public final class Asks {
                 if (s == null) continue;
                 others = true;
                 if (wide(s)) {
-                    throw RpcException.badRequest("if " + question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
+                    throw RpcException.badRequest(question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
                 }
             }
             out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others));
         }
-        whole(p, "if " + question + ": ");
+        whole(p, question + ": ");
         return out;
     }
 
@@ -174,11 +173,11 @@ public final class Asks {
     /** What it looks at is there: vanilla waits for a chunk that is on its way, and finds no entity where none are loaded. */
     private static void loaded(CommandSourceStack source, ParseResults<CommandSourceStack> p, One one) throws RpcException {
         ServerLevel level = source.getLevel();
+        List<BlockPos> places = new ArrayList<>();
         for (CommandContextBuilder<CommandSourceStack> c = p.getContext(); c != null; c = c.getChild()) {
             for (var a : c.getArguments().values()) {
                 if (a.getResult() instanceof Coordinates at) {
-                    BlockPos pos = at.getBlockPos(source);
-                    if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) throw unknown(one, pos.toShortString() + " is not loaded, so nobody knows");
+                    places.add(at.getBlockPos(source));
                     continue;
                 }
                 EntitySelector s = selector(a.getResult());
@@ -190,6 +189,24 @@ public final class Asks {
                         if (!level.areEntitiesLoaded(ChunkPos.asLong(x, z))) throw unknown(one, "around " + (x << 4) + ", " + (z << 4) + " the entities are not loaded, so nobody knows");
                     }
                 }
+            }
+        }
+        if (one.kind().equals("blocks") && places.size() == 3) {
+            BlockPos from = places.get(0), to = places.get(1), size = to.subtract(from);
+            // Vanilla refuses a larger area before it reads a block; at this size it takes about 2 ms.
+            if ((Math.abs((long) size.getX()) + 1) * (Math.abs((long) size.getY()) + 1) * (Math.abs((long) size.getZ()) + 1) > 32_768) return;
+            ready(level, from, to, one);
+            ready(level, places.get(2), places.get(2).offset(Math.abs(size.getX()), 0, Math.abs(size.getZ())), one);
+            return;
+        }
+        for (BlockPos at : places) ready(level, at, at, one);
+    }
+
+    /** The blocks between {@code a} and {@code b}. */
+    private static void ready(ServerLevel level, BlockPos a, BlockPos b, One one) throws RpcException {
+        for (int x = Math.min(a.getX(), b.getX()) >> 4; x <= Math.max(a.getX(), b.getX()) >> 4; x++) {
+            for (int z = Math.min(a.getZ(), b.getZ()) >> 4; z <= Math.max(a.getZ(), b.getZ()) >> 4; z++) {
+                if (level.getChunkSource().getChunkNow(x, z) == null) throw unknown(one, (x << 4) + ", " + (z << 4) + " is not loaded, so nobody knows");
             }
         }
     }

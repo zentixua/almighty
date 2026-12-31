@@ -47,7 +47,6 @@ class BridgeTest {
                     throw new IllegalArgumentException("immediate");
                 },
                 "whoami", a -> CompletableFuture.completedFuture(new JsonPrimitive(a.caller().name())),
-                "worker", a -> CompletableFuture.completedFuture(new JsonPrimitive(String.valueOf(a.caller().worker()))),
                 "late429", a -> CompletableFuture.failedFuture(new RpcException(429, "rate", "slow down")),
                 "jobwait", a -> CompletableFuture.completedFuture(new JsonPrimitive("job done")),
                 "hold", a -> {
@@ -78,12 +77,6 @@ class BridgeTest {
 
     private HttpResponse<String> post(String token, String body) throws Exception {
         return post(token, body, null);
-    }
-
-    private HttpResponse<String> postAs(String worker, String body) throws Exception {
-        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + bridge.address().getPort() + "/rpc"))
-                .POST(HttpRequest.BodyPublishers.ofString(body)).header("Authorization", "Bearer secret-abc")
-                .header(Bridge.WORKER_HEADER, worker).build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private List<CompletableFuture<HttpResponse<String>>> holds(String method, int n) {
@@ -197,6 +190,21 @@ class BridgeTest {
         assertEquals(401, post("guess-again", "{\"method\":\"echo\"}").statusCode(), "lockout over");
     }
 
+    /** An app looks for the sign-in with a request that has no token: never counted as a guess, and answered 401 in a lockout too. */
+    @Test
+    void requestsWithoutATokenAreNeverLockedOut() throws Exception {
+        for (int i = 0; i < 3 * AuthGuard.FREE_FAILURES; i++) assertEquals(401, unsigned().statusCode());
+        assertEquals(401, post("guess", "{\"method\":\"echo\"}").statusCode(), "they locked nobody out");
+        for (int i = 0; i < AuthGuard.FREE_FAILURES; i++) post("guess-" + i, "{\"method\":\"echo\"}");
+        assertEquals(429, post("guess", "{\"method\":\"echo\"}").statusCode());
+        assertEquals(401, unsigned().statusCode(), "behind one proxy, others' wrong tokens do not stop a new sign-in");
+    }
+
+    private HttpResponse<String> unsigned() throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + bridge.address().getPort() + "/rpc"))
+                .POST(HttpRequest.BodyPublishers.ofString("{\"method\":\"echo\"}")).build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     @Test
     void longPollsDoNotStarveCalls() throws Exception {
         List<CompletableFuture<HttpResponse<String>>> held = holds("hold", Lanes.Lane.POLL.threads);
@@ -288,7 +296,7 @@ class BridgeTest {
         assertEquals(new Lanes.Size(128, 128), l.size(Lanes.Lane.POLL));
         assertEquals(8, ua.zentix.almighty.GmConfig.BRIDGE_CALL_THREADS.get());
         assertEquals(128, ua.zentix.almighty.GmConfig.BRIDGE_POLL_QUEUE.get());
-        assertEquals(32, ua.zentix.almighty.GmConfig.JOBS_PER_WORKER.get());
+        assertEquals(32, ua.zentix.almighty.GmConfig.JOBS_PER_SCOPE.get());
         assertEquals(256, ua.zentix.almighty.GmConfig.JOBS_PER_AGENT.get());
     }
 
@@ -315,13 +323,10 @@ class BridgeTest {
         assertEquals(0, bridge.saturation().getAsJsonObject("poll").get("limited_429").getAsLong());
     }
 
-    /** The worker header reaches the caller; a malformed one is refused before anything runs. */
+    /** A request is a method and its params: a field that is neither is refused, not passed over. */
     @Test
-    void workerHeaderNamesTheCaller() throws Exception {
-        assertEquals("w-17", json(postAs("w-17", "{\"method\":\"worker\"}")).get("result").getAsString());
-        assertEquals("null", json(post("secret-abc", "{\"method\":\"worker\"}")).get("result").getAsString());
-        assertEquals(400, postAs("a b", "{\"method\":\"worker\"}").statusCode());
-        assertEquals(400, postAs("x".repeat(65), "{\"method\":\"worker\"}").statusCode());
+    void aRequestTakesNothingElse() throws Exception {
+        assertEquals(400, post("secret-abc", "{\"method\":\"echo\",\"key\":\"k1\"}").statusCode());
     }
 
     @Test

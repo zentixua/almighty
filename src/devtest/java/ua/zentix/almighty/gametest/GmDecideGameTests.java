@@ -388,7 +388,7 @@ public final class GmDecideGameTests {
                 check(who.blockPosition().equals(h.absolutePos(new BlockPos(2, 2, 2))), at + "the line after it did not run: " + who.blockPosition());
                 out = returns(gm, t, "return run " + tp, not);
                 check(out.getAsJsonObject("returned").get("result").getAsInt() == 1 && out.getAsJsonArray("results").size() == 1, at + "return run: " + out);
-                out = returns(gm, t, "execute as @s run return run execute if entity @e[type=minecraft:wither,name=nobody]", not);
+                out = returns(gm, t, "execute if entity @s run return run execute if entity @e[type=minecraft:wither,name=nobody]", not);
                 check(!out.get("ok").getAsBoolean() && !out.getAsJsonObject("returned").get("ok").getAsBoolean(), at + "a return that finds nothing fails: " + out);
                 out = returns(gm, t, "return fail", not);
                 check(!out.get("ok").getAsBoolean() && out.getAsJsonArray("results").size() == 1, at + "return fail: " + out);

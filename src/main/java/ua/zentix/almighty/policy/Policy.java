@@ -665,9 +665,9 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # Entities summoned (summon, execute summon).
                 summons = 300
                 # Any effect kind too, how many times (in quotes): "others.move" = 20, "chat.all" = 30, "world.shared" = 10.
-                # Per agent: bridge calls per minute of each of its workers (a client names its worker with the header
-                # X-Almighty-Worker; 0: no limit; a runaway loop gets 429; a feed poll that waits is not counted), of all its
-                # workers together (agent_calls_per_minute; unset: 20 times calls_per_minute), and how many minutes its
+                # Per agent: bridge calls per minute of each of its scopes (a mind, a helper of it, a scope a call names;
+                # 0: no limit; a runaway loop gets 429; a feed poll that waits is not counted), of all its
+                # scopes together (agent_calls_per_minute; unset: 20 times calls_per_minute), and how many minutes its
                 # bots may be online per hour when it spawned them below owner (then the bot is removed).
                 calls_per_minute = 1200
                 # agent_calls_per_minute = 24000

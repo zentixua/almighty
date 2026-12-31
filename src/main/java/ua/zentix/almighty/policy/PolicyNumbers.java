@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 public record PolicyNumbers(Map<Key, Double> values, Map<String, Long> kinds) {
     public static final String QUOTAS = "quotas", DEFAULTS = "defaults";
 
-    /** The agent's ceiling when the file sets none, in worker's shares: room for a dispatcher and its workers at full pace. */
+    /** The agent's ceiling when the file sets none, in shares of one scope: room for many conversations at full pace. */
     static final int AGENT_FACTOR = 20;
 
     /** Which way a change lets agents or players do more (a grant, {@link PolicyEdits}). */
@@ -43,9 +43,9 @@ public record PolicyNumbers(Map<Key, Double> values, Map<String, Long> kinds) {
         SUMMONS(300, Wider.MORE),
         /** Minutes an agent's bots may be online per hour when spawned below owner. */
         BOT_MINUTES(240, Wider.MORE),
-        /** Bridge calls a minute of each worker of an agent (VISION V21: one token may carry many workers). */
+        /** Bridge calls a minute of each scope of an agent (VISION V21: one token may carry many conversations). */
         CALLS_PER_MINUTE(1200, Wider.MORE_OR_ZERO),
-        /** Of all its workers together; absent: {@link #AGENT_FACTOR} times the worker's. */
+        /** Of all its scopes together; absent: {@link #AGENT_FACTOR} times one scope's. */
         AGENT_CALLS_PER_MINUTE(1200 * AGENT_FACTOR, Wider.MORE_OR_ZERO),
 
         /** How long a script call below the owner may run, ms (the owner's own run up to 10 s). */

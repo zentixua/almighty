@@ -1117,20 +1117,20 @@ public final class GmMindGameTests {
     }
 
     /**
-     * One host speaks for every mind: its protocol counts only under the agent's ceiling, never in a worker's minute.
+     * One host speaks for every mind: its protocol counts only under the agent's ceiling, never in a scope's minute.
      * Its other calls and a mind's {@code host.*} (refused anyway) have a minute, each mind its own.
      */
     @GameTest(template = "floor", batch = "gm_mind_host_calls")
     public static void hostProtocolHasNoMinuteOfItsOwn(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ua.zentix.almighty.policy.Policy before = gm.policies().current();
-        Caller host = new Caller(AGENTS.get("gm"), "test", null, "host");
+        Caller host = new Caller(AGENTS.get("gm"), "test");
         Caller one = GM.withMind("rate-one"), two = GM.withMind("rate-two");
         try {
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[quotas]\ncalls_per_minute = 3\nagent_calls_per_minute = 14"));
             for (int i = 0; i < 5; i++) GmGameTests.now(as(gm, host, "host.minds", "{}"));
             for (int i = 0; i < 3; i++) GmGameTests.now(as(gm, host, "jobs", "{}"));
-            check("rate".equals(refused(as(gm, host, "jobs", "{}"), "a worker's fourth call").code()), "the host's other calls have a worker's minute");
+            check("rate".equals(refused(as(gm, host, "jobs", "{}"), "a scope's fourth call").code()), "the host's other calls have a scope's minute");
             for (int i = 0; i < 3; i++) check(!"rate".equals(refused(as(gm, one, "host.minds", "{}"), "a mind's host.minds").code()), "refused as not the host");
             check("rate".equals(refused(as(gm, one, "host.minds", "{}"), "a mind's fourth call").code()), "a mind's host.* has a minute");
             for (int i = 0; i < 3; i++) check(!"rate".equals(refused(as(gm, two, "jobs", "{}"), "a mind nobody opened").code()), "another mind has a minute of its own");

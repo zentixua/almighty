@@ -55,8 +55,8 @@ Per hour, below the owner ([Quotas](../admin/limits.md#quotas)).
 | `give_items` | `128` | Items one player may be given. |
 | `summons` | `300` | Entities one player's requests may summon. |
 | any effect kind, in quotes | no limit | Times an hour one player's requests may do it: `"others.move" = 20`, `"chat.all" = 30` ([Quotas](../admin/limits.md#quotas)). |
-| `calls_per_minute` | `1200` | Bridge calls per minute of each worker of an agent (0: no limit); more get 429. |
-| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls per minute of all of an agent's workers together (0: no limit). |
+| `calls_per_minute` | `1200` | Bridge calls per minute in each scope of an agent (a mind, a helper of it) (0: no limit); more get 429. |
+| `agent_calls_per_minute` | 20 × `calls_per_minute` | Calls per minute in all of an agent's scopes together (0: no limit). |
 | `bot_minutes` | `240` | Minutes per hour the bots an agent spawned below the owner may be online. |
 
 ## `[safety]`

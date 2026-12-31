@@ -328,7 +328,7 @@ public final class FileTree {
         if (HALF.matcher(last).find()) throw RpcException.badRequest("path: \"" + path + "\": .tmp names a file half written, take another extension");
     }
 
-    /** {@code file {action, path, text, base, readers, writers, subject, query}} for {@code who}. Bridge thread. */
+    /** {@code file {action, path, text, set, old, base, readers, writers, subject, query}} for {@code who}. Bridge thread. */
     public CompletableFuture<JsonElement> call(Args a, FileAccess.Who who) throws RpcException {
         String action = a.string("action", "list");
         boolean folderAction = action.equals("list") || action.equals("search");
@@ -354,14 +354,19 @@ public final class FileTree {
                     JsonObject whole = m != null ? manualRead(m) : read(path, who);
                     yield done(a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole);
                 }
-                case "write", "append" -> {
+                case "write", "append", "edit" -> {
                     notManual(path);
+                    if (action.equals("edit")) TextEdit.check(a);
                     if (media != null && path.startsWith(Media.DIR)) {
-                        if (action.equals("append")) throw RpcException.badRequest(path + ": a file under " + Media.DIR + " is written whole");
+                        if (!action.equals("write")) throw RpcException.badRequest(path + ": a file under " + Media.DIR + " is written whole");
                         Media.Given bytes = media.given(a, path);
-                        yield done(bytes == null ? write(a, path, who, "", false) : put(path, bytes, a, who));
+                        yield done(bytes == null ? write(a, path, who, Text.whole("")) : put(path, bytes, a, who));
                     }
-                    yield done(write(a, path, who, a.string("text"), action.equals("append")));
+                    yield done(write(a, path, who, switch (action) {
+                        case "write" -> Text.whole(a.string("text"));
+                        case "append" -> Text.more(path, a.string("text"));
+                        default -> new Text("edit", "edited", now -> TextEdit.apply(a, path, now));
+                    }));
                 }
                 case "list" -> {
                     List<Manual> notes = manual.get();
@@ -388,7 +393,7 @@ public final class FileTree {
                     notManual(path);
                     yield done(purge(path, who));
                 }
-                default -> throw RpcException.badRequest("action: read, write, append, list, search, history, undo or purge");
+                default -> throw RpcException.badRequest("action: read, write, append, edit, list, search, history, undo or purge");
             };
         } catch (IOException e) {
             throw new RpcException(500, "io", e.getMessage());
@@ -702,8 +707,8 @@ public final class FileTree {
         String what = path + " changed since version " + base + ": not written; it is " + have + " now, ";
         if (now.length() > PART_CHARS) {
             // Too long for one answer: a model's read of it gives parts and no version.
-            return RpcException.conflict(what + "maybe too long for one answer: " + (table(path) ? "" : "append without base adds to it, or ")
-                    + "a script reads it whole, merges and writes (gm.call('file', ...))").detail("version", have);
+            return RpcException.conflict(what + "maybe too long for one answer: edit without base changes a part of it" + (table(path) ? "" : ", append adds to it")
+                    + ", a script reads it whole, merges and writes (gm.call('file', ...))").detail("version", have);
         }
         if (now.length() > MAX_CONFLICT_TEXT) {
             return RpcException.conflict(what + "read the file again (file {action: \"read\", path}), merge and write with the version it gives")
@@ -717,7 +722,7 @@ public final class FileTree {
      * which would wait for the disk.
      */
     public JsonObject put(String path, Media.Given given, Args a, FileAccess.Who who) throws IOException, RpcException {
-        return media.put(path, given, text -> write(a, path, who, text, false));
+        return media.put(path, given, text -> write(a, path, who, Text.whole(text)));
     }
 
     /** The bytes of a file under {@code media/} that {@code who} may read. Not on the server thread. */
@@ -750,12 +755,43 @@ public final class FileTree {
     }
 
     /**
-     * Writes {@code text} (empty removes the file; its history stays), with the metadata given; {@code append}: adds it at
-     * the end of the file's text, as it is, or begins the file with it.
+     * The text a write leaves, worked out from the one the file has at that moment ("" for none), so what others wrote
+     * meanwhile stays; {@code action} as announced, {@code done} as answered.
      */
-    private JsonObject write(Args a, String path, FileAccess.Who who, String text, boolean append) throws IOException, RpcException {
-        int bytes = text.getBytes(StandardCharsets.UTF_8).length;
-        if (bytes > MAX_BYTES) throw RpcException.badRequest("text: " + bytes + " bytes; a file holds at most " + MAX_BYTES + " (split it into files)");
+    private record Text(String action, String done, Made made) {
+        interface Made {
+            String of(String now) throws RpcException;
+        }
+
+        /** {@code text} whatever is there; empty removes the file (its history stays). */
+        static Text whole(String text) throws RpcException {
+            int bytes = bytes(text);
+            if (bytes > MAX_BYTES) throw RpcException.badRequest("text: " + bytes + " bytes; a file holds at most " + MAX_BYTES + " (split it into files)");
+            return new Text(text.isEmpty() ? "remove" : "write", text.isEmpty() ? "removed" : "written", now -> text);
+        }
+
+        /** {@code text} at the end of what is there, as it is, or a file begun with it. */
+        static Text more(String path, String text) {
+            return new Text("append", "appended", now -> {
+                if ((long) bytes(now) + bytes(text) > MAX_BYTES) {
+                    throw RpcException.badRequest(path + " has " + bytes(now) + " bytes and a file holds at most " + MAX_BYTES
+                            + ": not added; go on in another file, or write this one shorter");
+                }
+                return now + text;
+            });
+        }
+
+        boolean whole() {
+            return action.equals("write") || action.equals("remove");
+        }
+
+        private static int bytes(String text) {
+            return text.getBytes(StandardCharsets.UTF_8).length;
+        }
+    }
+
+    /** Writes {@code change} with the metadata given; a text that ends empty removes the file. */
+    private JsonObject write(Args a, String path, FileAccess.Who who, Text change) throws IOException, RpcException {
         String base = a.has("base") ? a.string("base").strip().toLowerCase(Locale.ROOT) : null;
         List<String> readers, writers;
         try {
@@ -770,16 +806,16 @@ public final class FileTree {
         if (grant && (readers != null || writers != null || subject != null)) {
             throw RpcException.badRequest("A grant's readers and writers are fixed: its grantor, its grantee and the owner");
         }
-        if (grant && append) throw RpcException.badRequest("A grant is written whole");
+        if (grant && !change.whole()) throw RpcException.badRequest("A grant is written whole");
         List<FileAccess.Name> readBy = named(readers, who), writtenBy = named(writers, who);
         FileAccess.Name about = subject == null || subject.isEmpty() ? null : FileAccess.Name.person(subject, known, who);
         FileAccess.Meta meta, next;
-        String version;
+        String version, text = null;
         boolean removed, metaChanged;
         DocumentStore.Result r;
         DocumentStore store = store(path);
         // Asked before the lock, which the server thread may wait for: a count walks both trees.
-        boolean full = !text.isEmpty() && !store.holds(doc(path)) && full();
+        boolean full = !change.action().equals("remove") && !store.holds(doc(path)) && full();
         synchronized (lock) {
             FileAccess.Meta was = standing(path);
             meta = meta(path);
@@ -787,6 +823,7 @@ public final class FileTree {
             boolean exists = !now.isEmpty();
             if (grant) {
                 if (!FileAccess.mayWriteGrant(who, was)) throw grantRefusal(was);
+                text = change.made().of(now);
                 if (!text.isEmpty()) {
                     // The grantor is whoever writes it (from the request), never a name in the text; the console names one.
                     var written = consent(text, who);
@@ -814,14 +851,9 @@ public final class FileTree {
                     throw mayRead(who, path, was) ? changed(path, base, now) : RpcException.conflict(path + " changed since version " + base + ": not written");
                 }
             }
-            if (append) {
-                long has = now.getBytes(StandardCharsets.UTF_8).length;
-                if (has + bytes > MAX_BYTES) {
-                    throw RpcException.badRequest(path + " has " + has + " bytes and a file holds at most " + MAX_BYTES
-                            + ": not added; go on in another file, or write this one shorter");
-                }
-                text = now + text;
-            }
+            if (!grant) text = change.made().of(now);
+            int bytes = Text.bytes(text);
+            if (bytes > MAX_BYTES) throw RpcException.badRequest(path + " would have " + bytes + " bytes; a file holds at most " + MAX_BYTES + ": not written");
             String why = check(path, text);
             if (why != null) throw RpcException.badRequest(why);
             if (!exists && full) {
@@ -868,7 +900,7 @@ public final class FileTree {
             if (next != null && !text.isEmpty() && !text.equals(now)) next = next.of(ofWorld(path) ? null : here(), who.acting());
             try {
                 metaChanged = next != null && !next.equals(meta) && (meta != null || exists || !text.isEmpty());
-                r = land(store, path, text, base == null && !append ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
+                r = land(store, path, text, base == null && change.whole() ? null : DocumentStore.sha(now), metaChanged ? next.json().toString() : null, null);
             } catch (DocumentStore.Invalid e) {
                 throw RpcException.badRequest(e.getMessage());
             } catch (DocumentStore.Conflict e) {
@@ -880,13 +912,13 @@ public final class FileTree {
         }
         JsonObject out = new JsonObject();
         out.addProperty("path", path);
-        out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : append ? "appended" : "written");
-        if (append) out.addProperty("chars", text.length());
+        out.addProperty("done", !r.changed() && !metaChanged ? "unchanged" : removed ? "removed" : change.done());
+        if (change.action().equals("append")) out.addProperty("chars", text.length());
         out.addProperty("version", version);
         if (next != null && next.restricted()) out.addProperty("private", true);
         // Its subject reads it, private or not: also one it has from earlier texts.
         if (next != null && next.subject() != null) out.addProperty("subject", next.subject().name());
-        if (r.changed() || metaChanged) announce(path, removed ? "remove" : append ? "append" : "write", version, who, next);
+        if (r.changed() || metaChanged) announce(path, removed ? "remove" : change.action(), version, who, next);
         return out;
     }
 

@@ -430,4 +430,16 @@ class ToolsTest {
         call("act", "{\"kind\":\"say\",\"text\":\"hi\"}", "say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}");
         call("act", "{\"kind\":\"say\",\"text\":\"hi\",\"to\":[\"Alex\"]}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}]}");
     }
+
+    /** file edit: its fields go to the file method as given; a lever's path is written, not edited. */
+    @Test
+    void fileEditRoutes() throws Tools.ToolError {
+        call("file", "{\"action\":\"edit\",\"path\":\"games/a.json\",\"set\":{\"x.y\":1}}", "file", "{\"action\":\"edit\",\"path\":\"games/a.json\",\"set\":{\"x.y\":1}}");
+        call("file", "{\"action\":\"edit\",\"path\":\"notes/a.md\",\"old\":\"a\",\"text\":\"b\"}", "file", "{\"action\":\"edit\",\"path\":\"notes/a.md\",\"old\":\"a\",\"text\":\"b\"}");
+        assertFalse(ua.zentix.almighty.policy.Methods.readOnly("file", JsonParser.parseString("{\"action\":\"edit\"}").getAsJsonObject()));
+        for (String lever : List.of("client/shop", "packs/items", "rights/roles/Alex", "rights/lifts/tnt")) {
+            assertThrows(Tools.ToolError.class, () -> route("file", "{\"action\":\"edit\",\"path\":\"" + lever + "\",\"set\":{\"a\":1}}"), lever);
+        }
+        assertThrows(Tools.ToolError.class, () -> route("file", "{\"action\":\"write\",\"path\":\"notes/a.md\",\"text\":\"b\",\"old\":\"a\"}"));
+    }
 }

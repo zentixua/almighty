@@ -58,6 +58,9 @@ class DispatchTest {
         assertEquals(1, heard.size());
         assertFalse(heard.getFirst().contains("traitor"), "listeners do not: " + heard);
         assertTrue(heard.getFirst().contains("18 characters"), heard.getFirst());
+        d.invoke(gm, "file", json("{\"action\":\"edit\",\"path\":\"games/x/roles.json\",\"set\":{\"traitor\":\"Ann\"}}")).get();
+        d.invoke(gm, "file", json("{\"action\":\"edit\",\"path\":\"games/x/roles.md\",\"old\":\"Bob is the traitor\",\"text\":\"Ann is\"}")).get();
+        assertFalse(heard.toString().contains("traitor") || heard.toString().contains("Ann"), "nor what an edit changes: " + heard);
     }
 
     /** A script read from a file is audited by its path and version; its text is the file's. */

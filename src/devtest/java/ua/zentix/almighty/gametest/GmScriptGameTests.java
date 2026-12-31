@@ -510,12 +510,13 @@ public final class GmScriptGameTests {
             check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             var events = ua.zentix.almighty.platform.Platform.get().events();
             for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
-            // A client's events are named on a server too, though none of their classes loads there; a rule on one is refused.
+            // A client's events are named on a server too; where their classes do not load there (1.21.1), that is said, not thrown.
             check(events.matched("ScreenEvent") == events.search("ScreenEvent", 5_000).size(), "a client's events are listed");
-            JsonObject screen = new JsonObject();
-            screen.addProperty("on", "ScreenEvent.Opening");
-            String none = rejected(h, "rule.add", screen);
-            check(none.startsWith("No event") || none.startsWith("Event class"), "a client's event on a server: " + none);
+            try {
+                events.resolve("ScreenEvent.Opening");
+            } catch (RpcException e) {
+                check(e.getMessage().startsWith("No event") || e.getMessage().startsWith("Event class"), "a client's event on a server: " + e.getMessage());
+            }
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

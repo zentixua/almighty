@@ -16,8 +16,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
-- On NeoForge the game master's list of the game's events no longer fails now and then on an event that only a client has,
-  and a rule on such an event is refused by its name.
+- On NeoForge the game master's list of the game's events no longer fails now and then on an event that only a client has.
 - A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
   `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
   refused instead of never holding in silence.

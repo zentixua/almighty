@@ -8,8 +8,22 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A message you write while the game master works interrupts neither its work nor the shortening of a long conversation:
   it reads it when it has finished its current step, so an answer sometimes waits
   ([While it works](../features/chat.md#while-it-works)).
+- A long conversation with the game master is now shortened by Claude Code itself, at about 167,000 tokens instead of the
+  host's 120,000: less often, for the same cost in the recorded games. It can now happen in the middle of work, which
+  then ends about a minute later. The size is `autoCompactWindow` in `[claude_code]`; `compact_at_tokens` and
+  `control_socket` in `host.toml` are gone ([GM host settings](../reference/gm-host.md#claude_code)).
+- The GM host names every setting in `[claude_code]` that Claude Code does not take, also one it passes over without a
+  word, such as an `autoCompactWindow` under 100,000, and uses its own default instead.
+- What you change about work a helper has begun reaches the helper when its running command ends; the command is no longer
+  moved to the background for it.
+- Every line of a player that reaches the game master carries its whole `in:`, the scopes and claims that touch the player
+  now, not only when it changed since their last line. A line without one means that nothing touches them.
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
+- Several of the game master's minds and helpers answer you as one: each knows that the others speak to you too, where to
+  read what they told you, and passes your words on together with what you have already heard
+  ([While it works](../features/chat.md#while-it-works)). It also knows that its bots take no player slot, and carries
+  out a "stop" said in words itself instead of handing it to a helper.
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
@@ -64,6 +78,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
   that hands them on.
 - A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
+- Voice: the end of a message is no longer cut. Up to 50 ms of sound was lost when the key was released.
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -81,6 +96,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `event.types` answers on a dedicated server also when an event of the client is among what it lists.
 - An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
   (name tags, collision, a colour, a style): it stays and is named among what was kept.
+- "It lagged" and "I did not see it" can be answered afterwards: the stream `seen/<player>` keeps, a line a minute,
+  how each player's game ran in spans of five seconds (frame times, whether the graphics card or the whole computer
+  held it, what the server changed around them, where they looked) and what kept the server's own from them: a hidden
+  interface, a volume of 0, an outline too far away to be sent. All but that last one needs Almighty on the client.
+  `clients.record` switches it off for a server, `record.to_servers` stops what a player's client tells.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
@@ -136,6 +156,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
   picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
   of its reach.
+- On NeoForge 26.1 and newer a program on a player's client can read textures and other files of the game
+  and its mods, as on the other versions; it was refused.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).

@@ -41,7 +41,7 @@ the server folder; `<world>` is the world folder (`world/` by default).
 | `<world>/almighty/minds.json`, `scopes.json` | The live minds and the scope tree (what each mind and agent runs) | No | With the world |
 | `<world>/almighty/mutes.json` | Players who hid the game master's messages (`/gm mute`) | No | With the world |
 | `<world>/almighty/changes/` | The change journal: every block the game master wrote, for undo. Kept for `journal.max_days` and up to `journal.max_mb` | No | With the world |
-| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
+| `<world>/almighty/streams/` | The streams: what players said to the game master, chat, game and server events, what each player was shown, how each player's game ran; one JSON event per line, kept for `streams.days` and up to `streams.max_events` | No | Optional |
 | `<world>/almighty/packs.json`, `packs/` | The game master's resource packs and who has them | No | With the world |
 | `<world>/almighty/client/` | The [programs kept on players' clients](../features/client-programs.md): whose clients, code, data | No | With the world |
 | `<world>/almighty/media/` | The bytes of the game masters' files under `media/`: pictures and data for programs, pages and resource packs, up to 8 MB each and 512 MB together with their earlier versions (what programs on players' clients hand up: at most 64 MB from one player and 256 MB from all); what they are and their history: `files/media/` | No | With the world |

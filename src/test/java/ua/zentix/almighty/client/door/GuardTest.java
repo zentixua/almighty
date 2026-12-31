@@ -656,6 +656,20 @@ final class GuardTest {
         }
     }
 
+    /** NeoForge's packs from 26.1 on: what a mod's jar holds is read, and no jar is made of a file or a folder of the player's. */
+    @Test
+    void aPackReadsWhatIsInAModsJar() {
+        String jar = "net/neoforged/fml/jarcontents/JarContents", file = "net/neoforged/fml/jarcontents/JarResource";
+        assertNull(Exits.kind(jar, "get", "(Ljava/lang/String;)L" + file + ";"));
+        assertNull(Exits.kind(jar, "visitContent", "(Ljava/lang/String;Lnet/neoforged/fml/jarcontents/JarResourceVisitor;)V"));
+        assertNull(Exits.kind(file, "open", "()Ljava/io/InputStream;"));
+        assertNull(Exits.kind(file, "retain", "()L" + file + ";"));
+        assertEquals("file", Exits.kind(jar, "ofPath", "(Ljava/nio/file/Path;)L" + jar + ";"));
+        assertEquals("file", Exits.kind(jar, "getPrimaryPath", "()Ljava/nio/file/Path;"));
+        assertEquals("file", Exits.kind(jar, "getContentRoots", "()Ljava/util/Collection;"));
+        assertEquals("closed", Exits.kind("net/neoforged/fml/jarcontents/FolderJarContents", "<init>", "(Ljava/nio/file/Path;)V"));
+    }
+
     /** No loader has put the guard in here: the door is shut, and says so. */
     @Test
     void withoutTheGuardTheDoorIsShut() {

@@ -5,10 +5,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import net from 'node:net';
 import path from 'node:path';
 import { Bridge } from '../src/bridge.js';
-import { serveControl } from '../src/control.js';
 import { defaults, type Config } from '../src/config.js';
 import { Host, type Boxes } from '../src/host.js';
 import { timing } from '../src/mind.js';
@@ -30,9 +28,6 @@ const stop = (mind: string, id: string): Stop =>
 
 /** The acks by delivery id: one turn's acks are calls of their own, sent at once, so they may arrive in any order. */
 const acks = (b: FakeBridge) => b.of('host.ack').sort((x, y) => x.delivery.localeCompare(y.delivery));
-
-/** The control socket is a Unix socket file with a mode of its own; Windows has neither (off by default there too). */
-const UNIX = { skip: process.platform === 'win32' && 'no Unix sockets on Windows' };
 
 const running: (() => Promise<void>)[] = [];
 after(async () => { for (const f of running) await f(); });
@@ -171,7 +166,7 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
   assert.equal(o.title, 'judge');
-  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], crossSessionInbound: 'refuse' });
+  assert.deepEqual(o.settings, { fallbackModel: ['sonnet', 'opus'], autoCompactWindow: 200_000, crossSessionInbound: 'refuse' });
   assert.equal(o.env!.ALMIGHTY_TOKEN, undefined, 'the host\'s own token never reaches a mind');
   assert.equal(o.env!.CLAUDE_CODE_EFFORT_LEVEL, undefined, 'the shell cannot override the mind\'s effort');
   assert.ok(claude.last('judge').seen[0].text.startsWith('[mind companion-alex · 10:02:15 · delivery d1]'));
@@ -251,8 +246,12 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   const callsBefore = bridge.calls.length;
   const second = await setup({ bridge, dir: first.dir });
   second.claude.manual = true;
-  await waitFor(() => second.claude.last('alex')?.seen.length === 2, 'notice and redelivery');
+  await waitFor(() => second.claude.last('alex')?.seen.length === 1, 'redelivery');
   const q2 = second.claude.last('alex');
+  await pause(50);
+  assert.equal(q2.seen.length, 1, 'the note waits until the line is answered');
+  q2.finish();
+  await waitFor(() => q2.seen.length === 2, 'the note');
   assert.equal(q2.options.resume, q1.sessionId);
   assert.match(q2.seen[1].text, /^\[host · \d\d:\d\d:\d\d\] The process your conversation runs in ended at about \d\d:\d\d:\d\d \(\d+ s ago\) and has been started again\. Stopped with it, unfinished: tower builder;/);
   assert.deepEqual(q2.seen[1].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'restart' });
@@ -262,9 +261,9 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   const polls = bridge.calls.slice(callsBefore).filter(c => c.method === 'host.poll');
   assert.equal(polls[0].params.after, 1);
   assert.ok(bridge.calls.slice(callsBefore).some(c => c.method === 'host.report' && c.params.tasks.length === 0));
-  q2.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack after the resumed turn');
-  assert.deepEqual(second.store.s.minds.alex.lost, [], 'the notice was read');
+  q2.finish();
+  await waitFor(() => second.store.s.minds.alex.lost.length === 0, 'the note was read');
   await second.stopAll();
 });
 
@@ -342,6 +341,83 @@ test('a stop takes back the note that would send the mind on, not one an unanswe
   }
 });
 
+test('a stop while the process still starts takes the note back: the stop line is all the mind reads', async () => {
+  const first = await atTask();
+  await first.halt();
+  let go = () => {};
+  first.bridge.baseWaits = new Promise(r => { go = r; });
+  const second = await setup({ bridge: first.bridge, dir: first.dir });
+  second.claude.manual = true;
+  const m = () => second.host.minds.get('alex')!;
+  await waitFor(() => m()?.outstanding.size, 'handed over');
+  assert.equal(m().state, 'starting');
+  first.bridge.push(stop('alex', 's1'));
+  await waitFor(() => [...m().outstanding.values()].some(p => p.kind === 'stop'), 'the stop handed over');
+  go();
+  await waitFor(() => saidTo(second.claude).length, 'read');
+  second.claude.last('alex').finish();
+  await waitFor(() => first.bridge.of('host.stopped').length === 1, 'stopped');
+  await pause(100);
+  assert.equal(second.claude.queries.length, 1, 'no process had to end for it');
+  assert.equal(saidTo(second.claude).length, 1);
+  assert.match(saidTo(second.claude)[0], /stop s1.*Background tasks stopped: tower builder\./);
+  assert.equal(m().hasDue, false);
+  await second.stopAll();
+});
+
+test('a turn the provider refuses while a stop is on its way is not taken up again', async () => {
+  const { bridge, claude, q, host, stopAll } = await atTask();
+  q.setTasks([{ task_id: 't1', description: 'a' }, { task_id: 't2', description: 'b' }]);
+  const real = q.stopTask.bind(q);
+  q.stopTask = async (id: string) => { await pause(2500); return real(id); };
+  bridge.push(stop('alex', 's1'));
+  await waitFor(() => q.interrupts === 1, 'interrupt');
+  await pause(50);
+  q.wakes();
+  await pause(20);
+  q.apiError();
+  await waitFor(() => saidTo(claude).some(t => /stop s1/.test(t)), 'stop line', 9000);
+  assert.equal(q.seen.length, 2, 'the line of the beginning and the stop');
+  q.finish();
+  await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped');
+  await pause(1300);
+  assert.equal(q.seen.length, 2);
+  assert.equal(host.minds.get('alex')!.hasDue, false);
+  await stopAll();
+});
+
+test('refused work waits behind a line of another person and goes on after it, also over a restart', async () => {
+  const first = await atTask({ cfg: { model_limit_pause_s: 3600 } });
+  first.q.wakes();
+  first.q.rateLimited();
+  await pause(20);
+  first.q.apiError();
+  first.bridge.push(line('alex', 'd2', 'how is it going?', { source: { kind: 'player', name: 'Bo' } }));
+  await waitFor(() => first.host.minds.get('alex')!.backlog.length === 1 && first.host.minds.get('alex')!.due, 'both wait');
+  await first.halt();
+  first.bridge.redeliver = [line('alex', 'd2', 'how is it going?', { redelivered: true })];
+  const second = await setup({ bridge: first.bridge, dir: first.dir });
+  await waitFor(() => saidTo(second.claude).length === 2, 'both');
+  assert.match(saidTo(second.claude)[0], /delivery d2/);
+  assert.match(saidTo(second.claude)[1], /has been started again/);
+  await second.stopAll();
+});
+
+test('max_live: a mind whose note waits for its time leaves its place to another', async () => {
+  const { bridge, claude, host, q, stopAll } = await atTask({ minds: [info('alex'), info('bo')], cfg: { max_live: 1 } });
+  q.wakes();
+  host.minds.get('alex')!.failures = 5;   // the next pause: half a minute
+  await pause(20);
+  q.apiError();
+  await waitFor(() => host.minds.get('alex')!.due, 'refused');
+  await waitFor(() => !host.minds.get('alex')!.busy, 'rest');
+  claude.manual = false;
+  bridge.push(line('bo', 'b1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').some(a => a.delivery === 'b1'), 'bo answered');
+  assert.ok(host.minds.get('alex')!.due, 'and the note still waits');
+  await stopAll();
+});
+
 test('work the hourly budget stopped is not started again, neither when the budget frees nor by a restart', async () => {
   const clock = handClock();
   const cfg = { budget_usd_per_hour: 0.015 };
@@ -364,7 +440,7 @@ test('work the hourly budget stopped is not started again, neither when the budg
   await second.stopAll();
 });
 
-test('restart: a mind whose only open work is a line the mod hands over again hears the line alone', async () => {
+test('restart: a line the mod hands over again goes first, the note after it, each once', async () => {
   const first = await setup();
   first.claude.manual = true;
   first.bridge.push(line('alex', 'd1', 'a moat'));
@@ -374,8 +450,24 @@ test('restart: a mind whose only open work is a line the mod hands over again he
   const second = await setup({ bridge: first.bridge, dir: first.dir });
   await waitFor(() => first.bridge.of('host.ack').length === 1, 'answered');
   await pause(50);
-  assert.equal(saidTo(second.claude).length, 1);
+  assert.equal(saidTo(second.claude).length, 2);
   assert.match(saidTo(second.claude)[0], /delivery d1 · redelivered/);
+  assert.match(saidTo(second.claude)[1], /has been started again/);
+  await second.stopAll();
+});
+
+test('a server that restarts as the host does hands its lines over a poll later: they still go before the note', async () => {
+  const first = await atTask();
+  await first.halt();
+  const { bridge } = first;
+  bridge.refuse.add('host.poll');
+  const lists = bridge.of('host.minds').length;
+  const second = await setup({ bridge, dir: first.dir });
+  await waitFor(() => second.host.minds.size && bridge.of('host.minds').length > lists && bridge.of('host.poll').length, 'the poll refused');
+  bridge.redeliver = [line('alex', 'd2', 'a moat', { redelivered: true })];
+  bridge.refuse.delete('host.poll');
+  await waitFor(() => saidTo(second.claude).length === 2, 'both', 6000);
+  assert.match(saidTo(second.claude)[0], /delivery d2/);
   await second.stopAll();
 });
 
@@ -402,6 +494,8 @@ test('a conversation that begins afresh is not told to go on with work it knows 
   await waitFor(() => second.claude.queries.length === 1 && second.host.minds.get('alex')!.state === 'down', 'not resumed');
   await pause(1300);
   assert.equal(second.claude.queries.length, 1);
+  assert.equal(first.bridge.of('host.report').at(-1)!.busy, false, 'nor does the mod wait for it');
+  assert.equal(second.store.s.minds.alex.working, false);
   second.bridge.push(line('alex', 'd2', 'hello?'));
   await waitFor(() => first.bridge.of('host.ack').some(a => a.delivery === 'd2'), 'answered', 4000);
   assert.equal(second.claude.last('alex').seen.length, 1);
@@ -681,13 +775,14 @@ test('a process that dies is resumed: unanswered lines go again and the mind hea
   q1.setTasks([{ task_id: 't1', description: 'castle builder' }]);
   await waitFor(() => bridge.of('host.report').some(r => r.tasks.length === 1), 'task');
   q1.crash();
-  await waitFor(() => claude.of('alex').length === 2 && claude.last('alex').seen.length === 2, 'resumed', 4000);
+  await waitFor(() => claude.of('alex').length === 2 && claude.last('alex').seen.length === 1, 'resumed', 4000);
   const q2 = claude.last('alex');
   assert.equal(q2.options.resume, q1.sessionId);
   assert.match(q2.seen[0].text, /delivery d1\] build$/);
-  assert.match(q2.seen[1].text, /ended unexpectedly.*castle builder/);
   q2.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
+  await waitFor(() => q2.seen.length === 2, 'the note');
+  assert.match(q2.seen[1].text, /ended unexpectedly.*castle builder/);
   await stopAll();
 });
 
@@ -1032,50 +1127,6 @@ test('a stopped turn is no answer of the provider: the pause goes on', async () 
   await stopAll();
 });
 
-test('a mind past compact_at_tokens is compacted once after that turn; a subagent\'s context does not count (B6)', async () => {
-  const { bridge, claude, stopAll } = await setup({ cfg: { compact_at_tokens: 1000 } });
-  claude.manual = true;
-  bridge.push(line('alex', 'd1', 'hi'));
-  await waitFor(() => claude.last('alex')?.seen.length === 1, 'first line');
-  const q = claude.last('alex');
-  q.request(900);
-  q.request(50_000, 'toolu_sub');
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.length, 1, 'under the threshold (a subagent\'s request is its own context): no /compact');
-  bridge.push(line('alex', 'd2', 'and more'));
-  await waitFor(() => q.seen.length === 2, 'second line');
-  q.request(1200);
-  q.finish();
-  await waitFor(() => q.seen.length === 3, '/compact handed over after the turn');
-  assert.equal(q.seen[2].text, '/compact');
-  assert.deepEqual(q.seen[2].origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
-  bridge.push(line('alex', 'd3', 'again'));
-  await waitFor(() => q.seen.length === 4, 'third line');
-  q.request(1210);
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 3, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.filter(s => s.text === '/compact').length, 1, 'asked once while it has not compacted');
-  q.compacted(1210, 200);
-  bridge.push(line('alex', 'd4', 'after'));
-  await waitFor(() => q.seen.length === 5, 'fourth line');
-  q.request(1100);
-  q.finish();
-  await waitFor(() => q.seen.filter(s => s.text === '/compact').length === 2, 'past it again after a compaction: asked again');
-  // A compaction that leaves the session over the threshold (summary, system prompt, tools) is not repeated every turn.
-  q.compacted(1100, 1050);
-  bridge.push(line('alex', 'd5', 'big base'));
-  await waitFor(() => q.seen.length === 7, 'fifth line');
-  q.request(1100);
-  q.finish();
-  await waitFor(() => bridge.of('host.ack').length === 5, 'answered');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(q.seen.filter(s => s.text === '/compact').length, 2, 'within a quarter of what the compaction left: no new /compact');
-  await stopAll();
-});
-
 /** A mind in a turn on its first line, driven by hand. */
 async function working() {
   const t = await setup();
@@ -1115,6 +1166,8 @@ test('background work that ends with a stopped box is told to the conversation, 
   host.minds.get('alex')!.kill();
   bridge.push(line('alex', 'd2', 'how is my moat?'));
   const told = () => claude.queries.flatMap(x => x.seen).filter(s => /The host ended the process .* unfinished: digging the moat;/.test(s.text)).length;
+  await waitFor(() => claude.queries.length === 2 && claude.last('alex').seen.length === 1, 'the line');
+  claude.last('alex').finish();
   await waitFor(told, 'told');
   await pause(100);
   assert.equal(told(), 1);
@@ -1138,48 +1191,6 @@ test('more messages in one turn than its result can name are all acked, and the 
   q.finish();
   await waitFor(() => host.minds.get('alex')!.idle, 'nothing left behind');
   await stopAll();
-});
-
-test('the control socket asks a live mind for /compact, after what it holds; only the host\'s user can connect', UNIX, async () => {
-  const { bridge, claude, host, dir, stopAll } = await setup();
-  bridge.push(line('alex', 'd1', 'remember: my cat is Barsik'));
-  await waitFor(() => bridge.of('host.ack').length === 1, 'first line answered');
-  const file = path.join(dir, 'control', 'host.sock');
-  const server = await serveControl(file, host);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'the socket is the host user\'s alone');
-  const ask = (cmd: string) => new Promise<any>((res, rej) => {
-    const s = net.createConnection(file, () => s.write(cmd + '\n'));
-    s.setEncoding('utf8');
-    s.once('data', d => { res(JSON.parse(String(d))); s.end(); });
-    s.once('error', rej);
-  });
-  assert.deepEqual(await ask('{"compact": "alex"}'), { ok: true });
-  await waitFor(() => claude.last('alex').seen.length === 2, '/compact handed over');
-  const seen = claude.last('alex').seen[1];
-  assert.equal(seen.text, '/compact');
-  assert.deepEqual(seen.origin, { kind: 'channel', server: 'almighty-host' }, 'never a person\'s words');
-  assert.equal(seen.priority, 'later');
-  await new Promise(r => setTimeout(r, 30));
-  assert.equal(bridge.of('host.ack').length, 1, 'a control command acks no delivery');
-  assert.deepEqual(await ask('{"compact": "nobody"}'), { ok: false, error: 'no live mind nobody' });
-  assert.equal((await ask('{"close": "alex"}')).ok, false, 'the socket closes nothing: minds are the mod\'s');
-  server.close();
-  await stopAll();
-});
-
-test('the control socket replaces only an old socket and refuses a path Linux would cut', UNIX, async () => {
-  const dir = tempDir('alm-ctl-');
-  const host = { compact: () => true };
-  const file = path.join(dir, 'state.json');
-  fs.writeFileSync(file, '{}');
-  await assert.rejects(serveControl(file, host), /not a socket/);
-  assert.equal(fs.readFileSync(file, 'utf8'), '{}', 'a mistyped setting deletes nothing');
-  const sock = path.join(dir, 'c.sock');
-  (await serveControl(sock, host)).close();
-  const again = await serveControl(sock, host);
-  again.close();
-  await assert.rejects(serveControl(path.join(dir, 'y'.repeat(120)), host), /longer than 107 bytes/);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // ---- boxes ----------------------------------------------------------------------------------------------------------

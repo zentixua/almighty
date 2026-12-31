@@ -9,7 +9,7 @@ import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import { Folders } from './folders.js';
 import type { Config } from './config.js';
-import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
+import { clock, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
@@ -25,9 +25,6 @@ const REPORT_RETRY_MS = 2_000;
 const LAST_CALLS_MS = 10_000;
 /** The host note that starts the turn again after the provider failed one (the lines stay in the session). */
 const RETRY = 'retry';
-/** The host's notes that only send a mind on with its own work: that work may be stopped under them (`dropWorkNotes`). */
-const WORK_NOTES = new Set([RETRY, 'restart', 'crash']);
-const isWorkNote = (p: Pending) => p.kind === 'notice' && WORK_NOTES.has(p.id);
 /** A provider's later end is told again only when it moves by more than this. */
 const RETELL_MS = 60_000;
 /** A mind whose process failed this many times in a row is reported (`host.limit failed`). */
@@ -165,16 +162,14 @@ export class Host implements MindEvents {
     if (this.hold() === 'budget') this.release(this.budget.freeAt(this.now()));
   }
 
-  /** What waited for each mind is known: a mind the restart found at work is told what happened to it, after what
-   * else comes for it: people first, and an unanswered line is worked on once. Not one with an unread stop, whose line
-   * names what ended, nor one whose open work is only a delivery that comes again. */
+  /** What waited for each mind is known: a mind the restart found at work is due the note that sends it on. */
   private goOn() {
     this.recovering = false;
     for (const m of this.minds.values()) {
       const st = this.store.mind(m.name);
       if (!m.sessionId) st.lost = [];
-      else if (!m.held.some(p => p.kind === 'stop') && (st.lost.length || (st.working && !m.held.some(p => p.again))))
-        m.backlog.push(this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`));
+      else if (st.lost.length || st.working)
+        m.due = this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`);
       // For every mind, so the mod does not wait for the end of work the old host carried.
       this.report(m);
       this.pump(m);
@@ -219,7 +214,8 @@ export class Host implements MindEvents {
       await sleep(2000);
       return;
     }
-    if (this.gap) {
+    const gapped = this.gap;
+    if (gapped) {
       try {
         await this.afterGap();
         this.gap = false;
@@ -239,7 +235,8 @@ export class Host implements MindEvents {
     }
     this.store.s.cursor = r.next;
     this.alive();
-    if (this.recovering) this.goOn();
+    // After a gap the mod hands everything over again, with the next poll.
+    if (this.recovering && !gapped) this.goOn();
   }
 
   /** "No boxes" stays on the mod's side only while the mod is up: told at start and again after every gap (the
@@ -397,11 +394,9 @@ export class Host implements MindEvents {
     if (!ds.length) return;
     for (const d of ds)
       this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    // Each envelope with its person's in: and speaker lacks only when they changed.
-    const told = ds.map(d => onlyChanges(d, m.said));
-    const [first, ...rest] = told;
-    const msg = rest.length ? humanMessage(told.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
-    this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, again: first.redelivered, msg });
+    const [first, ...rest] = ds;
+    const msg = rest.length ? humanMessage(ds.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
+    this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
   /** `/gm stop` reaching this mind: the mod has fenced it and turned its work off. Interrupt
@@ -424,13 +419,13 @@ export class Host implements MindEvents {
     // With what ended before and the mind may not have heard of.
     let tasks: Task[] = this.store.mind(m.name).lost;
     if (m.state !== 'down') {
-      const interrupted = await m.interrupt();
+      // A note that sends the mind on, in Claude Code's queue, would be read after the interrupt.
+      const interrupted = m.recall() && await m.interrupt();
       const stopped = interrupted ? await m.stopTasks() : { tasks: [...m.tasks], ok: false };
       tasks = [...tasks.filter(t => !stopped.tasks.some(s => s.id === t.id)), ...stopped.tasks];
       // Claude Code did not answer in time: end the process (its tasks end with it); the stop line resumes it.
       if (!interrupted || !stopped.ok) m.kill(true);
     }
-    this.dropWorkNotes(m);
     this.store.ev('stop', { mind: m.name, stop: s.stop, by: s.by ?? null, tasks, ms: this.now() - t0 });
     if (m.state === 'down' && !m.sessionId && !m.backlog.length) {
       // Never ran and nothing to read: nothing to interrupt, nobody to tell.
@@ -441,18 +436,6 @@ export class Host implements MindEvents {
     this.enqueue(m, {
       kind: 'stop', id: s.stop, before, msg: humanMessage(stopText(s, tasks.map(t => t.description), this.at)),
     }, true);
-  }
-
-  /** The notes that would send a mind on with work that is stopped, or that a fresh conversation knows nothing of. One a
-   * person's line or another note waits for stays: that one still has to be answered. */
-  private dropWorkNotes(m: Mind) {
-    m.backlog = m.backlog.filter(p => {
-      if (!isWorkNote(p)) return true;
-      const waiting = [...m.outstanding.values()].filter(o => o.resumedBy === p.msg.uuid);
-      if (!waiting.every(isWorkNote)) return true;
-      for (const o of waiting) m.outstanding.delete(o.msg.uuid);
-      return false;
-    });
   }
 
   /** Stops whose line was read: confirmed once nothing handed over before them is still unread. */
@@ -480,6 +463,8 @@ export class Host implements MindEvents {
           this.store.save();
           this.remember(`stop:${key}`);
           this.store.ev('stopped', { mind, stop });
+          const m = this.minds.get(mind);
+          if (m) this.pump(m);
           break;
         } catch (e) {
           this.store.ev('stopped_error', { mind, stop, err: String(e).slice(0, 300) });
@@ -490,11 +475,11 @@ export class Host implements MindEvents {
     })();
   }
 
-  lost(m: Mind, tasks: Task[]): Pending[] {
-    if (!tasks.length) return [];
+  lost(m: Mind, tasks: Task[]) {
+    if (!tasks.length) return;
     this.store.mind(m.name).lost.push(...tasks);
     this.store.save();
-    return [this.endedNote(m, 'crash', 'The host ended the process your conversation runs in; it has been started again.')];
+    m.due = this.endedNote(m, 'crash', 'The host ended the process your conversation runs in; it has been started again.');
   }
 
   /** When the host before this one was last there, if it said. */
@@ -508,27 +493,22 @@ export class Host implements MindEvents {
    * command that ended with it (`MindState.lost`) Claude Code itself says on resuming what is left of it and how to go on. */
   private endedNote(m: Mind, id: string, what: string): Pending {
     const { lost } = this.store.mind(m.name);
-    return this.note(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
+    return this.workNote(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
       + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
       + 'That changed none of your files, scopes or builds, and lines that came meanwhile still reach you. '
       + 'The Minecraft server is another process: its jobs, rules, scripts and bots did not end with yours, but may have '
       + 'finished since, or ended if the server restarted too. If the model provider had refused you, it answers again: you '
-      + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.', 'restart');
+      + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.');
+  }
+
+  /** The host's word that only sends a mind on with its own work (`Mind.due`). */
+  private workNote(id: string, text: string): Pending {
+    return { ...this.note(id, text, 'restart'), kind: 'work' };
   }
 
   /** The host's own words to a mind. */
   private note(id: string, text: string, reason = id): Pending {
     return { kind: 'notice', id, msg: noteMessage(hostText(text, this.now(), this.at), reason) };
-  }
-
-  /** Claude Code's `/compact` for a mind (the local control socket, `control.ts`): handed over like a note, after
-   * what the mind already holds; a parked mind is resumed for it. False for a mind the host does not know. */
-  compact(name: string): boolean {
-    const m = this.minds.get(name);
-    if (!m || m.closed) return false;
-    this.store.ev('compact_request', { mind: name });
-    this.enqueue(m, { kind: 'control', id: 'compact', msg: compactMessage() });
-    return true;
   }
 
   // ---- handing over ----------------------------------------------------------------------------------------------
@@ -541,7 +521,11 @@ export class Host implements MindEvents {
   /** Hand a mind's backlog to its session: start the process when there is room (parking an idle one past
    * max_live), unless the hourly budget or the provider's limit holds new turns. `force` (a stop) passes every hold. */
   private pump(m: Mind, force = false) {
-    if (m.closed || this.stopping || this.recovering || !m.backlog.length) return;
+    if (m.closed || this.stopping || this.recovering) return;
+    // The note that sends a mind on is the host's lowest word: it goes alone, to a mind that has nothing else to read and is
+    // under no stop. So a stop meets it here, where reading the stop drops it, or in its own turn, which the stop ends.
+    const due = m.free && !Object.values(this.store.s.stops).some(r => r.stop.mind === m.name) ? m.due : undefined;
+    if (!m.backlog.length && !due) return;
     if (m.retryAt > this.now()) return;   // after a failure: the retry timer hands it over
     // A stop line waiting (after a crash, say) passes every hold: until it is read the mind stays fenced.
     force ||= m.backlog.some(p => p.kind === 'stop');
@@ -560,7 +544,8 @@ export class Host implements MindEvents {
       // One mind that cannot be started (a full disk, say) is tried again; it takes no other with it.
       this.startMind(m).catch(e => m.abort(String(e).slice(0, 300)));
     }
-    m.push(m.backlog.splice(0));
+    if (due) m.due = undefined;
+    m.push(due ? [due] : m.backlog.splice(0));
   }
 
   private async startMind(m: Mind) {
@@ -718,7 +703,7 @@ export class Host implements MindEvents {
   private drain() {
     for (const name of [...this.waiting]) {
       const m = this.minds.get(name);
-      if (!m || m.closed || m.state !== 'down' || !m.backlog.length) {
+      if (!m || m.closed || m.state !== 'down' || !(m.backlog.length || m.due)) {
         this.dropWaiting(name);
         continue;
       }
@@ -808,8 +793,7 @@ export class Host implements MindEvents {
   busy(m: Mind, busy: boolean) {
     this.store.ev('busy', { mind: m.name, busy });
     if (this.minds.get(m.name) === m) {
-      // Also while a note waits to send it on; an unread delivery comes again from the mod by itself.
-      this.store.mind(m.name).working = busy || m.held.some(p => p.kind === 'notice');
+      this.store.mind(m.name).working = busy || m.hasDue;
       this.store.save();
     }
     this.report(m);
@@ -832,34 +816,13 @@ export class Host implements MindEvents {
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, [p.id, ...(p.also ?? [])], p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
-      if (p.kind === 'notice' || p.kind === 'stop') st.lost = [];
+      if (p.kind === 'work' || p.kind === 'stop') st.lost = [];
+      // What it would have gone on with is stopped.
+      if (p.kind === 'stop') m.due = undefined;
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
-    // Nothing read: a finished background task woke the turn.
-    if (!consumed.length || consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
     this.afterIdle(m);
-  }
-
-  /**
-   * A mind past `compact_at_tokens` is compacted after the turn that took it there, as the control socket's `/compact`
-   * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
-   * grows slower and dearer per line (31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
-   * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
-   * window (`autoCompactWindow`): that one runs inside a turn, whose people wait for all of it, while this one runs
-   * between turns. Never after a control's own result, never with a `/compact` already waiting; asked again only after
-   * another quarter of the threshold of growth, over what the last compaction left (a session whose summary and tools
-   * alone pass the threshold is not compacted every turn) or over the last ask (one that failed).
-   */
-  private compactIfLarge(m: Mind) {
-    const at = this.cfg.compact_at_tokens;
-    if (!at || m.context < at) return;
-    if (m.context < m.compactFloor + at / 4) return;
-    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) return;
-    if ([...m.backlog, ...m.outstanding.values()].some(p => p.kind === 'control')) return;
-    m.compactAskedAt = m.context;
-    this.store.ev('compact_auto', { mind: m.name, context: m.context });
-    this.compact(m.name);
   }
 
   failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {
@@ -867,20 +830,18 @@ export class Host implements MindEvents {
     // again added a copy at every retry (two lines were in the session 16 times after eight minutes). One
     // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
     let retry: Pending | undefined;
-    if (read.every(isWorkNote)) {
-      // Woken by a background task's end or sent on by the host: its work goes on too, or it would stand still. Not
-      // under a stop, and not what the owner's budget stopped, or it would start again each time the budget frees.
-      if (this.budget.exceeded(this.now()) || m.held.some(p => p.kind === 'stop')) {
-        if (read.length) this.store.mind(m.name).lost = [];
-      } else {
-        retry = this.note(RETRY, 'Your last turn failed at the model provider. Go on now with what above is still unfinished, ' +
-          'and not cancelled.');
-      }
-    } else if (read.some(p => p.kind !== 'control')) {
+    if (read.some(p => p.kind !== 'work')) {
       retry = this.note(RETRY, 'Your last turn failed at the model provider, so nobody was answered. Answer what above is ' +
         'still unanswered now.');
+      m.backlog.unshift(retry);
+    } else if (this.budget.exceeded(this.now())) {
+      // What the owner's budget stopped stays stopped, or it would start again each time the budget frees.
+      if (read.length) this.store.mind(m.name).lost = [];
+    } else {
+      // Woken by a background task's end or sent on by the host: its work goes on too, or it would stand still.
+      m.due ??= this.workNote(RETRY, 'Your last turn failed at the model provider. Go on now with what above is still ' +
+        'unfinished, and not cancelled.');
     }
-    if (retry) m.backlog.unshift(retry);
     this.spent(m, spendUsd, read, r);
     this.told.delete(`model_limit:${m.name}`);
     this.retryLater(m, 'result' in r ? r.result.slice(0, 300) : r.subtype);
@@ -988,18 +949,19 @@ export class Host implements MindEvents {
     const st = this.store.mind(m.name);
     m.failures++;
     this.store.ev('mind_end', { mind: m.name, error: error ?? null, failures: m.failures, lost: st.tasks });
-    const cut = st.tasks.length > 0 || (!!st.working && !m.backlog.length);
-    st.lost.push(...st.tasks);
+    const { tasks } = st;
+    st.lost.push(...tasks);
     st.tasks = [];
     if (!m.sessionId) {
       // The next conversation is a fresh one: it knows nothing of that work.
       st.lost = [];
-      this.dropWorkNotes(m);
-    } else if (cut && !m.held.some(p => p.kind === 'stop')) {
-      m.backlog.push(this.endedNote(m, 'crash', 'The process your conversation runs in ended unexpectedly and has been started again.'));
+      st.working = false;
+      m.due = undefined;
+    } else if (tasks.length || (st.working && !m.due)) {
+      m.due = this.endedNote(m, 'crash', 'The process your conversation runs in ended unexpectedly and has been started again.');
     }
     this.store.save();
-    if (cut) this.report(m);
+    this.report(m);
     this.retryLater(m, error);
     this.drain();
   }
@@ -1033,7 +995,7 @@ export class Host implements MindEvents {
         // Busy as it is when the report goes: the mod reads only the latest word.
         const m = this.minds.get(name);
         // Work that only waits to be sent on is still for whom it was: another person's line must not take it over.
-        const busy = !!m && (m.busy || (m.held.length > 0 && m.held.every(isWorkNote)));
+        const busy = !!m && (m.busy || m.hasDue);
         await this.api.report(name, st.tasks, Math.round(usd * 1e6) / 1e6, busy, egress ? [...egress.values()] : undefined);
         if (egress) this.store.ev('egress', { mind: name, counts: [...egress.values()] });
         st.unreported_usd = Math.max(0, st.unreported_usd - usd);

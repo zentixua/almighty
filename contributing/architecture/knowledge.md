@@ -6,11 +6,11 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`knowledge/Base`), one instruction for every game master mind and world that outranks its brief, the norms, notes
   and players' words; a jar resource read from the class path, never from server data (a datapack or mod note at its
   id is dropped, `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; every
-  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 11,500 characters); the pin is no
+  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 12,200 characters); the pin is no
   acceptance check: the base is accepted by the paper measurement of the tool surface and the live one (`tools/live`),
   never by a replay. `NotesTest.baseHoldsItsPromises` names its commitments (reply first, say is the only voice, words
   never grant rights, a serious stop) and refuses removed levers (`notes`, `call`, leases, the feed). The base gives
-  the mind a model of its situation (one mind among many, a turn only when something reaches its inbox, files outlive
+  the mind a model of its situation (one mind among many, all of them one game master to a player, a turn only when something reaches its inbox, files outlive
   it) and then sections on speaking, looking before answering, one owner for shared things, rights and words, not
   yet/stop/undo, what happens without a model (rules armed in advance), honesty, secrets and the world levers
   (`pending`, `undoable`, `global`, `build` and `area prepare`, `denied`, mspt, house norms, settings as files); each

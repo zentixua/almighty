@@ -6,6 +6,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "BlockMixin",
+    "ChunkMapAccess",
     "ChunkGeneratorMixin",
     "ContainerClickMixin",
     "ContainersMixin",
@@ -26,9 +27,12 @@
     "StructureCheckMixin",
     "StructureManagerMixin",
     "StructureTemplateAccess",
-    "StructureTemplateMixin"
+    "StructureTemplateMixin",
+    "TrackedEntityAccess"
   ],
   "client": [
+    "client.CardMixin",
+    "client.ClientPacketListenerMixin",
     "client.DrawnTextMixin",
     "client.IndexedAssetSourceMixin",
     "client.OptionsMixin",

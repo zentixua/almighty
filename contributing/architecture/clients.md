@@ -44,7 +44,8 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
-  more file there; its first comments say how it must end.
+  more file there; its first comments say how it must end. Its time is counted in frames as well as in seconds: a program's
+  questions are answered in a share of each frame, so on a machine that draws few it gets on slowly.
 
 ## The door into the running game, and its guard
 
@@ -98,7 +99,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
   reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
 - **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
-  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process; from 26.1 on NeoForge's packs
+  read mods' files by the loader's `JarContents`, open for reading alone and shut to the programs themselves). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a
@@ -196,7 +198,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - Tests: `ProgramTest` (document, patch, rate, a rule's filled data), `ToolsTest.programsOnClientsAreFilesAndScripts`, GameTest
   `GmClientGameTests` (sending and the answer, undo, forged and late messages, runs, whose rights, scope, rules, restart).
 
-## What makes a game slow (`diagnose/`, `client/diagnose/`)
+## What makes a game slow, and what a player did not see (`diagnose/`, `client/diagnose/`)
 
 - `diagnose/Profile` records one thread with Java's own recorder (`RecordingStream`) and answers plain maps: laps (a
   client's frames, a server's ticks), time, slow laps and garbage by mod, memory, processor load. `diagnose/Blame` turns a
@@ -215,6 +217,19 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   crash-report system section, the person's home folder shortened to `~`.
 - The server: a script calls `Profile.record("Server thread", seconds)`. `/jfr` writes a file no agent can read, spark's profiler
   has no interface and uploads its result.
+- **The record of what was** (`diagnose/Seen`, `Span`, `Hidden`; `client/diagnose/Recorder`): "it lagged" and "I did not see it" come after the moment, so
+  it is kept all the time, on the stream `seen/<player>`, one event a minute (about 1.5 KB with much hidden). The client part sends a row each 5 s (`seen`): the spread of `Profile.FRAMES`' lengths and
+  counters the game has anyway. 5 s, because a rate that falls for a few seconds and comes back is gone in the average of a minute, and frames over a bound never show it.
+  The card's share is vanilla's own sampler (F3's "GPU"), which `CardMixin` lets run without F3. `pace` times one small fixed piece of work each second: the only sign a
+  program gets that the processor itself runs slower. Java's recorder is not used here: it samples stacks all the time and writes files.
+- `hidden` is one reading of the client's state (interface, chat, volumes, particles, outlines), not a check for each thing sent: whatever a server sends meets the same state. What a
+  client cannot know is what it is not sent: `Seen` compares the glowing entities with the game's own lists of who is sent what (`ChunkMapAccess`,
+  `TrackedEntityAccess`), for players without the client part too. A mod may draw a far player where the game sends none (LOD Server Support does): a figure without outline or team.
+- A client says numbers and known names, never text; read as a person's lines are (`observe.lines`, a mind that serves them, themselves). One who reads ends the minute that runs once it is 15 s old (`ApiStreams.told`).
+- Kept without the columns' names and the reasons' words, which `Seen.shown` adds for a reader, and without places; who was hidden and how far away only with `observe.players`. All `seen/*` count as one stream when the
+  log is full (`Streams.seen`). A rule's maker needs `observe.players` too.
+- Not told: that no outlines are drawn at all (from 26.1 no version answers that for both loaders); a sound or particles dropped for their distance; whether another mod leaves out a body the game would draw.
+- Tests: `SpanTest`, `GmClientGameTests.whatAPlayersGameWasLikeIsKept`, `anOutlineOutOfReachIsTold`.
 - Tests: `src/slowmod` is a planted slow mod, a mod of its own on every loader: GameTest `GmProfileGameTests` (its own code, a
   mixin, garbage, freezes, nothing). A client with it: `./gradlew :<node>:runClient -Pslow=IN_MIXIN`.
 

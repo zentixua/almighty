@@ -19,9 +19,10 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (Bots, HostLog, HostProc, Rpc, Sampler, Tap, clear_world_files, close_minds, collect,  # noqa: E402
+from common import (Bots, HostLog, HostProc, Rpc, Sampler, Tap, clear_world_files, close_minds, collect, contexts,  # noqa: E402
                     now_ms, processes_in, setup_players, write_jsonl)
 import scripts as S  # noqa: E402
+from records import compact_pct  # noqa: E402
 
 
 class Run:
@@ -117,8 +118,7 @@ def cmd_smoke(a):
 
 # ---- check 2 + 3 ---------------------------------------------------------------------------------------------------
 
-def ctx_player(run, p, t0):
-    mind = f"companion-{p.lower()}"
+def ctx_before(run, p, t0):
     for st in S.FACTS:
         run.exchange(p, st, phase="plant")
     t_facts = now_ms()
@@ -132,18 +132,38 @@ def ctx_player(run, p, t0):
     for q, exp in S.PROBES:
         run.exchange(p, {"type": "probe", "text": q, "expect": exp}, phase="before")
         time.sleep(8)
-    t_c = now_ms()
-    write_jsonl(run.steps, {"type": "compact", "player": p, "t": t_c, "control": run.host.compact(mind)})
-    t = time.time()
-    while time.time() - t < 600 and not [e for e in run.log.kinds("compact_boundary", mind=mind) if e["t"] > t_c]:
-        time.sleep(2)
+
+
+def ctx_compact(run, ctx):
+    """Every conversation is shortened by Claude Code itself: the host, restarted with a window just under the shortest one,
+    resumes each at its player's next line, which waits for the summary; then it goes on with the window an owner has."""
+    def restart(**kw):
+        run.host.stop()
+        write_jsonl(run.steps, {"type": "restart", "t": now_ms(), "pid": run.host.start(**kw)})
+    now = contexts(run.state)
+    spans = {p: now[f"companion-{p.lower()}"] for p in ctx}
+    pct = compact_pct(spans.values())
+    for p, (fresh, last) in spans.items():
+        write_jsonl(run.steps, {"type": "compact", "player": p, "t": now_ms(), "pct": pct, "fresh_tokens": fresh, "tokens": last})
+    restart(compact_at_pct=pct)
+    together(lambda p: run.exchange(p, S.ROLE, timeout=600, phase="after"), ctx)
     time.sleep(10)
-    run.exchange(p, S.ROLE, phase="after")
-    time.sleep(8)
+    restart()
+
+
+def ctx_after(run, p):
     for q, exp in S.PROBES_AFTER:
         run.exchange(p, {"type": "probe", "text": q, "expect": exp}, phase="after")
         time.sleep(8)
     run.exchange(p, S.LANG, phase="after")
+
+
+def together(f, players):
+    th = [threading.Thread(target=f, args=(p,)) for p in players]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join()
 
 
 def busy(run, mind):
@@ -174,12 +194,10 @@ def cmd_session(a):
     run = Run(a, ctx + lat)
     run.begin()
     t0 = now_ms()
-    th = [threading.Thread(target=ctx_player, args=(run, p, t0)) for p in ctx] + \
-         [threading.Thread(target=lat_player, args=(run, p, t0)) for p in lat]
-    for t in th:
-        t.start()
-    for t in th:
-        t.join()
+    together(lambda p: (ctx_before if p in ctx else lat_player)(run, p, t0), ctx + lat)
+    if ctx:
+        ctx_compact(run, ctx)
+        together(lambda p: ctx_after(run, p), ctx)
     run.end()
 
 

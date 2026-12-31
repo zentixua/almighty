@@ -83,18 +83,19 @@ def game_load(p, until):
 
 # ---- the game master's own bots -------------------------------------------------------------------------------------
 
-def bots_prepare(p):
-    """30 bots among 120 mobs, as in the game of 29.12.2026: ten walk and dig, ten stand, ten fight with a sword in hand."""
-    p.rpc.call("area.prepare", {"from": [-32, 368], "to": [272, 448], "ttl_seconds": 3600, "wait": 50})
-    for i, n in enumerate(OWN):
+def bots_prepare(p, names=OWN, south=0):
+    """30 bots among 120 mobs, as in the game of 29.12.2026: ten walk and dig, ten stand, ten fight with a sword in hand; of 10
+    all walk and dig. `south`: ground of its own, since a scene leaves its holes and walls."""
+    p.rpc.call("area.prepare", {"from": [-32, south + 368], "to": [272, south + 448], "ttl_seconds": 3600, "wait": 50})
+    for i, n in enumerate(names):
         x = i % 10 * 24
-        pos = {0: [x, Y, 400], 1: [x + 8, Y, 392], 2: [x + 16, Y, 392]}[i // 10]
+        pos = {0: [x, Y, south + 400], 1: [x + 8, Y, 392], 2: [x + 16, Y, 392]}[i // 10]
         p.tool("bot", {"action": "spawn", "name": n, "pos": pos, "gamemode": "survival"})
         if i < 10:       # laps round a wall, so that every walk needs a way found, then a hole at the corner reached
-            p.tool("build", {"ops": [{"op": "fill", "from": [x + 4, Y, 402], "to": [x + 5, Y + 3, 414], "block": "stone_bricks"}]})
+            p.tool("build", {"ops": [{"op": "fill", "from": [x + 4, Y, south + 402], "to": [x + 5, Y + 3, south + 414], "block": "stone_bricks"}]})
             steps = []
             for lap in range(28):
-                steps += [{"walk_to": [x + dx, z], "sprint": lap % 2 == 0} for dx, z in ((12, 408), (12, 416), (0, 416), (0, 404))]
+                steps += [{"walk_to": [x + dx, south + z], "sprint": lap % 2 == 0} for dx, z in ((12, 408), (12, 416), (0, 416), (0, 404))]
                 steps += [{"look": [90, 80]}, {"hold": "attack", "ticks": 30}, {"wait": 31}]
         elif i >= 20:    # strikes and steps to and fro, for two minutes
             steps = [{"slot": 0}] + [s for k in range(60) for s in (
@@ -105,7 +106,7 @@ def bots_prepare(p):
                                             f"item replace entity {n} armor.chest with minecraft:iron_chestplate"]})
         p.tool("bot", {"action": "act", "name": n, "actions": steps, "wait": 0})
     for row in range(3):
-        p.rpc.call("command", {"commands": [f"summon minecraft:{('cow', 'sheep', 'chicken')[k % 3]} {k * 6} {Y} {386 + row * 12}" for k in range(40)]})
+        p.rpc.call("command", {"commands": [f"summon minecraft:{('cow', 'sheep', 'chicken')[k % 3]} {k * 6} {Y} {south + 386 + row * 12}" for k in range(40)]})
 
 
 # ---- an agent's calls -----------------------------------------------------------------------------------------------
@@ -183,6 +184,7 @@ SCENES = {
     "idle": (lambda p: None, sleep),
     "walk": (walk_prepare, sleep),
     "game": (game_prepare, game_load),
+    "bots10": (lambda p: bots_prepare(p, OWN[:10], south=160), sleep),
     "bots": (bots_prepare, sleep),
     "calls": (calls_prepare, calls_load),
     "build": (lambda p: None, build_load),

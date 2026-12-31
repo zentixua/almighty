@@ -9,7 +9,6 @@ import os from 'node:os';
 import { boxDenyRead, probe } from './box.js';
 import { Bridge } from './bridge.js';
 import { authMode, defaults, loadConfig, readToken } from './config.js';
-import { serveControl } from './control.js';
 import { Host, type Boxes } from './host.js';
 import { modelAuth } from './relay.js';
 import { endLeftovers } from './leftovers.js';
@@ -90,7 +89,7 @@ async function main() {
     }
     say(fs.existsSync(path.join(cfg.plugin_dir, '.claude-plugin', 'plugin.json')), `plugin ${cfg.plugin_dir}`);
     console.log(`     models are paid with ${auth}`);
-    say(!unasked && !unreadable.length, unasked ?? (unreadable.length ? 'Claude Code cannot read all of [claude_code]' : 'Claude Code reads [claude_code]'));
+    say(!unasked && !unreadable.length, unasked ?? (unreadable.length ? 'Claude Code does not take all of [claude_code]' : 'Claude Code takes [claude_code]'));
     for (const n of notes) if (n !== unasked) console.log(`     note: ${n}`);
     const b = await boxes();
     // Without Linux there is nothing to repair here, and the host works without boxes: said, not failed.
@@ -121,7 +120,6 @@ async function main() {
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);
   if (cfg.stub_claude <= 0) console.log(box.ok ? 'almighty-gm-host: each mind runs in a box of its own'
     : `almighty-gm-host: NO BOXES, minds keep the bridge only: ${box.reason}`);
-  const control = cfg.control_socket ? await serveControl(cfg.control_socket, host) : undefined;
   // Started by hand from its own settings: a person watches, so the connection is said. A service's log stays as it was.
   if (!given && configFile) {
     host.say = line => console.log(`almighty-gm-host: ${line}`);
@@ -132,7 +130,6 @@ async function main() {
     if (bye) return;
     bye = true;
     store.ev('host_stop', {});
-    control?.close();
     await host.shutdown();
     await store.close();
     process.exit(0);

@@ -47,7 +47,12 @@ public final class MindMethods {
         m.put("mind.close", a -> {
             String name = name(a);
             Caller c = a.caller();
-            if (!("mind:" + name).equals(c.principal())) mayChange(gm, a, name, true);
+            if (!("mind:" + name).equals(c.principal())) {
+                String opener = minds.opener(name);
+                // A helper the calling mind opened is its own; anybody else's needs the right to open and close minds.
+                gm.gate().requireEnds(c, "mind.close", a.raw(), c.principal().equals(opener) ? opener : null);
+                mayChange(gm, a, name, true);
+            }
             String by = c.principal();
             // Its scope's work ends with it: the root stops on the server thread (Scopes: rules, jobs, bots, minds it opened).
             return gm.onMain(() -> {

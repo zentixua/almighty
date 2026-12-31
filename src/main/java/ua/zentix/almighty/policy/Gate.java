@@ -461,18 +461,12 @@ public final class Gate implements Dispatch.Check {
         node = MethodNodes.selfScoped(method, params, r.ticket, node);
         boolean decided = Confirmations.running() != null;
         if (method.equals("bot.act") && !r.owner()) noForgery(params);
-        if (holds(r, node, null)) {
+        if (holds(r, node, null) || mindsOwn(caller, method, params, node)) {
             ownersConfirm(caller, method, params, r, node, decided);
             return;
         }
-        if (r.drop().contains(node.kind())) {
-            // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
-            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
-                    + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
-                    .detail("node", node.key());
-        }
         RightsTable t = table();
-        if (ZONED.contains(method)) {
+        if (ZONED.contains(method) && !r.drop().contains(node.kind())) {
             // Refused everywhere, but a grant inside a zone (a plugin's almighty:zone grant to the requester, or the
             // owner's agent_may for the agent unasked): the method checks its exact box against the table (zone()),
             // where a deny zone meeting that box still refuses.
@@ -486,6 +480,45 @@ public final class Gate implements Dispatch.Check {
                 return;
             }
         }
+        throw refused(caller, method, params, r, node, decided);
+    }
+
+    /**
+     * What belongs to the mind itself is nothing the words that woke it ask for, so they do not bind it: ending its own work
+     * (the method asks whose it is, {@link #requireEnds}) and a look at the player it works for, with the rights of its
+     * own turn (what its opener dropped stays dropped). Everything else a mind does, on others or on the world, is bound.
+     */
+    private boolean mindsOwn(Caller caller, String method, JsonObject params, Node node) throws RpcException {
+        if (caller.mind() == null) return false;
+        if (Methods.is(method, Methods.Trait.ENDS)) return true;
+        Rights own = node == Node.OBSERVE_PLAYERS ? authority.own(caller) : null;
+        return own != null && MethodNodes.selfScoped(method, params, own.ticket(), node) == Node.OBSERVE_SELF && holds(own, Node.OBSERVE_SELF, null);
+    }
+
+    /**
+     * Refuse a mind's {@link Methods.Trait#ENDS} call unless what it ends is in the mind's own tree ({@code scope}: whose it
+     * joined, null: nobody's) or the call holds the method's node, exactly as the gate refuses any other call without it.
+     */
+    public void requireEnds(Caller caller, String method, JsonObject params, String scope) throws RpcException {
+        if (caller.mind() == null || ScopePaths.ofMind(scope, caller.mind())) return;
+        Node node = Methods.node(method, params, isBot);
+        Rights r = rights(caller, params);
+        if (!holds(r, node, null)) throw refused(caller, method, params, r, node, Confirmations.running() != null);
+    }
+
+    /** Whether {@code for} only names the mind's own person in a call about the mind's own ({@link Methods#mindsOwn}): the call runs without it. */
+    public boolean ownFor(Caller caller, String method, JsonObject params) {
+        return Methods.mindsOwn(method, params) && authority.ownFor(caller, params);
+    }
+
+    /** The refusal of a call that lacks {@code node}, asking whoever may allow it where the owner set that up. */
+    private RpcException refused(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
+        if (r.drop().contains(node.kind())) {
+            // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
+                    + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
+                    .detail("node", node.key());
+        }
         // Above the requester's rights, or unasked above the agent's floor (the agent's own elevation):
         // only kinds the owner listed in ask_admin may go to an admin; the rest is refused. The agent's own asks are
         // limited as a player's are (one per 10 minutes each, the hourly total shared).
@@ -496,17 +529,22 @@ public final class Gate implements Dispatch.Check {
                 asks.askAdmins(caller, method, params, r, node, null);
             }
         }
-        String as = caller.mind() != null ? "this call acts as " + as(r)
+        String as = caller.mind() != null && Confirmations.running() == null ? authority.because(caller, params, one -> holds(one, node, null))
+                : caller.mind() != null ? "this call acts as " + as(r)
                 : r.ticket == null ? "unasked, agent " + r.agent + " acts as " + r.floor.id() + " (trust floor)"
                 : "this request runs with " + r.ticket.name() + "'s rights";
         if (r.ticket != null && !ceilingHolds(r, node)) as = "agent " + r.agent + "'s ceiling is " + r.ceiling.id();
+        // A script is code whatever it calls, so a mind woken by somebody else's words has the tools for its own work.
+        if (caller.mind() != null && method.equals("script")) {
+            as += ". Your own work needs no script: job, rule, bot, area and scope look at it and end it, whoever's words these are";
+        }
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "); " + as);
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
         asks.notYours(e, r, node);
         // A command refused here by its node is not read yet (the bridge thread, no parse): its question counts the commands.
         if (!decided) asks.ownerAsk(caller, method, params, r, node, e);
-        throw e;
+        return e;
     }
 
     /**
@@ -637,7 +675,8 @@ public final class Gate implements Dispatch.Check {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (holds(r, node, null)) return;
-        RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")");
+        RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")"
+                + (caller.mind() == null || Confirmations.running() != null ? "" : "; " + authority.because(caller, params, one -> holds(one, node, null))));
         e.detail("node", node.key());
         e.detail("allowed", allowed(r));
         asks.notYours(e, r, node);

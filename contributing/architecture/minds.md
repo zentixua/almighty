@@ -93,7 +93,8 @@ records who asked; what those people may do is read live at each check, from the
   `Gate.Actor.FLOOR`; a line on `out/`, `to/` or `mind/` its writer, with the writer's limits. So words handed on through
   a second stream keep their author. Ids, places, numbers and the names of accounts, files and rules are nobody's words.
   `@authors` is the server's record: neither `events` nor a note shows it, and no rule can name it. A note reaches a mind
-  only through `Minds.note`, which keeps them on the event too. A new kind of event that can hold free text marks it
+  only through `Minds.note`, which keeps them on the event too. A string a script emits counts as text even when it reads like an
+  id or a number: nothing says where the script had it from (an item's name an anvil gave looks the same). A new kind of event that can hold free text marks it
   (`Words.unknown`, `Words.by`). A type of the game or loader whose `toString()` is only ids and numbers is named in
   `Json.PLAIN` or `GameEvents.plain`; any other counts as text. Tests: `WordsTest`, `GmWordsGameTests`.
 - A mind's owner (`Mind.person`) is the principal of the call that opened it (a companion's: the person it serves);
@@ -107,6 +108,17 @@ records who asked; what those people may do is read live at each check, from the
 - A call that names nobody acts for the people who *spoke* to the mind in this work, for all of them at once when
   several did; when nobody spoke, for whoever's note started the work (`Authority.asking`). A note that arrives meanwhile
   informs: it changes nothing (game 29.12: one "for your information" took an owner's rights from five minds).
+- What is the mind's own is not something the words that woke it ask for, so they do not bind it (#987; game 30.12: a
+  stop announced by an operator's agent, and an owner's rule that read the world, left minds unable to end their own work
+  or look at the player they serve). By the target, never by who spoke: a mind ends whatever stands in its own tree
+  (`Methods.Trait.ENDS`: a job, rule, bot, area or a helper it opened; `scope` stops and pauses always could) with no right
+  asked, since the gate lets the call through and the method asks whose the target is (`Gate.requireEnds`; anybody else's
+  needs the node, refused exactly as the gate would); and it looks at its owner (`player`, `see`) with the rights of its own
+  turn, so a drop of `observe.self` holds. `for` its owner on such a call or on a `file` write or append, when they asked
+  nothing, is left out instead of refused (`Gate.ownFor`): the call is still bound by the same people. Making, changing,
+  undoing, scripts, commands and any look at others stay bound. A script is code, whatever it calls: a mind woken by a
+  stranger ends its work with the tools. Residual: somebody else's words may talk a mind into ending its own work or telling them
+  where its owner stands. Tests: `GateTest.whateverWokeItAMindKeepsWhatIsItsOwn`, `GmWordsGameTests.whateverWokeItAMindKeepsItsOwn`.
 - `for: "<name>"` picks one person whose own request is in the work (`Authority.request`, by UUID; their own line first, then a
   note they alone bound, then a mixed one); anyone else is 403 `for`, the mind's owner included when they asked nothing in it. A rule's note
   is its maker's standing order: work it starts acts for them, but it is not their asking, so `for` cannot name them by it.
@@ -121,6 +133,9 @@ records who asked; what those people may do is read live at each check, from the
   with that click's ticket (`ChatActions`), and only what whoever the button was made for may.
 - The result of every mind call names whom it acted as: `as: "Ann (member)"` (`"Ann (member) with Bob (builder)"` for
   several) (`Dispatch.As`, `Gate.as`), and so does every 403 to a mind (the error's `as` detail); `status` shows it too.
+  A refusal for a missing right says in order whose words the work serves, whom the mind works for and which of them lacks it
+  (`Authority.because`): "this work serves the words of Ann (owner), then somebody unknown (member); the mind works for Bob
+  (owner); somebody unknown lacks it".
   When somebody who asked holds the right the call lacked, the refusal names them and the way (`Authority.narrowed`): `for`,
   or their own companion when the mind works for someone weaker.
 - Residual risk, not prevented by code: while a person's own request is in the work, somebody else's words there may

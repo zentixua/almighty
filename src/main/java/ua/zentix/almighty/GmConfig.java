@@ -39,7 +39,8 @@ public final class GmConfig {
      */
     static final long CHUNK_BYTES = 512L * 1024;
     /** The work.max_chunks ceiling: half the heap (a fixed 4000 was too low for a large heap),
-     * never below the default 1500, which every heap a server runs on already holds. */
+     * never below 1500, which every heap a server runs on already holds. The default too: a lower one stops honest work
+     * long before the server is in trouble (#989). */
     static final int CHUNK_CEILING = (int) Math.max(1500, Math.min(1_000_000, Runtime.getRuntime().maxMemory() / 2 / CHUNK_BYTES));
     public static final Setting<Integer> LAG_MS;
     public static final Setting<Integer> AUDIT_DAYS;
@@ -63,6 +64,12 @@ public final class GmConfig {
     public static final Setting<Integer> HOLD_SECONDS;
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
     public static final Setting<Integer> GLOBAL_SETTLE_MS;
+
+    /** work.max_chunks as it holds: what the owner set, else the ceiling this heap gives. */
+    public static int maxChunks() {
+        int set = MAX_CHUNKS.get();
+        return set == 0 ? CHUNK_CEILING : set;
+    }
 
     static {
         Setting.Declarer b = new Setting.Declarer();
@@ -98,8 +105,9 @@ public final class GmConfig {
         WORK_MS_PER_TICK = b.real("ms_per_tick", 3.0, 0.5, 20.0, "Time per server tick for builds, undos and image views, in ms: what they get",
                         "however busy the server is. In the time the server would sleep between ticks they work on, whatever this says.");
         BUILD_MAX_BLOCKS = b.integer("build_max_blocks", 2_000_000, 1, 16_000_000, "Maximum number of block positions in one build.");
-        MAX_CHUNKS = b.integer("max_chunks", 1500, 9, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
-                        "the ring of neighbouring chunks). At most half the server's heap at 512 KiB a chunk (never below 1500).");
+        MAX_CHUNKS = b.integer("max_chunks", 0, 0, CHUNK_CEILING, "How many chunks the game master keeps loaded at once (builds and prepared areas, including",
+                        "the ring of neighbouring chunks). 0: as many as fit half the server's heap at 512 KiB a chunk (never below 1500),",
+                        "which is also the most it can be.");
         JOBS_PER_WORKER = b.integer("jobs_per_worker", 32, 1, 65_536, "Jobs (builds, undos, image views) one worker of an agent may have waiting or running; more are",
                         "answered 429 until some finish.");
         JOBS_PER_AGENT = b.integer("jobs_per_agent", 256, 1, 1_048_576, "Jobs all of one agent's workers may have waiting or running together.");

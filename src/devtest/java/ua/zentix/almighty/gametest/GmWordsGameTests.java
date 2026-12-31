@@ -290,6 +290,109 @@ public final class GmWordsGameTests {
         h.succeed();
     }
 
+    /**
+     * A mind keeps what is its own whoever's words woke it (#987): an agent's own note, a rule that read the world, a
+     * stranger's words. It ends its rules and areas, writes down where the work stands and looks at the player it works for;
+     * what acts on others or on the world, and others' work, stays bound by those words.
+     */
+    @GameTest(template = "floor", batch = "gm_words_own", timeoutTicks = 200)
+    public static void whateverWokeItAMindKeepsItsOwn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        String name = "wd-own", other = "wd-stranger", file = "games/wd/state.md";
+        Caller mind = GM.withMind(name);
+        ServerPlayer host = player(h, "wd-host", UUID.randomUUID()), stranger = player(h, "wd-else", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
+        long from = gm.streams().last();
+        Policy before = gm.policies().current();
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + host.getUUID() + "\"]"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        Runnable cleanUp = () -> {
+            gm.policies().set(before);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            remove(gm, "wd-theirs", "wd-watch", "wd-round-0", "wd-round-1", "wd-round-2");
+            close(gm, name);
+            close(gm, other);
+            for (ServerPlayer p : List.of(host, stranger)) h.getLevel().getServer().getPlayerList().remove(p);
+            try {
+                call(gm, Caller.INTERNAL, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
+            } catch (RpcException e) {
+                throw new GameTestAssertException("purge: " + e);
+            }
+        };
+        gm.minds().open(new Minds.Opening(name, "agent:gm", host.getUUID(), "wd-host", null, List.of(), Set.of(), "A host's.", null, null, 0, 0, false, 60, null));
+        gm.minds().open(new Minds.Opening(other, "agent:gm", stranger.getUUID(), "wd-else", null, List.of(), Set.of(), "A stranger's.", null, null, 0, 0, false, 60, null));
+        long[] areas = new long[3];
+        for (int i = 0; i < areas.length; i++) {
+            call(gm, mind, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-round-%s\",\"then\":[{\"deliver\":\"mind/%s\"}]}", i, name);
+            areas[i] = call(gm, mind, "area.prepare", "{\"from\":[%s,%s],\"to\":[%s,%s]}", at.getX(), at.getZ(), at.getX(), at.getZ()).getAsJsonObject().get("id").getAsLong();
+        }
+        call(gm, mind, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"round 1\"}", file);
+        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-theirs\",\"then\":[{\"deliver\":\"mind/%s\"}]}", other);
+        h.startSequence()
+                .thenExecute(() -> {
+                    said(gm, GM, "mind/" + name);
+                    keepsItsOwn(gm, mind, name, file, "wd-round-0", areas[0], "agent gm on its own");
+                    try {
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"game/emit\",\"name\":\"wd-watch\",\"then\":[{\"deliver\":\"mind/%s\"}]}", name);
+                        call(gm, Caller.INTERNAL, "rule.add", "{\"on\":\"tick:1\",\"name\":\"wd-emit\",\"limit\":1,\"script\":\"gm.emit('%s')\"}", SAID);
+                    } catch (RpcException e) {
+                        throw new GameTestAssertException("rule.add: " + e);
+                    }
+                    rested(gm, name);
+                })
+                .thenWaitUntil(() -> check(notes(gm, name, from).size() == 2, "the rule's note: " + notes(gm, name, from)))
+                .thenExecute(() -> {
+                    keepsItsOwn(gm, mind, name, file, "wd-round-1", areas[1], "somebody unknown");
+                    rested(gm, name);
+                    said(gm, GM.withMind(other), "mind/" + name);
+                    keepsItsOwn(gm, mind, name, file, "wd-round-2", areas[2], "wd-else");
+                    cleanUp.run();
+                })
+                .thenSucceed();
+    }
+
+    /** The host has handed over all there was and the mind is at rest: the next note starts new work. */
+    private static void rested(GmServer gm, String mind) {
+        try {
+            for (JsonObject n : notes(gm, mind, 0)) call(gm, GM, "host.ack", "{\"mind\":\"%s\",\"delivery\":\"d%s\"}", mind, n.get("seq").getAsLong());
+            call(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"busy\":false}", mind);
+        } catch (RpcException e) {
+            throw new GameTestAssertException("rest: " + e);
+        }
+    }
+
+    private static void keepsItsOwn(GmServer gm, Caller mind, String name, String file, String rule, long area, String whose) {
+        polled(gm);
+        String work = whose + ": " + gm.minds().work(name);
+        String engine = refused(gm, mind, "script", "{\"code\":\"1\"}");
+        check(engine.contains("words of") && engine.contains("the mind works for wd-host (owner); " + whose + " lacks it"), work + ": whose words and who lacks it: " + engine);
+        refused(gm, mind, "rule.add", "{\"on\":\"game/never\",\"name\":\"wd-more\",\"then\":[{\"deliver\":\"mind/" + name + "\"}]}");
+        refused(gm, mind, "player", "{\"name\":\"wd-else\"}");
+        String theirs = refused(gm, mind, "rule.remove", "{\"name\":\"wd-theirs\"}");
+        check(theirs.contains("almighty.rules"), work + ": another's rule needs the right: " + theirs);
+        check(gm.rules().describe(c -> true, false).toString().contains("wd-theirs"), work + ": it stands");
+        try {
+            JsonElement seen = call(gm, mind, "player", "{\"name\":\"wd-host\"}");
+            check(seen.toString().contains("wd-host"), work + ": its own player: " + seen);
+            call(gm, mind, "rule.remove", "{\"name\":\"%s\"}", rule);
+            call(gm, mind, "area.release", "{\"id\":%s}", area);
+            call(gm, mind, "file", "{\"action\":\"append\",\"path\":\"%s\",\"text\":\"stopped\",\"for\":\"wd-host\"}", file);
+        } catch (RpcException e) {
+            throw new GameTestAssertException(work + ": its own: " + e.getMessage());
+        }
+        check(!gm.rules().describe(c -> true, false).toString().contains(rule), work + ": its rule ended");
+    }
+
+    private static String refused(GmServer gm, Caller by, String method, String json) {
+        try {
+            call(gm, by, method, json);
+        } catch (RpcException e) {
+            check(e.status() == 403 && e.code().equals("policy"), method + ": " + e.code() + " " + e.getMessage());
+            return e.getMessage();
+        }
+        throw new GameTestAssertException(method + " " + json + " went through, bound by " + gm.minds().work(by.mind()));
+    }
+
     /** Two thousand tries in this tick, each stopped. */
     private static void cost(GameTestHelper h, BlockPos at, ServerPlayer p, String what) {
         int n = 2000;

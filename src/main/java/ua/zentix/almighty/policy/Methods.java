@@ -40,6 +40,11 @@ public final class Methods {
         PARKS,
         /** Only ends what the caller made: a paused agent or a stopped scope may still do it, and a loop may still be cancelled. */
         CLEANS,
+        /**
+         * Ends something running: a mind needs no right to end what is its own, whoever's words woke it. The gate lets a
+         * mind's call through and the method asks whose the target is ({@link Gate#requireEnds}).
+         */
+        ENDS,
         /** Passes a stopped scope's fence: undo, and moving to another scope. */
         PASSES_FENCE,
         /** Prepares, tidies up or answers: nothing the player asked for, so it makes no receipt. A call that reads makes none either. */
@@ -89,10 +94,10 @@ public final class Methods {
         row("undo", Node.BUILD, Trait.WAITS, Trait.PASSES_FENCE);
         row("jobs", Node.OBSERVE_WORLD, Trait.READS);
         row("job", Node.OBSERVE_WORLD, Trait.READS, Trait.WAITS);
-        row("cancel", Node.BUILD, Trait.CLEANS, Trait.NO_RECEIPT);
+        row("cancel", Node.BUILD, Trait.ENDS, Trait.CLEANS, Trait.NO_RECEIPT);
         row("areas", Node.OBSERVE_WORLD, Trait.READS);
         row("area.prepare", Node.AREA, Trait.WAITS, Trait.NO_RECEIPT);
-        row("area.release", Node.AREA, Trait.CLEANS, Trait.NO_RECEIPT);
+        row("area.release", Node.AREA, Trait.ENDS, Trait.CLEANS, Trait.NO_RECEIPT);
         // Speaking: a reply to the requester alone needs less (MethodNodes.replyToRequester).
         row("say", Node.SPEAK_ALL, Trait.NO_RECEIPT);
         // Commands, scripts and rules.
@@ -101,7 +106,7 @@ public final class Methods {
         row("script", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", Node.OBSERVE_WORLD, Trait.READS);
         row("rule.add", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
-        row("rule.remove", Node.RULES, Trait.CLEANS);
+        row("rule.remove", Node.RULES, Trait.ENDS, Trait.CLEANS);
         // Bots.
         row("bots", Node.OBSERVE_WORLD, Trait.READS);
         row("bot", Node.OBSERVE_WORLD, Trait.READS);
@@ -112,7 +117,7 @@ public final class Methods {
                     ? Node.BOTS_ADMIN : Node.BOTS;
         }, Trait.WAITS);
         row("bot.act", (a, isBot) -> payload(a.raw()) ? Node.BOTS_ADMIN : Node.BOTS, Trait.WAITS);
-        row("bot.remove", Node.BOTS, Trait.CLEANS);
+        row("bot.remove", Node.BOTS, Trait.ENDS, Trait.CLEANS);
         // The game masters' files and the owner's tables (those keep their own rows and friction, under policy); each file's
         // readers and writers decide the rest. Files are the game masters' notebook, not an act for the player; a grant
         // through the owner's tables has its own receipt (Decisions.grantReceipt). It waits for a web address (Media), as a pack's files do.
@@ -142,7 +147,8 @@ public final class Methods {
         row("scope.undo", Node.BUILD, Trait.PASSES_FENCE);
         // The minds, and the host protocol (the host agent only, checked by the method): it moves deliveries, not the world.
         row("minds", Node.KNOWLEDGE, Trait.READS);
-        for (String m : new String[]{"mind.open", "mind.set", "mind.close"}) row(m, Node.MINDS);
+        for (String m : new String[]{"mind.open", "mind.set"}) row(m, Node.MINDS);
+        row("mind.close", Node.MINDS, Trait.ENDS);
         row("host.poll", Node.KNOWLEDGE, Trait.READS, Trait.PARKS);
         for (String m : new String[]{"host.minds", "host.session", "host.ack", "host.report", "host.stopped", "host.limit"}) {
             row(m, Node.KNOWLEDGE, Trait.READS);
@@ -179,6 +185,16 @@ public final class Methods {
     public static boolean is(String method, Trait trait) {
         Row row = ROWS.get(method);
         return row != null && row.traits().contains(trait);
+    }
+
+    /**
+     * Whether a mind's call can be about the mind's own work or its own person: ending or pausing work, writing down where
+     * it stands, a look at a player. The quoted words that woke it did not ask for that, so {@code for} its person is
+     * no claim that they asked ({@link Gate#ownFor}); what such a call may do is decided by its target.
+     */
+    static boolean mindsOwn(String method, JsonObject params) {
+        return is(method, Trait.ENDS) || Set.of("scope.pause", "scope.stop", "player", "see").contains(method)
+                || method.equals("file") && Set.of("write", "append").contains(action(params, "list"));
     }
 
     /** Whether a call has no effects on the world. */

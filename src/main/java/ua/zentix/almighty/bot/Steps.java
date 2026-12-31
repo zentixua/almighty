@@ -571,7 +571,7 @@ final class Steps {
                 String denied = DenyList.botCommand(CommandTree.of(server), source, command);
                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
                 if (denied == null && GmServer.of(server) instanceof GmServer gm) {
-                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
+                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), BotActs.mind(bot), source, command);
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);

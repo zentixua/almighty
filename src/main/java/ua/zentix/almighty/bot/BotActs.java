@@ -96,23 +96,28 @@ public final class BotActs {
         String kind = kind(act, held, level, pos, target, requester);
         String dim = Dims.id(level);
         int[] at = {pos.getX(), pos.getY(), pos.getZ()};
+        // Whose work it is: the mind whose program runs (the first listed), as the requester and agent above are its.
+        String mind = mind(bot);
         // Zones denying bots hold for every act there; zones denying build for what touches blocks (an item's use can pour or place).
-        String why = gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, dim, at);
+        String why = kind != null && gm.gate().dropped(mind).contains(kind) ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(kind) : gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, dim, at);
         if (why == null && kind != null && asksOwner(act, kind, player, held)) why = gm.gate().unrestorableRefusal(agent, requester, kind);
         if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) why = gm.gate().actorRefusal(agent, requester, null, Node.BUILD, dim, at);
         boolean owner = gm.gate().role(agent, requester) == Role.OWNER;
         // Inside another request's hold, as a build there would be (409 busy).
         if (why == null && !owner && (act == Act.BREAK || act == Act.PLACE) && gm.consistency() != null) {
-            // Whose work it is: the mind whose program runs (the first listed), as the requester and agent above are its.
-            Map<String, String> programs = new LinkedHashMap<>();
-            bot.programs(programs);
-            String mind = ScopePaths.mind(programs.isEmpty() ? bot.scope : programs.values().iterator().next());
             why = gm.consistency().heldAgainst(Holds.owner(mind, requester, agent), dim, pos);
         }
         if (why == null) why = gm.claimRights().refusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
         if (why == null && !owner) why = charge(agent, requester, act, kind, held, counted);
         if (why != null) refused(bot, act.name().toLowerCase(Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;
+    }
+
+    /** The mind whose program drives the bot, else whose the bot is; null: none. */
+    static String mind(Bot bot) {
+        Map<String, String> programs = new LinkedHashMap<>();
+        bot.programs(programs);
+        return ScopePaths.mind(programs.isEmpty() ? bot.scope : programs.values().iterator().next());
     }
 
     /** The effect kind of an act; null for play. */

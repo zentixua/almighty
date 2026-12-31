@@ -61,6 +61,8 @@ public final class SummonedDamage {
         if (!Whose.of(victim, requester, gm.bots()::isBotName).others()) return null;
         String dim = Dims.id((ServerLevel) victim.level());
         BlockPos p = victim.blockPosition();
+        String mind = ua.zentix.almighty.scope.ScopePaths.mind(ua.zentix.almighty.platform.JsonFields.string(meta, "scope"));
+        if (gm.gate().dropped(mind).contains("others.harm")) return ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords("others.harm");
         String why = gm.gate().actorRefusal(agent, requester, "others.harm", Node.COMMAND, dim, new int[]{p.getX(), p.getY(), p.getZ()});
         if (why == null) why = gm.gate().unrestorableRefusal(agent, requester, "others.harm");
         return why;

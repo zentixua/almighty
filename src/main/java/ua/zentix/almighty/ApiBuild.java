@@ -149,11 +149,13 @@ final class ApiBuild {
                     if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
                 }
             }
+            // What the opener took from a mind holds for the owner's build through it too.
+            else if (buildRights != null) ua.zentix.almighty.policy.effect.EffectDecisions.undropped(buildRights.dropped(), List.of(read.effect()));
             // Laying an entity down is summoning it: decided, limited and counted as that command, before anything is written.
             ua.zentix.almighty.policy.Taken all = takes;
             ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect decided = null;
             boolean lasting = cells.entities().stream().anyMatch(ApiBuild::explodes);
-            if (limited && !cells.entities().isEmpty()) {
+            if ((limited || buildRights != null && !buildRights.dropped().isEmpty()) && !cells.entities().isEmpty()) {
                 // Read only where the quota has room for them: each is a command to parse.
                 gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),

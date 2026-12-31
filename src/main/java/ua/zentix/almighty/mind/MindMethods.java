@@ -305,7 +305,7 @@ public final class MindMethods {
     }
 
     /**
-     * {@code drop}: node ids ({@code observe.players}, the rights table's nodes) and {@code file:<path>} (a file or a
+     * {@code drop}: node ids ({@code observe.players}, the rights table's nodes), effect kinds ({@code world.explosive}) and {@code file:<path>} (a file or a
      * folder of the file tree). Anything else is refused, so a drop never silently fails to keep a secret.
      */
     static List<String> drop(Args a) throws RpcException {
@@ -324,9 +324,16 @@ public final class MindMethods {
                 continue;
             }
             String id = s;
+            if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(id)) {
+                out.add(id);
+                // Code does any kind of thing, unread: a mind kept from one runs none.
+                for (Node code : List.of(Node.ENGINE, Node.SCRIPTS_RUN, Node.PACKS_WRITE)) out.add(code.id());
+                continue;
+            }
             if (java.util.Arrays.stream(Node.values()).noneMatch(n -> n.id().equals(id) && !n.playerOnly())) {
                 throw RpcException.badRequest("drop: " + d + " is no right; a node (" + java.util.Arrays.stream(Node.values())
                         .filter(n -> !n.playerOnly()).map(Node::id).collect(java.util.stream.Collectors.joining(", "))
+                        + "), an effect kind (" + ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.stream().sorted().collect(java.util.stream.Collectors.joining(", "))
                         + ") or file:<path>");
             }
             out.add(id);

@@ -244,6 +244,14 @@ public final class Gate implements Dispatch.Check {
         public boolean owner() {
             return effective() == Role.OWNER;
         }
+
+        /** Every key taken from the mind this call comes through, and from those whose words it carries. */
+        public Set<String> dropped() {
+            if (with.isEmpty()) return drop;
+            Set<String> all = new HashSet<>(drop);
+            for (Rights w : with) all.addAll(w.dropped());
+            return all;
+        }
     }
 
     /**
@@ -780,6 +788,11 @@ public final class Gate implements Dispatch.Check {
                 .contains("owner")) return null;
         return Effect.words(kind) + " (" + kind + ") cannot be undone, so an owner decides first: ask an owner to"
                 + " do it, or to lift the row (owner_decides_unrestorable)";
+    }
+
+    /** What the opener of the live mind {@code mind} took from it: node keys and effect kinds, refused to it whoever it works for. */
+    public Set<String> dropped(String mind) {
+        return authority.dropped(mind);
     }
 
     /** What concerns {@code player}: kinds others may use on them and grants lifted for them, with sources. */

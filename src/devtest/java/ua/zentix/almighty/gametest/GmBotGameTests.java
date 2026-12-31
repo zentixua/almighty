@@ -363,6 +363,9 @@ public final class GmBotGameTests {
                     h.assertBlockPresent(Blocks.STONE, stone);
                     JsonObject state = now(call(h, "bot", params("{\"name\":\"GmTestClaimed\"}"))).getAsJsonObject();
                     check(state.toString().contains("\"kind\":\"refused\"") && state.toString().contains("test claims"), "the inbox says why: " + state);
+                    // So does the answer itself, which counts nothing that did not break.
+                    String said = step.get().join().getAsJsonObject().get("results").toString();
+                    check(said.contains("\"refused\"") && said.contains("test claims") && !said.contains("blocks_broken"), "the program's answer: " + said);
                     // Outside any claim (the claim moved away), the same subject may.
                     claimed[0] += 1000;
                     step.set(as.apply(dig));
@@ -712,6 +715,12 @@ public final class GmBotGameTests {
         h.setBlock(chest, Blocks.CHEST);
         ChestBlockEntity be = Gt.blockEntity(h, chest, ChestBlockEntity.class);
         be.setItem(0, new ItemStack(Items.DIAMOND, 3));
+        // A menu of items, as plugins and datapacks make them: what each does is written on it.
+        ItemStack button = new ItemStack(Items.PAPER);
+        button.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Warp home"));
+        button.set(net.minecraft.core.component.DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(
+                java.util.List.of(net.minecraft.network.chat.Component.literal("costs 5 levels"))));
+        be.setItem(1, button);
         Bot bot = spawn(h, "GmTestLooter", 10.5, 10.5, ",\"gamemode\":\"survival\"");
         CompletableFuture<JsonElement> open = act(h, "GmTestLooter", "[{\"click\":\"use\",\"at\":" + at(h, 12, GROUND, 10) + "}]");
         AtomicReference<CompletableFuture<JsonElement>> take = new AtomicReference<>();
@@ -721,6 +730,8 @@ public final class GmBotGameTests {
                     check(bot.player().containerMenu instanceof ChestMenu, "opened: " + bot.player().containerMenu);
                     JsonObject state = bot.describe(0);
                     check(state.getAsJsonObject("menu").get("type").getAsString().equals("minecraft:generic_9x3"), "menu: " + state.get("menu"));
+                    String paper = state.getAsJsonObject("menu").getAsJsonArray("items").get(1).toString();
+                    check(paper.contains("\"name\":\"Warp home\"") && paper.contains("\"lore\":[\"costs 5 levels\"]") && paper.contains("\"untrusted\":[\"name\",\"lore\"]"), "a button's words: " + paper);
                     boolean screen = false;
                     for (JsonElement m : state.getAsJsonArray("inbox")) screen |= m.getAsJsonObject().get("kind").getAsString().equals("screen");
                     check(screen, "inbox missing screen: " + state.get("inbox"));

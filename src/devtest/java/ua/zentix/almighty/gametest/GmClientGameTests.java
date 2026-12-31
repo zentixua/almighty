@@ -795,6 +795,14 @@ public final class GmClientGameTests {
                 .thenSucceed();
     }
 
+    private static void policy(GmServer gm, String rest) {
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n" + rest));
+        } catch (Policy.Invalid e) {
+            throw new GameTestAssertException(e.getMessage());
+        }
+    }
+
     private static JsonObject answered(Wires w, ServerPlayer p, String type) {
         List<JsonObject> all = w.sent.get(p.getUUID());
         JsonObject o = all.stream().filter(x -> x.get("type").getAsString().equals(type)).findFirst().orElse(null);
@@ -884,11 +892,16 @@ public final class GmClientGameTests {
                     // Run once, for whoever asked; and gone with it.
                     tool(gm, GM, "script", "{'on':'cu-ann','code':'1'}");
                     run[0] = w.one(ann, "program.run").get("id").getAsLong();
+                    // The maker has no call left this minute, and what clients hand up takes none of them.
+                    policy(gm, "[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n[quotas]\ncalls_per_minute = 1\n");
+                    check(refused(tool(gm, GM, "file", "{'action':'list'}")) == 429, "no call left");
                     w.says(ann, "media.put", "{'id':6,'path':'media/cu3.txt','size':1,'run':" + run[0] + "}");
                 })
                 .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), new byte[] {'y'}))
                 .thenWaitUntil(() -> {
-                    check(answered(w, ann, "media.done").has("file"), "a run hands up too");
+                    JsonObject o = answered(w, ann, "media.done");
+                    check(o.has("file"), "a run hands up too: " + o);
+                    gm.policies().set(w.policy);
                     w.says(ann, "media.put", "{'id':7,'path':'media/cu4.txt','size':1,'run':" + run[0] + "}");
                 })
                 .thenWaitUntil(() -> {
@@ -902,11 +915,7 @@ public final class GmClientGameTests {
                 .thenWaitUntil(() -> {
                     JsonObject want = answered(w, ann, "media.want");
                     // The maker may write no files from now on (an owner always may).
-                    try {
-                        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\ndeny = [\"files.write\"]\n"));
-                    } catch (Policy.Invalid e) {
-                        throw new GameTestAssertException(e.getMessage());
-                    }
+                    policy(gm, "[agents.gm]\nceiling = \"admin\"\nfloor = \"admin\"\ndeny = [\"files.write\"]\n");
                     sends(w, ann, want, new byte[] {'z'});
                 })
                 .thenWaitUntil(() -> {

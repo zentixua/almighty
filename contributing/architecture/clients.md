@@ -113,7 +113,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **The other way** (`media.put`; `client/program/MediaPuts`, `clients/MediaPuts`): the client offers a file (`media.put`), the server asks for part after
   part (`media.want`, 128 KB, one a tick) and says what it wrote (`media.done`). A part nobody asked for is dropped unread (`ui/Incoming`), so what comes
   is the server's choice: 8 files at once, one of a client, the others wait; a silent or too slow one loses its place. The whole is written by the call an agent
-  makes, `Dispatch.invoke("file")` as the program's maker, with a `Caller` of its own rate: rights, pause, journal and undo are that call's. Bytes go
+  makes, `Dispatch.invoke("file")` as the program's maker, with a `Caller` whose calls count for the client and not against the maker (`CallChecks.rate`): rights, pause, journal and undo are that call's. Bytes go
   into it by a ticket (`Media.arrived`), so nobody else can say that a client sent them. What one program on one client hands up within a minute is one
   change (`RuleChanges`), so a flood does not push others' changes out of the journal.
 - **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same player's client

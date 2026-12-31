@@ -178,7 +178,7 @@ final class MediaPuts {
                 if (put.readers != null) call.add("readers", put.readers);
                 // Whatever lies elsewhere is no picture or data, and a table of the owner's has the owner's words in it.
                 if (!FileTree.clean(put.path, false).startsWith(Media.DIR)) throw RpcException.badRequest("a program puts files under " + Media.DIR + ", not " + put.path);
-                return Journal.with(change, () -> gm.dispatch().invoke(caller(put.maker, name), "file", call)).join();
+                return Journal.with(change, () -> gm.dispatch().invoke(caller(put.maker), "file", call)).join();
             } catch (RpcException e) {
                 throw new CompletionException(e);
             } finally {
@@ -196,11 +196,11 @@ final class MediaPuts {
         return "the server could not write it";
     }
 
-    /** The maker, as in a call of its own; calls of one client have a rate of their own. */
-    private static Caller caller(Creator maker, String client) {
+    /** The maker, as in a call of its own; what clients make of them is counted here ({@link #PER_SECOND}). */
+    private static Caller caller(Creator maker) {
         if (maker.agent() == null) return Caller.INTERNAL;
         List<Gate.Actor> acts = maker.player() != null ? List.of(new Gate.Actor(maker.player(), maker.name())) : maker.mind() != null ? List.of() : null;
-        return new Caller(Agent.named(maker.agent()), "client", maker.player(), "client:" + client, maker.mind(), maker.scope(), acts);
+        return new Caller(Agent.named(maker.agent()), Caller.CLIENT, maker.player(), maker.mind(), maker.scope(), acts);
     }
 
     private void end(Put put, JsonElement file, String why) {

@@ -64,7 +64,7 @@ class LadderTest {
         assertEquals(0, agent.get(PolicyNumbers.Key.BOT_MINUTES));
         assertEquals(PolicyNumbers.DEFAULT.get(PolicyNumbers.Key.CALLS_PER_MINUTE), p.numbers().get(PolicyNumbers.Key.CALLS_PER_MINUTE));
         assertTrue(Policy.parse("[quotas]\ncalls_per_minute = 0").numbers().wider(PolicyNumbers.DEFAULT, PolicyNumbers.QUOTAS), "0 is no limit: wider");
-        // Calls_per_minute is per worker; the agent's ceiling is 20 times it unless set.
+        // Calls_per_minute is per scope; the agent's ceiling is 20 times it unless set.
         assertEquals(30 * PolicyNumbers.AGENT_FACTOR, agent.get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
         assertEquals(24_000, p.numbers().get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));
         assertEquals(500, Policy.parse("[quotas]\nagent_calls_per_minute = 500").numbers().get(PolicyNumbers.Key.AGENT_CALLS_PER_MINUTE));

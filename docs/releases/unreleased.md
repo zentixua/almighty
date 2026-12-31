@@ -10,6 +10,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([While it works](../features/chat.md#while-it-works)).
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
+- Several of the game master's minds and helpers answer you as one: each knows that the others speak to you too, where to
+  read what they told you, and passes your words on together with what you have already heard
+  ([While it works](../features/chat.md#while-it-works)). It also knows that its bots take no player slot, and carries
+  out a "stop" said in words itself instead of handing it to a helper.
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the

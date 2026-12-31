@@ -213,8 +213,9 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   defaults with profile and policy, `roles.json`, `kind-grants.json`, consents, a permission plugin), because they differ in who may
   write them and where they live; what is read is one shape, with `end`, the path of `file` that ends it, for whoever could have given
   it (`RoleChanges.clear` for a lift). A consent is shown to its two sides and the owner. What runs out is told by
-  `policy/rights/EndedRights`, once a second: `right.ended` on `system`, a line to whom it was for (now or as they come back, held in
-  memory), a note to the mind of a consent; ends while the server was off are told at its start (`down_since`). The files are not
+  `policy/rights/EndedRights`, once a second: an `end` event on `file/<its path>`, so the readers of a consent, a role's player and the owner, and
+  everyone for a lift hear it and a mind's drop holds; a line to whom it was for (of a role or a consent also as they come back, held in
+  memory); a note by nobody to the mind of a consent, which may not act as the person by it. Ends while the server was off are told at its start (`down_since`). The files are not
   rewritten for it: an undo of a later change to them would conflict.
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
   (`policy/RoleChanges.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's

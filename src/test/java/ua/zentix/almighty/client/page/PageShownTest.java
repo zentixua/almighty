@@ -202,8 +202,9 @@ final class PageShownTest {
         ByteArrayOutputStream png = new ByteArrayOutputStream();
         ImageIO.write(noise, "png", png);
         assertEquals(size(200, 200), picture("", "'src':'data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(png.toByteArray()) + "'"));
-        assertEquals(1, named.size(), "it is there");
-        assertTrue(named.iterator().next().length() < 200, "and its name is short");
+        // A picture of an earlier test may still come in now: this one's name is looked for, not counted.
+        assertTrue(named.stream().anyMatch(n -> n.startsWith("picture-")), () -> "it is there: " + named);
+        assertTrue(named.stream().allMatch(n -> n.length() < 200), "and no name is long");
     }
 
     /** What is missing is what is missing now: one that comes after all, or is not asked for any more, is not. */

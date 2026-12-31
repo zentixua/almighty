@@ -210,31 +210,25 @@ final class Rule {
             return unread == null ? Fired.SKIPPED : new Fired(true, false, null, null, null, unread);
         }
         String about = spec.decl().goesOn() ? about(event, seen) : "";
-        boolean handsOn = false;
         if (going.containsKey(about) || going.size() >= MAX_RUNS) {
             busy++;
-            if (line == null) {
-                if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
-                time.charge(start, true);
-                if (off == null) overBudget(tick);
-                return Fired.SKIPPED;
-            }
-            // Who takes a person's lines takes this one too: it is handed on, and nothing after that is done.
-            handsOn = true;
+            if (event != null && spec.decl().cancels()) cancels(event, seen, tick, true);
+            Fired handed = line == null ? Fired.SKIPPED : handOn(seen, line, tick, start);
+            if (line == null) time.charge(start, true);
+            if (off == null) overBudget(tick);
+            return handed;
         }
+        long ranBefore = lastRun;
         lastRun = tick;
         Firing f = new Firing(this, event, seen, line, false);
-        f.handsOn = handsOn;
         Go went = go(f, Part.EVENT, tick, start);
         f.within = false;
-        if (handsOn && went == Go.ON) {
-            f.run.stop();
-            went = Go.DONE;
-        }
+        // Nothing was done: every counts from the last one that did something.
+        if (f.away) lastRun = ranBefore;
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
         firedAway = f.away;
-        if (f.away) keepStart(event, fields, tick);
+        if (f.away && f.waiting == 0) keepStart(event, fields, tick);
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
         if (went == Go.ON) going.put(about, f);
@@ -248,15 +242,50 @@ final class Rule {
         return out;
     }
 
+    /**
+     * A line of somebody whose earlier program still goes on: who takes a person's lines takes this one too. Only the way to the
+     * deliver is run, nothing beside or after it; a line that does not get there is not taken, and the next claimer is asked.
+     */
+    private Fired handOn(JsonObject seen, LineClaims.Line line, long tick, TimeBudget.Start start) {
+        var way = spec.decl().then().upTo(a -> a.kind().equals("deliver"));
+        if (way == null) {
+            time.charge(start, true);
+            return Fired.SKIPPED;
+        }
+        int row = errorsInRow;
+        Firing f = new Firing(this, null, seen, line, false, way);
+        Go went = go(f, Part.EVENT, tick, start);
+        f.within = false;
+        f.run.stop();
+        // That it could hand a line on says nothing of the program that fails later.
+        if (went != Go.FAILED) errorsInRow = row;
+        if (f.delivery == null) return went == Go.FAILED ? new Fired(true, false, null, null, f.nobody, f.failure) : Fired.SKIPPED;
+        fired++;
+        if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
+        Fired out = new Fired(true, true, f.delivery, f.mind, null, null);
+        if (off == null && spec.limit() > 0 && fired >= spec.limit()) ranOut("limit = " + spec.limit() + " reached");
+        return out;
+    }
+
     /** The server's start, not acted on yet as nobody could say what its creator may, or as they are away, and when it is given up. */
     private JsonObject start;
     private long startUntil;
 
     /** A start comes once: unlike other events it is not over by the time the permission plugin has answered. */
     private void keepStart(Object event, JsonObject fields, long tick) {
-        if (event != null || fields == null || start != null || !"server".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "stream"))) return;
+        if (event != null || start != null || !isStart(fields)) return;
         start = fields;
         if (startUntil == 0) startUntil = tick + MAX_LIFE;
+    }
+
+    private static boolean isStart(JsonObject fields) {
+        return fields != null && "server".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "stream")) && "start".equals(ua.zentix.almighty.platform.JsonFields.string(fields, "type"));
+    }
+
+    /** The start {@code old} still waits with, for the rule that took its place. */
+    void waitsAs(Rule old) {
+        start = old.start;
+        startUntil = old.startUntil;
     }
 
     /** Once a second: a start that waits is offered again, for an hour. */
@@ -268,8 +297,9 @@ final class Rule {
             outage("the server's start was not acted on: " + spec.creator().describe() + " was away for an hour, or the permission plugin did not answer for them", tick);
             return;
         }
-        // At rest or held it keeps.
-        if (paused() || heldFor != null) start = fields;
+        // At rest, held, cooling down or busy it keeps.
+        boolean cools = spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every();
+        if (paused() || heldFor != null || cools || running || !going.isEmpty()) start = fields;
         else fire(null, fields, null);
         if (start == null) startUntil = 0;
     }
@@ -764,7 +794,7 @@ final class Rule {
                     f.away = f.within && !f.acted;
                     // One with no other firing to come (its one time, the last of its limit): its mind hears what was not done.
                     boolean last = f.within ? spec.limit() > 0 && fired + 1 >= spec.limit() : ending != null;
-                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away) error(e.getMessage(), null, 0, false, tick);
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away || !f.away && f.event == null && isStart(f.fields())) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
@@ -1161,10 +1191,8 @@ final class Rule {
     }
 
     /**
-     * The rule as its creator and admins see it. {@code detail} (three searches of the disk for a turned-off
-     * rule's text) adds its script text: a top-level {@code script} as written, and each {@code {script}} of
-     * {@code then} with its code; without it {@code script} is whether one runs and {@code then} shows {@code script:
-     * true} in place of each body.
+     * The rule as its creator and admins see it. {@code script}: whether one runs; {@code detail} (three searches of the disk for
+     * a turned-off rule's text) shows the code of each among {@code then}, else {@code script: true} in place of it.
      */
     JsonObject describe(boolean detail) {
         JsonObject out = who();

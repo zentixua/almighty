@@ -20,6 +20,8 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
                        Keep keep, boolean claim, Declarative.Decl decl, Declarative.Creator creator, long expires, String file) {
     /** Priorities a rule may give itself; the owner's default route is -1000. */
     static final int MAX_PRIORITY = 100_000;
+    /** What to tell of a {@code script} beside the steps. */
+    public static final String SCRIPT = "script: a script is a step of then, [{\"script\": \"…\"}]; where it stood beside then it ran last";
 
     /** How long a rule lasts, as {@code persist} says: false this run, true (the default) this world, "server" every world. */
     public enum Keep {
@@ -174,7 +176,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
 
     /** {@code kept}: {@code on} was given long ago, so its time may have passed. */
     private static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved, boolean kept) throws RpcException {
-        if (a.has("script")) throw RpcException.badRequest("script: a script is a step of then, [{\"script\": \"…\"}]; where it stood beside then it ran last");
+        if (a.has("script")) throw RpcException.badRequest(SCRIPT);
         JsonObject params = new JsonObject();
         for (String key : List.of("on", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
                 "claim", "missed", "file", "files", "paused")) {

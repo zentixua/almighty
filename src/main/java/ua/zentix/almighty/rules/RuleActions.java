@@ -243,7 +243,7 @@ public final class RuleActions implements Guard {
     @Override
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         if (path.startsWith(Declarative.CLIENT)) {
-            if (mode.equals("append")) throw RpcException.badRequest(path + " is a program on clients: text {players?, code?, data?}");
+            if (!mode.equals("text")) throw RpcException.badRequest(path + " is a program on clients: text {players?, code?, data?}");
             ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
             return;
         }

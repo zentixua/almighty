@@ -370,6 +370,21 @@ public final class GmProgramGameTests {
             did.clear();
             for (int i = 0; i < 5; i++) rules.tick();
             check(did.equals(List.of("later")), "the first one's program goes on: " + did);
+            // A line that does not get to the deliver is not taken: no other branch and no later step runs for it, and the next claimer has it.
+            for (String then : new String[] {"[{\"if\":{\"text\":{\"contains\":\"game\"}},\"then\":[{\"deliver\":\"mind/game\"}],\"else\":[" + say("x", "other") + "]}," + say("x", "after") + ",{\"wait\":9}]",
+                    "[" + say("x", "after") + ",{\"wait\":9}]"}) {
+                rules.add(RuleSpec.parse(new Args(params("{\"on\":\"player/{p}\",\"claim\":true,\"priority\":5,\"name\":\"game\",\"budget_ms\":1000,\"then\":" + then + "}"))));
+                did.clear();
+                java.util.List<String> takers = new java.util.ArrayList<>();
+                for (String text : new String[] {"game on", "hello", "game two"}) {
+                    var line = new ua.zentix.almighty.rules.LineClaims.Line(new UUID(7, 1), "Ann", 9, "t", text, "chat", null);
+                    JsonObject said = params("{\"stream\":\"player/ann\",\"player\":\"Ann\",\"uuid\":\"" + new UUID(7, 1) + "\",\"text\":\"" + text + "\"}");
+                    takers.add(rules.claims().take("player/ann", said, line).rule());
+                }
+                boolean delivers = then.contains("deliver");
+                check(takers.equals(delivers ? List.of("game", "route", "game") : List.of("game", "route", "route")), then + ": " + takers);
+                check(did.stream().filter("after"::equals).count() == 1 && !did.contains("other"), "once: " + did);
+            }
         } finally {
             rules.stop();
         }
@@ -396,11 +411,12 @@ public final class GmProgramGameTests {
             }
             return m.isDefault() ? java.lang.reflect.InvocationHandler.invokeDefault(self, m, args) : m.invoke(ua.zentix.almighty.rules.Guard.OPEN, args);
         }), System::currentTimeMillis);
-        for (String on : List.of("server/restart", "game/x")) {
-            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"" + on + "\",\"name\":\"" + on.replace('/', '-') + "\",\"then\":[{\"command\":\"say " + on.charAt(0) + "\"},{\"file\":{\"path\":\"a.json\",\"edit\":{\"by.{type}\":\"{n}\"}}}]}"))));
+        for (String on : List.of("server/restart", "game/x", "server/lag")) {
+            rules.add(RuleSpec.parse(new Args(params("{\"on\":\"" + on + "\",\"name\":\"" + on.replace('/', '-') + "\",\"every\":25,\"then\":[{\"command\":\"say " + on.charAt(0) + "\"},{\"file\":{\"path\":\"a.json\",\"edit\":{\"by.{type}\":\"{n}\"}}}]}"))));
         }
         streams.append("server", Streams.Source.SERVER, params("{\"type\":\"start\",\"n\":7}"));
         streams.append("game/x", Streams.Source.SERVER, params("{\"type\":\"x\"}"));
+        streams.append("server", Streams.Source.SERVER, params("{\"type\":\"lag\"}"));
         h.onEachTick(rules::tick);
         h.startSequence().thenExecuteAfter(45, () -> {
             check(did.isEmpty(), "nobody knows yet: " + did);
@@ -808,7 +824,7 @@ public final class GmProgramGameTests {
                 Runnable change = () -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"limit\":2}");
                 if (own) change.run();
                 else refused(change, "only the first changes it");
-                refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"script\":\"1\"}]}"), own ? "" : "only the first changes it");
+                refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"script\":\"1\"}]}"), "almighty.engine");
                 check(described(gm, "pg-whose").get("then").toString().equals(was) && described(gm, "pg-whose").has("limit") == own, c + ": " + described(gm, "pg-whose"));
                 remove(gm, "pg-whose");
             }

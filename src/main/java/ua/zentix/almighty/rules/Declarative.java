@@ -54,7 +54,7 @@ public final class Declarative {
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
     private static final String THEN = "then: {\"call\": {\"tool\": name, \"args\": {...}}, \"as\": name}, \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
-            + " {\"alter\": {\"property\": value or {\"remove\": when}}}, {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}, {\"if\": when, \"then\": [...], \"else\": [...]},"
+            + " {\"alter\": {\"property\": value or {\"remove\": when}}}, {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"text\" or \"append\": text, or \"edit\": {field: value}}}, {\"if\": when, \"then\": [...], \"else\": [...]},"
             + " {\"repeat\": [...], \"until\": when, \"times\": n}, {\"wait\": ticks, \"until\": when}";
 
     /**
@@ -105,7 +105,7 @@ public final class Declarative {
 
     /**
      * One action. {@code text}: a command, a script's code, a note, a file's text; {@code target}: a deliver's
-     * {@code mind/<m>}, a file's path; {@code mode}: a file's {@code set} or {@code append}; {@code deliveries}: a say's
+     * {@code mind/<m>}, a file's path; {@code mode}: a file's {@code text}, {@code append} or {@code edit} (then {@code args} are its fields); {@code deliveries}: a say's
      * list as given; {@code args}: a call's arguments (its {@code target}: the tool); {@code script}: the compiled script (set by {@code Rules} on the bridge thread).
      */
     public record Action(String kind, String text, String target, String mode, JsonArray deliveries, JsonObject args, ua.zentix.almighty.script.Scripts.Compiled script) {
@@ -336,7 +336,7 @@ public final class Declarative {
     /** {@code when}, {@code then} and {@code files} as given; no {@code then} is a 400 (a rule does something). */
     public static Decl parse(JsonElement when, JsonElement then, JsonElement read) throws RpcException {
         Condition w = Condition.parse(when, "when");
-        if (then == null) throw RpcException.badRequest("then: what the rule does (or script: code)");
+        if (then == null) throw RpcException.badRequest("then: the steps of what the rule does, such as [{\"say\": [...]}] or [{\"script\": code}]");
         Asks.plain(when, "when");
         Flow<Action> actions = Flow.parse(then, "then", new Flow.Leaves<>() {
             @Override
@@ -587,8 +587,28 @@ public final class Declarative {
     /** An edit's fields: each name filled with plain names and numbers only, a value that is a single {@code {path}} is the field as it is. */
     static JsonObject fillEdit(JsonObject edit, JsonObject fields) throws Unsafe {
         JsonObject out = new JsonObject();
-        for (var e : edit.entrySet()) out.add(fill(e.getKey(), fields, true), filled(e.getValue(), fields));
+        for (var e : edit.entrySet()) out.add(fill(e.getKey(), fields, true), editValue(e.getValue(), fields));
         return out;
+    }
+
+    /** A field that is not there is an error, not a null: that takes the file's field away. */
+    private static JsonElement editValue(JsonElement e, JsonObject fields) throws Unsafe {
+        if (e instanceof JsonObject o) {
+            JsonObject out = new JsonObject();
+            for (var x : o.entrySet()) out.add(x.getKey(), editValue(x.getValue(), fields));
+            return out;
+        }
+        if (e instanceof JsonArray a) {
+            JsonArray out = new JsonArray();
+            for (JsonElement x : a) out.add(editValue(x, fields));
+            return out;
+        }
+        if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
+        Matcher whole = FIELD.matcher(p.getAsString());
+        if (!whole.matches()) return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, false));
+        JsonElement v = Fields.at(fields, whole.group(1));
+        if (v == null) throw new Unsafe(whole.group(1));
+        return v.deepCopy();
     }
 
     /** The code of every script among the steps {@code then}, those inside others too. */

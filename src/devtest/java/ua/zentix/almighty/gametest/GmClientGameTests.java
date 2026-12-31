@@ -653,7 +653,7 @@ public final class GmClientGameTests {
         gm.policies().set(Policy.parse("preset = \"friends\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"admin\"\n[agents.cl-other]\nceiling = \"builder\"\nfloor = \"builder\""));
         tool(gm, GM, "file", "{'action':'write','path':'client/till','text':{'players':['ce-ann'],'code':'1','data':{'sold':0}}}");
         w.state(ann, w.one(ann, "program.put"), "running", null);
-        done(tool(gm, GM, "rule", "{'action':'add','name':'cl-till','on':'client/till','when':{'type':'event'},'then':[{'file':{'path':'client/till','set':{'data':{'sold':'{event.n}','to':'{player}'}}}}]}"));
+        done(tool(gm, GM, "rule", "{'action':'add','name':'cl-till','on':'client/till','when':{'type':'event'},'then':[{'file':{'path':'client/till','text':{'data':{'sold':'{event.n}','to':'{player}'}}}}]}"));
         done(tool(gm, OTHER, "rule", "{'action':'add','name':'cl-spy','on':'client/*','then':[{'file':{'path':'world/cl-spy.md','append':'heard'}}]}"));
         long after = gm.streams().last();
         w.says(ann, "program.event", "{'name':'till','event':{'n':2}}");

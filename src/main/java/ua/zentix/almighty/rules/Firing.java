@@ -30,8 +30,6 @@ final class Firing implements Run.Host<Declarative.Action> {
     /** Only its cancels: another run of the rule is still going, or nobody has logged in yet. */
     private final boolean cancels;
     final Run<Declarative.Action> run;
-    /** Its line is only handed on: an earlier program of the same person still goes on. */
-    boolean handsOn;
     /** Within the event: only then can it be stopped or changed. */
     boolean within = true;
     /** Ticks it has gone on for. */
@@ -51,12 +49,17 @@ final class Firing implements Run.Host<Declarative.Action> {
     int waiting;
 
     Firing(Rule rule, Object event, JsonObject fields, LineClaims.Line line, boolean cancels) {
+        this(rule, event, fields, line, cancels, rule.spec.decl().then());
+    }
+
+    /** {@code steps}: what it runs of the rule's program. */
+    Firing(Rule rule, Object event, JsonObject fields, LineClaims.Line line, boolean cancels, ua.zentix.almighty.flow.Flow<Declarative.Action> steps) {
         this.rule = rule;
         this.event = event;
         this.fields = fields == null ? new JsonObject() : fields;
         this.line = line;
         this.cancels = cancels;
-        this.run = new Run<>(rule.spec.decl().then(), this);
+        this.run = new Run<>(steps, this);
         // A name an answer is kept under is never the event's field, also before the answer is there.
         rule.spec.decl().kept().forEach(this.fields::remove);
     }
@@ -206,7 +209,6 @@ final class Firing implements Run.Host<Declarative.Action> {
         if (line != null && delivery == null) {
             delivery = d;
             mind = to;
-            if (handsOn) run.stop();
         }
     }
 

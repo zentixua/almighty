@@ -119,6 +119,18 @@ class KeptRulesTest {
         RuleSpec s = RuleSpec.saved(json(old), 0);
         assertEquals("[{\"if\":{\"a\":1},\"then\":[{\"file\":{\"path\":\"a.md\",\"text\":\"x\"}}]},{\"file\":{\"path\":\"client/p\",\"text\":{\"data\":{}}}},{\"script\":\"1 + 1\"}]", s.params().get("then").toString());
         assertFalse(s.params().has("script"));
+        Rules r = new Rules(null, null, new Streams(), new HashMap<>(), null);
+        try {
+            JsonObject before = json(old), after = json(old.replace("1 + 1", "2 + 2"));
+            before.addProperty("name", "x");
+            after.addProperty("name", "x");
+            r.add(RuleSpec.saved(after, 0));
+            assertEquals(Rules.Back.DONE, r.changeBack("x", after, before, null), "a change recorded in the old form is undone");
+            assertTrue(r.ordered().getFirst().spec.params().toString().contains("1 + 1"));
+            assertEquals(Rules.Back.DONE, r.takeBack(99, "x", before), "and an add");
+        } finally {
+            r.stop();
+        }
         s.close();
         assertTrue(assertThrows(RpcException.class, () -> RuleSpec.parse(new Args(json(old)))).getMessage().contains("a step of then"));
         for (String[] c : new String[][] {{"\"set\":\"x\"", "text is the whole text"}, {"\"text\":\"x\",\"edit\":{\"a\":1}", "exactly one"}, {"\"edit\":{}", "file.edit"}, {"\"edit\":\"x\"", "file.edit"}}) {
@@ -127,6 +139,7 @@ class KeptRulesTest {
         }
         assertEquals("{\"teams.red\":5,\"by\":\"Ann says <hi>\"}", Declarative.fillEdit(json("{\"teams.{team}\":\"{n}\",\"by\":\"{who} says {what}\"}"),
                 json("{\"team\":\"red\",\"n\":5,\"who\":\"Ann\",\"what\":\"<hi>\"}")).toString().replace("\\u003c", "<").replace("\\u003e", ">"));
+        assertThrows(Declarative.Unsafe.class, () -> Declarative.fillEdit(json("{\"a\":\"{gone}\"}"), json("{}")), "a field that is not there takes nothing away");
         assertThrows(Declarative.Unsafe.class, () -> Declarative.fillEdit(json("{\"teams.{team}\":1}"), json("{\"team\":\"a b\"}")), "a field's name is plain");
     }
 

@@ -414,6 +414,7 @@ public final class Rules {
         Rule now = byName(to.name());
         now.fired = fired;
         now.lastRun = lastRun;
+        if (from.on().equals(to.on())) now.waitsAs(old);
         if (to.persist()) state(to).fired(to.name(), fired);
         if (!from.on().equals(to.on())) return;
         if (nextFire >= 0 && to.trigger() instanceof Trigger.Clock) {
@@ -445,6 +446,9 @@ public final class Rules {
     Back changeBack(String name, JsonObject now, JsonObject was, String off) throws RpcException {
         Rule rule = byName(name);
         if (rule == null) return Back.GONE;
+        // What was recorded before today's form is still the same rule.
+        now = Declarative.today(now);
+        was = Declarative.today(was);
         if (!rule.spec.params().equals(now)) return Back.CHANGED;
         String offNow = rule.off;
         JsonObject a = now.deepCopy(), b = was.deepCopy();
@@ -547,6 +551,7 @@ public final class Rules {
     Back takeBack(long id, String name, JsonObject spec) {
         Rule rule = rules.get(id);
         // Ids are this run's (a restart or reload numbers rules again): else the live rule holding exactly that spec.
+        spec = Declarative.today(spec);
         if (rule == null || !rule.spec.params().equals(spec)) rule = live(spec);
         if (rule == null) return name != null && byName(name) != null ? Back.CHANGED : Back.GONE;
         takenOut(rule);
@@ -629,7 +634,8 @@ public final class Rules {
         return live(spec) != null;
     }
 
-    private Rule live(JsonObject spec) {
+    private Rule live(JsonObject given) {
+        JsonObject spec = Declarative.today(given);
         for (Rule r : rules.values()) {
             if (r.spec.params().equals(spec)) return r;
         }

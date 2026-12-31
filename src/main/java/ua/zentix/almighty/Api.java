@@ -442,6 +442,7 @@ public final class Api {
     private static CompletableFuture<JsonElement> setRule(GmServer gm, Args a) throws RpcException {
         String name = a.string("name");
         JsonObject given = a.raw();
+        if (given.has("script")) throw RpcException.badRequest(RuleSpec.SCRIPT);
         for (String k : given.keySet()) {
             if (!RULE_FIELDS.contains(k) && !java.util.Set.of("name", "for", "scope").contains(k)) throw RpcException.badRequest("rule set: " + k + " is no field of a rule; there are " + String.join(", ", new java.util.TreeSet<>(RULE_FIELDS)));
         }

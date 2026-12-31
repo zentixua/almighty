@@ -75,6 +75,16 @@ class DeclarativeTest {
         assertFalse(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(rule.formatted("clock:every 7d"))), someone, false, now).dueInTime());
     }
 
+    /** An answer that left players out is no answer to "is anybody there". */
+    @Test
+    void anAnswerWithoutPlayersIsNoNobody() {
+        for (String blind : new String[] {"{\"entities\":[],\"players_left_out\":\"why\"}", "{\"state\":\"done\",\"result\":{\"players_left_out\":\"why\"}}"}) {
+            assertTrue(assertThrows(IllegalStateException.class, () -> RuleCalls.sighted(json(blind), "entities")).getMessage().contains("observe.players"), blind);
+        }
+        RuleCalls.sighted(json("{\"entities\":[]}"), "entities");
+        RuleCalls.sighted(null, "entities");
+    }
+
     private static Declarative.Decl then(String then) throws RpcException {
         return Declarative.parse(null, JsonParser.parseString(then));
     }

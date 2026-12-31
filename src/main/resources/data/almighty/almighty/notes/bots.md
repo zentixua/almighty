@@ -132,7 +132,7 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   around it is there); without it, a `{"deliver": "mind/<you>", "note": ...}` tells you it is back. One rule for each bot: a
   spawn refused (`bots.max`, `bot_minutes`) ends its rule's steps. The rule goes with your scope and when your mind closes;
   below the owner it expires (`ttl_hours`, at most 7 days): renew it. With a permission plugin (LuckPerms) a rule somebody
-  asked for does not run while they are offline at the start, as the plugin has not answered for them yet.
+  asked for waits at the start until they have joined, for up to an hour, as the plugin does not answer for them before.
 - A bot costs the server as much as a player: remove bots you no longer need. Each join and leave is also a line in
   everybody's chat, as a player's is, and neither the game nor Almighty has a setting against it: a crew that leaves whenever it is idle and
   comes back buries what people write. Keep a bot that will soon work again. It takes no player slot: `max-players`

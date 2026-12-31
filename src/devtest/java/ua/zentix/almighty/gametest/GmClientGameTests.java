@@ -790,6 +790,127 @@ public final class GmClientGameTests {
                 .thenSucceed();
     }
 
+    private static JsonObject answered(Wires w, ServerPlayer p, String type) {
+        List<JsonObject> all = w.sent.get(p.getUUID());
+        JsonObject o = all.stream().filter(x -> x.get("type").getAsString().equals(type)).findFirst().orElse(null);
+        inRealTime(o != null, "no " + type + " yet: " + all);
+        all.clear();
+        return o;
+    }
+
+    private static void sends(Wires w, ServerPlayer p, JsonObject want, byte[] file) {
+        int at = want.get("at").getAsInt();
+        JsonObject o = new JsonObject();
+        o.add("id", want.get("id"));
+        o.addProperty("at", at);
+        o.addProperty("data", java.util.Base64.getEncoder().encodeToString(java.util.Arrays.copyOfRange(file, at, Math.min(file.length, at + want.get("most").getAsInt()))));
+        for (String piece : UiProtocol.pieces(UiProtocol.emit("media.data", o))) UiChannel.receive(p, piece);
+    }
+
+    /**
+     * "A program hands bytes up": the server asks for the parts, writes the whole as the program's maker, and it is a file like
+     * any other, undone with its change. A client is believed in nothing: no part unasked, no program it was not sent, no name
+     * outside media/ or of somebody else's file, no rights its program's maker does not have now.
+     */
+    @GameTest(template = "floor", batch = "gm_client_put", timeoutTicks = MEDIA_TICKS)
+    public static void aProgramHandsAFileUp(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        h.runAtTickTime(MEDIA_TICKS - 10, w::close);
+        ServerPlayer ann = w.client("cu-ann", true), bob = w.client("cu-bob", true);
+        byte[] data = new byte[300 << 10];
+        new java.util.Random(6).nextBytes(data);
+        var logo = aside(gm, GM, "file", "{'action':'write','path':'media/cu-logo.txt','text':'mine'}");
+        tool(gm, GM, "file", "{'action':'write','path':'client/cu','text':{'players':['cu-ann'],'code':'1'}}");
+        JsonObject put = w.one(ann, "program.put");
+        String whose = "'name':'cu','rev':" + put.get("rev");
+        long[] run = {0};
+        h.startSequence()
+                .thenWaitUntil(() -> inRealTime(logo.isDone(), "writing"))
+                .thenExecute(() -> {
+                    done(logo);
+                    w.sent.values().forEach(List::clear);
+                    // Not theirs: another's program, an earlier start of it, a run nobody asked for, a part nobody wants.
+                    w.says(bob, "media.put", "{'id':1,'path':'media/cu-b.bin','size':5," + whose + "}");
+                    w.says(ann, "media.put", "{'id':1,'path':'media/cu-b.bin','size':5,'name':'cu','rev':0}");
+                    w.says(ann, "media.put", "{'id':1,'path':'media/cu-b.bin','size':5,'run':12345}");
+                    w.says(ann, "media.data", "{'id':1,'at':0,'data':'AAAA'}");
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    check(w.sent.get(ann.getUUID()).isEmpty() && w.sent.get(bob.getUUID()).isEmpty(), "nothing is asked for: " + w.sent);
+                    w.says(ann, "media.put", "{'id':1,'path':'media/cu.bin','size':1e12," + whose + "}");
+                    check(answered(w, ann, "media.done").get("error").getAsString().contains("8 MB"), "too large");
+                    w.says(ann, "media.put", "{'id':2,'path':'media/cu.bin','size':" + data.length + "," + whose + "}");
+                })
+                .thenWaitUntil(() -> {
+                    JsonObject want = answered(w, ann, "media.want");
+                    check(want.get("at").getAsInt() == 0, "from the beginning");
+                    sends(w, ann, want, data);
+                })
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), data))
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), data))
+                .thenWaitUntil(() -> {
+                    JsonObject o = answered(w, ann, "media.done"), file = o.getAsJsonObject("file");
+                    check(file.get("path").getAsString().equals("media/cu.bin") && file.get("bytes").getAsInt() == data.length && !file.has("as"), "what was written: " + o);
+                    JsonObject read = done(tool(gm, GM, "file", "{'action':'read','path':'media/cu.bin'}"));
+                    check(read.get("text").getAsString().contains("\"player\":\"cu-ann\",\"program\":\"cu\""), "from whom: " + read);
+                    done(tool(gm, GM, "build", "{'undo_change':" + change(gm, "file") + "}"));
+                    check(refused(tool(gm, GM, "file", "{'action':'read','path':'media/cu.bin'}")) == 404, "undone");
+                    w.sent.get(ann.getUUID()).clear();
+                    w.says(ann, "media.put", "{'id':3,'path':'media/cu-logo.txt','size':1," + whose + "}");
+                })
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), new byte[] {'x'}))
+                .thenWaitUntil(() -> {
+                    check(answered(w, ann, "media.done").get("error").getAsString().contains("never takes the place"), "the game master's own stays");
+                    w.says(ann, "media.put", "{'id':4,'path':'notes/cu.md','size':1," + whose + "}");
+                })
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), new byte[] {'x'}))
+                .thenWaitUntil(() -> {
+                    check(answered(w, ann, "media.done").get("error").getAsString().contains("under media/"), "nothing beside media/");
+                    w.says(ann, "media.put", "{'id':5,'path':'media/cu2.txt','size':9," + whose + "}");
+                })
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), new byte[] {'x'}))
+                .thenWaitUntil(() -> {
+                    check(answered(w, ann, "media.done").get("error").getAsString().contains("broken"), "less than was said");
+                    // Run once, for whoever asked; and gone with it.
+                    tool(gm, GM, "script", "{'on':'cu-ann','code':'1'}");
+                    run[0] = w.one(ann, "program.run").get("id").getAsLong();
+                    w.says(ann, "media.put", "{'id':6,'path':'media/cu3.txt','size':1,'run':" + run[0] + "}");
+                })
+                .thenWaitUntil(() -> sends(w, ann, answered(w, ann, "media.want"), new byte[] {'y'}))
+                .thenWaitUntil(() -> {
+                    check(answered(w, ann, "media.done").has("file"), "a run hands up too");
+                    w.says(ann, "media.put", "{'id':7,'path':'media/cu4.txt','size':1,'run':" + run[0] + "}");
+                })
+                .thenWaitUntil(() -> {
+                    answered(w, ann, "media.want");
+                    w.says(ann, "program.result", "{'id':" + run[0] + ",'value':1}");
+                })
+                .thenWaitUntil(() -> {
+                    check(answered(w, ann, "media.done").get("error").getAsString().contains("does not run"), "its run is over");
+                    w.says(ann, "media.put", "{'id':8,'path':'media/cu5.txt','size':1," + whose + "}");
+                })
+                .thenWaitUntil(() -> {
+                    JsonObject want = answered(w, ann, "media.want");
+                    // The maker may write no files from now on.
+                    try {
+                        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\ndeny = [\"files.write\"]\n"));
+                    } catch (Policy.Invalid e) {
+                        throw new GameTestAssertException(e.getMessage());
+                    }
+                    sends(w, ann, want, new byte[] {'z'});
+                })
+                .thenWaitUntil(() -> {
+                    JsonObject o = answered(w, ann, "media.done");
+                    check(o.has("error"), "whose rights: " + o);
+                    gm.policies().set(w.policy);
+                    for (String p : List.of("cu.bin", "cu-logo.txt", "cu3.txt")) done(tool(gm, Caller.INTERNAL, "file", "{'action':'purge','path':'media/" + p + "'}"));
+                    w.close();
+                })
+                .thenSucceed();
+    }
+
     /** "almighty.web, of whoever the call is for, beside the right to write the file": in a file's {url} and in a pack's. */
     @GameTest(template = "floor", batch = "gm_client_media_rights", timeoutTicks = MEDIA_TICKS)
     public static void aWebAddressNeedsTheWebRight(GameTestHelper h) throws Exception {

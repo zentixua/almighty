@@ -352,7 +352,15 @@ public final class FileTree {
                 case "read" -> {
                     Manual m = inManual(path);
                     JsonObject whole = m != null ? manualRead(m) : read(path, who);
-                    yield done(a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole);
+                    Integer size = a.has("size") ? a.integer("size", 0, Media.MAX_SHOWN) : null, offset = a.has("offset") ? a.integer("offset", 0, Integer.MAX_VALUE) : null;
+                    boolean bytes = media != null && path.startsWith(Media.DIR);
+                    if (size != null && !bytes) throw RpcException.badRequest("size: only a picture under " + Media.DIR + " has one");
+                    // On the server thread its line alone: a rule and gm.sync wait for no disk.
+                    if (!bytes || !media.reads()) yield done(offset == null ? whole : part(whole, offset));
+                    yield walking(() -> {
+                        JsonObject shown = media.shown(whole, size);
+                        return offset == null ? shown : part(shown, offset);
+                    });
                 }
                 case "write", "append" -> {
                     notManual(path);
@@ -717,6 +725,12 @@ public final class FileTree {
      * which would wait for the disk.
      */
     public JsonObject put(String path, Media.Given given, Args a, FileAccess.Who who) throws IOException, RpcException {
+        if (given.by() != null) {
+            String now = held(path).text();
+            Media.over(path, now, given.by());
+            // Still that one when it lands.
+            a.raw().addProperty("base", version(now));
+        }
         return media.put(path, given, text -> write(a, path, who, text, false));
     }
 

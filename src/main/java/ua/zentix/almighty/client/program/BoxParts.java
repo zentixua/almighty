@@ -12,7 +12,7 @@ public final class BoxParts {
     public static final List<Function<Box, BoxPart>> ALL = List.of(
             box -> new DiagnosePart(),
             box -> new GamePart(),
-            box -> new MediaPart(),
+            MediaPart::new,
             Page::new
     );
 

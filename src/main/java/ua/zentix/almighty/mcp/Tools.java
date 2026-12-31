@@ -376,7 +376,7 @@ public final class Tools {
 
     /** The tools of several actions: each action, in the order a refusal names them, with the arguments it alone takes. */
     private static final Map<String, List<String>>
-            FILE = actions("read path offset", "write path text base readers writers subject", "append path text base readers writers subject",
+            FILE = actions("read path offset size", "write path text base readers writers subject", "append path text base readers writers subject",
                     "list path offset", "search path query offset", "history path", "undo path", "purge path"),
             RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
                     "list query detail", "types query"),
@@ -612,7 +612,7 @@ public final class Tools {
     private static Call client(String action, A a, String path) throws ToolError {
         String name = path.length() > CLIENT.length() ? path.substring(CLIENT.length()) : "";
         if (action.equals("append") || action.equals("search")) throw new ToolError("file: a program is written with write (data alone is merged into its live data), not " + action);
-        a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset");
+        a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset", "size");
         JsonObject p = new JsonObject();
         if (name.isEmpty()) {
             if (!action.equals("list")) throw new ToolError("file: " + CLIENT + "<name>, one name");

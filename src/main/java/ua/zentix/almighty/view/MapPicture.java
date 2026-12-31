@@ -80,7 +80,8 @@ public final class MapPicture {
         return new MapPicture(wide, (int) high, match(image, wide * SIDE, (int) high * SIDE));
     }
 
-    private static BufferedImage decode(byte[] file) throws RpcException {
+    /** A picture's pixels; refused by its head when they are too many. */
+    public static BufferedImage decode(byte[] file) throws RpcException {
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) throw RpcException.badRequest("picture: not a PNG, JPEG, GIF or BMP");
@@ -137,7 +138,7 @@ public final class MapPicture {
     }
 
     /** Mean red, green and blue of a box, each pixel by how opaque it is, and the mean opacity. */
-    private static void average(BufferedImage image, int x0, int y0, int x1, int y1, double[] sum) {
+    public static void average(BufferedImage image, int x0, int y0, int x1, int y1, double[] sum) {
         double r = 0, g = 0, b = 0, a = 0;
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {

@@ -566,6 +566,13 @@ public final class DocumentStore {
         return entry;
     }
 
+    /** Lets one entry of a document's history go, to make room; the others stay. */
+    void forget(Path entry) throws IOException {
+        synchronized (lock) {
+            drop(entry);
+        }
+    }
+
     private static void drop(Path entry) throws IOException {
         Files.deleteIfExists(entry);
         Files.deleteIfExists(besideFile(entry));

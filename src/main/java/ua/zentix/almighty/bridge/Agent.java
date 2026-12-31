@@ -22,6 +22,11 @@ public final class Agent {
         this.file = file;
     }
 
+    /** The agent a stored maker names, for a call the server makes on its behalf: a name alone, which no token opens. */
+    public static Agent named(String name) {
+        return new Agent(name, null, null);
+    }
+
     public String name() {
         return name;
     }

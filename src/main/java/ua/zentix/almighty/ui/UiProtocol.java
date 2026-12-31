@@ -39,6 +39,10 @@ import java.util.List;
  * C→S media.get {path, at, have?}                (a file under media/ from byte {@code at} on; {@code have}: its hash alone, to compare)
  * S→C media.part {path, at, sha, size, data, limited?}   (data: base64; limited: not for every program)   | {path, sha} | {path, error}
  * S→C media.changed {path?}                      (this one is another now, or any may be: ask again for what is held)
+ * C→S media.put {id, path, size, readers?, name, rev | run}   (a program, or a run by its id, has a file of so many bytes for the server)
+ * S→C media.want {id, at, most}                  (its bytes from {@code at} on, at most so many: nothing comes unasked)
+ * C→S media.data {id, at, data}  | {id, error}   (data: base64; one for each question)
+ * S→C media.done {id, file}  | {id, error}       (what was written, as a file write answers it)
  * </pre>
  * A message longer than one payload travels in pieces ({@link #pieces}, {@link Pieces}); every other one as it is.
  */
@@ -73,9 +77,13 @@ public final class UiProtocol {
     public static final String PROGRAM_PUT = "program.put", PROGRAM_DATA = "program.data", PROGRAM_STOP = "program.stop",
             PROGRAM_RUN = "program.run", PROGRAM_EVENT = "program.event", PROGRAM_STATE = "program.state", PROGRAM_RESULT = "program.result";
     public static final String MEDIA_GET = "media.get", MEDIA_PART = "media.part", MEDIA_CHANGED = "media.changed";
+    /** The same the other way: a program's file, which the server asks for part by part. */
+    public static final String MEDIA_PUT = "media.put", MEDIA_WANT = "media.want", MEDIA_DATA = "media.data", MEDIA_DONE = "media.done";
     public static final String STATE_RUNNING = "running", STATE_ENDED = "ended";
     /** Longest message in pieces, characters: a program with its data to a client, and what a client may send back. */
     public static final int MAX_TO_CLIENT = 1 << 20, MAX_TO_SERVER = 1 << 16;
+    /** Bytes of one part of a file on its way up, and the longest message that brings it. */
+    public static final int UP_PART = 128 << 10, MAX_PART_MESSAGE = UP_PART * 4 / 3 + 1024;
     /** Deepest nesting of what is read ({@link #json}): Gson writes and copies by recursion, so a deeper one could end the thread that handles it. */
     public static final int MAX_DEPTH = 100;
     /** {@code ask}'s {@code via}: spoken (voice) or written in the long-text box. */

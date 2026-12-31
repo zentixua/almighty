@@ -348,10 +348,10 @@ public final class FileTree {
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);
+            if (!folderAction && !who.server() && hide.hidden(who, path) && inManual(path) != null) throw RpcException.notFound("No file " + path);
             return switch (action) {
                 case "read" -> {
                     Manual m = inManual(path);
-                    if (m != null && !who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
                     JsonObject whole = m != null ? manualRead(m) : read(path, who);
                     yield done(a.has("offset") ? part(whole, a.integer("offset", 0, 0, Integer.MAX_VALUE)) : whole);
                 }
@@ -736,10 +736,10 @@ public final class FileTree {
     /** A file's line for a client, and whether readers limit it. */
     public record Served(String line, boolean limited) {}
 
-    /** What a client is handed of a file under {@code media/} ({@link #serves}); null: nothing. */
+    /** What a client is handed of a file under {@code media/} ({@link #serves}, and no drop of a mind whose program runs there); null: nothing. */
     public Served served(String path, List<FileAccess.Who> all) throws IOException {
         Held held = held(path);
-        return held.text().isEmpty() || !serves(held.meta(), all) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
+        return held.text().isEmpty() || !serves(held.meta(), all) || all.stream().anyMatch(w -> hide.hidden(w, path)) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
     }
 
     /**

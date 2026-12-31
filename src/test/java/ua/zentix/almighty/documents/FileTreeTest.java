@@ -515,6 +515,7 @@ class FileTreeTest {
                 new FileTree.Manual("notes/quest/rules.md", "How zebra quests go.")));
         t.hide((who, path) -> "companion-bob".equals(who.mind()) && path.equals("notes/quest/traitor.md"));
         assertEquals(404, refused(t, OTHER, "{\"action\":\"read\",\"path\":\"notes/quest/traitor.md\"}").status());
+        assertEquals(404, refused(t, OTHER, "{\"action\":\"history\",\"path\":\"notes/quest/traitor.md\"}").status(), "nor told that it is one");
         for (String look : List.of("{\"action\":\"list\",\"path\":\"notes/\"}", "{\"action\":\"search\",\"query\":\"zebra\"}")) {
             String found = call(t, OTHER, look).toString();
             assertTrue(found.contains("rules.md") && !found.contains("traitor"), found);

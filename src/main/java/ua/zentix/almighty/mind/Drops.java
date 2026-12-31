@@ -37,7 +37,10 @@ public final class Drops {
             String mind = a.caller().mind();
             if (mind == null) return inner.call(a);
             String name = JsonFields.string(a.raw(), door.name());
-            if (name != null && hidden.test(mind, door.path(name))) throw RpcException.notFound("No " + door.path(name));
+            // A player may be named by their UUID too.
+            java.util.UUID id = name == null || !method.equals("role") ? null : ua.zentix.almighty.platform.Uuids.parse(name.strip());
+            String known = id == null ? null : ua.zentix.almighty.policy.Nodes.nameOf(id);
+            if (name != null && (hidden.test(mind, door.path(name)) || known != null && hidden.test(mind, door.path(known)))) throw RpcException.notFound("No " + door.path(name));
             return door.list() == null ? inner.call(a) : inner.call(a).thenApply(o -> without(o, door, path -> hidden.test(mind, path)));
         }));
     }

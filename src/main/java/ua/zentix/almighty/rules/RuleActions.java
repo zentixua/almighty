@@ -227,6 +227,7 @@ public final class RuleActions implements Guard {
     public void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {
         if (path.startsWith(Declarative.CLIENT)) {
             if (mode.equals("append")) throw RpcException.badRequest(path + " is a program on clients: set {players?, code?, data?}");
+            if (c.mind() != null && gm.minds().hidden(c.mind(), path)) throw RpcException.notFound("No " + path);
             ua.zentix.almighty.clients.ClientMethods.write(gm, c, path.substring(Declarative.CLIENT.length()), text);
             return;
         }
@@ -262,9 +263,12 @@ public final class RuleActions implements Guard {
      */
     @Override
     public boolean reads(Declarative.Creator c, JsonObject event, boolean claim) {
-        if (owner(c)) return true;
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
+        // What its mind dropped stays hidden whoever the mind's owner is.
+        if (c.mind() != null && (kind.equals("client") && gm.minds().hidden(c.mind(), stream)
+                || kind.equals("file") && gm.minds().hidden(c.mind(), stream.substring(5)))) return false;
+        if (owner(c)) return true;
         return switch (kind) {
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");

@@ -1126,11 +1126,12 @@ public final class Journal {
         JsonPrimitive theirs = new JsonPrimitive(player.toString());
         for (JsonObject c : index.descendingMap().values()) {
             if (!theirs.equals(c.get("requester")) || isUndo(c) || c.has("undone_by")) continue;
-            // What the GM wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
+            // What the GM or a program of its wrote in its files is bookkeeping, never "what it did for me": undone by undo {change} or
             // file {action: undo}, not by the player's own undo of their latest change.
-            if (c.get("method").getAsString().equals("file")) continue;
+            String method = c.get("method").getAsString();
+            if (method.equals("file") || method.equals(ua.zentix.almighty.rules.RuleChanges.PUTS)) continue;
             // A rule's change collects writes for up to a minute: it is not the player's latest yet.
-            if (c.has("open") && c.get("method").getAsString().startsWith("rule ")) continue;
+            if (c.has("open") && ua.zentix.almighty.rules.RuleChanges.collects(method)) continue;
             return c.deepCopy();
         }
         return null;

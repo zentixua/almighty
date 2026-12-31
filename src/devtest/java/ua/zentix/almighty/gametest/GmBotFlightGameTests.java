@@ -226,6 +226,88 @@ public final class GmBotFlightGameTests {
         }).thenSucceed();
     }
 
+    /** One flight to a point the body cannot quite touch, all in test coordinates. */
+    private record Held(String name, Vec3 from, double[] to, boolean sprint) {}
+
+    /**
+     * A point inside a block the bot stands on or against, as whole numbers name it over a slab: what the block keeps from the
+     * bot is not waited for, and the bot does not slide out of reach while it touches the floor.
+     */
+    @GameTest(template = "field", batch = "gm_bot_flight_held_off", timeoutTicks = 8000, skyAccess = true)
+    public static void aFloorHigherThanAskedIsArrivedAt(GameTestHelper h) {
+        for (int x = 8; x < 42; x++) for (int z = 43; z < 48; z++) h.setBlock(new BlockPos(x, 2, z), Blocks.STONE_SLAB);
+        for (int y = 4; y < 9; y++) for (int z = 18; z < 24; z++) h.setBlock(new BlockPos(26, y, z), Blocks.STONE);
+        List<Held> all = new java.util.ArrayList<>();
+        for (int i = 0; i < 14; i++) for (double y : new double[] {2.5, 3, 5, 7}) {
+            // Every start a little further off, so that the glide meets the slab at another place of its way.
+            all.add(new Held("a slab", new Vec3(9.13 + 0.57 * i, y, 45.5), new double[] {18 + i, 2, 45}, i % 2 == 0));
+        }
+        for (boolean sprint : new boolean[] {false, true}) for (double x : new double[] {25.8, 25.95, 26}) {
+            all.add(new Held("a wall's face", new Vec3(10.5, 5, 20.5), new double[] {x, 5.25, 20.5}, sprint));
+        }
+        Bot bot = spawn(h, "GmFlyHeldOff");
+        CompletableFuture<JsonElement> up = act(h, "GmFlyHeldOff", "{\"fly\":true}");
+        List<String> wrong = new java.util.ArrayList<>();
+        GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
+        for (Held one : all) {
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            CompletableFuture<JsonElement>[] f = new CompletableFuture[1];
+            int[] ticks = {0, 0};
+            double half = one.to[0] == Math.rint(one.to[0]) && one.to[1] == 2 ? 0.5 : 0;
+            Vec3 to = h.absoluteVec(new Vec3(one.to[0] + half, one.to[1], one.to[2] + half));
+            seq = seq.thenExecute(() -> {
+                Vec3 from = h.absoluteVec(one.from);
+                bot.player().setDeltaMovement(Vec3.ZERO);
+                bot.player().teleportTo(from.x, from.y, from.z);
+                f[0] = act(h, "GmFlyHeldOff", walkTo(h, one.to, ",\"sprint\":" + one.sprint));
+            }).thenWaitUntil(() -> {
+                ticks[0]++;
+                if (ticks[1] == 0 && bot.player().position().distanceTo(to) <= 0.6) ticks[1] = ticks[0];
+                results(f[0]);
+            }).thenIdle(30).thenExecute(() -> {
+                JsonObject r = results(f[0]).get(0).getAsJsonObject();
+                double rest = bot.player().position().distanceTo(to);
+                String line = String.format(Locale.ROOT, "%s from %s: there after %d, at rest %.2f off; %s", one.name, one.from, ticks[1], rest, r);
+                LogUtils.getLogger().info("Almighty flight held off: {}", line);
+                if (!r.get("reached").getAsBoolean() || r.get("ticks").getAsInt() - ticks[1] > BRAKES || rest > 0.6) wrong.add(line);
+            });
+        }
+        seq.thenExecute(() -> {
+            leave(h, "GmFlyHeldOff");
+            check(wrong.isEmpty(), wrong.size() + " of " + all.size() + ": " + wrong);
+        }).thenSucceed();
+    }
+
+    /** Somebody who only fidgets is come to within {@code within}, also by a body whose single press carries it further than that. */
+    @GameTest(template = "field", batch = "gm_bot_flight_fidgets", timeoutTicks = 2000, skyAccess = true)
+    public static void somebodyWhoFidgetsIsComeTo(GameTestHelper h) {
+        Bot bot = spawn(h, "GmFlyFidgets");
+        CompletableFuture<JsonElement> up = act(h, "GmFlyFidgets", "{\"fly\":true}");
+        var whom = h.spawn(Gt.ARMOR_STAND, new BlockPos(45, 20, 32));
+        whom.setNoGravity(true);
+        int[] tick = {0};
+        h.onEachTick(() -> whom.setPos(whom.getX() + (++tick[0] % 2 == 0 ? 0.05 : -0.05), whom.getY(), whom.getZ()));
+        GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
+        for (float speed : SPEEDS) for (int within : new int[] {1, 2}) {
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            CompletableFuture<JsonElement>[] f = new CompletableFuture[1];
+            seq = seq.thenExecute(() -> {
+                Vec3 from = h.absoluteVec(new Vec3(12.5, 20, 32.5));
+                bot.player().setDeltaMovement(Vec3.ZERO);
+                bot.player().teleportTo(from.x, from.y, from.z);
+                bot.player().getAbilities().setFlyingSpeed(speed);
+                f[0] = act(h, "GmFlyFidgets", "{\"walk_to\":\"" + whom.getStringUUID() + "\",\"within\":" + within + ",\"max_ticks\":260}");
+            }).thenWaitUntil(() -> results(f[0])).thenExecute(() -> {
+                LogUtils.getLogger().info("Almighty flight fidgets: speed {}, within {}: {}", speed, within, results(f[0]));
+                check(results(f[0]).get(0).getAsJsonObject().get("reached").getAsBoolean(), "speed " + speed + ", within " + within + ": " + results(f[0]));
+            });
+        }
+        seq.thenExecute(() -> {
+            leave(h, "GmFlyFidgets");
+            whom.discard();
+        }).thenSucceed();
+    }
+
     /** Ten hops in one program, a click after each, as a builder works: every click lands, and the bot is never long without one. */
     @GameTest(template = "field", batch = "gm_bot_flight_chain", timeoutTicks = 3000, skyAccess = true)
     public static void aBuilderFliesAndClicksWithoutHanging(GameTestHelper h) {

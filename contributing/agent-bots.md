@@ -130,6 +130,10 @@ again (a new click for `attack`/`use`).
     and at most 0.25 blocks past the goal (`FlyTo.stays`). With a `within` over the usual 0.6 it goes to a place that much
     short of the goal, so a wide one ends it sooner. Waiting for the dead stop instead held a hop of 5 blocks for 30 ticks
     after the bot was there. One that gives up brakes to rest first (`Flight.stop`).
+  - What a block keeps from it, a slab under a point named by whole numbers or a wall's face, is not waited for
+    (`FlyTo.touches`): on that side the bot is as near as it gets, and no key goes on pressing down there. A bot held down
+    on a floor is on the ground to vanilla, which slows and pushes it like one on foot: reckoned with the air's numbers it
+    slid about and did not arrive.
   - Braking is the key back or aside, never a turn round: `press` takes the key nearest to the way and turns by the rest.
   - Across and up are separate keys with their own speeds, and pressing both would fly an L: the height follows the line
     from the start to the goal at the bot's place, and the bot goes across no faster than its climb can follow (within a
@@ -138,11 +142,12 @@ again (a new click for `attack`/`use`).
   - To someone (#770) the goal is the place `within` short of them on the bot's side, named anew each tick, and their
     speed is taken off the bot's own when the glide is worked out: without that a follower trails by eleven times what
     they move in a tick (2.4 blocks behind a walker, 12 behind a sprinting flier). When they stop, it presses back
-    towards the place and brakes. It sprints from ten presses off, after someone about as fast as flight without sprint
-    from six: nearer, a late packet of theirs, which counts elevenfold, would make it sprint into them. Their speed is
-    smoothed over some ticks, since a client's movement packets do not come evenly.
-    `GmBotFlightGameTests` measures the legs and logs them
-    (`Almighty #689 flight`).
+    towards the place and brakes. After someone who moves more than a press a tick it steers by what the glide leaves
+    alone, not by the braking law: that one counts where they are now nearly whole, a late packet of theirs too. It
+    sprints from ten presses off, after someone about as fast as flight without sprint from six: nearer, a late packet
+    of theirs, which counts elevenfold, would make it sprint into them. Their speed is smoothed over some ticks, since a
+    client's movement packets do not come evenly. `GmBotFlightGameTests` measures the legs and logs them (`Almighty #689
+    flight`).
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the

@@ -33,6 +33,8 @@ final class FlyTo implements Steps.Walking {
     private static final double FINE = LEAD / 2;
     /** The part of a press that has to be wanted for a key to go on, and to go back: rather a little slow than past the point. */
     private static final double ON = 0.9, OFF = 0.1;
+    /** So near is touching, blocks. */
+    private static final double TOUCH = 0.01;
     /** Of {@code within}, blocks: up to here the bot goes to the point itself, with more it stops that much sooner. */
     private static final double USUAL = 0.6;
     /** To someone: this much nearer than {@code within}, for what it comes to rest off. */
@@ -112,7 +114,25 @@ final class FlyTo implements Steps.Walking {
         Flight flight = Flight.of(p);
         // What the glide leaves of the way across and in height, should every key go up now.
         double ex = x - p.getX() - flight.glide(v.x), ez = z - p.getZ() - flight.glide(v.z), ey = y - p.getY() - Flight.glideUp(v.y);
-        boolean arrived = left <= order.within() && stays(v, ex, ey, ez, flight.tapUp());
+        // Where the glide ends; and what a block keeps from it, a floor or a wall's face the point lies in, no key can bring.
+        Vec3 rest = new Vec3(x - ex, y - ey, z - ez);
+        boolean held = false;
+        if (Math.abs(ey) > flight.tapUp() / 2 && touches(p, 0, ey, 0)) {
+            held = true;
+            rest = new Vec3(rest.x, p.getY(), rest.z);
+            ey = 0;
+        }
+        if (left <= order.within() && Math.abs(ex) > FINE && touches(p, ex, 0, 0)) {
+            held = true;
+            rest = new Vec3(p.getX(), rest.y, rest.z);
+            ex = 0;
+        }
+        if (left <= order.within() && Math.abs(ez) > FINE && touches(p, 0, 0, ez)) {
+            held = true;
+            rest = new Vec3(rest.x, rest.y, p.getZ());
+            ez = 0;
+        }
+        boolean arrived = left <= order.within() && stays(v, ex, ey, ez, flight.tapUp(), rest);
         if (gaveUp == null && ticks >= order.maxTicks()) gaveUp = order.follow() && left <= order.within() + Walk.SLACK ? "" : "did not arrive within " + order.maxTicks() + " ticks";
         if (gaveUp == null && order.whom() != null && !order.follow() && left <= order.within()) gaveUp = "";
         ticks++;
@@ -129,22 +149,24 @@ final class FlyTo implements Steps.Walking {
             return false;
         }
         double dx = x - p.getX(), dz = z - p.getZ(), way = Math.hypot(dx, dz), fine = Math.min(order.within() / 2, FINE);
-        boolean there = Math.hypot(ex, ez) <= fine;
-        if (order.whom() == null && (arrived || still && there && Math.abs(ey) <= flight.tapUp() / 2)) {
+        // Someone whose pace is less than one press, or who only fidgets, is steered to like one who stands, along with that pace.
+        boolean moving = pace.horizontalDistance() > flight.push();
+        double gx = ex + flight.glide(pace.x), gz = ez + flight.glide(pace.z);
+        boolean there = Math.hypot(gx, gz) <= fine;
+        if (order.whom() == null && (arrived || still && !held && there && Math.abs(ey) <= flight.tapUp() / 2)) {
             return end(bot, p, out, left, left <= order.within() ? null : "this is as near as flight stops: name a larger within");
         }
         Set<Controls.Key> want = EnumSet.noneOf(Controls.Key.class);
         boolean slope = across > flight.tap() && Math.abs(up) > flight.tapUp() / 2;
         // Looking where it goes; on the last block the look stays, or it would swing round with every correction.
         float facing = way > 1 ? yaw(dx, dz) : p.getYRot();
-        boolean moving = pace.horizontalDistance() > STILL;
         if (!moving && way <= Math.max(order.within(), flight.push())) {
-            if (!there) press(p, flight.settle(ex * flight.lost(), ez * flight.lost(), dx, dz, fine * flight.lost()), facing, false, want);
-        } else if (!moving || Math.hypot(ex + flight.glide(pace.x), ez + flight.glide(pace.z)) > flight.tap() / 2) {
+            if (!there) press(p, flight.settle(gx * flight.lost(), gz * flight.lost(), dx, dz, fine * flight.lost()), facing, false, want);
+        } else if (!moving || Math.hypot(gx, gz) > flight.tap() / 2) {
             // How the speed should change. After someone on the move only what the glide leaves is counted, with their pace taken off: where
             // they are now would count nearly whole, and a late packet of theirs would throw the bot about.
             double fastest = moving ? 0 : Math.min(flight.fastest(way), flight.top(order.sprint()));
-            double ax = moving ? ex * flight.lost() + pace.x : fastest * dx / way - v.x, az = moving ? ez * flight.lost() + pace.z : fastest * dz / way - v.z;
+            double ax = moving ? gx * flight.lost() : fastest * dx / way + pace.x - v.x, az = moving ? gz * flight.lost() : fastest * dz / way + pace.z - v.z;
             double most = Math.hypot(ax, az), push = flight.push(), speed = (v.x * dx + v.z * dz) / way;
             if (ax * dx + az * dz <= 0) {
                 if (moving || most > push * OFF) press(p, new Vec3(ax, 0, az), facing, false, want);
@@ -178,13 +200,18 @@ final class FlyTo implements Steps.Walking {
         return false;
     }
 
+    /** Whether something is right against the bot on this side. In chunks that are not ready yet nothing is asked. */
+    private static boolean touches(ServerPlayer p, double dx, double dy, double dz) {
+        return Controls.ready(p) && !p.level().noCollision(p, p.getBoundingBox().move(Math.signum(dx) * TOUCH, Math.signum(dy) * TOUCH, Math.signum(dz) * TOUCH));
+    }
+
     /**
      * Whether the bot stays where it is wanted with every key up: the glide ends well within {@code within}, not past the point asked for,
      * where a wall may be, and as near to its height as whole presses bring it.
      */
-    private boolean stays(Vec3 v, double ex, double ey, double ez, double tapUp) {
+    private boolean stays(Vec3 v, double ex, double ey, double ez, double tapUp, Vec3 rest) {
         double off = Math.hypot(ex, ez), past = -(ex * v.x + ez * v.z);
-        Vec3 to = them != null ? them : goal, rest = new Vec3(x - ex, y - ey, z - ez);
+        Vec3 to = them != null ? them : goal;
         return off <= order.within() / 2 && past <= (FINE + spare()) * v.horizontalDistance() && Math.abs(ey) <= tapUp / 2 && rest.distanceTo(to) <= order.within();
     }
 

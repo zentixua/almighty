@@ -100,11 +100,12 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   itself. `[x, z]` keeps the height the bot has when the step starts: from the ground, first `{"hold": "jump", "ticks":
   8}` and `{"wait": 30}`. Whole numbers mean the middle of that block. It does not fly round anything: name points on the
   way.
-- In flight the step is over as soon as the bot is within `within` and stays there without a key; it may still glide on
-  for a few tenths of a block. A larger `within` stops it that much sooner, a smaller one brings it nearer; below 0.2 the
-  step may end with `this is as near as flight stops`, since one press up or down moves an ordinary bot 0.375 blocks.
-  Other reasons: `stuck` (something is in the way) and the time limit; then the bot first brakes to rest, and
-  `distance_left` and `pos` are read there. If the bot dies, stops flying or changes dimension, they are from that moment.
+- In flight the step is over as soon as the bot is within `within` and stays there without a key; it may still glide on,
+  always inside `within`: a few tenths of a block at the usual 0.6, with a wide one up to about half of it (2.4 at 5). A
+  larger `within` stops it that much sooner, a smaller one brings it nearer; below 0.2 the step may end with `this is as
+  near as flight stops`, since one press up or down moves an ordinary bot 0.375 blocks. Other reasons: `stuck`
+  (something is in the way) and the time limit; then the bot first brakes to rest, and `distance_left` and `pos` are
+  read there. If the bot dies, stops flying or changes dimension, they are from that moment.
   The movement keys are up after a flight, also ones held before it.
 - `{"walk_to": "Steve"}` in creative flight goes straight to them at their height, in the air too, and stops short of
   them, on its own side; `within`, `follow` and `max_ticks` are as on foot. Name a point over a hill or a roof between

@@ -150,7 +150,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   items show their given names and lore.
 - A bot in creative flight brakes with the opposite key, as a player does, and its step is over once it is where it was
   sent, no longer only when the last of its glide has died away: flying builders no longer hang still between two
-  blocks. This holds for slow and fast bodies, up, down and sprinting ([Bots](../features/bots.md)).
+  blocks. A larger `within` stops it that much sooner. This holds for slow and fast bodies, up, down and
+  sprinting ([Bots](../features/bots.md)).
 - Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
   takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
   way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for

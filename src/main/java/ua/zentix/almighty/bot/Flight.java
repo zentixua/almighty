@@ -8,7 +8,8 @@ import net.minecraft.world.phys.Vec3;
  * ({@code LivingEntity.travel}, {@code Player.travel}) adds a key's push to the speed, moves the body by it and keeps a part
  * for the next tick. So with the keys up it glides {@code speed / lost} further, and one press moves the end of the glide by
  * {@code push / lost}, whenever it is made.
- * Only for flight in the air: the tick or two on the floor at take-off, where the ground slows it more, are left out.
+ * For flight in the air: a body counts as on the ground, which slows it more, only while something presses it down, and {@link FlyTo}
+ * holds no key against a floor. What is left is the one tick of touching down or taking off, whose glide comes out a little shorter.
  *
  * @param kept the part of its speed across the body keeps each tick
  * @param push the speed a key across adds in a tick; sprinting forward adds twice that

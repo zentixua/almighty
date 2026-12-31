@@ -1,6 +1,9 @@
 package ua.zentix.almighty.client.voice;
 
+import com.ibm.icu.lang.UScript;
+
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -16,7 +19,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * lines; it takes named languages only as a limit and tells no probability per language. So nothing is named for the first
  * reading, and a short line that comes in a language nothing speaks for ({@link #doubtful}) is read once more in the known
  * ones; of the two readings the one whose words the model is surer of is sent ({@link #better}). A new language
- * thus always passes, at the price of a second reading until it was heard {@link #KNOWN_AFTER} times. Plain Java.
+ * thus passes when the model is surer of it than of
+ * the known ones, at the price of a second reading until it was heard {@link #KNOWN_AFTER} times. Without the game: ICU is
+ * a library of it.
  */
 final class Languages {
     /** How many of the last lines count. */
@@ -29,8 +34,9 @@ final class Languages {
     private static final Map<String, String> CODES = new ConcurrentHashMap<>();
 
     static {
-        for (String two : Locale.getISOLanguages()) {
-            CODES.put(two, two);
+        for (String listed : Locale.getISOLanguages()) {
+            String two = Locale.of(listed).getLanguage(); // the list has old codes too: iw is he
+            CODES.put(listed, two);
             try {
                 CODES.put(Locale.of(two).getISO3Language(), two);
             } catch (MissingResourceException e) {
@@ -49,9 +55,13 @@ final class Languages {
         }
     }
 
-    /** The two-letter code of a language or locale name ({@code ru}, {@code rus}, {@code ru_ru}); null: not a language. */
-    static String code(String name) {
-        return name == null ? null : CODES.get(name.toLowerCase(Locale.ROOT).split("[_-]", 2)[0]);
+    /**
+     * The code of a language the provider told or takes ({@code ru}, {@code rus}): of two letters, or its own three where it
+     * has no two ({@code yue}); null: none.
+     */
+    static String code(String told) {
+        String code = told == null ? "" : told.toLowerCase(Locale.ROOT).split("[_-]", 2)[0];
+        return code.matches("[a-z]{2,3}") ? CODES.getOrDefault(code, code) : null;
     }
 
     /** A line sent, in these languages. */
@@ -75,7 +85,8 @@ final class Languages {
             if (java.util.Collections.frequency(heard, heard.get(i)) >= KNOWN_AFTER) known.add(heard.get(i));
         }
         for (String l : locales) {
-            String code = code(l);
+            // Only listed languages: the game has joke ones, some under a real language's code of three letters.
+            String code = CODES.get(l.toLowerCase(Locale.ROOT).split("[_-]", 2)[0]);
             if (code != null) known.add(code);
         }
         return known;
@@ -83,20 +94,17 @@ final class Languages {
 
     /** Whether a line of {@code seconds} came in a language, or where that was not told in letters, none of {@code known} has. */
     static boolean doubtful(Hearing line, double seconds, Set<String> known) {
-        if (known.isEmpty() || seconds > SHORT_SECONDS || line.text().isEmpty()) return false;
+        if (known.isEmpty() || seconds > SHORT_SECONDS || Double.isNaN(line.sureness())) return false;
         if (!known.containsAll(line.languages())) return true;
         if (!line.languages().isEmpty()) return false;
-        Set<Character.UnicodeScript> scripts = new java.util.HashSet<>();
-        // A language's own name is written in its own letters.
-        for (String l : known) scripts.addAll(scripts(Locale.of(l).getDisplayLanguage(Locale.of(l))));
-        return !scripts.containsAll(scripts(line.text()));
+        return line.text().codePoints().filter(Character::isLetter).map(UScript::getScript)
+                .anyMatch(script -> script != UScript.COMMON && script != UScript.INHERITED && known.stream().noneMatch(l -> writes(l, script)));
     }
 
-    private static Set<Character.UnicodeScript> scripts(String text) {
-        Set<Character.UnicodeScript> scripts = new java.util.HashSet<>();
-        text.codePoints().filter(Character::isLetter).forEach(c -> scripts.add(Character.UnicodeScript.of(c)));
-        scripts.remove(Character.UnicodeScript.COMMON);
-        return scripts;
+    /** Whether a language is written in this script (Japanese in three), as ICU's locale data has it. */
+    private static boolean writes(String language, int script) {
+        int[] scripts = UScript.getCode(language);
+        return scripts != null && Arrays.stream(scripts).anyMatch(s -> s == script);
     }
 
     /** The reading to send: the one in the known languages, unless the model is surer of its first one or did not tell. */

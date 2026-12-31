@@ -24,7 +24,8 @@ import java.util.List;
  * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
  * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
  * </pre>
- * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
+ * {@code n} is the client's number of a reading of an utterance (a line may be read twice): a token result and a usage
+ * report belong to that reading only.
  *
  * <p>Programs on the client (feature {@code program}; {@code client/program/}):
  * <pre>
@@ -343,7 +344,7 @@ public final class UiProtocol {
         return "almighty.voice.off." + (OFF_REASONS.contains(reason) ? reason : "unavailable");
     }
 
-    /** The utterance number of a voice message: a whole number from 0, else -1 (never matches a reservation). */
+    /** The reading's number in a voice message: a whole number from 0, else -1 (never matches a reservation). */
     public static long utterance(Message m) {
         double n = m.number("n", -1);
         return n >= 0 && n <= 1e15 && n == Math.floor(n) ? (long) n : -1;

@@ -24,8 +24,11 @@ class LanguagesTest {
         assertEquals("ru", Languages.code("ru_ru"));
         assertEquals("ru", Languages.code("rus"));
         assertEquals("uk", Languages.code("uk"));
-        assertEquals(null, Languages.code("enws"), "the game's joke languages are none");
+        assertEquals("yue", Languages.code("yue"), "a language of three letters only");
+        assertEquals("he", Languages.code("heb"));
+        assertEquals("id", Languages.code("ind"));
         assertEquals(null, Languages.code(""));
+        assertEquals(Set.of("he"), new Languages("").known("he_il", "enws", "lol_us", ""), "the game's joke languages are none");
     }
 
     @Test
@@ -59,6 +62,8 @@ class LanguagesTest {
         assertTrue(Languages.doubtful(heard("مرحبا", null, -3), 1, known));
         assertFalse(Languages.doubtful(heard("Стоп!", null, -3), 1, known));
         assertFalse(Languages.doubtful(heard("Stop 5", null, -3), 1, known));
+        assertFalse(Languages.doubtful(heard("はい、止めて", null, -3), 1, Set.of("ja")), "a language of several scripts");
+        assertFalse(Languages.doubtful(heard("مرحبا", null, Double.NaN), 1, known), "a second reading could not win");
     }
 
     @Test

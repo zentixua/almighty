@@ -441,7 +441,16 @@ class VoiceSessionTest {
     @Test
     void aFailedSecondReadingSendsTheFirst() {
         for (Runnable end : List.<Runnable>of(() -> s.failed(s.id(), "refused.quota_player", 2500), () -> s.closed(s.id(), 2500),
-                () -> s.committed(s.id(), "", 2500), () -> s.tick(2320 + VoiceSession.AGAIN_MS))) {
+                () -> s.committed(s.id(), "", 2500), () -> s.tick(2320 + VoiceSession.AGAIN_MS), () -> {
+                    cutShort();
+                    s.closed(s.id(), 2500);
+                }, () -> {
+                    cutShort();
+                    s.failed(s.id(), "network", 2500);
+                }, () -> {
+                    cutShort();
+                    s.tick(2320 + VoiceSession.AGAIN_MS);
+                })) {
             did.clear();
             doubt = true;
             s.press(0);
@@ -453,6 +462,12 @@ class VoiceSessionTest {
             assertEquals("send こんにちは", did.get(did.size() - 1));
             assertEquals(VoiceSession.State.SENT, s.state());
         }
+    }
+
+    /** The second reading's first segment came, surer than the first reading, and no more. */
+    private void cutShort() {
+        s.committed(s.id(), "Привет", 2400);
+        s.details(s.id(), "Привет", "ru", -1, 1, 2400);
     }
 
     @Test

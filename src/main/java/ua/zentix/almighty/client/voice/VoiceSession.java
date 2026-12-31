@@ -326,7 +326,7 @@ public final class VoiceSession {
             until = now + AGAIN_MS;
             return;
         }
-        Hearing best = first == null ? heard : Languages.better(first, heard);
+        Hearing best = first == null ? heard : allCommitted ? Languages.better(first, heard) : first;
         String text = best.text();
         if (text.isEmpty()) {
             fail("nothing_heard", now);

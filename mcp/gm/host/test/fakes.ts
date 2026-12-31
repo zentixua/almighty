@@ -32,6 +32,8 @@ export class FakeBridge {
   calls: Call[] = [];
   minds: MindInfo[] = [];
   base = 'BASE INSTRUCTION';
+  /** The base instruction is answered after this: until then a mind's process is starting. */
+  baseWaits?: Promise<void>;
   /** Every item ever queued, with its seq; host.poll returns those after `after`. */
   log: { seq: number; item: Item }[] = [];
   /** Items the mod hands out again after `host.minds` (unacked deliveries, unconfirmed stops). */
@@ -109,12 +111,13 @@ export class FakeBridge {
       }
       case 'host.minds': {
         const again = this.redeliver.splice(0);
-        if (again.length) setTimeout(() => this.push(...again), 10);
+        if (again.length) this.push(...again);
         return ok(this.minds);
       }
       case 'scopes':
         return ok({ current: mind ? this.current.get(mind.name) ?? `mind:${mind.name}` : 'agent:host', scopes: [] });
       case 'file':
+        await this.baseWaits;
         return ok({ text: this.base, version: 'v1' });
       default:
         return ok({});

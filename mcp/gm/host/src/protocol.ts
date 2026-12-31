@@ -118,6 +118,8 @@ export interface Task {
   id: string;
   description: string;
 }
+/** A task in a report; work that waits to go on is one without a description. */
+export type OpenTask = Pick<Task, 'id'> & Partial<Task>;
 
 /** `host.limit` reasons: `budget` (the host's hourly cap), `model_limit` (the provider's rate limit or overload),
  * `limit` (no room under max_live), `failed` (the mind's process keeps failing to start or run), `workspace` (no box
@@ -140,8 +142,9 @@ export interface HostApi {
    * it to the person when the turn said and did nothing for them. `also`: the person's further lines handed over with
    * `delivery` as one message; the mod answers the person once for all of them. */
   ack(mind: string, delivery: string, reply?: string, also?: string[]): Promise<void>;
-  /** `busy`: a turn runs, a background task lives, or one just ended (the mod keeps whom the work acts for). */
-  report(mind: string, tasks: Task[], spendUsd: number, busy: boolean, egress?: EgressCount[]): Promise<void>;
+  /** `busy`: a turn runs, a background task lives, or one just ended (the mod keeps whom the work acts for, as it does while
+   * `tasks` names any; only `busy` lifts a limit). */
+  report(mind: string, tasks: OpenTask[], spendUsd: number, busy: boolean, egress?: EgressCount[]): Promise<void>;
   stopped(mind: string, stop: string): Promise<void>;
   /** `until`: when the hold lifts (epoch ms), when the host knows (the provider's reset time, the budget's free
    * time); the mod tells the people waiting. */

@@ -76,7 +76,10 @@ public final class CanvasImageSupport {
                     warnOnce("canvas-missing:" + resolvedPath, "[AUI Canvas] image resource is missing path={}", resolvedPath);
                     return null;
                 }
-                BufferedImage result = readImageBytes(stream.readAllBytes());
+                BufferedImage kept = CanvasPixels.kept(img, resolvedPath);
+                if (kept == null) kept = CanvasPixels.svg(resolvedPath);
+                if (kept != null) return kept;
+                BufferedImage result = CanvasPixels.keep(img, resolvedPath, readImageBytes(stream.readAllBytes()));
                 if (result == null) {
                     warnOnce("canvas-decode:" + resolvedPath, "[AUI Canvas] ImageIO could not decode path={}", resolvedPath);
                 }

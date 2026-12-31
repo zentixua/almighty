@@ -51,6 +51,14 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
   chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
   stayed, and nothing said so.
+- Pages and programs of the game master play sound through the game, at the player's own volume: music and effects from
+  files (Ogg Vorbis, MP3, WAV) and tones the program computes.
+- A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns
+  and pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.
+- Pages of the game master show WebP pictures, still and moving, and a phone's photo stands as it was taken. One program
+  can show several pages at once, such as a window over a panel or several boards in the world. Forms, buttons, round
+  gradients, dialogs and dragging work as in a browser.
+- `event.types` answers on a dedicated server also when an event of the client is among what it lists.
 - An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
   (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
@@ -177,5 +185,3 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
   the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
   there is one.
-- A search for event types on a NeoForge 1.21.1 server that meets an event of the client alone (`ScreenEvent`) answers with
-  the others; the whole search failed.

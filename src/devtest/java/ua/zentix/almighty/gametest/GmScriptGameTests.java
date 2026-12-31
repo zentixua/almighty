@@ -511,7 +511,7 @@ public final class GmScriptGameTests {
             check(screens.stream().anyMatch(e -> "ScreenEvent.Opening".equals(e.get("event")) && "failed to load".equals(e.get("error"))), "says so in its row: " + screens);
             JsonObject opening = new JsonObject();
             opening.addProperty("on", "ScreenEvent.Opening");
-            opening.addProperty("code", "return");
+            opening.addProperty("script", "return");
             String why = rejected(h, "rule.add", opening);
             check(why.contains("failed to load"), "a rule on it: " + why);
             //?}

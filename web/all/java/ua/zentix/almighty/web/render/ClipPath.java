@@ -162,7 +162,8 @@ public class ClipPath {
         float closestSide = Math.max(0.0f, Math.min(
                 Math.min(center[0] - x, x + w - center[0]),
                 Math.min(center[1] - y, y + h - center[1])));
-        float r = parseLength(args.split(" at ")[0], closestSide);
+        String radius = args.split(" at ")[0].trim();
+        float r = radius.isEmpty() || radius.startsWith("closest") || radius.startsWith("at ") ? closestSide : parseLength(radius, (float) (Math.hypot(w, h) / Math.sqrt(2)));
         Graph.addEllipseGeometry(Base.getMesh(), mat, center[0], center[1], r, r, 0xFFFFFFFF);
     }
 

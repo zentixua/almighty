@@ -15,10 +15,10 @@ import net.minecraft.network.chat.Component;
  * program hears of it and cannot refuse.
  */
 final class PageScreen extends Screen {
-    final Page page;
+    final Sheet page;
     private boolean typing;
 
-    PageScreen(Page page) {
+    PageScreen(Sheet page) {
         super(Component.literal(page.box.name()));
         this.page = page;
     }

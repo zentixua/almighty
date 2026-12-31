@@ -124,10 +124,10 @@ final class PageLoaderTest {
 
     /** What Java, or another mod, reads beside them goes by no limit of ours. */
     @Test
-    void threeKindsAloneAreReadByJava() throws IOException {
-        for (String format : List.of("png", "jpg", "gif")) Pictures.check(picture(format));
-        for (String format : List.of("bmp", "tiff", "wbmp")) {
-            refused("PNG, JPEG, GIF or SVG", picture(format));
+    void theseKindsAloneAreReadByJava() throws IOException {
+        for (String format : List.of("png", "jpg", "gif", "bmp")) Pictures.check(picture(format));
+        for (String format : List.of("tiff", "wbmp")) {
+            refused("PNG, JPEG, WebP, GIF, BMP or SVG", picture(format));
             byte[] data = picture(format);
             assertThrows(IOException.class, () -> Pictures.read(data));
         }

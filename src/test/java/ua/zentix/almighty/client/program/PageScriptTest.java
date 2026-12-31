@@ -110,7 +110,7 @@ final class PageScriptTest implements Box.Out {
         box.stop("done");
     }
 
-    /** A chart draws once more as it goes, and a field gets its value before it is in the page: the game must know the element. */
+    /** A field gets its value before it is in the page: the game must know the element. A canvas is known beside the page as well, and drawn on there. */
     @Test
     void anElementIsSpokenOfOnlyWhileItIsThere() {
         Box box = run("""
@@ -121,24 +121,24 @@ final class PageScriptTest implements Box.Out {
                 field.value = 'later';
                 page.window();
                 c.remove();
+                field.remove();
                 setTimeout(() => {
                   c.getContext('2d').fillRect(9, 9, 9, 9);
-                  emit(c.getBoundingClientRect().width + c.clientWidth);
+                  emit(field.getBoundingClientRect().width + field.clientWidth);
                   document.body.append(document.createElement('hr'));
                   page.window();
                 }, 1);
                 """, b -> asked.stream().anyMatch(a -> a.contains("\"hr\"")) || b.ended() != null);
         assertNull(box.ended());
         String all = String.join("\n", asked);
-        int in = all.indexOf("\"element\":\"canvas\""), drawn = all.indexOf("[\"fillRect\",1,1,1,1]"), out = all.indexOf("[1,\"body\",0]");
-        assertTrue(in >= 0 && in < drawn && drawn < out, all);
+        int in = all.indexOf("\"element\":\"canvas\""), drawn = all.indexOf("[\"fillRect\",1,1,1,1]"), out = all.indexOf("[1,\"body\",0]"), again = all.indexOf("[\"fillRect\",9,9,9,9]");
+        assertTrue(all.contains("[0,\"head\"") && in >= 0 && in < drawn && drawn < out && out < again, all);
         assertTrue(all.indexOf("early") > all.indexOf("\"element\":\"input\"") && all.indexOf("early") < all.indexOf("later"), all);
-        assertTrue(!all.contains("\"fillRect\",9"), all);
         assertEquals(List.of("0"), emitted);
         box.stop("done");
     }
 
-    /** A field that comes back in a later turn is a new one to the game, and what is drawn on a canvas that is out waits for it. */
+    /** A field that comes back in a later turn is a new one to the game; a canvas is the same one, and hears nothing twice. */
     @Test
     void whatComesBackIsToldAgain() {
         Box box = run("""
@@ -157,7 +157,8 @@ final class PageScriptTest implements Box.Out {
                 """, b -> !emitted.isEmpty() || b.ended() != null);
         assertNull(box.ended());
         String all = String.join("\n", asked), later = all.substring(all.lastIndexOf("\"element\":\"input\""));
-        assertTrue(later.contains("\"=value\",[\"kept\"]") && later.contains("[\"fillRect\",7,7,7,7]"), all);
+        assertTrue(later.contains("\"=value\",[\"kept\"]") && all.contains("[\"fillRect\",7,7,7,7]"), all);
+        assertEquals(all.indexOf("[\"fillRect\",1,1,1,1]"), all.lastIndexOf("[\"fillRect\",1,1,1,1]"), all);
         box.stop("done");
     }
 

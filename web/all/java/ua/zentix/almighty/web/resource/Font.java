@@ -288,6 +288,7 @@ public class Font {
 
     private static java.awt.Font resolveSingleFamily(String family) {
         if (family == null || family.isBlank()) return null;
+        SystemFonts.ready();
 
         String cleanFamily = cleanFamilyName(family);
         Optional<java.awt.Font> cached = SINGLE_FAMILY_CACHE.get(cleanFamily);
@@ -465,6 +466,7 @@ public class Font {
 
     private static java.awt.Font resolveInstalledFont(String family) {
         if (family == null || family.isBlank()) return null;
+        SystemFonts.ready();
         java.awt.Font font = new java.awt.Font(family, java.awt.Font.PLAIN, (int) BASE_FONT_SIZE);
         return java.awt.Font.DIALOG.equalsIgnoreCase(font.getFamily(Locale.ROOT)) ? null : font;
     }

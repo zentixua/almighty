@@ -8,17 +8,20 @@ import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.arguments.ScoreHolderArgument;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.AABB;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.mixin.EntitySelectorAccess;
+import ua.zentix.almighty.mixin.ScoreHolderSelectorAccess;
 import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.policy.CommandWalk;
-import ua.zentix.almighty.policy.effect.EffectReader;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,14 +33,18 @@ import java.util.Set;
  * data (that is a {@code call}'s), and only while the event happens, where a {@code cancel} may stand.
  *
  * <p>Each condition is run by itself as the last of an {@code execute}: vanilla then says whether it did not hold or could not be
- * judged (a place not loaded, a score nobody made); within a chain it leaves both out in silence. Refused: a {@code function}
- * (of any length), {@code blocks} and a selector that searches further than {@link #MAX_REACH} (what they cost a tick is not measured).
+ * judged (a place not loaded, an objective that does not exist); within a chain it leaves both out in silence. What it may ask is
+ * told from its text alone ({@link One}): a right that depended on whom it finds would answer by its refusal.
  */
 public final class Asks {
     static final String KIND = "ask";
-    /** Blocks along a side of the box a selector of entities may search. */
-    static final int MAX_REACH = 66;
+    /** The code of a refusal that says nobody can tell now. */
+    static final String UNKNOWN = "unknown";
+    /** Chunks along a side of the box a selector may search: no more are loaded around a player at the longest view distance. */
+    static final int MAX_CHUNKS = 65;
     private static final Set<String> FIRST = Set.of("if", "unless");
+    /** What the game can say of a place or a thing named, with what it takes to know whether it is loaded. */
+    private static final Set<String> KINDS = Set.of("biome", "block", "data", "dimension", "entity", "items", "loaded", "score", "stopwatch");
     private static final String FORM = "{\"if\": {\"command\": \"if … unless …\"}}: conditions of the game's execute, such as if score duel state matches 1 unless entity @s[tag=referee]";
 
     private Asks() {}
@@ -50,6 +57,9 @@ public final class Asks {
         }
         if (o.size() > 1) throw RpcException.badRequest(at + ": a command stands alone in its if; put one if in the other");
         String text = o.get("command").getAsString().strip();
+        if (!FIRST.contains(text.split("\\s", 2)[0])) {
+            throw RpcException.badRequest(at + ".command: begin with if or unless, without execute; " + FORM + ". An event's typed command is asked as {\"command\": {\"in\": [\"…\"]}}");
+        }
         if (text.length() > 1000) throw RpcException.badRequest(at + ".command: at most 1000 characters");
         return text;
     }
@@ -65,89 +75,122 @@ public final class Asks {
     }
 
     private static boolean question(JsonObject o) {
-        return o.get("command") instanceof JsonPrimitive p && p.isString() && FIRST.contains(p.getAsString().strip().split("\\s", 2)[0]) && p.getAsString().strip().contains(" ");
-    }
-
-    /** One condition: parsed with the source it is asked with, or read for {@link #others}. */
-    private static ParseResults<CommandSourceStack> parsed(CommandSourceStack source, String one) throws RpcException {
-        ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(one, source);
-        if (CommandWalk.complete(p)) return p;
-        String why = p.getExceptions().values().stream().findFirst().map(CommandSyntaxException::getMessage).orElse("not whole, or not allowed at this permission level");
-        throw RpcException.badRequest("if " + one.substring("execute ".length()) + ": " + why);
+        if (!(o.get("command") instanceof JsonPrimitive p) || !p.isString()) return false;
+        String[] words = CommandWalk.unslash(p.getAsString().strip()).split("\\s+", 3);
+        return words.length > 1 && (FIRST.contains(words[0]) || words[0].equals("execute") && FIRST.contains(words[1]));
     }
 
     /**
-     * The conditions of {@code question}, each a command of its own ({@code execute if …}). Refuses what is no chain of them and
-     * what may cost more than a tick has. Resolves nothing. Server thread.
+     * One condition as a command of its own ({@code execute if …}). {@code others}: it may tell of a player or what is theirs, whoever
+     * is there now: a search for entities (a pet, a boat somebody sits in), a name, {@code @s} at somebody else's event. A score by its
+     * holder's name is on everybody's screen.
      */
-    static List<String> conditions(CommandSourceStack source, String question) throws RpcException {
+    record One(String text, String kind, boolean others) {
+        String asked() {
+            return "if " + text.substring("execute ".length()) + ": ";
+        }
+    }
+
+    /**
+     * The conditions of {@code question}. Refuses what is no chain of them, and what could not be answered whatever is there.
+     * Finds nobody and reads no place. Server thread.
+     */
+    static List<One> conditions(CommandSourceStack source, String question) throws RpcException {
         String whole = "execute " + question;
-        ParseResults<CommandSourceStack> p = parsed(CommandWalk.full(source), whole);
-        List<String> out = new ArrayList<>();
+        ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(whole, CommandWalk.full(source));
+        List<One> out = new ArrayList<>();
         for (CommandContextBuilder<CommandSourceStack> c = p.getContext(); c != null; c = c.getChild()) {
             var nodes = c.getNodes();
-            if (nodes.isEmpty()) continue;
             // The first holds the word execute too.
             int from = out.isEmpty() ? 1 : 0;
-            String first = nodes.size() > from ? nodes.get(from).getNode().getName() : "";
+            if (nodes.size() <= from) continue;
+            String first = nodes.get(from).getNode().getName();
             if (!FIRST.contains(first)) throw RpcException.badRequest("if " + question + ": only if and unless stand here, not " + first + "; " + FORM);
             String kind = nodes.size() > from + 1 ? nodes.get(from + 1).getNode().getName() : "";
-            if (kind.equals("function") || kind.equals("blocks")) {
-                throw RpcException.badRequest("if " + question + ": " + kind + " may take longer than a tick has; ask for a score, a block, an entity or a predicate");
+            if (!kind.isEmpty() && !KINDS.contains(kind)) {
+                throw RpcException.badRequest("if " + question + ": " + kind + " is not asked within an event (a function or a comparison of areas may take longer than a tick has,"
+                        + " a predicate may look at a place that is not loaded); there are " + String.join(", ", new java.util.TreeSet<>(KINDS)));
             }
+            boolean others = false;
             for (var a : c.getArguments().values()) {
-                if (a.getResult() instanceof EntitySelector s && wide(s)) {
-                    throw RpcException.badRequest("if " + question + ": a search of entities within an event needs an end: distance=..32, or dx, dy and dz of at most 64");
+                EntitySelector s = selector(a.getResult());
+                if (s == null) continue;
+                others = true;
+                if (wide(s)) {
+                    throw RpcException.badRequest("if " + question + ": a search of entities everywhere finds only what is loaded, so its no means nothing: give it an end, distance=..32 or dx, dy and dz");
                 }
             }
-            out.add("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()));
+            out.add(new One("execute " + whole.substring(nodes.get(from).getRange().getStart(), nodes.getLast().getRange().getEnd()), kind, others));
         }
+        whole(p, "if " + question + ": ");
         return out;
     }
 
-    /** A name, a UUID and the players online are few; other entities are searched where a box says, else in whole worlds. */
-    private static boolean wide(EntitySelector s) {
-        if (!s.includesEntities() || !s.usesSelector() || s.isSelfSelector()) return false;
-        AABB box = ((EntitySelectorAccess) s).almighty$aabb();
-        return box == null || Math.max(box.getXsize(), Math.max(box.getYsize(), box.getZsize())) > MAX_REACH;
+    private static void whole(ParseResults<CommandSourceStack> p, String asked) throws RpcException {
+        if (CommandWalk.complete(p)) return;
+        String why = p.getExceptions().values().stream().findFirst().map(CommandSyntaxException::getMessage).orElse("not whole, or not allowed at this permission level");
+        throw RpcException.badRequest(asked + why);
     }
 
-    /** Whether the answer would tell of a player other than the one {@code self} says {@code @s} is. */
-    static boolean others(CommandSourceStack source, List<String> conditions, boolean self) throws RpcException {
-        for (String one : conditions) {
-            for (CommandWalk.Part part : CommandWalk.parts(parsed(CommandWalk.full(source), one))) {
-                if (part.value() instanceof EntitySelector s && EffectReader.mayHitPlayers(s) && !(self && s.isSelfSelector())) return true;
-                // A predicate looks at whoever asks.
-                if (part.literal() && part.name().equals("predicate") && !self) return true;
-            }
-        }
-        return false;
+    /** The selector an argument holds, a score holder's too. */
+    private static EntitySelector selector(Object argument) {
+        if (argument instanceof EntitySelector s) return s;
+        return argument instanceof ScoreHolderArgument.SelectorResult r ? ((ScoreHolderSelectorAccess) r).almighty$selector() : null;
+    }
+
+    /** Whether it searches entities with no end or a further one than is ever loaded; a name, a UUID and the players online are found wherever they are. */
+    private static boolean wide(EntitySelector s) {
+        if (!searches(s)) return false;
+        AABB box = ((EntitySelectorAccess) s).almighty$aabb();
+        return box == null || Math.max(box.getXsize(), box.getZsize()) > (MAX_CHUNKS - 1) * 16;
+    }
+
+    private static boolean searches(EntitySelector s) {
+        return s.includesEntities() && s.usesSelector() && !s.isSelfSelector();
     }
 
     /** Whether all of {@code conditions} hold for {@code source}. Server thread. */
-    static boolean hold(CommandSourceStack source, List<String> conditions) throws RpcException {
-        for (String one : conditions) {
-            ParseResults<CommandSourceStack> p = parsed(source, one);
-            for (CommandContextBuilder<CommandSourceStack> c = p.getContext(); c != null; c = c.getChild()) {
-                for (var a : c.getArguments().values()) if (a.getResult() instanceof Coordinates at) loaded(source, at.getBlockPos(source), one);
-            }
-            var context = p.getContext().build(one);
-            while (context.getChild() != null) context = context.getChild();
+    static boolean hold(CommandSourceStack source, List<One> conditions) throws RpcException {
+        for (One one : conditions) {
+            ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(one.text(), source);
+            whole(p, one.asked());
+            var context = p.getContext().build(one.text());
+            for (var c = context; c != null; c = c.getChild()) context = c;
+            if (!one.kind().equals("loaded")) loaded(source, p, one);
             try {
                 if (context.getCommand().run(context) <= 0) return false;
             } catch (CommandSyntaxException e) {
                 if (no(e)) return false;
-                throw new RpcException(409, "unknown", "if " + one.substring("execute ".length()) + ": " + e.getMessage());
+                throw unknown(one, e.getMessage());
             }
         }
         return true;
     }
 
-    /** Vanilla would load a chunk that is on its way, and wait for it. */
-    private static void loaded(CommandSourceStack source, BlockPos at, String one) throws RpcException {
-        if (one.contains(" loaded ")) return;
-        if (source.getLevel().getChunkSource().getChunkNow(at.getX() >> 4, at.getZ() >> 4) == null) {
-            throw new RpcException(409, "unknown", "if " + one.substring("execute ".length()) + ": " + at.toShortString() + " is not loaded, so nobody knows");
+    private static RpcException unknown(One one, String why) {
+        return new RpcException(409, UNKNOWN, one.asked() + why);
+    }
+
+    /** What it looks at is there: vanilla waits for a chunk that is on its way, and finds no entity where none are loaded. */
+    private static void loaded(CommandSourceStack source, ParseResults<CommandSourceStack> p, One one) throws RpcException {
+        ServerLevel level = source.getLevel();
+        for (CommandContextBuilder<CommandSourceStack> c = p.getContext(); c != null; c = c.getChild()) {
+            for (var a : c.getArguments().values()) {
+                if (a.getResult() instanceof Coordinates at) {
+                    BlockPos pos = at.getBlockPos(source);
+                    if (level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4) == null) throw unknown(one, pos.toShortString() + " is not loaded, so nobody knows");
+                    continue;
+                }
+                EntitySelector s = selector(a.getResult());
+                if (s == null || !searches(s)) continue;
+                var access = (EntitySelectorAccess) s;
+                AABB box = access.almighty$aabb().move(access.almighty$position().apply(source.getPosition()));
+                for (int x = (int) Math.floor(box.minX) >> 4; x <= (int) Math.floor(box.maxX) >> 4; x++) {
+                    for (int z = (int) Math.floor(box.minZ) >> 4; z <= (int) Math.floor(box.maxZ) >> 4; z++) {
+                        if (!level.areEntitiesLoaded(ChunkPos.asLong(x, z))) throw unknown(one, "around " + (x << 4) + ", " + (z << 4) + " the entities are not loaded, so nobody knows");
+                    }
+                }
+            }
         }
     }
 

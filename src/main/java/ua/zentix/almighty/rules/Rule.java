@@ -717,9 +717,9 @@ final class Rule {
                     if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once() || last && !f.away) error(e.getMessage(), null, 0, false, tick);
                     return;
                 }
-                if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) {
-                    f.nobody = n.getAsString();
-                    // No host, or no mind could open: told, but not the rule's doing, so it never turns it off.
+                if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
+                if (details.has(Guard.NOBODY) || e.code().equals(Asks.UNKNOWN)) {
+                    // No host, no mind could open, or a place it asks about is not loaded: told, but not the rule's doing, so it never turns it off.
                     int row = errorsInRow;
                     errorsInRow = Math.min(row, Rules.ERRORS_OFF - 2);
                     error(e.getMessage(), null, 0, false, tick);
@@ -728,7 +728,7 @@ final class Rule {
                 }
                 // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
                 // fields may be refused for what a fire filled in (another player triggered it), which is an error.
-                if (details.has(Guard.TURNS_OFF) && kind.equals("command") && !Declarative.hasFields(current.text()) && rules.has(id)) {
+                if (details.has(Guard.TURNS_OFF) && (kind.equals("command") && !Declarative.hasFields(current.text()) || kind.equals(Asks.KIND)) && rules.has(id)) {
                     hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
                 } else {
                     // What a refusal quotes was filled with plain names and numbers, but for a say's text.

@@ -250,8 +250,7 @@ on after the program ends; its scope's stop reaches it.
 ### Asking the world
 
 A `cancel` or `alter` has to be decided while the event happens, before any call could answer. An `if` can ask the world
-at that moment in the words of the game's own `execute`: score, entity, block, items, data, predicate, biome,
-dimension, loaded.
+at that moment in the words of the game's own `execute`: score, entity, block, items, data, biome, dimension, loaded.
 
 ```json
 {"if": {"command": "if score duel state matches 1 unless entity @s[tag=referee]"}, "then": ["cancel"]}
@@ -262,12 +261,14 @@ numbers. All of its conditions have to hold; it answers yes or no and hands on n
 
 - It stands only where a `cancel` may: on a loader event, before the first `wait`, `call` or `repeat`. After them, a
   `call` and an `if` on its answer say the same, with the data.
-- An answer nobody has (a place that is not loaded, an objective that does not exist) is not "no": it is an error of the
-  rule, and a rule that has a `cancel` then cancels. What protects something never lets through what it could not judge.
-- `function` and `blocks` are refused, and so is a search of entities without an end: give it `distance=..32`, or
-  `dx`, `dy` and `dz` of at most 64. Players online may be asked for anywhere. Its time counts toward `budget_ms`.
-- Below the owner it is decided as a command of the creator's (`almighty.command`). One that may tell of another player,
-  `@a` or a name, needs the right to look at others, whether or not somebody is there.
+- An answer nobody has (a place that is not loaded, an objective that does not exist, a field that fits no command) is
+  not "no": it is an error of the rule, and a rule that has a `cancel` then cancels. Such errors never turn a rule off.
+- A search of entities needs an end, such as `distance=..32`, and all of that box has to be loaded. Players and names
+  are found wherever they are. `function`, `blocks` and `predicate` are refused: the first two have no bound on their
+  time, and a predicate may look at a place that is not loaded. The time counts toward `budget_ms`.
+- Below the owner it is decided as a command of the creator's (`almighty.command`), whether they are online or not.
+  Whatever looks for entities, `@s` and names among them, takes the right to look at other players (`others.observe`),
+  whoever is there. A rule whose creator lost a right is held and stops nobody.
 
 ### Altering an event
 

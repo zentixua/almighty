@@ -176,11 +176,11 @@ public final class EffectDecisions {
     }
 
     /**
-     * What an {@code if} of a rule asks of the world ({@code rules/Asks}), decided as its command is; {@code others}: it may tell of
-     * another player, which takes the right to look at them whether or not one matches now, or a refusal would be the answer.
+     * The level at which a rule of {@code c} asks the world ({@code rules/Asks}), refused as a command of theirs is when they may not:
+     * {@code others}, that it may tell of another player, is read from its text, and what it finds is not looked at here.
      */
-    public RuleDecision decideQuestion(Declarative.Creator c, Role role, CommandSourceStack asker, String question, boolean others) throws RpcException {
-        return decideRule(c, role, Mc.withLevel(asker, 0), question, who(c.player(), c.name(), List.of(question)), others);
+    public int decideQuestion(Declarative.Creator c, Role role, CommandSourceStack asker, boolean others) throws RpcException {
+        return decideRule(c, role, Mc.withLevel(asker, 0), "execute if dimension minecraft:overworld", new CommandRunner.As(0, null), others).as().level();
     }
 
     private RuleDecision decideRule(Declarative.Creator c, Role role, CommandSourceStack probe, String command, CommandRunner.As who, boolean others) throws RpcException {

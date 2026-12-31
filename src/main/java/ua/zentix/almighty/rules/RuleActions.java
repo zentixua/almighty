@@ -396,38 +396,36 @@ public final class RuleActions implements Guard {
     }
 
     /** {@code at} at the level the creator may ask at; refused when they may not. */
-    private net.minecraft.commands.CommandSourceStack asker(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<String> conditions, boolean others) throws RpcException {
+    private net.minecraft.commands.CommandSourceStack asker(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
         Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
         if (role == Role.OWNER) return at;
-        int level = 0;
-        for (String one : conditions) {
-            var d = gm.effectDecisions().decideQuestion(c, role, at, one, others);
-            level = Math.max(level, d.as().level());
-            gm.effectDecisions().places().rule(c, role, at, one);
-        }
+        int level = gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others));
+        // Zones and claims by the places it names; one that finds entities names none.
+        for (Asks.One one : conditions) if (!one.others()) gm.effectDecisions().places().rule(c, role, at, one.text());
         return Mc.withLevel(at, level);
     }
 
-    /** As the event's player ({@code @s}) at its place; decided as a command of the creator's, once every condition is known to be one that may be asked. */
+    /** As the event's player ({@code @s}) at its place, decided as a command of the creator's. */
     @Override
     public boolean ask(Declarative.Creator c, Object e, String question) throws RpcException {
         GameEvents.Place at = where(e, null);
-        var source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), at.level(), net.minecraft.world.phys.Vec3.atBottomCenterOf(at.pos()), ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
+        var source = asking(at.level(), at.pos());
         net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
         if (who != null) source = source.withEntity(who).withRotation(who.getRotationVector());
-        java.util.List<String> conditions = Asks.conditions(source, question);
-        boolean self = who == null || who.getUUID().equals(c.player());
-        return Asks.hold(asker(c, source, conditions, Asks.others(source, conditions, self)), conditions);
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        return Asks.hold(asker(c, source, conditions), conditions);
+    }
+
+    private net.minecraft.commands.CommandSourceStack asking(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos at) {
+        return ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), level, net.minecraft.world.phys.Vec3.atBottomCenterOf(at),
+                ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
     }
 
     /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; one with fields is read as it is filled. */
     public void mayAsk(RuleSpec spec) throws RpcException {
-        var world = gm.server().overworld();
-        var source = ua.zentix.almighty.act.CommandRunner.sourceFor(gm.server(), world, net.minecraft.world.phys.Vec3.atBottomCenterOf(Mc.spawnPos(world)), ua.zentix.almighty.act.CommandRunner.As.GM).withSuppressedOutput();
+        var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
         for (Declarative.Action a : spec.decl().then().questions()) {
-            if (Declarative.hasFields(a.text())) continue;
-            java.util.List<String> conditions = Asks.conditions(source, a.text());
-            asker(spec.creator(), source, conditions, Asks.others(source, conditions, true));
+            if (!Declarative.hasFields(a.text())) asker(spec.creator(), source, Asks.conditions(source, a.text()));
         }
     }
 

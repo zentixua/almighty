@@ -318,6 +318,7 @@ final class GuardTest {
         assertTrue(Rewriter.rewrite(node));
         List<Integer> shown = new ArrayList<>();
         for (var i : node.methods.getFirst().instructions) {
+            if (i instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode) shown.clear(); // a hook's question stands before it; the method runs whole after that
             if (i instanceof org.objectweb.asm.tree.VarInsnNode v) shown.add(v.var);
             if (i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part")) break;
         }

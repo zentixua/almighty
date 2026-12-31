@@ -74,7 +74,7 @@ public final class MindWiring {
                 !ua.zentix.almighty.policy.Methods.readOnly(method, params) && !ua.zentix.almighty.policy.Methods.passesFence(method)));
         gm.dispatch().delivery((caller, params) -> caller.mind() == null ? null : gm.minds().deliveryOf(caller.mind(), caller.requester()));
         gm.dispatch().listen((caller, method, params, text, result, error, nanos, change) -> {
-            if (error != null || caller.mind() == null || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
+            if (error != null || caller.mind() == null || caller.standing() || ua.zentix.almighty.policy.Methods.readOnly(method, params)) return;
             String d = gm.minds().deliveryOf(caller.mind(), caller.requester());
             if (d == null) return;
             String summary = JsonFields.string(params, Summary.PARAM);

@@ -283,7 +283,8 @@ public final class GmProgramGameTests {
         call(gm, "file", "{\"action\":\"write\",\"path\":\"norms.md\",\"text\":\"Be kind (pg).\"}");
         long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
         try {
-            for (String[] c : new String[][] {{"undo", "{\"change\":" + change + "}"}, {"file", "{\"action\":\"undo\",\"path\":\"norms.md\"}"}}) {
+            for (String[] c : new String[][] {{"undo", "{\"change\":" + change + "}"}, {"file", "{\"action\":\"undo\",\"path\":\"norms.md\"}"},
+                    {"file", "{\"action\":\"edit\",\"path\":\"norms.md\",\"old\":\"kind\",\"new\":\"cruel\"}"}}) {
                 try {
                     gm.dispatch().invoke(Caller.INTERNAL.standing("pg"), c[0], params(c[1])).join();
                     throw new GameTestAssertException(c[0] + " was allowed");

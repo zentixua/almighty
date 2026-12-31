@@ -34,7 +34,7 @@ All of it is there as globals; there is nothing to import.
 - **Sound** is played by the game, at the player's master volume: `<audio src="media/theme.ogg" loop autoplay>` (`controls` for buttons), `new Audio('media/hit.mp3').play()`
   with `volume`, `loop`, `currentTime`, `playbackRate` (0.5 to 2), `ended`; no page has to be shown for it. Ogg Vorbis, MP3, WAV, by `media/` or a pack's name
   (`minecraft:sounds/note/harp.ogg`). Tones and sounds you compute: `new AudioContext()` with oscillators, gains, buffers, `decodeAudioData`; gains to the
-  destination, no filters, panners or analysers. 32 sounds at once; of those over 10 s about seven, for the game's music takes its place among eight.
+  destination, no filters, panners or analysers. 32 sounds at once; of those over 10 s about seven, for the game's music takes its place among eight. All files kept: 32 MB, read again when they were more; what `decodeAudioData` unpacks: 64 MB.
 - **Size:** the page covers the screen and is at least 640 by 480 pixels, more on most. In a window `body` is as high as it and its
   background fills it; in the HUD and in the world `body` is as high as what is in it.
 - **Is it seen?** Read the answer: `not_shown` says which player sees nothing of the page or lacks a picture, and why, `hidden` who has it hidden until the

@@ -49,7 +49,7 @@ public final class Page implements BoxPart {
     /** Bytes the program hands over at once, or keeps behind {@code blob:} addresses: as much as its whole memory. */
     private static final int MAX_GIVEN = 16 << 20;
     private static final int MAX_FILING = 4;
-    private final ByteArrayOutputStream given = new ByteArrayOutputStream();
+    private ByteArrayOutputStream given = new ByteArrayOutputStream();
     private final AtomicInteger filing = new AtomicInteger();
     private final Map<String, Integer> urls = new HashMap<>();
     private @Nullable Sounds sounds;
@@ -168,9 +168,9 @@ public final class Page implements BoxPart {
                 given.writeBytes(((String) args.get(0)).getBytes(StandardCharsets.ISO_8859_1));
                 if (given.size() > MAX_GIVEN) throw new IllegalArgumentException("over " + MAX_GIVEN + " bytes at once");
             }
-            case "given" -> tree().given(given.toByteArray());
+            case "given" -> tree().given(given());
             case "url" -> {
-                byte[] file = given.toByteArray();
+                byte[] file = given();
                 if (urls.values().stream().mapToLong(Integer::longValue).sum() + file.length > MAX_GIVEN || urls.size() >= 1000) {
                     throw new IllegalStateException("the files behind URL.createObjectURL hold at most " + MAX_GIVEN + " bytes together: URL.revokeObjectURL lets one go");
                 }
@@ -183,7 +183,7 @@ public final class Page implements BoxPart {
             }
             case "sound" -> {
                 if (sounds == null) sounds = new Sounds(this);
-                return sounds.call((String) args.get(0), args.subList(1, args.size()), given.toByteArray());
+                return sounds.call((String) args.get(0), args.subList(1, args.size()), "samples".equals(args.get(0)) || "decode".equals(args.get(0)) ? given() : null);
             }
             // A program that comes to Chart.js by a way its text does not show: compiled there and then.
             case "library" -> {
@@ -194,6 +194,13 @@ public final class Page implements BoxPart {
             default -> throw new IllegalArgumentException("page has no " + op);
         }
         return null;
+    }
+
+    /** What was handed over, once. */
+    private byte[] given() {
+        byte[] all = given.toByteArray();
+        given = new ByteArrayOutputStream();
+        return all;
     }
 
     private static int whole(Object v) {

@@ -15,6 +15,8 @@ export const sound = ({ call, give, taken, state, define }) => {
     const t = a.since === null ? a.from : a.from + (now() - a.since) * a.playbackRate;
     return a.loop && a.duration ? t % a.duration : Math.min(t, a.duration || t);
   };
+  const over = (el, a) => { clearTimeout(a.ends); if (!a.loop) a.ends = setTimeout(() => { halt(a); a.from = a.duration; a.over = true; tell(el, 'timeupdate'); tell(el, 'pause'); tell(el, 'ended'); }, (a.duration - at(a)) / a.playbackRate * 1000); };
+  const change = (a) => { if (a.since !== null) ask('set', a.id, a.muted ? 0 : a.volume, a.playbackRate); };
   const halt = (a) => { a.from = at(a); a.since = null; clearTimeout(a.ends); clearInterval(a.ticks); };
   const sounding = (el, a) => {
     ask('play', a.id, el.src, a.from, a.muted ? 0 : a.volume, a.playbackRate, a.loop);
@@ -22,7 +24,7 @@ export const sound = ({ call, give, taken, state, define }) => {
     clearTimeout(a.ends);
     clearInterval(a.ticks);
     a.ticks = setInterval(() => tell(el, 'timeupdate'), 250);
-    if (!a.loop) a.ends = setTimeout(() => { halt(a); a.from = a.duration; a.over = true; tell(el, 'timeupdate'); tell(el, 'pause'); tell(el, 'ended'); }, (a.duration - a.from) / a.playbackRate * 1000);
+    over(el, a);
   };
   const load = (el) => {
     const a = of(el), src = el.src;
@@ -58,13 +60,12 @@ export const sound = ({ call, give, taken, state, define }) => {
   };
   E.load = function () { const a = of(this); if (this.localName !== 'audio') return; a.loaded = null; load(this).catch(() => {}); };
   const plays = (name, get, set) => define(E, name, { get() { return is(this) ? get(of(this), this) : undefined; }, set(v) { if (is(this)) set?.(of(this), v, this); else Object.defineProperty(this, name, { value: v, writable: true, configurable: true }); } });
-  const change = (a) => { if (a.since !== null) ask('set', a.id, a.muted ? 0 : a.volume, a.playbackRate); };
   const again = (a, el) => { if (a.since !== null) sounding(el, a); };
   plays('volume', (a) => a.volume, (a, v, el) => { a.volume = Math.min(1, Math.max(0, Number(v) || 0)); change(a); tell(el, 'volumechange'); });
   plays('muted', (a) => a.muted, (a, v, el) => { a.muted = !!v; change(a); tell(el, 'volumechange'); });
   plays('loop', (a) => a.loop, (a, v, el) => { if (a.loop === !!v) return; a.from = at(a); a.loop = !!v; again(a, el); });
   // The game's engine plays from half to twice as fast.
-  plays('playbackRate', (a) => a.playbackRate, (a, v, el) => { a.from = at(a); a.playbackRate = Math.min(2, Math.max(0.5, Number(v) || 1)); again(a, el); });
+  plays('playbackRate', (a) => a.playbackRate, (a, v, el) => { a.from = at(a); a.playbackRate = Math.min(2, Math.max(0.5, Number(v) || 1)); if (a.since !== null) { a.since = now(); change(a); over(el, a); } });
   plays('currentTime', at, (a, v, el) => { a.from = Math.min(a.duration || Infinity, Math.max(0, Number(v) || 0)); a.over = false; again(a, el); });
   for (const name of ['duration', 'readyState', 'error']) plays(name, (a) => a[name]);
   plays('paused', (a) => a.since === null);
@@ -110,6 +111,8 @@ export const sound = ({ call, give, taken, state, define }) => {
     add(how, v, t, tau) {
       if (!Number.isFinite(+v) || !Number.isFinite(+t)) throw new TypeError('an AudioParam wants numbers, got ' + v + ' at ' + t);
       if (this.events.length >= 1000) this.first = this.events.shift()[2];
+      // One that leads somewhere leads from here, if nothing was set before it.
+      if (!this.events.length && (how === 'linear' || how === 'exponential')) this.events.push(['set', this.node.context.currentTime, this.last]);
       let i = this.events.length;
       while (i && this.events[i - 1][1] > t) i--;
       this.events.splice(i, 0, tau === undefined ? [how, +t, +v] : [how, +t, +v, +tau]);
@@ -131,7 +134,11 @@ export const sound = ({ call, give, taken, state, define }) => {
   const send = () => {
     const all = [...dirty];
     dirty.clear();
-    for (const s of all) for (const [i, gains] of s.ways().entries()) {
+    // One that cannot sound does not silence the others.
+    for (const s of all) try { voices(s); } catch (e) { console.warn('sound: ' + e.message); }
+  };
+  const voices = (s) => {
+    for (const [i, gains] of s.ways().entries()) {
       const what = { wave: s.type ?? 'sine', high: s.high, detune: s.detune, loud: gains.map((g) => g.gain), start: s.begun, offset: s.offset, loop: !!s.loop };
       if (s.done !== undefined) what.stop = s.done;
       if (s.buffer) what.samples = s.buffer.held();
@@ -139,6 +146,7 @@ export const sound = ({ call, give, taken, state, define }) => {
       ask('voice', s.voices[i], JSON.stringify(what), s.context.currentTime);
     }
   };
+  const moment = (t) => { if (typeof t !== 'number' || !Number.isFinite(t)) throw new TypeError('a sound starts and stops at a number of seconds, got ' + t); };
   class Node {
     constructor(context) { this.context = context; this.to = new Set(); }
     connect(to) {
@@ -164,6 +172,7 @@ export const sound = ({ call, give, taken, state, define }) => {
     through(node, n = this, deep = 0) { return n === node || deep < 16 && [...n.to].some((x) => this.through(node, x, deep + 1)); }
     start(when = 0, offset = 0, length) {
       if (this.begun !== undefined) throw new Error('a source starts once: make another');
+      for (const x of [when, offset, length ?? 0]) moment(x);
       this.begun = Math.max(when, this.context.currentTime);
       this.offset = offset;
       this.context.sources.add(this);
@@ -171,7 +180,7 @@ export const sound = ({ call, give, taken, state, define }) => {
       if (Math.min(natural, length ?? Infinity) < Infinity) this.ending(this.begun + Math.min(natural, length ?? Infinity));
       touched(this);
     }
-    stop(when = 0) { if (this.begun === undefined) throw new Error('a source that never started'); this.ending(Math.max(when, this.context.currentTime)); touched(this); }
+    stop(when = 0) { if (this.begun === undefined) throw new Error('a source that never started'); moment(when); this.ending(Math.max(when, this.context.currentTime)); touched(this); }
     ending(t) {
       this.done = t;
       clearTimeout(this.timer);
@@ -205,9 +214,9 @@ export const sound = ({ call, give, taken, state, define }) => {
     }
     copyToChannel(from, n, at = 0) { this.getChannelData(n).set(from, at); }
     copyFromChannel(to, n, at = 0) { to.set(this.getChannelData(n).subarray(at, at + to.length)); }
-    /** As the game holds it: made at its first sound, and anew only by another buffer. */
+    /** As the game holds it: made at its first sound, and again when the game let it go for others. */
     held() {
-      if (this.#id) return this.#id;
+      if (this.#id && ask('has', this.#id)) return this.#id;
       const k = this.numberOfChannels, all = new Int16Array(this.length * k), of = Array.from({ length: k }, (_, n) => this.getChannelData(n));
       for (let i = 0; i < all.length; i++) all[i] = Math.max(-1, Math.min(1, of[i % k][i / k | 0])) * 32767;
       give(all);

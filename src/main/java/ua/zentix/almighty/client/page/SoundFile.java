@@ -50,14 +50,16 @@ final class SoundFile {
                 Bitstream in = new Bitstream(new ByteArrayInputStream(file));
                 Header first = null;
                 double all = 0;
-                int rate = 0, channels = 0;
+                int rate = 0, channels = 0, others = 0;
                 for (Header h; (h = in.readFrame()) != null; in.closeFrame()) {
+                    int k = h.mode() == Header.SINGLE_CHANNEL ? 1 : 2;
                     if (first == null) {
                         first = h;
                         rate = h.frequency();
-                        channels = h.mode() == Header.SINGLE_CHANNEL ? 1 : 2;
+                        channels = k;
                     }
-                    all += h.ms_per_frame() / 1000;
+                    if (h.frequency() == rate && k == channels) all += h.ms_per_frame() / 1000;
+                    else if (++others > 100) throw new IOException("its parts are of different kinds");
                 }
                 if (first == null) throw new IOException("the file is broken");
                 format = new AudioFormat(rate, 16, channels, true, false);
@@ -69,7 +71,13 @@ final class SoundFile {
             throw new IOException("the file is broken");
         }
         if (format.getChannels() > 2) throw new IOException("a sound of " + format.getChannels() + " channels: at most 2");
+        // The engine reads a second of it at once.
+        if (!(format.getSampleRate() >= 1000 && format.getSampleRate() <= 400_000)) throw new IOException("a sound of " + (long) format.getSampleRate() + " samples a second: 1000 to 400000 are played");
         if (!(seconds > 0)) throw new IOException("there is no sound in it");
+    }
+
+    int size() {
+        return file.length;
     }
 
     private boolean starts(String word, int at) {
@@ -96,7 +104,7 @@ final class SoundFile {
             at = in + size + (size & 1);
         }
         fractions = kind == 3;
-        if (from == 0 || among < 1 || rate < 100 || rate > 400_000 || !(kind == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32) || fractions && bits == 32)) {
+        if (from == 0 || among < 1 || !(kind == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32) || fractions && bits == 32)) {
             throw new IOException("a WAV of a kind that is not played here: 8 to 32 bits a sample, or fractions of 32");
         }
         return new AudioFormat(rate, 16, Math.min(among, 2), true, false);

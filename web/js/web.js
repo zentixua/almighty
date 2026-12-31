@@ -2,12 +2,14 @@
 // What cannot be honest here says so (localStorage) or is not there at all (WebSocket, Worker, alert, WebGL).
 const G = globalThis, doc = document, E = Element.prototype;
 
-export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => {
+export const web = ({ headOf, state, define, hear, ask, fire, kebab, Blob, record }) => {
   const own = (on, name, value) => define(on, name, { writable: true, value });
   // ---- one global object, whatever it is called
   const win = G.window;
   for (const name of ['addEventListener', 'removeEventListener', 'dispatchEvent']) {
     own(G, name, function (type, ...a) {
+      // The page is there before the program: who waits for that is told at once.
+      if (name === 'addEventListener' && (type === 'load' || type === 'DOMContentLoaded')) { const [fn] = a; setTimeout(() => (fn?.handleEvent ?? fn)?.call(fn?.handleEvent ? fn : G, new Event(type))); return; }
       // Keys and the pointer come up to the document; a window has its own alone.
       const at = typeof type === 'string' && !/^(resize|load|error|unhandledrejection|DOMContentLoaded|beforeunload)$/.test(type) ? doc : win;
       return EventTarget.prototype[name].call(at, type, ...a);
@@ -31,7 +33,17 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
   own(E, 'insertAdjacentElement', function (where, n) { put[where](this, n); return n; });
   own(E, 'insertAdjacentText', function (where, s) { put[where](this, doc.createTextNode(s)); });
   own(E, 'insertAdjacentHTML', function (where, html) { const t = doc.createElement('template'); t.innerHTML = html; put[where](this, t.content.cloneNode(true)); });
-  own(E, 'click', function () { fire(this, 'click', { button: 0, clientX: 0, clientY: 0 }); });
+  own(E, 'click', function () {
+    if (this.disabled) return;
+    const box = this.localName === 'input' && /^(checkbox|radio)$/.test(this.type), was = box && this.checked;
+    if (box) { if (this.type === 'radio' && this.name) for (const e of (this.form ?? doc).querySelectorAll('input[type=radio]')) if (e !== this && e.name === this.name) e.checked = false; this.checked = this.type === 'radio' || !was; }
+    if (fire(this, 'click', { button: 0, clientX: 0, clientY: 0 })) { if (box) this.checked = was; return; }
+    if (box && this.checked !== was) { fire(this, 'input'); fire(this, 'change'); }
+    const kind = this.getAttribute('type');
+    if (this.form && (this.localName === 'button' && (!kind || kind === 'submit') || this.localName === 'input' && kind === 'submit')) this.form.requestSubmit();
+    else if (this.form && kind === 'reset') this.form.reset();
+    else if (this.localName === 'label') { const to = this.htmlFor ? doc.getElementById(this.htmlFor) : this.querySelector('input,select,textarea'); to?.click(); }
+  });
   const place = (e) => e.getBoundingClientRect();
   const root = doc.documentElement;
   const holder = (e) => { let p = e.parentElement; while (p && p.parentElement !== root && ask(p, 'computed', ['position']) === 'static') p = p.parentElement; return p ?? doc.body; };
@@ -56,7 +68,8 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
     set(i) { const o = options(this)[i]; if (o) this.value = worth(o); },
   });
   const worth = (o) => o.getAttribute('value') ?? o.textContent, value = Object.getOwnPropertyDescriptor(E, 'value');
-  define(E, 'value', { set: value.set, get() {
+  define(E, 'value', { set(v) { if (/^(progress|meter)$/.test(this.localName)) this.setAttribute('value', v); else value.set.call(this, v); }, get() {
+    if (/^(progress|meter)$/.test(this.localName)) return Number(this.getAttribute('value') ?? 0);
     if (this.localName === 'option') return worth(this);
     if (this.localName !== 'select' || 'value' in state(this)) return value.get.call(this);
     const o = options(this)[this.selectedIndex];
@@ -97,25 +110,41 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
 
   // ---- Element.animate: the engine's own keyframes, under a name of their own
   let motions = 0;
+  const moving = new WeakMap(); // an element's motions: they run beside each other, and beside what its style had
+  const run = (el, list) => { el.style.animation = [list.before, ...list.map((m) => m.css)].filter(Boolean).join(', '); el.style.animationPlayState = [...(list.before ? ['running'] : []), ...list.map((m) => m.playState === 'paused' ? 'paused' : 'running')].join(', '); };
   own(E, 'animate', function (frames, how) {
-    const o = typeof how === 'number' ? { duration: how } : how ?? {}, name = 'almighty-motion-' + ++motions, el = this, before = this.style.animation;
+    const o = typeof how === 'number' ? { duration: how } : how ?? {}, name = 'almighty-motion-' + ++motions, el = this;
     const all = Array.isArray(frames) ? frames : Array.from({ length: Math.max(...Object.values(frames).map((v) => [].concat(v).length)) }, (_, i) => Object.fromEntries(Object.entries(frames).map(([k, v]) => [k, [].concat(v)[i]])));
+    const props = all.map(({ offset, easing, composite, ...rest }) => Object.entries(rest).filter((x) => x[1] !== undefined).map(([k, v]) => [kebab(k), v]));
     const sheet = doc.createElement('style');
-    sheet.textContent = `@keyframes ${name}{` + all.map(({ offset, easing, composite, ...props }, i) => `${(offset ?? (all.length < 2 ? 1 : i / (all.length - 1))) * 100}%{` + Object.entries(props).map(([k, v]) => kebab(k) + ':' + v).join(';') + '}').join('') + '}';
-    doc.head.append(sheet);
-    const times = o.iterations ?? 1, ms = Number(o.duration) || 0;
-    this.style.animation = `${name} ${ms}ms ${o.easing ?? 'linear'} ${o.delay ?? 0}ms ${times === Infinity ? 'infinite' : times} ${o.direction ?? 'normal'} ${o.fill ?? 'none'}`;
-    let done, timer;
-    const motion = { playState: 'running', finished: new Promise((ok) => { done = ok; }), onfinish: null, cancel() { end('idle'); }, finish() { end('finished'); },
-      pause() { el.style.animationPlayState = 'paused'; this.playState = 'paused'; clearTimeout(timer); }, play() { el.style.animationPlayState = 'running'; this.playState = 'running'; }, addEventListener(type, fn) { if (type === 'finish') this.onfinish = fn; } };
+    sheet.textContent = `@keyframes ${name}{` + all.map(({ offset }, i) => `${(offset ?? (all.length < 2 ? 1 : i / (all.length - 1))) * 100}%{` + props[i].map((x) => x.join(':')).join(';') + '}').join('') + '}';
+    headOf(this).append(sheet);
+    const times = o.iterations ?? 1, ms = Number(o.duration) || 0, whole = ms * times + (o.delay ?? 0), dir = o.direction ?? 'normal', stays = /forwards|both/.test(o.fill ?? '');
+    const list = moving.get(el) ?? Object.assign([], { before: el.style.animation });
+    moving.set(el, list);
+    let done, timer, left = whole, since;
+    const wait = () => { since = performance.now(); if (times !== Infinity) timer = setTimeout(() => end('finished'), left); };
     const end = (as) => {
-      if (motion.playState === 'finished' || motion.playState === 'idle') return;
+      if (!list.includes(motion)) return;
       clearTimeout(timer);
       motion.playState = as;
-      if (as === 'idle' || !/forwards|both/.test(o.fill ?? '')) { el.style.animation = before; sheet.remove(); }
-      if (as === 'finished') { done(motion); motion.onfinish?.(new Event('finish')); }
+      list.splice(list.indexOf(motion), 1);
+      // What it stays at is written into the style, so that its keyframes can go.
+      if (as === 'finished' && stays) for (const [k, v] of props[/reverse/.test(dir) !== (/alternate/.test(dir) && times % 2 === 0) ? 0 : props.length - 1]) el.style.setProperty(k, v);
+      if (list.length) run(el, list); else { moving.delete(el); el.style.animationPlayState = ''; el.style.animation = list.before; }
+      sheet.remove();
+      if (as === 'finished') { done(motion); motion.onfinish?.(new Event('finish')); } else motion.oncancel?.(new Event('cancel'));
     };
-    if (times !== Infinity) timer = setTimeout(() => end('finished'), ms * times + (o.delay ?? 0));
+    const motion = {
+      css: `${name} ${ms}ms ${o.easing ?? 'linear'} ${o.delay ?? 0}ms ${times === Infinity ? 'infinite' : times} ${dir} ${o.fill ?? 'none'}`,
+      playState: 'running', finished: new Promise((ok) => { done = ok; }), onfinish: null, oncancel: null, cancel() { end('idle'); }, finish() { end('finished'); },
+      pause() { if (this.playState !== 'running') return; clearTimeout(timer); left -= performance.now() - since; this.playState = 'paused'; run(el, list); },
+      play() { if (this.playState !== 'paused') return; this.playState = 'running'; run(el, list); wait(); },
+      addEventListener(type, fn) { if (type === 'finish' || type === 'cancel') this['on' + type] = fn; }, removeEventListener() {},
+    };
+    list.push(motion);
+    run(el, list);
+    wait();
     return motion;
   });
 
@@ -126,12 +155,17 @@ export const web = ({ state, define, hear, ask, fire, kebab, Blob, record }) => 
   own(E, 'hasPointerCapture', function () { return holds === this; });
 
   // ---- words of the window
+  const watched = new Set();
+  let watching = false;
   own(G, 'matchMedia', (query) => {
     const one = (q) => { const m = /\(\s*(min|max)-(width|height)\s*:\s*([\d.]+)px\s*\)/.exec(q); return m ? (m[1] === 'min' ? (m[2] === 'width' ? G.innerWidth : G.innerHeight) >= m[3] : (m[2] === 'width' ? G.innerWidth : G.innerHeight) <= m[3]) : /hover: hover|pointer: fine|prefers-color-scheme: dark|^\s*(all|screen)\s*$/.test(q); };
-    const seen = new Set(), now = () => String(query).split(',').some((q) => q.split(/\band\b/).every(one));
-    const list = { media: query, get matches() { return now(); }, onchange: null, addListener: (f) => seen.add(f), removeListener: (f) => seen.delete(f), addEventListener: (_, f) => seen.add(f), removeEventListener: (_, f) => seen.delete(f) };
-    let was = now();
-    win.addEventListener('resize', () => { const is = now(); if (is === was) return; was = is; list.onchange?.(list); seen.forEach((f) => f(list)); });
+    const seen = new Set();
+    let onchange = null, was;
+    const list = { media: query, get matches() { return String(query).split(',').some((q) => q.split(/\band\b/).every(one)); }, get onchange() { return onchange; }, set onchange(f) { onchange = f; watch(); },
+      addListener(f) { seen.add(f); watch(); }, removeListener(f) { seen.delete(f); watch(); }, addEventListener(_, f) { this.addListener(f); }, removeEventListener(_, f) { this.removeListener(f); } };
+    const look = () => { if (list.matches === was) return; was = list.matches; onchange?.(list); seen.forEach((f) => f(list)); };
+    // Only one that is listened to is kept: a part of a page may ask at every drawing.
+    const watch = () => { if (!onchange && !seen.size) { watched.delete(look); return; } was = list.matches; watched.add(look); if (!watching) { watching = true; win.addEventListener('resize', () => watched.forEach((f) => f())); } };
     return list;
   });
   own(G, 'requestIdleCallback', (fn) => setTimeout(() => fn({ didTimeout: false, timeRemaining: () => 5 }), 16));

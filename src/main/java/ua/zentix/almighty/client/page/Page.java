@@ -47,6 +47,7 @@ public final class Page implements BoxPart {
     final List<JsonArray> heard = new ArrayList<>();
     final PageTree.Load load = new PageTree.Load();
     private @Nullable BoxFunction happened;
+    private @Nullable PageTree ruler;
     /** Bytes the program hands over at once, or keeps behind {@code blob:} addresses: as much as its whole memory. */
     private static final int MAX_GIVEN = 16 << 20;
     private static final int MAX_FILING = 4;
@@ -138,7 +139,12 @@ public final class Page implements BoxPart {
                 return of(args.get(0)).ask((String) args.get(0), (String) args.get(1), args.get(2) instanceof List<?> l ? List.copyOf(l) : List.of());
             }
             case "measure" -> {
-                return sheet(0).tree().measure((String) args.get(0), (String) args.get(1));
+                if (ruler == null) {
+                    // Apart from the pages: to have been measured with would keep the first one out of the world.
+                    ruler = new PageTree(Pages.document(null), MAX_SHEETS, load, e -> {});
+                    Owner.join(ruler.document, first(ruler.document));
+                }
+                return ruler.measure((String) args.get(0), (String) args.get(1));
             }
             case "canvas" -> {
                 return of(args.get(0)).askCanvas((String) args.get(0), (String) args.get(1), (String) args.get(2));
@@ -230,7 +236,7 @@ public final class Page implements BoxPart {
     /** The document whose account all pages of the program are on. */
     Document first(Document made) {
         for (Sheet x : sheets) if (x.document() != null && x.document() != made) return Owner.of(x.document());
-        return made;
+        return ruler != null && ruler.document != made ? Owner.of(ruler.document) : made;
     }
 
     /** The page this element is in. */
@@ -246,15 +252,11 @@ public final class Page implements BoxPart {
         for (JsonElement e : JsonParser.parseString(records).getAsJsonArray()) {
             JsonArray r = e.getAsJsonArray();
             if (r.get(0).getAsInt() == PageTree.LISTEN) {
-                sheet(0).tree();
                 if (heard.size() < 64) heard.add(r);
                 for (Sheet x : sheets) if (x.known() != null) x.known().apply(r);
                 continue;
             }
-            PageTree to = of(r.get(1).getAsString());
-            // One that moves from one page to another is a new one there.
-            if (r.get(0).getAsInt() == PageTree.INSERT) for (Sheet x : sheets) if (x.known() != null && x.known() != to) x.known().left(r.get(2).getAsJsonObject().get("id").getAsString());
-            to.apply(r);
+            of(r.get(1).getAsString()).apply(r);
         }
         if (whole) for (Sheet x : sheets) if (x.known() != null) x.known().settle();
     }
@@ -289,6 +291,11 @@ public final class Page implements BoxPart {
     public void close() {
         sheets.forEach(Sheet::close);
         sheets.clear();
+        if (ruler != null) {
+            ruler.gone();
+            ruler.document.remove();
+            ruler = null;
+        }
         if (sounds != null) sounds.close();
         sounds = null;
         urls.keySet().forEach(Loader::revoke);

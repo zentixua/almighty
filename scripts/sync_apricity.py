@@ -415,9 +415,9 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 """, 1)],
     # A place before the last one is that one's (CSS images 3.5.1): `red 25%, blue 0` is a sharp edge at 25%.
     "parser/Gradient.java": [("        Collections.sort(stops);\n", """        for (int i = 1; i < stops.size(); i++) {
-            if (stops.get(i).position >= stops.get(i - 1).position) continue;
+            // Pixels and parts are compared once the length is known (scaledTo).
+            if (stops.get(i).absolutePx != stops.get(i - 1).absolutePx || stops.get(i).position >= stops.get(i - 1).position) continue;
             stops.get(i).position = stops.get(i - 1).position;
-            stops.get(i).absolutePx = stops.get(i - 1).absolutePx;
         }
 """, 1)],
     "canvas/CanvasPattern.java": [("    private final BufferedImage image;\n", "    private BufferedImage image;\n", 1),
@@ -451,9 +451,10 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         List<NativeImage> frames = new ArrayList<>();
         List<Integer> delays = new ArrayList<>();
         boolean made = false;
-        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(data))) {
+        int turn = Pictures.turn(data);
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(Pictures.sound(data)))) {
             for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
-                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), Pictures.turn(data))));
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), turn)));
                 // Its head may name fewer than it has.
                 if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
             }
@@ -771,11 +772,27 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
         ("            Minecraft.getInstance().execute(() -> {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", "            {\n                for (ImageHandle.RequesterRef requesterRef : requesters) {\n", 1),
         ("                    element.document.markDirty(element, dirtyMask);\n                }\n            });\n", "                    element.document.markDirty(element, dirtyMask);\n                }\n            }\n", 1),
         # A round gradient is made at once: one that turns is another picture each frame, and would blink.
-        ("        submitDecodeIfNeeded(handle);\n        return handle;\n", """        if (path.startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS)) paint(handle);
+        ("        submitDecodeIfNeeded(handle);\n        return handle;\n", """        if (gradient(handle)) paint(handle);
         else submitDecodeIfNeeded(handle);
         return handle;
 """, 1),
-        ("    public void prefetch(Collection<String> paths) {\n", """    private void paint(ImageHandle handle) {
+        ("    public void prefetch(Collection<String> paths) {\n", """    /** What a moment has for them on the game's thread; the rest is made beside it, as other pictures are. */
+    private static final long MOMENT = 50_000_000, PAINTING = 8_000_000;
+    private long moment = System.nanoTime() - MOMENT, painted;
+
+    private void paint(ImageHandle handle) {
+        long begin = System.nanoTime();
+        if (begin - moment > MOMENT) {
+            moment = begin;
+            painted = 0;
+            // One that moves is another each frame: those of a moment ago go.
+            long now = System.currentTimeMillis();
+            HANDLES.values().removeIf(old -> old != handle && gradient(old) && old.idle(now) > 500 && old.leave());
+        }
+        if (painted > PAINTING) {
+            submitDecodeIfNeeded(handle);
+            return;
+        }
         if (!handle.tryEnterLoading()) return;
         DecodedImage image = Image.gradient(handle.path());
         if (!handle.hold(Pictures.size(image))) {
@@ -783,6 +800,11 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
         } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
         else image.close();
+        painted += System.nanoTime() - begin;
+    }
+
+    private static boolean gradient(ImageHandle handle) {
+        return handle.path().startsWith(com.sighs.apricityui.resource.RoundGradient.ADDRESS);
     }
 
     public void prefetch(Collection<String> paths) {
@@ -793,7 +815,8 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                 handle.markFailed(new IllegalStateException("not a picture: " + handle.path()), System.currentTimeMillis());
                 return;
             }
-""", "", 1)],
+""", "", 1),
+        ("            byte[] bytes = readResourceBytes(handle.path());\n            decodedImage = Image.decode(handle.path(), bytes);\n", "            decodedImage = gradient(handle) ? Image.gradient(handle.path()) : Image.decode(handle.path(), readResourceBytes(handle.path()));\n", 1)],
     "task/AbstractAsyncHandler.java": [("            ApricityUI.LOGGER.error(\n                    \"[AUI Async] worker queue rejected task handler={} queued={}\",\n                    id,\n                    workers.getQueue().size(),\n                    ex\n            );\n", "", 1)],
     "resource/async/image/ImageHandle.java": [
         ("    private volatile long failedAtMs;\n", """    private volatile long failedAtMs;

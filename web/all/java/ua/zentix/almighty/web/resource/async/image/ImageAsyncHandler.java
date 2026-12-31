@@ -134,12 +134,28 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
         if (requester != null && handle.state() != AsyncState.READY) {
             handle.addRequester(requester, needRelayout);
         }
-        if (path.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS)) paint(handle);
+        if (gradient(handle)) paint(handle);
         else submitDecodeIfNeeded(handle);
         return handle;
     }
 
+    /** What a moment has for them on the game's thread; the rest is made beside it, as other pictures are. */
+    private static final long MOMENT = 50_000_000, PAINTING = 8_000_000;
+    private long moment = System.nanoTime() - MOMENT, painted;
+
     private void paint(ImageHandle handle) {
+        long begin = System.nanoTime();
+        if (begin - moment > MOMENT) {
+            moment = begin;
+            painted = 0;
+            // One that moves is another each frame: those of a moment ago go.
+            long now = System.currentTimeMillis();
+            HANDLES.values().removeIf(old -> old != handle && gradient(old) && old.idle(now) > 500 && old.leave());
+        }
+        if (painted > PAINTING) {
+            submitDecodeIfNeeded(handle);
+            return;
+        }
         if (!handle.tryEnterLoading()) return;
         DecodedImage image = Image.gradient(handle.path());
         if (!handle.hold(Pictures.size(image))) {
@@ -147,6 +163,11 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
             handle.markFailed(new IllegalStateException("no room for it"), System.currentTimeMillis());
         } else if (handle.tryEnterApplying()) applyOnRenderThread(new ApplyTask(handle, image, handle.generation()));
         else image.close();
+        painted += System.nanoTime() - begin;
+    }
+
+    private static boolean gradient(ImageHandle handle) {
+        return handle.path().startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS);
     }
 
     public void prefetch(Collection<String> paths) {
@@ -168,8 +189,7 @@ public final class ImageAsyncHandler extends AbstractAsyncHandler<ImageAsyncHand
     private void decodeOnWorker(ImageHandle handle) {
         DecodedImage decodedImage = null;
         try {
-            byte[] bytes = readResourceBytes(handle.path());
-            decodedImage = Image.decode(handle.path(), bytes);
+            decodedImage = gradient(handle) ? Image.gradient(handle.path()) : Image.decode(handle.path(), readResourceBytes(handle.path()));
         } catch (Exception | Error thrown) {
             Throwable exception = thrown instanceof IOException ? thrown : new IllegalStateException(thrown instanceof OutOfMemoryError ? "no memory for it" : "the file is broken: " + thrown);
             if (handle.unsaid()) ApricityUI.LOGGER.warn("[AUI Image] not shown: {}: {}", AuiLog.compact(handle.path()), exception.getMessage());

@@ -143,9 +143,10 @@ public class Image {
         List<NativeImage> frames = new ArrayList<>();
         List<Integer> delays = new ArrayList<>();
         boolean made = false;
-        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(data))) {
+        int turn = Pictures.turn(data);
+        try (org.glavo.webp.WebPImageReader in = org.glavo.webp.WebPImageReader.open(new ByteArrayInputStream(Pictures.sound(data)))) {
             for (org.glavo.webp.WebPFrame f; (f = in.readNextFrame()) != null; delays.add(f.getDurationMillis())) {
-                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), Pictures.turn(data))));
+                frames.add(convertToNative(Pictures.turned(Pictures.frame(f), turn)));
                 // Its head may name fewer than it has.
                 if (frames.size() * (long) f.getWidth() * f.getHeight() > Pictures.MOST) throw new IOException("too large");
             }

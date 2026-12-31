@@ -1,5 +1,6 @@
 package ua.zentix.almighty.web.loader;
 
+import ua.zentix.almighty.web.resource.RoundGradient;
 import ua.zentix.almighty.web.spi.AuiServices;
 
 import java.io.ByteArrayInputStream;
@@ -103,6 +104,8 @@ public final class Loader {
     public static String resolve(String context, String raw) {
         if (raw == null || raw.isBlank()) return "";
         String name = raw.trim();
+        // The engine's own word for a gradient it paints.
+        if (name.startsWith(RoundGradient.ADDRESS)) return "";
         if (isRemotePath(name)) return name;
         if (name.startsWith("/")) return named(name.substring(1));
         ArrayDeque<String> way = new ArrayDeque<>();

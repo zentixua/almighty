@@ -27,7 +27,15 @@ same('details open', [$('#d').hasAttribute('open'), $('#d i').offsetHeight > 0],
 const moved = $('#box').animate([{ width: '100px' }, { width: '300px' }], { duration: 300, fill: 'forwards' });
 same('a motion ends', await Promise.race([moved.finished.then(() => 'ended'), wait(3000)]), 'ended');
 await wait(100);
+same('its keyframes are gone', document.head.querySelectorAll('style').length, 0);
 check('where it went', Math.abs($('#box').offsetWidth - 300) < 3, $('#box').offsetWidth);
+const held = $('#box').animate({ opacity: [0, 1] }, 200); held.pause(); await wait(300); same('a motion that waits', held.playState, 'paused'); held.play();
+same('goes on to its end', await Promise.race([held.finished.then(() => 'ended'), wait(2000)]), 'ended');
+render(html`<progress value=${3} max=${10}></progress>`, $('#list')); await wait(50); const bar = $('#list progress');
+same('a bar by Preact', [bar.value, bar.style.getPropertyValue('--full')], [3, '30%']); bar.value = 7; await wait(50); same('and moved', bar.style.getPropertyValue('--full'), '70%');
+$('[name=c]').click(); same('a box unticked by a click', $('[name=c]').checked, false); $('#go').click(); same('a button that sends', sent, 3);
+same('the page is there', await Promise.race([new Promise((ok) => window.addEventListener('load', () => ok('told'))), wait(1000)]), 'told');
+same('and to the document', await Promise.race([new Promise((ok) => document.addEventListener('DOMContentLoaded', () => ok('told'))), wait(1000)]), 'told');
 // Words of the window.
 window.shared = 5;
 same('one global object', [typeof shared, window === globalThis, $('#f') instanceof HTMLElement], ['number', true, true]);

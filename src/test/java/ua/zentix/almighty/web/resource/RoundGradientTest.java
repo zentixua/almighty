@@ -40,6 +40,25 @@ final class RoundGradientTest {
     }
 
     @Test
+    void anAngleInAColourIsNoPlace() {
+        near(0xFF00FF00, made("conic-gradient(hsl(120deg 100% 50%) 90deg, blue 0)", 100, 100).getRGB(80, 20));
+    }
+
+    @Test
+    void aStraightOneMixesPixelsAndParts() {
+        var stops = ua.zentix.almighty.web.parser.Gradient.parse("linear-gradient(90deg, red 0%, blue 40px, lime 100%)", 0).scaledTo(100, 10).stops();
+        assertEquals("0.0 0.4 1.0", stops.get(0).position + " " + stops.get(1).position + " " + stops.get(2).position);
+        stops = ua.zentix.almighty.web.parser.Gradient.parse("linear-gradient(90deg, red 60px, blue 30%)", 0).scaledTo(100, 10).stops();
+        assertEquals("0.6 0.6", stops.get(0).position + " " + stops.get(1).position);
+    }
+
+    @Test
+    void itsAddressIsNoneAPageCanName() {
+        assertEquals("", ua.zentix.almighty.web.loader.Loader.resolve("", "gradient:0:conic-gradient(red,blue)@12000x12000x1"));
+        assertEquals(1, RoundGradient.picture("gradient:0:conic-gradient(red,blue)@12000x12000x1").getWidth());
+    }
+
+    @Test
     void whatIsNoneIsEmptyAndNeverAnError() {
         assertNull(RoundGradient.address("linear-gradient(red, blue)", 0));
         for (String css : new String[]{"radial-gradient()", "conic-gradient(red)", "radial-gradient(circle at, red, blue)", "conic-gradient(from x, red, blue)", "repeating-radial-gradient(red, red 0)", "radial-gradient(circle 0px, red, blue)"}) {

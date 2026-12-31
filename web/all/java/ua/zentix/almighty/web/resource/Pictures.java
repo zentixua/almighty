@@ -140,7 +140,7 @@ public final class Pictures {
         if (data == null || data.length == 0) throw new IOException("the file is empty");
         if (ImageFormatSniffer.starts(data, 4, "ftyp")) throw new IOException("AVIF and HEIC are not read here: make it a WebP, a JPEG or a PNG");
         if (webp(data)) {
-            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(data))) {
+            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(sound(data)))) {
                 fits(in.getSourceWidth(), in.getSourceHeight(), Math.max(1, in.getFrameCount()), (long) in.getSourceWidth() * in.getSourceHeight() * Math.max(1, in.getFrameCount()));
             } catch (WebPException | RuntimeException broken) {
                 throw new IOException("the file is broken");
@@ -153,6 +153,7 @@ public final class Pictures {
             if (ImageFormatSniffer.isPointer(data) || ImageFormatSniffer.isAni(data) || ImageFormatSniffer.looksLikeSvg(data)) return;
             throw new IOException("not a picture of a kind that is read here: PNG, JPEG, WebP, GIF, BMP or SVG");
         }
+        if (format.equals("bmp")) plain(data);
         long width, height, all, frames = 1;
         ImageReader reader = reader(format);
         try (ImageInputStream in = input(data)) {
@@ -191,6 +192,64 @@ public final class Pictures {
 
     static boolean webp(byte[] data) {
         return ImageFormatSniffer.starts(data, 0, "RIFF") && ImageFormatSniffer.starts(data, 8, "WEBP");
+    }
+
+    /**
+     * The file itself, up to its end, when each of its parts lies within it and each picture is as large as the head says. The reader
+     * believes them: it would take the memory a part or a picture claims.
+     */
+    static byte[] sound(byte[] data) throws IOException {
+        try {
+            ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+            long end = 8 + (b.getInt(4) & 0xffffffffL);
+            if (end > data.length) throw new IOException("the file is cut short");
+            int pictures = parts(data, b, 12, (int) end, -1, -1);
+            if (pictures == 0) throw new IOException("the file is broken");
+            return end == data.length ? data : java.util.Arrays.copyOf(data, (int) end);
+        } catch (IndexOutOfBoundsException broken) {
+            throw new IOException("the file is broken");
+        }
+    }
+
+    /** How many pictures there are in these parts of a WebP; within a frame or after a head each has the size named there. */
+    private static int parts(byte[] data, ByteBuffer b, int from, int end, int width, int height) throws IOException {
+        int pictures = 0;
+        boolean moves = false;
+        for (int at = from; at + 8 <= end; ) {
+            int size = b.getInt(at + 4), body = at + 8, w = -1, h = -1;
+            if (size < 0 || size > end - body) throw new IOException("the file is broken");
+            if (ImageFormatSniffer.starts(data, at, "VP8X")) {
+                if (at != 12) throw new IOException("the file is broken");
+                moves = (b.get(body) & 2) != 0;
+                width = 1 + (b.getInt(body + 4) & 0xffffff);
+                height = 1 + (b.getInt(body + 6) >>> 8);
+            } else if (ImageFormatSniffer.starts(data, at, "ANMF")) {
+                if (size < 16 || parts(data, b, body + 16, body + size, 1 + (b.getInt(body + 6) & 0xffffff), 1 + (b.getInt(body + 8) >>> 8)) != 1) throw new IOException("the file is broken");
+                pictures++;
+            } else if (ImageFormatSniffer.starts(data, at, "VP8 ")) {
+                w = b.getShort(body + 6) & 0x3fff;
+                h = b.getShort(body + 8) & 0x3fff;
+            } else if (ImageFormatSniffer.starts(data, at, "VP8L")) {
+                int bits = b.getInt(body + 1);
+                w = 1 + (bits & 0x3fff);
+                h = 1 + (bits >>> 14 & 0x3fff);
+            }
+            if (w >= 0) {
+                if (width >= 0 && (w != width || h != height) || ++pictures > 1) throw new IOException("the file is broken");
+            }
+            at = body + size + (size & 1);
+        }
+        if (moves && from == 12 && pictures > FRAMES) throw new IOException("too long: " + pictures + " frames, at most " + FRAMES);
+        return pictures;
+    }
+
+    /** A bitmap that is one itself: some have a PNG or a JPEG inside, for which Java takes any reader there is, over a file. */
+    private static void plain(byte[] data) throws IOException {
+        ByteBuffer b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+        int head = data.length < 26 ? 0 : b.getInt(14);
+        if (head == 12) return;
+        if (head < 40 || data.length < 14 + head || b.getInt(30) < 0 || b.getInt(30) > 3 || b.getInt(46) < 0 || b.getInt(46) > 256
+                || head >= 124 && (b.getInt(14 + 116) < 0 || b.getInt(14 + 116) > data.length)) throw new IOException("a BMP of a kind that is not read here");
     }
 
     /** A picture of a WebP that moves, or the only one. */
@@ -281,7 +340,7 @@ public final class Pictures {
     public static BufferedImage read(byte[] data) throws IOException {
         check(data);
         if (webp(data)) {
-            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(data))) {
+            try (WebPImageReader in = WebPImageReader.open(new ByteArrayInputStream(sound(data)))) {
                 return turned(frame(in.readNextFrame()), turn(data));
             }
         }

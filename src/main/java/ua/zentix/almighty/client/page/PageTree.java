@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import org.jetbrains.annotations.Nullable;
 import ua.zentix.almighty.web.canvas.CanvasPath2D;
 import ua.zentix.almighty.web.canvas.CanvasPattern;
 import ua.zentix.almighty.web.canvas.CanvasPixels;
@@ -90,8 +91,6 @@ final class PageTree {
     private final Consumer<Map<String, Object>> happened;
     private final Map<String, Node> nodes = new HashMap<>();
     private final Map<Node, String> ids = new IdentityHashMap<>();
-    /** Gradients and patterns, by the program's numbers. */
-    private final Map<Integer, Object> paints = new HashMap<>();
     /** How long the path of each canvas is by now, and its clips, with those saved. */
     private static final class Pen {
         int path, clip;
@@ -108,12 +107,24 @@ final class PageTree {
     /** The bytes the program handed over last, for the step that takes them. */
     private byte[] given = {};
 
-    static final int INSERT = 0, LISTEN = 5;
+    static final int LISTEN = 5;
 
     /** What all pages of a program hold together. */
     static final class Load {
         int nodes;
         long chars;
+        /** All of them: what one draws may be in another. */
+        final List<PageTree> trees = new ArrayList<>();
+        /** Gradients and patterns, by the program's numbers. */
+        final Map<Integer, Object> paints = new HashMap<>();
+        /** The one drawn with last at the end. */
+        private final LinkedHashSet<CanvasPattern> patterns = new LinkedHashSet<>();
+        private long patterned;
+
+        @Nullable Node node(String id) {
+            for (PageTree t : trees) if (t.nodes.get(id) instanceof Node n) return n;
+            return null;
+        }
     }
 
     private final Load load;
@@ -126,6 +137,7 @@ final class PageTree {
         this.document = document;
         this.load = load;
         this.happened = happened;
+        load.trees.add(this);
         put(root("body", number), document.body);
         put(root("head", number), document.getHead());
     }
@@ -139,13 +151,28 @@ final class PageTree {
         return nodes.containsKey(id);
     }
 
-    /** It is in another page of the program now. */
-    void left(String id) {
-        if (nodes.get(id) instanceof Node n) {
+    /** One that was in another page of the program comes here as it is, a canvas with its drawing. */
+    private @Nullable Node moved(String id) {
+        for (PageTree t : load.trees) {
+            if (t == this || !(t.nodes.get(id) instanceof Node n)) continue;
+            if (n == t.document.body || n == t.document.getHead()) throw new IllegalArgumentException("the root of a page stays there");
             if (n.parentNode != null) n.parentNode.removeChild(n);
-            out.remove(n);
-            forget(n);
+            take(n, t);
+            return n;
         }
+        return null;
+    }
+
+    private void take(Node n, PageTree from) {
+        from.out.remove(n);
+        if (from.ids.remove(n) instanceof String id) {
+            from.nodes.remove(id);
+            nodes.put(id, n);
+            ids.put(n, id);
+        }
+        if (from.values.remove(n) instanceof Integer set) values.put(n, set);
+        if (n instanceof Canvas c && from.pens.remove(c) instanceof Pen pen) pens.put(c, pen);
+        for (Node c : n.getChildNodes()) take(c, from);
     }
 
     private void put(String id, Node n) {
@@ -239,6 +266,7 @@ final class PageTree {
     /** The node of this record: the very one that was taken out in this turn, brought up to date, or a new one. */
     private Node put(JsonObject o, int deep) {
         Node n = nodes.get(o.get("id").getAsString());
+        if (n == null) n = moved(o.get("id").getAsString());
         if (n == null) return build(o, deep);
         if (deep > MAX_DEEP) throw new IllegalStateException("elements nest at most " + MAX_DEEP + " deep");
         if (n.parentNode != null) n.parentNode.removeChild(n);
@@ -316,6 +344,7 @@ final class PageTree {
         forget(document.body);
         forget(document.getHead());
         if (ruler != null) ruler.gone();
+        load.trees.remove(this);
     }
 
     private static int length(String s) {
@@ -453,19 +482,15 @@ final class PageTree {
         given = bytes;
     }
 
-    /** Pictures of all patterns of the page together, pixels: past it the oldest are let go, whether the program still draws with them or not. */
+    /** Pictures of all patterns of the program together, pixels: past it the oldest are let go, whether the program still draws with them or not. */
     static final int MAX_PATTERNS = 1 << 22;
     private static final int PATTERNS = 1000;
-    /** The one drawn with last at the end. */
-    private final LinkedHashSet<CanvasPattern> patterns = new LinkedHashSet<>();
-    private long patterned;
-
     private void patterns(CanvasPattern p) {
-        patterns.add(p);
-        patterned += p.pixels();
-        while (patterns.size() > 1 && (patterned > MAX_PATTERNS || patterns.size() > PATTERNS)) {
-            CanvasPattern old = patterns.removeFirst();
-            patterned -= old.pixels();
+        load.patterns.add(p);
+        load.patterned += p.pixels();
+        while (load.patterns.size() > 1 && (load.patterned > MAX_PATTERNS || load.patterns.size() > PATTERNS)) {
+            CanvasPattern old = load.patterns.removeFirst();
+            load.patterned -= old.pixels();
             old.gone();
         }
     }
@@ -547,7 +572,7 @@ final class PageTree {
             return;
         }
         if (name.equals("patternTransform")) {
-            if (paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt()) instanceof CanvasPattern p) call(p, "setTransform", a);
+            if (load.paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt()) instanceof CanvasPattern p) call(p, "setTransform", a);
             return;
         }
         if (NOT_DRAWN.contains(name)) throw new IllegalArgumentException("a canvas here has no " + (name.startsWith("=") ? name.substring(1) : name));
@@ -555,12 +580,12 @@ final class PageTree {
         JsonElement last = a.isEmpty() ? null : a.get(a.size() - 1);
         if (last instanceof JsonObject x && x.has("$new")) {
             a.remove(a.size() - 1);
-            if (paints.size() >= MAX_NODES) paints.clear();
+            if (load.paints.size() >= MAX_NODES) load.paints.clear();
             Object paint = call(g, name, a);
-            paints.put(x.get("$new").getAsInt(), paint);
+            load.paints.put(x.get("$new").getAsInt(), paint);
             if (paint instanceof CanvasPattern p) patterns(p);
         } else if (name.equals("addColorStop")) {
-            Object paint = paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());
+            Object paint = load.paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());
             if (paint != null) call(paint, name, a);
         } else {
             call(g, name, a);
@@ -669,9 +694,9 @@ final class PageTree {
     private Object argument(JsonElement v, Class<?> type) {
         if (v instanceof JsonObject o) {
             if (o.has("path")) return type.isAssignableFrom(CanvasPath2D.class) ? path(o.getAsJsonArray("path")) : null;
-            Object x = o.has("$") ? paints.get(o.get("$").getAsInt()) : o.has("el") ? nodes.get(o.get("el").getAsString()) : null;
+            Object x = o.has("$") ? load.paints.get(o.get("$").getAsInt()) : o.has("el") ? load.node(o.get("el").getAsString()) : null;
             if (x instanceof Canvas c) used(c);
-            if (x instanceof CanvasPattern p && patterns.remove(p)) patterns.add(p);
+            if (x instanceof CanvasPattern p && load.patterns.remove(p)) load.patterns.add(p);
             return type.isInstance(x) ? x : null;
         }
         if (v instanceof JsonArray a) {

@@ -148,6 +148,7 @@ const hear = (type) => {
   if (/^pointer/.test(type)) { pointed.add(type); type = type === 'pointercancel' ? 'mouseup' : 'mouse' + type.slice(7); }
   if (!heard.has(type)) { heard.add(type); record([5, type]); } };
 EventTarget.prototype.addEventListener = function (type, fn, options) {
+  if (this === doc && type === 'DOMContentLoaded') { G.addEventListener(type, fn); return; }
   if (this instanceof Node) { if (/^dr(ag|op)/.test(type)) POINTER.forEach(hear); else hear(type); }
   return listen.call(this, type, fn, options);
 };
@@ -182,6 +183,7 @@ const fire = (el, type, fields = {}) => {
   for (const k in fields) if (!(k in e)) e[k] = fields[k];
   if (/^dr(ag|op)/.test(type)) e.dataTransfer = carried;
   el.dispatchEvent(e);
+  return e.defaultPrevented;
 };
 const happened = ({ path, type, ...fields }) => {
   if (type === 'resize') {
@@ -535,7 +537,8 @@ G.Intl ??= {
   },
 };
 
-const more = web({ state, define, hear, ask, fire, kebab, Blob, record });
+const headOf = (el) => (pages.find((p) => p.body.contains(el)) ?? pages[0]).head;
+const more = web({ headOf, state, define, hear, ask, fire, kebab, Blob, record });
 // A library asks the window for what a program finds as a name of its own.
 for (const name of ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'devicePixelRatio', 'matchMedia', 'ResizeObserver', 'getComputedStyle', 'setTimeout', 'clearTimeout']) {
   if (G.window !== G) G.window[name] = G[name];

@@ -12,13 +12,15 @@ import java.util.regex.Pattern;
 
 /**
  * {@code radial-gradient} and {@code conic-gradient} as a picture of the box they fill. Written for Almighty: ApricityUI paints
- * straight ones alone. Its address is the gradient itself and the size, so one that moves with time is another picture each frame, made at once.
+ * straight ones alone. Its address is the gradient itself and the size, so one that moves with time is another picture each frame. One of 512 x 512 takes 1 to 2 ms.
  */
 public final class RoundGradient {
     public static final String ADDRESS = "gradient:";
     /** The longest side: beyond it the picture is stretched, which a gradient hardly shows. */
     private static final int SIDE = 512;
-    private static final Pattern LENGTH = Pattern.compile("(-?[\\d.]+)(px|%|)"), ANGLE = Pattern.compile("(-?[\\d.]+)(deg|turn|rad|grad)");
+    /** Colours on the way from its first to its last. */
+    private static final int STEPS = 4096;
+    private static final Pattern LENGTH = Pattern.compile("(-?[\\d.]+)(px|%|r?em|)"), ANGLE = Pattern.compile("(-?[\\d.]+)(deg|turn|rad|grad)");
 
     private RoundGradient() {}
 
@@ -47,13 +49,14 @@ public final class RoundGradient {
         int at = address.lastIndexOf('@'), colon = address.indexOf(':', ADDRESS.length());
         String[] size = address.substring(at + 1).split("x");
         int width = Integer.parseInt(size[0]), height = Integer.parseInt(size[1]);
+        if (width > SIDE || height > SIDE) throw new IllegalArgumentException(address);
         double much = Double.parseDouble(size[2]);
         BufferedImage out = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         String css = address.substring(colon + 1, at);
         List<String> parts = CssString.splitTopLevel(css.substring(css.indexOf('(') + 1, css.lastIndexOf(')')), ',');
         boolean conic = css.contains("conic-gradient("), repeats = css.startsWith("repeating-");
         String first = parts.get(0).trim();
-        boolean told = conic ? first.startsWith("from ") || first.startsWith("at ") : first.matches("(?s)(circle|ellipse|closest|farthest|at\\b|-?[\\d.]+(px|%)).*");
+        boolean told = conic ? first.startsWith("from ") || first.startsWith("at ") : first.matches("(?s)(circle|ellipse|closest|farthest|at\\b|-?[\\d.]+(px|%|r?em)).*");
         if (parts.size() - (told ? 1 : 0) < 2) return out;
         String shape = told ? first : "";
         double[] middle = {width / 2.0, height / 2.0};
@@ -72,35 +75,46 @@ public final class RoundGradient {
             ry = radii[1];
         }
         // Its colours and their places are read as a straight one's, whose length is the radius or the whole turn.
-        StringBuilder line = new StringBuilder("linear-gradient(90deg");
-        for (String stop : parts.subList(told ? 1 : 0, parts.size())) line.append(',').append(conic ? percents(stop) : stop);
-        Gradient read = Gradient.parse(line.append(')').toString(), Integer.parseInt(address.substring(ADDRESS.length(), colon)));
+        StringBuilder straight = new StringBuilder("linear-gradient(90deg");
+        for (String stop : parts.subList(told ? 1 : 0, parts.size())) straight.append(',').append(conic ? percents(stop) : stop);
+        Gradient read = Gradient.parse(straight.append(')').toString(), Integer.parseInt(address.substring(ADDRESS.length(), colon)));
         if (read == null || read.stops().isEmpty()) return out;
         List<Gradient.Stop> stops = read.stops();
         int n = stops.size();
         double[] places = new double[n];
         for (int i = 0; i < n; i++) places[i] = stops.get(i).absolutePx ? stops.get(i).position / (rx * much) : stops.get(i).position;
-        double begin = places[0], end = places[n - 1];
+        for (int i = 1; i < n; i++) places[i] = Math.max(places[i], places[i - 1]);
+        double begin = repeats ? places[0] : 0, end = conic && !repeats ? 1 : places[n - 1], span = Math.max(end - begin, 1e-6);
+        // Its colours on the way once, then each pixel looks up its own.
+        int[] line = new int[STEPS + 1];
+        for (int k = 0, i = 0; k <= STEPS; k++) {
+            double t = begin + span * (k + 0.5) / STEPS;
+            while (i < n && places[i] <= t) i++;
+            line[k] = i == 0 || i == n ? stops.get(i == 0 ? 0 : n - 1).color : mixed(stops.get(i - 1).color, stops.get(i).color, (t - places[i - 1]) / (places[i] - places[i - 1]));
+        }
+        if (!repeats) line[STEPS] = conic ? line[STEPS - 1] : stops.get(n - 1).color;
         int[] pixels = ((DataBufferInt) out.getRaster().getDataBuffer()).getData();
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                double dx = x + 0.5 - middle[0], dy = y + 0.5 - middle[1], t;
-                if (conic) {
-                    t = Math.atan2(dx, -dy) / (2 * Math.PI) - from;
-                    t -= Math.floor(t);
-                } else t = Math.hypot(dx / rx, dy / ry);
-                if (repeats && end > begin) t = begin + (t - begin) - Math.floor((t - begin) / (end - begin)) * (end - begin);
-                int i = 0, over = n;
-                while (i < over) {
-                    int half = (i + over) >>> 1;
-                    if (places[half] <= t) i = half + 1;
-                    else over = half;
-                }
-                if (i == 0 || i == n) pixels[y * width + x] = stops.get(i == 0 ? 0 : n - 1).color;
-                else pixels[y * width + x] = mixed(stops.get(i - 1).color, stops.get(i).color, (t - places[i - 1]) / (places[i] - places[i - 1]));
+        double steps = STEPS / span, across = 1 / rx, down = 1 / ry;
+        for (int y = 0, i = 0; y < height; y++) {
+            double dy = (y + 0.5 - middle[1]) * down;
+            for (int x = 0; x < width; x++, i++) {
+                double dx = (x + 0.5 - middle[0]) * across, t = conic ? turned(dx, -dy) - from : Math.sqrt(dx * dx + dy * dy);
+                if (conic) t -= Math.floor(t);
+                t = (t - begin) * steps;
+                if (repeats) t -= Math.floor(t / STEPS) * STEPS;
+                pixels[i] = line[t < STEPS ? Math.max(0, (int) t) : STEPS];
             }
         }
         return out;
+    }
+
+    /** The angle from straight up, clockwise, in turns, to a hundredth of a degree. */
+    private static double turned(double right, double up) {
+        double x = Math.abs(right), y = Math.abs(up), a = Math.min(x, y) / Math.max(Math.max(x, y), 1e-9), s = a * a;
+        double angle = ((-0.0464964749 * s + 0.15931422) * s - 0.327622764) * s * a + a;
+        if (x > y) angle = Math.PI / 2 - angle;
+        if (up < 0) angle = Math.PI - angle;
+        return (right < 0 ? -angle : angle) / (2 * Math.PI);
     }
 
     /** Between two colours, by how much there is of each: one that is clear lends no black. */
@@ -122,16 +136,21 @@ public final class RoundGradient {
         };
     }
 
-    /** The places of a conic stop as parts of the turn. */
+    /** The places of a conic stop as parts of the turn; an angle in a colour stays. */
     private static String percents(String stop) {
-        return ANGLE.matcher(stop).replaceAll(m -> String.format(Locale.ROOT, "%.4f%%", turn((Matcher) m) * 100));
+        StringBuilder all = new StringBuilder();
+        for (String word : CssString.splitTopLevelTokensCached(stop)) {
+            Matcher angle = ANGLE.matcher(word);
+            all.append(' ').append(angle.matches() ? String.format(Locale.ROOT, "%.4f%%", turn(angle) * 100) : word);
+        }
+        return all.toString();
     }
 
     private static double length(String s, double whole, double much, double otherwise) {
         Matcher m = LENGTH.matcher(s);
         if (!m.matches()) return otherwise;
         double v = Double.parseDouble(m.group(1));
-        return m.group(2).equals("%") ? v / 100 * whole : v / much;
+        return m.group(2).equals("%") ? v / 100 * whole : v * (m.group(2).endsWith("em") ? 16 : 1) / much;
     }
 
     private static void middle(String[] words, double[] middle, int width, int height, double much) {

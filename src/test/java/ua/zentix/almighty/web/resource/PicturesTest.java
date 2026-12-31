@@ -58,11 +58,22 @@ final class PicturesTest {
 
     @Test
     void aBrokenOneSaysSo() {
-        byte[] cut = java.util.Arrays.copyOf(file(LOSSLESS), 24), large = file(LOSSY);
+        byte[] cut = java.util.Arrays.copyOf(file(LOSSLESS), 24), large = file(LOSSLESS), within = file(TURNEDWEBP), claims = file(LOSSLESS);
         assertThrows(IOException.class, () -> Pictures.read(cut));
-        // Its head says 16383 x 16383.
-        for (int i = 26; i < 30; i++) large[i] = (byte) (i % 2 == 0 ? 0xff : 0x3f);
+        // Its head says 16384 x 16384.
+        for (int i = 21; i < 24; i++) large[i] = (byte) 0xff;
         assertTrue(assertThrows(IOException.class, () -> Pictures.read(large)).getMessage().contains("too large"));
+        // The picture within says so, the head does not; a part longer than the file.
+        for (int i = 39; i < 42; i++) within[i] = (byte) 0xff;
+        assertTrue(assertThrows(IOException.class, () -> Pictures.check(within)).getMessage().contains("broken"));
+        claims[19] = 0x7f;
+        assertTrue(assertThrows(IOException.class, () -> Pictures.check(claims)).getMessage().contains("broken"));
+        // A bitmap with a PNG inside, for which Java would take any reader there is.
+        byte[] png = file(BMP), colours = file(BMP);
+        png[30] = 5;
+        assertThrows(IOException.class, () -> Pictures.check(png));
+        colours[49] = 0x7f;
+        assertThrows(IOException.class, () -> Pictures.check(colours));
         byte[] turn = file(TURNED);
         for (int i = 20; i < 200; i++) {
             byte was = turn[i];

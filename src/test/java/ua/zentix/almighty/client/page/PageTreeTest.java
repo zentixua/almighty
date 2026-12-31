@@ -10,6 +10,8 @@ import ua.zentix.almighty.web.init.Element;
 import ua.zentix.almighty.web.init.Node;
 import ua.zentix.almighty.web.parser.HTML;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -74,11 +76,16 @@ final class PageTreeTest {
         PageTree.Load load = new PageTree.Load();
         PageTree first = new PageTree(Document.create("test.html"), 0, load, e -> {}), second = new PageTree(Document.create("test.html"), 1, load, e -> {});
         first.apply(list(PageTree.MAX_NODES - 10), true);
-        String more = list(20).replace("\"body\"", "\"body1\"");
+        String more = list(20).replace("\"body\"", "\"body1\"").replace("\"id\":\"", "\"id\":\"other");
         assertThrows(IllegalStateException.class, () -> second.apply(more, true));
         first.apply("[[1,\"body\",0]]", true);
-        second.apply(more.replace("\"id\":\"", "\"id\":\"other"), true);
+        second.apply(more, true);
         assertEquals(20, second.document.body.getChildNodes().get(0).getChildNodes().size());
+        // One named again in the other page is the same one, gone from the first.
+        Node was = second.document.body.getChildNodes().get(0);
+        first.apply(more.replace("\"body1\"", "\"body\""), true);
+        assertEquals(List.of(was), first.document.body.getChildNodes());
+        assertEquals(0, second.document.body.getChildNodes().size());
     }
 
     private static String list(int texts) {

@@ -261,9 +261,9 @@ public class Gradient {
             }
         }
         for (int i = 1; i < stops.size(); i++) {
-            if (stops.get(i).position >= stops.get(i - 1).position) continue;
+            // Pixels and parts are compared once the length is known (scaledTo).
+            if (stops.get(i).absolutePx != stops.get(i - 1).absolutePx || stops.get(i).position >= stops.get(i - 1).position) continue;
             stops.get(i).position = stops.get(i - 1).position;
-            stops.get(i).absolutePx = stops.get(i - 1).absolutePx;
         }
     }
 

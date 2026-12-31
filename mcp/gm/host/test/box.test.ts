@@ -675,8 +675,8 @@ test('where web is limited, the relay holds only so much of unfinished model cal
   const { relay, post, seen, close } = await relayed(() => ({ open: false, domains: [] }), { held: 3 << 20, ms: 1500 });
   const open = (bytes: number) => {
     const q = http.request({ port: relay.port, method: 'POST', path: '/v1/messages', headers: { 'x-api-key': relay.key } });
-    const answer = new Promise<http.IncomingMessage>(r => q.on('response', a => { a.resume(); r(a); }));
-    q.on('error', () => {});
+    const answer = new Promise<http.IncomingMessage>((r, lost) => { q.on('response', a => { a.resume(); r(a); }); q.on('error', lost); });
+    answer.catch(() => {});   // the one that goes away on purpose
     q.write(Buffer.alloc(bytes, 32));
     return { q, answer };
   };

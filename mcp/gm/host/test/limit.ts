@@ -1,0 +1,36 @@
+// Loaded into every test file's process (`--import`, package.json): a test that hangs names itself and what is still open,
+// where Node's own `--test-timeout` names the file at most, and without it CI's limit for the whole job names nothing.
+import { after, afterEach, beforeEach } from 'node:test';
+import { ChildProcess } from 'node:child_process';
+import { Server, Socket } from 'node:net';
+
+/** Well over the slowest test on CI's slowest machine. */
+const TEST_MS = 180_000;
+/** From the last test on: the file's own `after`, and what its tests left running. */
+const END_MS = 90_000;
+
+let timer: NodeJS.Timeout | undefined;
+
+function limit(ms: number, what: string) {
+  clearTimeout(timer);
+  // Not kept alive by the limit itself: a file with nothing open ends by itself.
+  timer = setTimeout(() => {
+    console.error(`HANGS: ${what} is not over after ${ms / 1000} s. Open:\n${open().map(o => `  ${o}\n`).join('')}`);
+    process.exit(1);
+  }, ms).unref();
+}
+
+/** What keeps the process alive. Handles have no public list with more than their kind. */
+function open(): string[] {
+  const handles = (process as unknown as { _getActiveHandles(): unknown[] })._getActiveHandles();
+  return [...handles.map(h => {
+    if (h instanceof ChildProcess) return `process ${h.pid} ${h.spawnfile}, exit ${h.exitCode ?? h.signalCode ?? 'none'}: ${h.spawnargs.slice(1).join(' ').slice(0, 200)}`;
+    if (h instanceof Server) return `server ${JSON.stringify(h.address())}`;
+    if (h instanceof Socket) return `socket ${h.localPort ?? '(pipe)'} to ${h.remotePort ?? '(pipe)'}, ${h.readyState}${h.destroyed ? ', destroyed' : ''}`;
+    return String((h as object)?.constructor?.name);
+  }), `all: ${process.getActiveResourcesInfo().join(' ')}`];
+}
+
+beforeEach(t => limit(TEST_MS, `the test "${(t as { name: string }).name}"`));
+afterEach(() => limit(END_MS, 'the time between two tests'));
+after(() => limit(END_MS, 'the end of the file (its `after`, or what a test left open)'));

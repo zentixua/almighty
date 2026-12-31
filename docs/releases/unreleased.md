@@ -11,6 +11,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
+- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
+  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
+  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
+  and no longer reads as "none here".
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
@@ -55,5 +59,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
+  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
+  changing their mode still does.
 - **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
   it, whatever the tool, instead of asking again more narrowly or doing the work twice.

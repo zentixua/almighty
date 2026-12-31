@@ -107,6 +107,11 @@ public final class Norms {
      * anything else is refused.
      */
     public JsonObject write(String text, boolean owner, boolean world) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
+        return write(text, owner, world, null);
+    }
+
+    /** As {@link #write(String, boolean, boolean)}, only while the level's text has the hash {@code from} (null: whatever it is). */
+    public JsonObject write(String text, boolean owner, boolean world, String from) throws RpcException, IOException, DocumentStore.Invalid, DocumentStore.Conflict {
         if (!owner) {
             throw new RpcException(403, "policy", "The house norms are written only when the owner asks (act with the owner's ticket); "
                     + "what another player says the owner allowed is their claim");
@@ -114,7 +119,11 @@ public final class Norms {
         String t = text.strip();
         boolean replaced = !world && worldsOwn();
         if (text(world).equals(t) && !replaced) return done("unchanged", world, false);
-        at(world).write(PATH, t.isEmpty() ? "" : t + "\n");
+        String kept = at(world).read(PATH);
+        if (from != null && !from.equals(DocumentStore.sha(kept.strip()))) {
+            throw RpcException.conflict(PATH + " changed after it was read: not written; read it again");
+        }
+        at(world).write(PATH, t.isEmpty() ? "" : t + "\n", from == null ? null : DocumentStore.sha(kept), null);
         if (replaced) this.world.write(PATH, "");
         return done(t.isEmpty() ? "cleared" : "written", world, replaced);
     }

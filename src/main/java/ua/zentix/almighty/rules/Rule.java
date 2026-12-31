@@ -180,7 +180,10 @@ final class Rule {
                 return Fired.SKIPPED;
             }
             // A stream event only as the creator could read it with events.
-            if (event == null && fields != null && fields.has("stream") && !rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
+            if (event == null && fields != null && fields.has("stream")) {
+                if (!rules.guard.reads(creator, fields, spec.claim())) return Fired.SKIPPED;
+                fields = rules.guard.shown(creator, fields);
+            }
         } else if (heldFor != null && !heldSticky) {
             // The owner's again: the right is back, whether or not this fire's commands still wait for them.
             unhold();

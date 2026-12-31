@@ -35,6 +35,27 @@ public final class Words {
     /** Not a name a rule's {@code when} or {@code {path}} can spell: what a rule does with an event never reads or shows it. */
     public static final String AUTHORS = "@authors";
 
+    /** For whom the work ran whose words the event holds (their UUID, empty: nobody): with its {@code agent} and {@code scope}, who may read them. */
+    private static final String FOR = "@for";
+
+    /** The marked fields of {@code event}, the end of somebody's work, are told to them alone ({@link #anothers}). Returns it. */
+    public static JsonObject readBy(JsonObject event, UUID requester) {
+        event.addProperty(FOR, requester == null ? "" : requester.toString());
+        return event;
+    }
+
+    /** Whether {@code event} is the end of work whose words are not this reader's: then {@link #strip} it. */
+    public static boolean anothers(JsonObject event, String agent, UUID requester, String mind) {
+        // A job's end kept from before this was said names nobody: the owner's alone.
+        if (!(event.get(FOR) instanceof JsonPrimitive of)) return event.has(UNTRUSTED) && "job".equals(text(event, "type"));
+        String person = of.getAsString();
+        return !ua.zentix.almighty.policy.Gate.answers(agent, requester, mind, text(event, "agent"), person.isEmpty() ? null : UUID.fromString(person), text(event, "scope"));
+    }
+
+    private static String text(JsonObject event, String key) {
+        return ua.zentix.almighty.platform.JsonFields.string(event, key);
+    }
+
     /** {@code event} holds the words of {@code authors} (none: nobody's, nothing is said). Returns it. */
     public static JsonObject by(JsonObject event, List<Actor> authors) {
         if (!authors.isEmpty()) event.add(AUTHORS, json(authors));
@@ -100,10 +121,10 @@ public final class Words {
 
     /** {@code event} as a reader gets it, without the server's record of the authors: itself when it has none, else a copy. */
     public static JsonObject shown(JsonObject event) {
-        if (!event.has(AUTHORS)) return event;
+        if (!event.has(AUTHORS) && !event.has(FOR)) return event;
         JsonObject out = new JsonObject();
         event.entrySet().forEach(e -> {
-            if (!e.getKey().equals(AUTHORS)) out.add(e.getKey(), e.getValue());
+            if (!e.getKey().equals(AUTHORS) && !e.getKey().equals(FOR)) out.add(e.getKey(), e.getValue());
         });
         return out;
     }
@@ -111,6 +132,7 @@ public final class Words {
     /** Takes what somebody wrote out of {@code event}: what is left is the server's own. */
     public static void strip(JsonObject event) {
         event.remove(AUTHORS);
+        event.remove(FOR);
         if (event.remove(UNTRUSTED) instanceof JsonArray marked) marked.forEach(field -> event.remove(field.getAsString()));
     }
 

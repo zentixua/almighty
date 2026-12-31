@@ -7,6 +7,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
+  game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
@@ -20,5 +22,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
-- An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
-  game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
+- **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
+  that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
+  looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
+- **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
+  how to read the rest without repeating it.

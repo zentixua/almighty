@@ -5,22 +5,6 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-- A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
-  score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
-  and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
-- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
-  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
-  ([/almighty role](../reference/commands.md#almighty-role)).
-- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
-  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
-- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
-  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
-- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
-  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
-  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
-  rules](../features/scripts-and-rules.md#who-may-use-it)).
-- A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
-  stays quick and cheap.
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
@@ -36,3 +20,17 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
+- A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
+  score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
+  and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
+- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
+  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
+  ([/almighty role](../reference/commands.md#almighty-role)).
+- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
+  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
+- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
+  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
+- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
+  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
+  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
+  rules](../features/scripts-and-rules.md#who-may-use-it)).

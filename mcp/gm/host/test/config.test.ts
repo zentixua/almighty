@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { authMode, ConfigError, loadConfig, modelOption } from '../src/config.js';
 import { mindSettings, readable, unreadableNote } from '../src/claude-code.js';
-import { clock, deliveryText, noteMessage, onlyChanges, readHead } from '../src/envelope.js';
+import { clock, deliveryText, noteMessage, readHead } from '../src/envelope.js';
 import { Budget } from '../src/budget.js';
 import { tempDir } from './fakes.js';
 
@@ -32,6 +32,9 @@ test('a setting the host does not know, or no longer, is named and stops nothing
     [':1: worker', ':3: max_lives', ':4: constructor', ':5: models', ':9: workspace.mem']);
   assert.match(notes[0], /always calls itself `host`/, 'what stands in its place');
   assert.match(notes[3], /ANTHROPIC_DEFAULT_OPUS_MODEL/);
+  const gone: string[] = [];
+  loadConfig(undefined, { ALMIGHTY_HOST_CONTROL_SOCKET: '/run/x.sock' }, gone);
+  assert.match(gone.join('\n'), /^environment: ALMIGHTY_HOST_CONTROL_SOCKET is not used: it is gone/);
   // Where the line is not plain, none is named: a wrong one is worse.
   for (const [name, text] of [['host.toml', 'time_zone = """\nmax_live = 1\n"""\nmax_live = "many"\n'], ['host.toml', 'workspace.mem_mb = -1\n'], ['host.json', '{"max_live": "many"}']])
     assert.throws(() => loadConfig(tmp(name, text), {}), /host\.(toml|json): (max_live|workspace\.mem_mb) must be/);
@@ -50,14 +53,14 @@ test('a wrong value of a setting the host knows is an error that names the line'
 test('the owner\'s Claude Code settings go to every mind, over the defaults key by key; the host\'s own keys stay its own', () => {
   // As Claude Code gets them, in JSON.
   const minds = (toml: string): ReturnType<typeof mindSettings> => JSON.parse(JSON.stringify(mindSettings(loadConfig(tmp('host.toml', toml), {}).claude_code)));
-  const own = { crossSessionInbound: 'refuse' };
+  const own = { autoCompactWindow: 200_000, crossSessionInbound: 'refuse' };
   assert.deepEqual(minds(''), { settings: { fallbackModel: ['sonnet', 'opus'], ...own }, ignored: [] });
   assert.deepEqual(minds('[claude_code]\nfallbackModel = []\n').settings, { fallbackModel: [], ...own }, 'no stand-in');
   assert.deepEqual(minds('[claude_code]\nfallbackModel = ["haiku", "opus"]\nidleCompaction = false\nkeyOfNextYear = 1\n[claude_code.skillOverrides]\nx = "off"\n').settings,
     { fallbackModel: ['haiku', 'opus'], idleCompaction: false, keyOfNextYear: 1, skillOverrides: { x: 'off' }, ...own });
-  const kept = minds('[claude_code]\nautoCompactWindow = 200000\ncrossSessionInbound = "accept"\napiKeyHelper = "x"\nawsAuthRefresh = "x"\neffortLevel = "max"\n'
+  const kept = minds('[claude_code]\nautoCompactWindow = 400000\ncrossSessionInbound = "accept"\napiKeyHelper = "x"\nawsAuthRefresh = "x"\neffortLevel = "max"\n'
     + 'disableAllHooks = true\nautoUploadSessions = true\n[claude_code.pluginConfigs]\nx = {}\n[claude_code.managedMcpServers]\nx = {}\n[claude_code.env]\nANTHROPIC_BASE_URL = "x"\n[claude_code.permissions]\nallow = ["Bash"]\n[claude_code.sandbox]\nenabled = false\n');
-  assert.deepEqual(kept.settings, { fallbackModel: ['sonnet', 'opus'], autoCompactWindow: 200_000, ...own });
+  assert.deepEqual(kept.settings, { fallbackModel: ['sonnet', 'opus'], ...own, autoCompactWindow: 400_000 });
   assert.deepEqual(kept.ignored.map(i => i.key).sort(),
     ['apiKeyHelper', 'autoUploadSessions', 'awsAuthRefresh', 'crossSessionInbound', 'disableAllHooks', 'effortLevel', 'env', 'managedMcpServers', 'permissions',
       'pluginConfigs', 'sandbox']);
@@ -114,8 +117,6 @@ test('envelopes: player, rule, mind, other sources as events; redelivery names w
     { kind: 'claim', rule: 'raid-join', mind: 'raid-host', priority: 50 }, { more: 2 }] }, at).split('] ')[0].split(' · ').pop(),
   'in: scope mind:raid-host/raid (paused), claim raid-join→raid-host, 2 more');
   assert.ok(!deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' } }, at).includes('in:'));
-  assert.ok(deliveryText({ ...base, kind: 'line', source: { kind: 'player', name: 'Alex' }, touching: [] }, at).includes('in: nothing now'),
-    'an empty list is a change to nothing (onlyChanges)');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'server', name: 'restart' } }, at),
     '[event server restart · 23:05:09 · delivery d7] hi');
   assert.equal(deliveryText({ ...base, kind: 'note', source: { kind: 'mind', name: 'judge' }, redelivered: true }, at),
@@ -171,21 +172,4 @@ test('the base note is read without its front matter', async () => {
   const { stripFrontMatter } = await import('../src/bridge.js');
   assert.equal(stripFrontMatter('---\nname: base\ndescription: x\n---\n\nAlmighty is…\n'), 'Almighty is…\n');
   assert.equal(stripFrontMatter('Almighty is…'), 'Almighty is…');
-});
-
-test('a person\'s in: is sent again only when it changed; speaker lacks stays on every line', () => {
-  const at = clock('UTC');
-  const said = new Map<string, string>();
-  const line = (delivery: string, extra: object = {}) => ({ kind: 'line' as const, mind: 'm', delivery, time: 0, text: 'hi',
-    source: { kind: 'player', name: 'Alex' }, ...extra });
-  const scope = { touching: [{ kind: 'scope', path: 'mind:m/raid' }], lacks: ['web'], allow: { web: 'Ann can allow it.' } };
-  const head = (d: object) => deliveryText(onlyChanges(d as never, said), at).split('] ')[0];
-  assert.match(head(line('d1', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'the first line says it');
-  assert.equal(head(line('d2', scope)), '[player Alex · 00:00:00 · delivery d2 · speaker lacks: web (Ann can allow it.)', 'in: unchanged: left out; the warning stays');
-  assert.match(head(line('d3', { kind: 'line', source: { kind: 'player', name: 'Bea' }, ...scope })), /in: scope/, 'another person: their own');
-  assert.match(head(line('d4', { lacks: ['web'], allow: { web: 'Ann can allow it.' } })), /in: nothing now · speaker lacks: web/, 'a change to nothing is said');
-  assert.match(head(line('d4b')), /speaker lacks: nothing now$/, 'and the warning going away');
-  assert.match(head(line('d5', { ...scope, redelivered: true })), /in: scope/, 'a redelivery says everything');
-  said.clear();
-  assert.match(head(line('d6', scope)), /in: scope mind:m\/raid · speaker lacks: web/, 'after a new process or compaction: said again');
 });

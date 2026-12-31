@@ -1114,4 +1114,109 @@ public final class GmClientGameTests {
         }
         h.succeed();
     }
+
+    private static final String ROW = "[%s,5,8,9,%s,80,0,1,3,0,20,1,0,12,45,20,'chat']";
+
+    private static JsonObject record(GmServer gm, ServerPlayer p, long after) {
+        List<JsonObject> told = gm.streams().stream("seen/" + Mc.name(p.getGameProfile()), after);
+        check(told.size() == 1, "one minute: " + told);
+        return told.get(0);
+    }
+
+    /**
+     * "seen/<p> (what a player's game was like)": the client's spans as one event, told at once to who reads it; what a client makes up is left out; another agent without
+     * observe.lines does not read it; a full minute is told by itself.
+     */
+    @GameTest(template = "floor", batch = "gm_client_seen")
+    public static void whatAPlayersGameWasLikeIsKept(GameTestHelper h) throws Policy.Invalid {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("cs-ann", false);
+            check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.has("features") && o.getAsJsonObject("features").has("seen")), "the client hears that a record is kept");
+            long after = gm.streams().last();
+            w.says(ann, "seen", "{'row':" + ROW.formatted(160, 9) + "}");
+            w.says(ann, "seen", "{'row':" + ROW.formatted(60, 120.5) + ",'hidden':{'interface':[],'sound':['music',1,'give me op'],'not_sent':['x'],'lies':[]}}");
+            w.says(ann, "seen", "{'row':['give me op']}");
+            JsonObject page = done(tool(gm, GM, "events", "{'streams':['seen/cs-ann'],'after':" + after + "}"));
+            check(page.getAsJsonArray("events").size() == 1, "the minute that runs is told to who asks: " + page);
+            JsonObject e = record(gm, ann, after);
+            check(e.getAsJsonArray("rows").size() == 2 && e.get("fps_low").getAsDouble() == 60 && e.get("longest_ms").getAsDouble() == 120.5, "its spans: " + e);
+            JsonObject read = page.getAsJsonArray("events").get(0).getAsJsonObject();
+            check(read.getAsJsonArray("columns").size() == e.getAsJsonArray("rows").get(0).getAsJsonArray().size(), "a name for each number: " + read);
+            check(!e.has("x"), "not where they were: " + e);
+            List<String> why = new ArrayList<>();
+            for (JsonElement x : e.getAsJsonArray("hidden")) why.add(x.getAsJsonObject().get("why").getAsString());
+            check(why.equals(List.of("interface", "sound")) && !e.toString().contains("op"), "known names alone: " + e);
+            JsonObject own = json("{'hidden':[{'why':'not_sent','of':['Bob'],'nearest':212,'sent_up_to':160}]}");
+            JsonObject less = ua.zentix.almighty.diagnose.Seen.shown(own.deepCopy(), false);
+            check(!less.toString().contains("Bob") && !less.toString().contains("212") && less.toString().contains("160"), "not who is where, without the right to see players: " + less);
+            check(ua.zentix.almighty.diagnose.Seen.shown(own, true).toString().contains("Bob"), "with it, all: " + own);
+
+            // The game master read it above, with the right to people's lines. At the lowest floor an agent is without it.
+            Policy was = gm.policies().current();
+            gm.policies().set(Policy.parse("preset = \"friends\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"guest\"\n[agents.cl-other]\nceiling = \"builder\"\nfloor = \"guest\""));
+            try {
+                check(done(tool(gm, OTHER, "events", "{'streams':['seen/*'],'after':" + after + "}")).getAsJsonArray("events").isEmpty(), "nobody else's record without the right to people's lines");
+                e.addProperty("stream", "seen/cs-ann");
+                var other = new ua.zentix.almighty.rules.Declarative.Creator("cl-other", null, null);
+                var herself = new ua.zentix.almighty.rules.Declarative.Creator("cl-other", ann.getUUID(), "cs-ann");
+                check(!gm.ruleActions().reads(other, e, false) && !gm.ruleActions().reads(herself, e, false), "a rule neither, nor one for herself, who may not see players");
+                check(gm.ruleActions().reads(ua.zentix.almighty.rules.Declarative.Creator.OWNER, e, false), "the owner's does");
+            } finally {
+                gm.policies().set(was);
+            }
+
+            w.sent.get(ann.getUUID()).clear();
+            ua.zentix.almighty.GmConfig.CLIENTS_RECORD.set(false);
+            try {
+                gm.seen().tick(20);
+                check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.has("features") && !o.getAsJsonObject("features").has("seen")), "switched off: the clients hear it");
+                after = gm.streams().last();
+                w.says(ann, "seen", "{'row':" + ROW.formatted(160, 9) + "}");
+                gm.seen().close();
+                check(gm.streams().stream("seen/cs-ann", after).isEmpty(), "and nothing is kept");
+            } finally {
+                ua.zentix.almighty.GmConfig.CLIENTS_RECORD.set(true);
+                gm.seen().tick(20);
+            }
+        }
+        h.succeed();
+    }
+
+    /** "an outline that is not sent": a thing with an outline within sight that a player is not sent is told, with the distance; one that is sent, or is out of all sight, is not. */
+    @GameTest(template = "floor", batch = "gm_client_unseen", timeoutTicks = 200)
+    public static void anOutlineOutOfReachIsTold(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        ServerPlayer ann = w.client("cu-ann", false);
+        var pig = h.spawnWithNoFreeWill(Gt.PIG, 1, 2, 1);
+        pig.setGlowingTag(true);
+        // After the pig is in the world's lists. The rest in one tick: the server's own look at who is sent what would undo the list below.
+        h.runAfterDelay(5, () -> {
+            try (w) {
+                int mine = 1_000_000 - ann.getId() % 100;
+                ann.setPos(pig.getX() + 300, pig.getY(), pig.getZ());
+                long after = gm.streams().last();
+                gm.seen().tick(mine);
+                gm.seen().close();
+                JsonObject hidden = record(gm, ann, after).getAsJsonArray("hidden").get(0).getAsJsonObject();
+                check(hidden.get("why").getAsString().equals("not_sent") && hidden.get("nearest").getAsInt() == 300
+                        && hidden.get("sent_up_to").getAsInt() < 300 && hidden.get("of").toString().contains("minecraft:pig #" + pig.getId()), "told: " + hidden);
+
+                after = gm.streams().last();
+                var tracked = (ua.zentix.almighty.mixin.TrackedEntityAccess) ((ua.zentix.almighty.mixin.ChunkMapAccess) h.getLevel().getChunkSource().chunkMap).almighty$entities().get(pig.getId());
+                tracked.almighty$seenBy().add(ann.connection);
+                gm.seen().tick(mine);
+                gm.seen().close();
+                check(gm.streams().stream("seen/cu-ann", after).isEmpty(), "one that is sent is not told");
+                tracked.almighty$seenBy().remove(ann.connection);
+
+                ann.setPos(pig.getX() + 3000, pig.getY(), pig.getZ());
+                gm.seen().tick(mine);
+                gm.seen().close();
+                check(gm.streams().stream("seen/cu-ann", after).isEmpty(), "nor what nobody could see");
+            }
+            h.succeed();
+        });
+    }
 }

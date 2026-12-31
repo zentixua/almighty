@@ -112,7 +112,7 @@ thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget
 ## Triggers, claims and the default route
 
 `on` (`Trigger`) is one of: a stream or pattern (`Trigger.Stream`: `player/<p>`, `player/*`, `chat`, `game/<type>`,
-`out/<n>`, `file/<path>`, `system/<kind>`, `server/restart`, `to/<p>`, `mind/<m>`; globs as `Streams.matches`; a
+`out/<n>`, `file/<path>`, `system/<kind>`, `server/restart`, `to/<p>`, `seen/<p>`, `mind/<m>`; globs as `Streams.matches`; a
 `{name}` part binds that part for `when` and `then`, so `player/{p}` fills `{p}`; a flat stream also matches
 `<stream>/<type>`, so `system/rule.off` is the `system` stream's `rule.off`, and `server/restart` is the `server`
 stream's `start`, with `down_since`); a loader event class (`Trigger.Bus`, through `GameEvents`, `priority` mapped to

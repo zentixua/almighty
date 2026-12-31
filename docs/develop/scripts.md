@@ -145,7 +145,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part. `file/<path>` is every change of a file by the game master, a command, an import or an undo, also of the owner's tables (`file/norms.md`), but not an edit by hand on the disk; type `end` on the path of a role, a right given to a role or a consent when it runs out |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `seen/<p>`, `mind/<m>` | That stream's events; `*` globs a part. `file/<path>` is every change of a file by the game master, a command, an import or an undo, also of the owner's tables (`file/norms.md`), but not an edit by hand on the disk; type `end` on the path of a role, a right given to a role or a consent when it runs out |
 | `server/restart` | The server's start, with `down_since`. A rule whose creator the permission plugin has not answered for yet, or whose commands wait for them, acts on it once they can, for up to an hour |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
@@ -168,6 +168,10 @@ Events on `client/<program>` come from a [program on players' clients](../featur
 `event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
 `player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
 data: `{"file": {"path": "client/<program>", "text": {"data": {…}}}}`.
+
+Events on `seen/<p>` tell once a minute how a player's game ran (`fps`, `fps_low`, `longest_ms`, and `rows` of five
+seconds) and what in it hid something the server sent (`hidden`): `{"on": "seen/*", "when": {"fps_low": {"lt": 20}}}`.
+The rule's maker needs `almighty.observe.players`. The note `diagnose` explains them.
 
 Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
 NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x

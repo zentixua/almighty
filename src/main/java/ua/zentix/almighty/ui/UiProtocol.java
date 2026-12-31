@@ -23,6 +23,8 @@ import java.util.List;
  * S→C compose {max}                              (open the long-text box: {@code /gm} alone, on 1.21.1)
  * C→S voice.token {n}                            S→C voice.token_result {n, token, provider, model, expires_ms, max_seconds} | {n, refusal}
  * C→S voice.used {n, seconds, first_partial_ms, outcome, text_length}
+ * S→C welcome {..., features: {..., seen: true}}  (the server keeps the record {@code seen/<player>})
+ * C→S seen {row, hidden?: {<why>: [of what]}}  (each span: {@code diagnose/Span}, {@code diagnose/Hidden})
  * </pre>
  * {@code n} is the client's utterance number: a token result and a usage report belong to that utterance only.
  *
@@ -70,6 +72,8 @@ public final class UiProtocol {
     public static final String VOICE_TOKEN_RESULT = "voice.token_result";
     public static final String VOICE_USED = "voice.used";
     public static final String COMPOSE = "compose";
+    /** The client's span of its player's game, and the server's feature that takes it. */
+    public static final String SEEN = "seen";
     /** The client feature (in {@code hello}) that opens the long-text box when told {@code compose}. */
     public static final String FEATURE_COMPOSE = "compose";
     /** The client feature that runs programs, and their messages. */
@@ -256,11 +260,17 @@ public final class UiProtocol {
 
     /** As {@link #welcome(JsonObject)}, with why voice is off ({@code no_key}, {@code disabled}, {@code rights} …) when it is. */
     public static String welcome(JsonObject voice, String off) {
+        return welcome(voice, off, false);
+    }
+
+    /** And whether the server keeps a record of what the player's game is like. */
+    public static String welcome(JsonObject voice, String off, boolean seen) {
         JsonObject o = new JsonObject();
         o.addProperty("ui_version", UI_VERSION);
         JsonObject f = new JsonObject();
         f.add("voice", voice == null ? com.google.gson.JsonNull.INSTANCE : voice);
         if (voice == null && off != null) f.addProperty("voice_off", off);
+        if (seen) f.addProperty(SEEN, true);
         o.add("features", f);
         return emit(WELCOME, o);
     }

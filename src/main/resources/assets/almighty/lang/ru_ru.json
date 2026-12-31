@@ -394,6 +394,9 @@
   "almighty.programs.button": "Программы: %s",
   "almighty.programs.allow": "Программы от серверов",
   "almighty.programs.stop": "Остановить: %s",
+  "almighty.configuration.record": "Запись",
+  "almighty.configuration.to_servers": "Сообщать серверам, как идёт игра",
+  "almighty.configuration.to_servers.tooltip": "Сообщать серверу, который ведёт такую запись, насколько плавно идёт ваша игра и что из посланного сервером она не показывает, чтобы ведущий мог помочь. Только числа и названия из самой игры: ничего из того, что вы пишете или читаете.",
   "almighty.configuration.programs": "Программы",
   "almighty.configuration.from_servers": "Программы от серверов",
   "almighty.configuration.from_servers.tooltip": "Ведущий на сервере может запускать программы в вашей игре: окна, эффекты, помощь с настройками. Им доступна только игра, не компьютер; при выходе с сервера они заканчиваются."

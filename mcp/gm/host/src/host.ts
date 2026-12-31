@@ -9,7 +9,7 @@ import { Meter } from './meter.js';
 import type { Usage } from './relay.js';
 import { Folders } from './folders.js';
 import type { Config } from './config.js';
-import { clock, compactMessage, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, onlyChanges, stopText, type Clock } from './envelope.js';
+import { clock, deliveryMessage, deliveryText, hostText, humanMessage, noteMessage, stopText, type Clock } from './envelope.js';
 import { boxMemoryFiles, boxProcesses, boxSpawner, diskBytes, overMemory, type BoxStart, type Egress } from './box.js';
 import { isNote, Mind, shapeOf, type MindEvents, type Pending, type QueryFn } from './mind.js';
 import type { Delivery, EgressCount, HostApi, Item, LimitReason, MindInfo, Stop, Task } from './protocol.js';
@@ -366,10 +366,8 @@ export class Host implements MindEvents {
     if (!ds.length) return;
     for (const d of ds)
       this.store.ev('deliver', { mind: m.name, delivery: d.delivery, item: d.kind, source: d.source, redelivered: !!d.redelivered });
-    // Each envelope with its person's in: and speaker lacks only when they changed.
-    const told = ds.map(d => onlyChanges(d, m.said));
-    const [first, ...rest] = told;
-    const msg = rest.length ? humanMessage(told.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
+    const [first, ...rest] = ds;
+    const msg = rest.length ? humanMessage(ds.map(d => deliveryText(d, this.at)).join('\n')) : deliveryMessage(first, this.at);
     this.enqueue(m, { kind: 'delivery', id: first.delivery, also: rest.length ? rest.map(d => d.delivery) : undefined, msg });
   }
 
@@ -473,16 +471,6 @@ export class Host implements MindEvents {
   /** The host's own words to a mind. */
   private note(id: string, text: string, reason = id): Pending {
     return { kind: 'notice', id, msg: noteMessage(hostText(text, this.now(), this.at), reason) };
-  }
-
-  /** Claude Code's `/compact` for a mind (the local control socket, `control.ts`): handed over like a note, after
-   * what the mind already holds; a parked mind is resumed for it. False for a mind the host does not know. */
-  compact(name: string): boolean {
-    const m = this.minds.get(name);
-    if (!m || m.closed) return false;
-    this.store.ev('compact_request', { mind: name });
-    this.enqueue(m, { kind: 'control', id: 'compact', msg: compactMessage() });
-    return true;
   }
 
   // ---- handing over ----------------------------------------------------------------------------------------------
@@ -785,30 +773,7 @@ export class Host implements MindEvents {
     }
     this.checkStops(m);
     this.spent(m, spendUsd, consumed, r);
-    // Nothing read: a finished background task woke the turn.
-    if (!consumed.length || consumed.some(p => p.kind !== 'control')) this.compactIfLarge(m);
     this.afterIdle(m);
-  }
-
-  /**
-   * A mind past `compact_at_tokens` is compacted after the turn that took it there, as the control socket's `/compact`
-   * (handed over after what it already holds). Every model request re-reads the whole context, so a long conversation
-   * grows slower and dearer per line (31 k → 292 k tokens, 7 s → 15 s to a reply, no compaction).
-   * The base is the session's system prompt, which compaction keeps. Ours rather than Claude Code's own at a smaller
-   * window (`autoCompactWindow`): that one runs inside a turn, whose people wait for all of it, while this one runs
-   * between turns. Never after a control's own result, never with a `/compact` already waiting; asked again only after
-   * another quarter of the threshold of growth, over what the last compaction left (a session whose summary and tools
-   * alone pass the threshold is not compacted every turn) or over the last ask (one that failed).
-   */
-  private compactIfLarge(m: Mind) {
-    const at = this.cfg.compact_at_tokens;
-    if (!at || m.context < at) return;
-    if (m.context < m.compactFloor + at / 4) return;
-    if (m.compactAskedAt && m.context < m.compactAskedAt + at / 4) return;
-    if ([...m.backlog, ...m.outstanding.values()].some(p => p.kind === 'control')) return;
-    m.compactAskedAt = m.context;
-    this.store.ev('compact_auto', { mind: m.name, context: m.context });
-    this.compact(m.name);
   }
 
   failedTurn(m: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined {
@@ -816,7 +781,7 @@ export class Host implements MindEvents {
     // again added a copy at every retry (two lines were in the session 16 times after eight minutes). One
     // short host note starts the turn again, and that turn takes what this one read (`Pending.resumedBy`).
     let retry: Pending | undefined;
-    if (read.some(p => p.kind !== 'control')) {
+    if (read.length) {
       retry = this.note(RETRY, 'Your last turn failed at the model provider, so nobody was answered. Answer what above is ' +
         'still unanswered now.');
       m.backlog.unshift(retry);

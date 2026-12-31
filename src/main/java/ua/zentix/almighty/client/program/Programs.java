@@ -261,6 +261,11 @@ public final class Programs {
         window = null;
     }
 
+    /** Whether the window that is open is a program's. */
+    public static boolean hasWindow() {
+        return window != null;
+    }
+
     public static void tick() {
         for (Running r : ALL.values()) r.tick = true;
     }
@@ -338,7 +343,9 @@ public final class Programs {
             if (ALL.get(r.name) != r) continue;
             try {
                 events(r, now);
-                left -= r.box.serve(Math.max(left / (all.size() - i), 100_000));
+                long used = r.box.serve(Math.max(left / (all.size() - i), 100_000));
+                left -= used;
+                ua.zentix.almighty.client.diagnose.Recorder.programs(used);
                 report(r);
             } catch (RuntimeException | LinkageError | StackOverflowError e) {
                 // Whatever it is, it is this program's alone: the game goes on without it.

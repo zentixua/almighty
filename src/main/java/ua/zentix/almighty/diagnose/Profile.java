@@ -11,6 +11,7 @@ import jdk.jfr.consumer.RecordedThread;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -49,10 +50,18 @@ public final class Profile implements AutoCloseable {
     @StackTrace(false)
     static final class Lap extends Event {}
 
-    /** The laps of one thread, told by its loop; costs a field read while nothing records. */
+    /**
+     * The laps of one thread, told by its loop; costs a field read while nothing records. Their lengths alone can be kept all
+     * the time, on the loop's thread ({@link #keep}, {@link #take}): the recorder costs too much for that.
+     */
     public static final class Laps {
         private static final AtomicInteger RECORDING = new AtomicInteger();
+        /** More than a span of a very fast client holds; past it a lap is not kept. */
+        private static final int KEPT = 8192;
         private Lap lap;
+        private double[] lengths;
+        private int count;
+        private long last;
 
         public void start() {
             if (RECORDING.get() == 0) return;
@@ -70,6 +79,27 @@ public final class Profile implements AutoCloseable {
         public void next() {
             end();
             start();
+            if (lengths == null) return;
+            long now = System.nanoTime();
+            if (last != 0 && count < KEPT) {
+                if (count == lengths.length) lengths = Arrays.copyOf(lengths, count * 2);
+                lengths[count++] = (now - last) / 1e6;
+            }
+            last = now;
+        }
+
+        /** From now on the lengths are kept, or no longer. */
+        public void keep(boolean on) {
+            lengths = on ? new double[512] : null;
+            count = 0;
+            last = 0;
+        }
+
+        /** The lengths since this was last asked, ms. */
+        public double[] take() {
+            double[] out = lengths == null ? new double[0] : Arrays.copyOf(lengths, count);
+            count = 0;
+            return out;
         }
     }
 
@@ -249,7 +279,7 @@ public final class Profile implements AutoCloseable {
                 .map(e -> e.getKey() + " x" + e.getValue()).toList();
     }
 
-    private static double at(double[] sorted, int percent) {
+    static double at(double[] sorted, int percent) {
         return sorted[Math.min(sorted.length - 1, sorted.length * percent / 100)];
     }
 

@@ -118,9 +118,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   | `isolation = "none"` (the owner's choice) | `engine` | the full toolset without a box: host access as this user, which is what `engine` already means |
 
   Always denied, each for its reason: `ScheduleWakeup`, with the cron tools and `/loop`
-  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule, these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
-  a claude.ai account or a desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it; people are reached
-  with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
+  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule: these still fire after `/gm stop` and die with the
+  process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on a claude.ai account or a
+  desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it;
+  people are reached with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
   and messages from the user's other Claude Code sessions are refused). A subagent runs in the mind's process or a
   worktree (`isolation: "remote"` is refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user
@@ -234,12 +235,6 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#box
 Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is named and not used), its environment
 variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
-**Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)
-for one JSON command per line: `{"compact": "<mind>"}` hands that mind's session Claude Code's `/compact` (after what
-it already holds; `host.jsonl` records `compact_request` and the session's `compact_boundary`). The live measurement
-(`tools/live`, check 2) forces a compaction this way; the mod's protocol has no such lever, since compaction is the
-session's own. Off by default.
-
 **Stub minds.** With `stub_claude` above 0 (milliseconds) no Claude Code process starts: every mind is the host's
 stub (`src/stub.ts`, the same stand-in `npm test` drives by hand). Each turn waits that long, then says one line to
 each person whose line it read, through the mind's own MCP server (`say` to `to/<player>`, the text naming the
@@ -286,7 +281,7 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
 resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
 options each mind is started with (each shape: box, bridge only, `isolation = "none"`), egress reports, workspace
-removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
+removal, the relay's credential handling, each subagent's scope and its stop, and the box spec's boundary. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
 runner ends every process in it. `engine.test.ts` runs the real Claude Code of the Agent SDK against a stand-in for the
 model on a local port (nothing is paid): what a mind is offered and what its messages become. CI runs them on every pull request.

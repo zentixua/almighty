@@ -416,11 +416,11 @@ jobs:
           short=true; [ "$FULL" = false ] || short=false
           ran plan && ran host "$HOST" && ran windows "$HOST" "$FULL" && ran build "$MOD" && ran others "$MOD" "$short"
 
-  # A red night goes into an issue: nobody watches it.
+  # A red night goes into an issue: nobody watches it. macOS that found no runner (cancelled) is no red night.
   night:
     name: Night's issue
     needs: [checks, macos]
-    if: ${{ always() && github.event_name == 'schedule' && (needs.checks.result != 'success' || needs.macos.result != 'success') }}
+    if: ${{ always() && github.event_name == 'schedule' && (needs.checks.result != 'success' || needs.macos.result == 'failure') }}
     runs-on: ubuntu-latest
     permissions:
       issues: write

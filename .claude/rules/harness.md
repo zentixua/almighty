@@ -27,5 +27,6 @@ environment updates its row.
 - A live run (`tools/live`) shares the box: check `free -g` first, never hold the Gradle lock while a server runs, and
   stop processes by their recorded PID (`server.py stop`, the host's child), never `pkill -f` (it matches its own
   shell). Score from what the run recorded (the mod's streams and audit, the host's log, the transcripts); a driver
-  that needs a control the host lacks uses the mod's own lever first (`mind.close`, `events`), else the smallest host
-  control with a test (the control socket).
+  that needs a control the host lacks uses the mod's own lever first (`mind.close`, `events`) or Claude Code's own setting
+  or variable (check 2 starts the host with one to have a conversation compacted), else the smallest host control with a
+  test.

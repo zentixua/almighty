@@ -11,14 +11,17 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.SlotAccess;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import ua.zentix.almighty.bridge.Dispatch;
+import ua.zentix.almighty.mixin.ItemEntityAccess;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -28,22 +31,46 @@ import java.util.UUID;
  * the players it targets copied before and after it ({@code CommandRecord}); what it changed is written into its journal
  * change as one delta per player, and an undo's own slot changes likewise. Undo restores each slot only where it still
  * holds what the change left (conflict-aware, as blocks): a slot that holds more of the same item since keeps the later
- * items. Only items are recorded: the GM gives and takes them, and nothing else about a player is the GM's to put back.
- * Cost: one copy of each targeted player's slots before and after ({@code GmUndoGameTests.snapshotCostPerPlayer}).
+ * items. Every slot such a command reaches is copied: the inventory, the ender chest, and the cursor and the crafting grid,
+ * which {@code clear} empties too; and what did not fit and fell beside them ({@link Slot#dropped}). Only items are
+ * recorded: the GM gives and takes them, and nothing else about a player is the GM's to put back. Cost: one copy of each
+ * targeted player's slots and one query for what lies beside them, before and after ({@code
+ * GmUndoGameTests.snapshotCostPerPlayer}).
  * Bots (the agents' own players) are left out.
  *
- * <p>Not covered: the ender chest, effects, experience, game mode, place, attributes, advancements, a script's own Java
+ * <p>Not covered: effects, experience, game mode, place, attributes, advancements, a script's own Java
  * edits of a player, and what bot programs do.
  */
 public final class PlayerSnapshot {
     private PlayerSnapshot() {}
 
-    /** One inventory slot the call changed (vanilla slot numbers: 0–35 main, 36–39 armour, 40 off hand). */
-    public record Slot(int slot, ItemStack before, ItemStack after) {
+    /** Vanilla's own slot numbers beyond the inventory ({@code Entity.getSlot}, as {@code /item} names them). */
+    static final int ENDER_CHEST = 200, CURSOR = 499, CRAFTING = 500, CRAFTING_SLOTS = 4;
+    /** The slot number of a {@link Slot#dropped} stack. */
+    static final int DROPPED = -1;
+    /** How far from a player what they had no room for may lie right after the command: they drop it from their eyes. */
+    private static final double DROP_REACH = 2;
+
+    /**
+     * One slot the call changed: the inventory's own numbers (0–35 main, 36–39 armour, 40 off hand), else vanilla's
+     * ({@link #ENDER_CHEST}, {@link #CURSOR}, {@link #CRAFTING}). {@code dropped}: the item entity a gift without room
+     * became, which counts as a slot that was empty.
+     */
+    public record Slot(int slot, ItemStack before, ItemStack after, Optional<UUID> dropped) {
+        public Slot(int slot, ItemStack before, ItemStack after) {
+            this(slot, before, after, Optional.empty());
+        }
+
+        /** What tells it from the player's other slots. */
+        String key() {
+            return dropped.map(UUID::toString).orElseGet(() -> String.valueOf(slot));
+        }
+
         static final Codec<Slot> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.INT.fieldOf("slot").forGetter(Slot::slot),
                 ItemStack.OPTIONAL_CODEC.fieldOf("before").forGetter(Slot::before),
-                ItemStack.OPTIONAL_CODEC.fieldOf("after").forGetter(Slot::after)).apply(i, Slot::new));
+                ItemStack.OPTIONAL_CODEC.fieldOf("after").forGetter(Slot::after),
+                UUIDUtil.STRING_CODEC.optionalFieldOf("dropped").forGetter(Slot::dropped)).apply(i, Slot::new));
     }
 
     /** What one call changed in one player's inventory. */
@@ -54,26 +81,52 @@ public final class PlayerSnapshot {
                 Slot.CODEC.listOf().optionalFieldOf("slots", List.of()).forGetter(Delta::slots)).apply(i, Delta::new));
     }
 
-    /** A player as they are now: copies, so later changes to the live stacks do not show here. */
-    record Live(ServerPlayer player, ItemStack[] slots) {}
+    /** A player as they are now: copies, so later changes to the live stacks do not show here; {@code lying}: the items around them. */
+    record Live(ServerPlayer player, Map<Integer, ItemStack> slots, Map<UUID, ItemStack> lying) {}
 
     static Live capture(ServerPlayer p) {
-        Inventory inv = p.getInventory();
-        ItemStack[] slots = new ItemStack[inv.getContainerSize()];
-        for (int i = 0; i < slots.length; i++) {
-            ItemStack s = inv.getItem(i);
-            slots[i] = s.isEmpty() ? ItemStack.EMPTY : s.copy();
-        }
-        return new Live(p, slots);
+        Map<Integer, ItemStack> slots = new java.util.TreeMap<>();
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) copy(slots, p, i);
+        for (int i = 0; i < p.getEnderChestInventory().getContainerSize(); i++) copy(slots, p, ENDER_CHEST + i);
+        for (int i = CURSOR; i < CRAFTING + CRAFTING_SLOTS; i++) copy(slots, p, i);
+        Map<UUID, ItemStack> lying = new java.util.LinkedHashMap<>();
+        for (ItemEntity e : lying(p)) lying.put(e.getUUID(), e.getItem().copy());
+        return new Live(p, slots, lying);
+    }
+
+    /** Only what is not empty: a slot left out is empty. */
+    private static void copy(Map<Integer, ItemStack> slots, ServerPlayer p, int slot) {
+        ItemStack s = get(p, slot);
+        if (!s.isEmpty()) slots.put(slot, s.copy());
+    }
+
+    private static ItemStack get(ServerPlayer p, int slot) {
+        if (slot < p.getInventory().getContainerSize()) return p.getInventory().getItem(slot);
+        SlotAccess a = p.getSlot(slot);
+        return a == null ? ItemStack.EMPTY : a.get();
+    }
+
+    /**
+     * What fell beside a player this tick and is theirs to pick up: {@code /give} keeps for them alone what did not fit, so
+     * neither a neighbour's gift nor a summoned item is among it.
+     */
+    private static List<ItemEntity> lying(ServerPlayer p) {
+        return Mc.level(p).getEntitiesOfClass(ItemEntity.class, p.getBoundingBox().inflate(DROP_REACH),
+                e -> e.getAge() == 0 && p.getUUID().equals(((ItemEntityAccess) (Object) e).almighty$target()));
     }
 
     /** What changed between two captures of one player, or null if nothing did. */
     static Delta diff(Live a, Live b) {
         List<Slot> slots = new ArrayList<>();
-        int n = Math.min(a.slots.length, b.slots.length);
-        for (int i = 0; i < n; i++) {
-            if (!ItemStack.matches(a.slots[i], b.slots[i])) slots.add(new Slot(i, a.slots[i], b.slots[i]));
+        Set<Integer> held = new java.util.TreeSet<>(a.slots.keySet());
+        held.addAll(b.slots.keySet());
+        for (int i : held) {
+            ItemStack before = a.slots.getOrDefault(i, ItemStack.EMPTY), after = b.slots.getOrDefault(i, ItemStack.EMPTY);
+            if (!ItemStack.matches(before, after)) slots.add(new Slot(i, before, after));
         }
+        b.lying.forEach((id, stack) -> {
+            if (!a.lying.containsKey(id)) slots.add(new Slot(DROPPED, ItemStack.EMPTY, stack, Optional.of(id)));
+        });
         if (slots.isEmpty()) return null;
         return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots);
     }
@@ -92,12 +145,11 @@ public final class PlayerSnapshot {
      */
     static void record(MinecraftServer server, Journal.Change change, List<Live> before) {
         if (before.isEmpty() || change == null) return;
-        RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
         for (Live b : before) {
             try {
                 if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
                 Delta d = diff(b, capture(b.player));
-                if (d != null) change.player(d, (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow());
+                if (d != null) change.player(d, encoded(server, d));
             } catch (RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}'s inventory: {}",
                         Mc.name(b.player.getGameProfile()), e.toString());
@@ -115,6 +167,11 @@ public final class PlayerSnapshot {
         } finally {
             record(server, change, before);
         }
+    }
+
+    static CompoundTag encoded(MinecraftServer server, Delta d) {
+        RegistryOps<Tag> ops = server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+        return (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow();
     }
 
     /** Read one recorded delta back. */
@@ -145,12 +202,12 @@ public final class PlayerSnapshot {
     public static Delta merge(List<Delta> ds) {
         Delta first = ds.get(0);
         if (ds.size() == 1) return first;
-        Map<Integer, Slot> slots = new java.util.TreeMap<>();
+        Map<String, Slot> slots = new java.util.LinkedHashMap<>();
         for (Delta d : ds) {
             for (Slot sl : d.slots()) {
-                Slot old = slots.get(sl.slot());
+                Slot old = slots.get(sl.key());
                 boolean chained = old != null && ItemStack.matches(old.after(), sl.before());
-                slots.put(sl.slot(), chained ? new Slot(sl.slot(), old.before(), sl.after()) : sl);
+                slots.put(sl.key(), chained ? new Slot(sl.slot(), old.before(), sl.after(), sl.dropped()) : sl);
             }
         }
         List<Slot> ss = new ArrayList<>();
@@ -170,8 +227,11 @@ public final class PlayerSnapshot {
                 || s.before().getCount() > s.after().getCount());
     }
 
-    /** What a restore did: per player, and the slots ({@code "<player>:<slot>"}) it took back from others than the victim. */
-    public record Outcome(List<Restored> players, List<String> taken) {}
+    /**
+     * What a restore did: per player, and the slots ({@code "<player>:<slot>"}) it took back from others than the victim.
+     * {@code fallen}: the gifts it took from the ground, which no look at the players' slots shows: its own change records them.
+     */
+    public record Outcome(List<Restored> players, List<String> taken, List<Delta> fallen) {}
 
     /**
      * Put back what one change did to players' inventories (server thread), each slot only where it still holds what
@@ -193,7 +253,7 @@ public final class PlayerSnapshot {
             for (Slot sl : merge(by.get(victim)).slots()) if (gives(sl)) lost.add(sl.before());
         }
         boolean victimGets = !lost.isEmpty();
-        record Plan(ServerPlayer player, Slot slot, ItemStack back, boolean full) {}
+        record Plan(ServerPlayer player, Slot slot, ItemStack back, boolean full, Fallen gift) {}
         List<Plan> plans = new ArrayList<>();
         Map<UUID, int[]> counts = new java.util.LinkedHashMap<>();
         List<Restored> offline = new ArrayList<>();
@@ -210,19 +270,22 @@ public final class PlayerSnapshot {
                 if (full) offline.add(new Restored(d.player(), d.name(), false, 0, 0, 0));
                 continue;
             }
-            Inventory inv = p.getInventory();
+            Map<String, Fallen> gifts = fallen(server, d, skip);
             for (Slot sl : d.slots()) {
                 if (!full && (!takes(sl) || lost.stream().noneMatch(l -> ItemStack.isSameItemSameComponents(l, sl.after())))) continue;
-                if (sl.slot() < 0 || sl.slot() >= inv.getContainerSize()) continue;
                 // Already taken back by a victim's restore.
-                if (skip.contains(d.player() + ":" + sl.slot())) continue;
-                ItemStack back = slotBack(inv.getItem(sl.slot()), sl.before(), sl.after());
+                if (skip.contains(d.player() + ":" + sl.key())) continue;
+                ItemStack back = sl.dropped().isEmpty() ? slotBack(get(p, sl.slot()), sl.before(), sl.after())
+                        // What an undo took from the ground (a redo) comes back.
+                        : !takes(sl) ? sl.before().copy() : gifts.get(sl.key()).whole() ? ItemStack.EMPTY : null;
                 if (back == null && takes(sl)) takesOk = false;
-                plans.add(new Plan(p, sl, back, full));
+                plans.add(new Plan(p, sl, back, full, gifts.get(sl.key())));
             }
             counts.put(d.player(), new int[3]);
         }
-        java.util.Set<Inventory> touched = new java.util.HashSet<>();
+        Set<ServerPlayer> touched = new java.util.HashSet<>();
+        List<Plan> hands = new ArrayList<>();
+        List<Delta> fallen = new ArrayList<>();
         List<String> taken = new ArrayList<>();
         for (Plan pl : plans) {
             int[] c = counts.get(pl.player().getUUID());
@@ -232,19 +295,90 @@ public final class PlayerSnapshot {
                 if (pl.back() != null) c[2]++;
                 continue;
             }
-            pl.player().getInventory().setItem(pl.slot().slot(), pl.back());
-            touched.add(pl.player().getInventory());
-            if (!pl.full()) taken.add(pl.player().getUUID() + ":" + pl.slot().slot());
+            Slot slot = pl.slot();
+            if (pl.gift() != null) {
+                pl.gift().take(slot.after().getCount());
+                fallen.add(new Delta(pl.player().getUUID(), Mc.name(pl.player().getGameProfile()),
+                        List.of(new Slot(DROPPED, slot.after(), ItemStack.EMPTY, slot.dropped()))));
+            } else if (slot.dropped().isPresent() || slot.slot() >= CURSOR && get(pl.player(), slot.slot()).isEmpty()) {
+                // The cursor and the crafting grid hold things only while their screen is open, and what lay there is gone.
+                hands.add(pl);
+            } else if (slot.slot() < pl.player().getInventory().getContainerSize()) {
+                pl.player().getInventory().setItem(slot.slot(), pl.back());
+            } else {
+                pl.player().getSlot(slot.slot()).set(pl.back());
+            }
+            touched.add(pl.player());
+            if (!pl.full()) taken.add(pl.player().getUUID() + ":" + pl.slot().key());
             c[0]++;
         }
-        touched.forEach(Inventory::setChanged);
+        // Once every slot has its own back: into any free one, as closing the screen does.
+        for (Plan pl : hands) give(pl.player(), pl.back());
+        for (ServerPlayer p : touched) p.getInventory().setChanged();
         List<Restored> out = new ArrayList<>(offline);
         for (var en : counts.entrySet()) {
             ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
             int[] c = en.getValue();
             out.add(new Restored(en.getKey(), Mc.name(p.getGameProfile()), true, c[0], c[1], c[2]));
         }
-        return new Outcome(out, taken);
+        return new Outcome(out, taken, fallen);
+    }
+
+    /** The change's fallen gifts of one item: how many it gave, and what of them still lies there (vanilla merges two into one). */
+    private record Fallen(ItemStack kind, int[] given, List<ItemEntity> lies) {
+        boolean whole() {
+            return lies.stream().mapToInt(e -> e.getItem().getCount()).sum() >= given[0];
+        }
+
+        /** Takes one gift of them away. */
+        void take(int count) {
+            for (ItemEntity e : lies) {
+                if (!e.isAlive()) continue;
+                int n = Math.min(count, e.getItem().getCount());
+                count -= n;
+                if (n == e.getItem().getCount()) e.discard();
+                else e.setItem(e.getItem().copyWithCount(e.getItem().getCount() - n));
+                if (count == 0) return;
+            }
+        }
+    }
+
+    /**
+     * The fallen gifts of {@code d} by {@link Slot#key}, but those taken back already ({@code skip}). They go while all the change gave of
+     * their item still lies there; else somebody has some of it, or its chunk is not loaded.
+     */
+    private static Map<String, Fallen> fallen(MinecraftServer server, Delta d, Set<String> skip) {
+        Map<String, Fallen> out = new java.util.HashMap<>();
+        List<Fallen> kinds = new ArrayList<>();
+        for (Slot sl : d.slots()) {
+            if (sl.dropped().isEmpty() || !takes(sl) || skip.contains(d.player() + ":" + sl.key())) continue;
+            Fallen f = null;
+            for (Fallen k : kinds) if (ItemStack.isSameItemSameComponents(k.kind(), sl.after())) f = k;
+            if (f == null) kinds.add(f = new Fallen(sl.after(), new int[1], new ArrayList<>()));
+            f.given()[0] += sl.after().getCount();
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level.getEntity(sl.dropped().get()) instanceof ItemEntity e && e.isAlive() && ItemStack.isSameItemSameComponents(e.getItem(), f.kind())) f.lies().add(e);
+            }
+            out.put(sl.key(), f);
+        }
+        return out;
+    }
+
+    /** Into their inventory, else beside them and theirs alone, as {@code /give} does: so what falls here is recorded as a gift that fell. */
+    private static void give(ServerPlayer p, ItemStack stack) {
+        // In creative the inventory takes what it has no room for, and it is gone.
+        boolean room = !p.getAbilities().instabuild || p.getInventory().getFreeSlot() >= 0;
+        if (room && p.getInventory().add(stack) && stack.isEmpty()) return;
+        ItemEntity e = Mc.drop(p, stack);
+        if (e == null) return;
+        e.setNoPickUpDelay();
+        e.setTarget(p.getUUID());
+    }
+
+    /** Whether {@code e} is what one of {@code players} had no room for: their slot ({@link Slot#dropped}), not an entity of the command's. */
+    static boolean gift(net.minecraft.world.entity.Entity e, java.util.Collection<Live> players) {
+        return e instanceof ItemEntity item && item.getAge() == 0 && ((ItemEntityAccess) (Object) item).almighty$target() instanceof UUID whose
+                && players.stream().anyMatch(l -> l.player().getUUID().equals(whose));
     }
 
     /**

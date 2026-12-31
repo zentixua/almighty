@@ -640,7 +640,7 @@ public final class CommandRecord {
             around.forEach((at, before) -> {
                 String dim = Mc.id(at.level().dimension()).toString();
                 for (Entity e : at.level().getEntities((Entity) null, at.area(), e -> true)) {
-                    if (before.contains(e.getUUID())) continue;
+                    if (before.contains(e.getUUID()) || PlayerSnapshot.gift(e, players)) continue;
                     summoned(change, dim, e, at.ownId(), seen);
                     for (Entity p : e.getIndirectPassengers()) summoned(change, dim, p, at.ownId(), seen);
                 }

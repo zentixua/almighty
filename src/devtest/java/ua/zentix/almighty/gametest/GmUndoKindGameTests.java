@@ -126,7 +126,7 @@ public final class GmUndoKindGameTests {
 
     /**
      * What the journal does not record is never called journal: a player moved (only items are recorded of players), an
-     * effect on a player, a player's ender chest, a border setting other than its center and size.
+     * effect on a player, a border setting other than its center and size.
      */
     @GameTest(template = "floor", batch = "gm_undo_kinds_not_journal")
     public static void whatTheJournalCannotRestoreIsNotJournal(GameTestHelper h) {
@@ -141,12 +141,12 @@ public final class GmUndoKindGameTests {
             expected.put("tp e38not ~ ~ ~", "none");
             // A mob moved is not put back: the journal records no entity's before.
             expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
-            expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
             /*expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "partial");
             *///?} else {
             expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "journal");
+            expected.put("item replace entity e38not enderchest.0 with minecraft:stone", "journal");
             //?}
             expected.put("effect give e38not minecraft:slowness 10", "none");
             expected.put("gamemode creative e38not", "none");

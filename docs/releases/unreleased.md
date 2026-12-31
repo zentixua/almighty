@@ -238,3 +238,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
   a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
   examples is run by the tests.
+- Rolling back the world's history (with a logging mod such as Ledger) no longer fails now and then while another rollback
+  is being undone.

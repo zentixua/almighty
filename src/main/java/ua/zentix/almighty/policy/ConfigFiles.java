@@ -682,8 +682,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /**
      * Undo the last policy change: a write of the newest saved version's exact text (so an approval, if it grants,
-     * is bound to that text), with the same friction. The restored entry leaves the history; the undone version is
-     * kept in {@code policy.history/undone/}.
+     * is bound to that text), with the same friction. The restored entry leaves the history; the undone version comes
+     * back with an undo of this change.
      */
     private JsonObject undoPolicy(Args a) throws IOException, RpcException,
             ua.zentix.almighty.documents.DocumentStore.Invalid, ua.zentix.almighty.documents.DocumentStore.Conflict {
@@ -817,8 +817,8 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
 
     /**
      * Write the new text through the document store: the old text kept in history, or, with {@code undoOf} naming the
-     * newest entry holding exactly this text, that entry's undo (it leaves the history; the undone text goes to
-     * {@code policy.history/undone/}; refused after a hand edit since).
+     * newest entry holding exactly this text, that entry's undo (it leaves the history; refused after a hand
+     * edit since).
      */
     private void apply(Path p, String text, String undoOf) throws IOException, RpcException {
         try {

@@ -79,7 +79,7 @@ public final class Policies {
             Policy p = Policy.parse(Files.readString(file, StandardCharsets.UTF_8));
             current = p;
             Identity.mode(p.identity());
-            Policy.Defaults.use(p.numbers());
+            PolicyNumbers.use(p.numbers());
             error = null;
             return null;
         } catch (IOException e) {
@@ -95,6 +95,6 @@ public final class Policies {
         CHANGES.incrementAndGet();
         current = p;
         Identity.mode(p.identity());
-        Policy.Defaults.use(p.numbers());
+        PolicyNumbers.use(p.numbers());
     }
 }

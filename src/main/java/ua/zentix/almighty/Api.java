@@ -215,7 +215,7 @@ public final class Api {
                     new int[]{(Math.max(from[0], to[0]) & ~15) + 15, Mc.maxBuildHeight(al) - 1, (Math.max(from[1], to[1]) & ~15) + 15});
             return gm.onMain(() -> {
                 // A loop of area.prepare piled up leases the tick walks.
-                int maxAreas = ua.zentix.almighty.policy.Policy.Defaults.live().maxAreasPerAgent();
+                long maxAreas = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_AREAS_PER_AGENT);
                 if (a.caller().agent() != null && gm.areas().preparedBy(a.caller().name()) >= maxAreas) {
                     throw new RpcException(429, "areas", "Agent " + a.caller().name() + " holds " + maxAreas
                             + " prepared areas: release some (area {action: \"release\", id}); one with a time also frees itself when it runs out");
@@ -500,7 +500,7 @@ public final class Api {
         // gm.sync, its calls decided as every call is), since what it read could be anyone's words.
         ua.zentix.almighty.policy.Gate.Rights scriptRights = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
         boolean ownerCall = scriptRights == null || scriptRights.owner() && !gm.effectDecisions().unaskedOwner(scriptRights);
-        int belowOwner = ua.zentix.almighty.policy.Policy.Defaults.live().scriptMsBelowOwner();
+        int belowOwner = (int) ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.SCRIPT_MS_BELOW_OWNER);
         boolean capped = named && !ownerCall && syncMs > belowOwner;
         if (capped) syncMs = belowOwner;
         if (!ownerCall && !named && ua.zentix.almighty.script.ScriptGuard.syncs(code)) {

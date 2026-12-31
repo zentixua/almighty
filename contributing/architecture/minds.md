@@ -259,7 +259,7 @@ line does not lift it before), then lifts.
 `Status` reads `Host.waiting(person)`: thinking while the host has their line, `busy · #N` with the reason while a
 hold keeps it back (budget, capacity), and plain words when no host took it within the hold. Never silent.
 
-Tests: `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
+Tests: `SavedMindsTest` (`minds.json` and `scopes.json` of the released version), `MindsTest` (tokens, `for`, drops, redelivery, budget hold, stops, restart), `PowersTest` (powers on
 `open`/`host.minds`, `set` on a change, `lacks`, `allow`, the workspace limit), `GateTest.aWithheldPowerSaysWhoCanAllowIt`, `EgressTest`, `GateTest.aMindsPowersAreItsRights`, `DispatchTest.theBinderResolvesAMindsForBeforeTheRequester`,
 `TicketsTest`, `StatusTest`, `ToolsTest.mindActionsAreMethods`; GameTests `GmMindGameTests`, `GmStatusGameTests`
 (thinking and holds), `GmRuleGameTests.aDeliverIsANoteToTheMind`, `GmClaimGameTests`, `GmScopeGameTests` (`/gm stop` and the

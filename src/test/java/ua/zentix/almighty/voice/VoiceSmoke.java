@@ -53,7 +53,7 @@ public final class VoiceSmoke {
     public static void main(String[] args) throws Exception {
         String wav = args.length > 0 ? args[0] : "src/test/resources/voice/ru.wav";
         String language = args.length > 1 ? args[1] : "auto";
-        String model = ScribeModels.resolve(args.length > 2 ? args[2] : System.getenv("ELEVENLABS_MODEL"), null);
+        String model = ScribeModels.resolve(args.length > 2 ? args[2] : System.getenv("ELEVENLABS_MODEL"));
         String key = System.getenv("ELEVENLABS_API_KEY");
         String token = System.getenv("ELEVENLABS_TOKEN");
         if (token == null) {

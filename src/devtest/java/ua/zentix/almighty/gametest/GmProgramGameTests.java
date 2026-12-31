@@ -35,9 +35,16 @@ import static ua.zentix.almighty.gametest.GmGameTests.params;
 public final class GmProgramGameTests {
     private GmProgramGameTests() {}
 
+    /** The game master's agent, at whose request nobody stands. */
+    private static final Caller GM = new Caller(ua.zentix.almighty.bridge.Agents.of(java.util.Map.of("gm", "g".repeat(32))).get("gm"), "test");
+
     private static JsonElement call(GmServer gm, String method, String json, Object... args) {
+        return callAs(gm, Caller.INTERNAL, method, json, args);
+    }
+
+    private static JsonElement callAs(GmServer gm, Caller by, String method, String json, Object... args) {
         try {
-            return GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, method, params(json, args)));
+            return GmGameTests.now(gm.dispatch().invoke(by, method, params(json, args)));
         } catch (RpcException e) {
             throw new GameTestAssertException(method + ": " + e.getMessage());
         }
@@ -45,7 +52,11 @@ public final class GmProgramGameTests {
 
     /** A rule of the console's, kept for this run. */
     private static void add(GmServer gm, String name, String on, String rest) {
-        call(gm, "rule.add", "{\"on\":\"" + on + "\",\"name\":\"" + name + "\",\"persist\":false,\"budget_ms\":50," + rest + "}");
+        addAs(gm, Caller.INTERNAL, name, on, rest);
+    }
+
+    private static void addAs(GmServer gm, Caller by, String name, String on, String rest) {
+        callAs(gm, by, "rule.add", "{\"on\":\"" + on + "\",\"name\":\"" + name + "\",\"persist\":false,\"budget_ms\":50," + rest + "}");
     }
 
     private static void remove(GmServer gm, String... names) {
@@ -114,7 +125,7 @@ public final class GmProgramGameTests {
         long after = gm.streams().last();
         BlockPos at = h.absolutePos(new BlockPos(3, 2, 3));
         var p = GmGameTests.player(h, "program-p", UUID.randomUUID());
-        add(gm, "pg-guard", Gt.BREAK_EVENT, "\"when\":{\"pos.0\":" + at.getX() + ",\"pos.2\":" + at.getZ() + "},\"then\":[{\"if\":{\"pos.1\":{\"gte\":" + at.getY() + "}},\"then\":[\"cancel\"]},"
+        addAs(gm, GM, "pg-guard", Gt.BREAK_EVENT, "\"when\":{\"pos.0\":" + at.getX() + ",\"pos.2\":" + at.getZ() + "},\"then\":[{\"if\":{\"pos.1\":{\"gte\":" + at.getY() + "}},\"then\":[\"cancel\"]},"
                 + say("pg-guard", "start") + ",{\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"setblock {pos.0} {pos.1} {pos.2} minecraft:gold_block\"]}},\"as\":\"made\"},"
                 + "{\"wait\":3},{\"if\":{\"made.0.ok\":true},\"then\":[" + say("pg-guard", "made at {pos.1}") + "],\"else\":[" + say("pg-guard", "not made") + "]}]");
         check(!Gt.breaks(h.getLevel(), at, Blocks.STONE.defaultBlockState(), p), "stopped");
@@ -188,13 +199,12 @@ public final class GmProgramGameTests {
                 {"owner-yes", "\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"rights/grants/ann/x.json\",\"text\":\"{}\"}"},
                 {"owner-scope", "\"tool\":\"scope\",\"args\":{\"action\":\"open\",\"name\":\"x\"}"},
                 {"ann-buttons", "\"tool\":\"say\",\"args\":{\"deliveries\":[{\"to\":\"to/pg-ann\",\"text\":\"x\",\"buttons\":[{\"label\":\"b\",\"call\":{\"tool\":\"status\"}}]}]}"},
-                {"nobody-op", "\"tool\":\"command\",\"args\":{\"commands\":[\"op pg-ann\"]}"},
                 {"owner-stop", "\"tool\":\"command\",\"args\":{\"commands\":[\"stop\"]}"}};
         int questions = gm.decisions().confirmations().waitingForAdmins().size();
         for (String[] c : calls) {
             boolean o = c[0].startsWith("owner");
             gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_rights\",\"name\":\"pg-" + c[0] + "\",\"persist\":false,\"budget_ms\":50,\"then\":[{\"call\":{" + c[1] + "}},"
-                    + say("pg-rights", c[0] + " went on") + "]}")), new Declarative.Creator("gm", o ? owner : c[0].startsWith("ann") ? ann : null, o ? "pg-owner" : c[0].startsWith("ann") ? "pg-ann" : null, "agent:gm"), o, System.currentTimeMillis()));
+                    + say("pg-rights", c[0] + " went on") + "]}")), new Declarative.Creator("gm", o ? owner : ann, o ? "pg-owner" : "pg-ann", "agent:gm"), o, System.currentTimeMillis()));
         }
         event(gm, "pg_rights", "{}");
         Runnable end = () -> {

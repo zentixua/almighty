@@ -40,8 +40,11 @@ async function main() {
   let cfg;
   if (configFile && fs.existsSync(configFile)) {
     try {
-      cfg = loadConfig(configFile);
+      const unused = [];
+      cfg = loadConfig(configFile, process.env, unused);
       info(`config: ${configFile}`);
+      // The host goes on without them; here a mistyped deny_read is a hole.
+      for (const n of unused) fail(n);
     } catch (e) {
       fail(`the host config ${configFile} cannot be read by ${os.userInfo().username} (${String(e.message ?? e).slice(0, 120)}): run as the host's user or pass --config`);
       return;

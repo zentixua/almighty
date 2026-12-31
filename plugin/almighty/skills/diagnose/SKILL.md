@@ -20,6 +20,8 @@ long a span was, 5 unless the game stood still). Only a client with Almighty tel
 - `pace` 2 and more: the whole computer ran that many times slower for a moment (power saving, heat, another program). Usually no single mod's code on the game's thread is to blame.
 - `p99_ms` or `longest_ms` high beside a good `p50_ms`: single long frames, a stutter. `doing`: what was open before the world, or `background`.
 
+A rule hears it too: `"on": "seen/*", "when": {"fps_low": {"lt": 20}}` (its maker needs the right to see players).
+
 `hidden` says what kept the server's own from the player's eyes and ears and from which second to which, in `means` in words. `not_sent`: an outline
 farther away than this server sends entities (`sent_up_to`). A mod may draw a plain figure there, so the player sees somebody without an outline.
 Move the thing or the player nearer, or mark the place by other means. A sound or

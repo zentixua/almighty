@@ -23,7 +23,8 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>{@code when}: a {@link Condition} on those fields.</li>
  * <li>{@code then}: a {@link Flow} ({@code if}, {@code repeat}, {@code wait}) of {@code {"call": {"tool": t, "args": {...}}, "as"?: name}} (any
- * tool, as the rule's creator; {@code as} keeps its answer as a field), {@code "cancel"} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
+ * tool, as the rule's creator; {@code as} keeps its answer as a field), {@code "cancel"} and
+ * {@code {"alter": {"property": value | {"remove": condition}}}} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
  * {@code {"say": [deliveries as in say]}}, {@code {"deliver": "mind/<m>", "note"?: text}},
  * {@code {"file": {"path": p, "set"|"append": text}}}. {@code {path}} in shown text (say text, a note, a file's
  * text) is the field's text; in addresses ({@code to}, a mind, a file's path) and commands only values of letters,
@@ -40,6 +41,10 @@ public final class Declarative {
     static final int MAX_TEXT = 256;
     /** A note, a file's text and a say's text may be longer than a command. */
     static final int MAX_NOTE = 4000;
+    /** What acts on the event itself, and only while it happens. */
+    static final Set<String> WITHIN = Set.of("cancel", "alter");
+    /** Properties of an event one step changes. */
+    static final int MAX_ALTERED = 16;
     /** A call's arguments as text. */
     static final int MAX_ARGS = 16_000;
     /** The paths of programs on clients ({@code clients/Clients}). */
@@ -47,7 +52,7 @@ public final class Declarative {
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
     private static final String THEN = "then: {\"call\": {\"tool\": name, \"args\": {...}}, \"as\": name}, \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
-            + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}, {\"if\": when, \"then\": [...], \"else\": [...]},"
+            + " {\"alter\": {\"property\": value or {\"remove\": when}}}, {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}, {\"if\": when, \"then\": [...], \"else\": [...]},"
             + " {\"repeat\": [...], \"until\": when, \"times\": n}, {\"wait\": ticks, \"until\": when}";
 
     /**
@@ -138,13 +143,14 @@ public final class Declarative {
             return asked.contains(property) || asked.contains(ua.zentix.almighty.stream.Words.UNTRUSTED);
         }
 
+        /** Whether it stops or changes what it is about, within the event. */
         public boolean cancels() {
-            return kinds.contains("cancel");
+            return kinds.stream().anyMatch(WITHIN::contains);
         }
 
-        /** Whether it does nothing but stop what it is about: a guard, which stays on ({@code Rule#overBudget}). */
+        /** Whether it does nothing but that: a guard, which stays on ({@code Rule#overBudget}). */
         public boolean guards() {
-            return kinds.equals(Set.of("cancel"));
+            return WITHIN.containsAll(kinds);
         }
 
         /** Whether a say hands on what a file holds. */
@@ -163,6 +169,11 @@ public final class Declarative {
                 }
             }
             return false;
+        }
+
+        /** Whether what it gives an event is filled from the event's fields. */
+        private boolean alters() {
+            return actions("alter").stream().anyMatch(a -> hasFields(a.args.toString()));
         }
 
         public List<Action> actions(String kind) {
@@ -211,7 +222,7 @@ public final class Declarative {
 
         /** Whether something a fire does is filled from the event's fields: a file's path, a condition among its steps, what comes after the event, or any action but a cancel and a script. */
         boolean fills() {
-            return !files.isEmpty() || !Set.of("cancel", "script").containsAll(kinds) || !late.isEmpty() || !then.conditions().isEmpty();
+            return !files.isEmpty() || !Set.of("cancel", "alter", "script").containsAll(kinds) || alters() || !late.isEmpty() || !then.conditions().isEmpty();
         }
     }
 
@@ -330,8 +341,8 @@ public final class Declarative {
     /** What the steps of a rule must keep to beyond a program's own form. */
     private static void check(Flow<Action> then) throws RpcException {
         for (Action a : late(then)) {
-            if (a.kind.equals("cancel")) {
-                throw RpcException.badRequest("then: cancel is decided while the event happens: put it before the first wait, call or repeat (an if around it is fine)");
+            if (WITHIN.contains(a.kind)) {
+                throw RpcException.badRequest("then: " + a.kind + " is decided while the event happens: put it before the first wait, call or repeat (an if around it is fine)");
             }
         }
         List<Flow.Do<Action>> kept = new ArrayList<>();
@@ -382,11 +393,43 @@ public final class Declarative {
         return new Action("call", null, tool, null, null, args.deepCopy(), null);
     }
 
+    /** {@code {"alter": {"property": value, "list": {"remove": condition}}}}. */
+    private static Action alter(JsonObject o) throws RpcException {
+        only(o, "alter");
+        if (!(o.get("alter") instanceof JsonObject c) || c.isEmpty() || c.size() > MAX_ALTERED) {
+            throw RpcException.badRequest("then: {\"alter\": {\"property\": value, or for a list {\"remove\": a condition on its elements}}}");
+        }
+        for (var e : c.entrySet()) {
+            if (!e.getKey().matches("[A-Za-z0-9_]{1,64}")) throw RpcException.badRequest("alter: " + e.getKey() + " is no property of an event");
+            if (ua.zentix.almighty.script.Alter.removes(e.getValue())) {
+                if (Condition.parse(e.getValue().getAsJsonObject().get("remove"), "alter." + e.getKey() + ".remove").isEmpty()) {
+                    throw RpcException.badRequest("alter." + e.getKey() + ".remove: a condition on an element, such as {\"1\": {\"gte\": 60}} of a list of places");
+                }
+            } else if (e.getValue().isJsonObject() || e.getValue().isJsonNull()) {
+                throw RpcException.badRequest("alter." + e.getKey() + ": a value, or {\"remove\": a condition on the list's elements}");
+            }
+        }
+        return new Action("alter", null, null, null, null, c.deepCopy(), null);
+    }
+
+    /** What an alter does, its values filled from {@code fields}; a condition on elements is of the elements' own fields. */
+    static List<ua.zentix.almighty.script.Alter.Change> changes(Action a, JsonObject fields) throws RpcException, Unsafe {
+        List<ua.zentix.almighty.script.Alter.Change> out = new ArrayList<>();
+        for (var e : a.args.entrySet()) {
+            boolean removes = ua.zentix.almighty.script.Alter.removes(e.getValue());
+            JsonElement v = fillArgs(e.getValue(), fields);
+            out.add(new ua.zentix.almighty.script.Alter.Change(e.getKey(), removes ? null : v,
+                    removes ? Condition.parse(v.getAsJsonObject().get("remove"), "alter." + e.getKey() + ".remove") : null));
+        }
+        return out;
+    }
+
     private static Action action(JsonElement a) throws RpcException {
         if (a.isJsonPrimitive() && a.getAsString().equals("cancel")) return new Action("cancel", null);
         if (!a.isJsonObject() || a.getAsJsonObject().size() < 1) throw RpcException.badRequest(THEN);
         JsonObject o = a.getAsJsonObject();
         if (o.has("call")) return call(o);
+        if (o.has("alter")) return alter(o);
         if (o.has("command")) {
             only(o, "command");
             return new Action("command", string(o, "command", MAX_TEXT));

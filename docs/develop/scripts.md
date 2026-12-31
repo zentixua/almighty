@@ -203,6 +203,7 @@ These act:
 |---|---|
 | `{"call": {"tool": "…", "args": {…}}, "as": "r"}` | Calls any tool with the arguments the game master would give it, as the creator. `as` keeps the answer as the field `r` for the steps after it |
 | `"cancel"` | The loader event does not happen (event rules only, before the first `wait`, `call` or `repeat`; below the owner, only where the creator may build) |
+| `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` | Changes the loader event while it happens ([Altering an event](#altering-an-event)); where and when a `cancel` may stand |
 | `{"command": "…"}` | Runs a command as the creator |
 | `{"script": "…"}` | Runs Groovy on the server thread ([A rule's script](#a-rules-script)) |
 | `{"say": [deliveries]}` | Deliveries as in the `say` method |
@@ -233,6 +234,24 @@ restart. A rule removed by its `limit` still finishes what it began.
     {"say": [{"to": "to/@all", "text": "The next wave is coming"}]}
   ], "times": 3}], "files": {"raid": "games/raid.json"}}}
 ```
+
+### Altering an event
+
+`alter` changes what an event is about to do, by the names its fields have. A property the event has a setter for takes
+a number, `true` or `false`, a name of a fixed choice, or a position `[x, y, z]`. A list is shortened: `remove` takes out
+every element its condition holds for, where an element is seen as the fields show it (a place is a list, so `"0"` is its
+x). A refusal names what the event takes. Text, such as a chat line, is never changed.
+
+This blast on NeoForge leaves everything between x 100 and 140 standing:
+
+```json
+{"on": "ExplosionEvent.Detonate", "name": "spare-the-house", "then": [
+  {"alter": {"affectedBlocks": {"remove": {"0": {"gte": 100, "lte": 140}}}}}]}
+```
+
+A rule needs the same rights and places for it as for `cancel`. Below the owner it only makes an event less: a number
+comes nearer to zero, a list gets shorter. Fabric's events mostly have nothing to change: their fields are the arguments
+of a callback, and only a list among them that can be shortened is.
 
 ### Other keys
 

@@ -97,6 +97,10 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   - A program that waits goes on after its event, one at a time for each rule: events meanwhile only run the rule's `cancel`s and count
     as `busy` in `rule list`. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
     restart: what must last is a rule on `clock:every`.
+  - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a
+    `cancel` may stand: a property takes a number, true or false, a choice's name or `[x, y, z]`; `remove` takes out of a list the
+    elements a condition holds for (of a place, `"0"` is x). `ExplosionEvent.Detonate`: `affectedBlocks`, `affectedEntities`. A
+    wrong name is refused with those the event takes. Text is never changed; below the owner an event is only made less.
   - The actions of its own: `"cancel"` (a loader event only, before the first wait, call or repeat), `{"command": "..."}`, `{"script": "groovy"}`,
   `{"say": [deliveries as in say]}` (to several audiences at once: `to/{p}`, `to/@all`, `out/log`; styling renders, a
   field's value shows exactly as typed, action and coords buttons stay text),

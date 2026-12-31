@@ -654,7 +654,7 @@ final class Rule {
                 boolean unsafe = failure instanceof Declarative.Unsafe;
                 // A client may put anything into a click: what fits no command is told, but its sender does not turn the rule off with it.
                 if (unsafe && f.event != null && rules.bus.click(f.event)) errorsInRow = 0;
-                error(failure.getMessage(), unsafe || kind.equals("cancel") ? null : failure.getClass().getSimpleName(), 0, false, tick);
+                error(failure.getMessage(), unsafe || Declarative.WITHIN.contains(kind) ? null : failure.getClass().getSimpleName(), 0, false, tick);
             }
         }
     }

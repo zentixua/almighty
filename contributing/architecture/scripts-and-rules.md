@@ -309,4 +309,6 @@ as every call runs off the server thread, joined to the rule's change (`Change.j
 nobody: `Confirmations.ask` refuses it; it makes no receipt. What a rule never did it does not do through a call
 (`RuleCalls.allowed`). An answer kept with `as` is a field nobody is known to have written: whatever hands the fields on to a mind
 adds the unknown author (`Words.alsoUnknown`), a name kept for an answer is never read from the event, and arguments take only plain
-values from any field (`Declarative.fillArgs`). A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.
+values from any field (`Declarative.fillArgs`). `alter` (`script/Alter`, the mirror of `Json.fields`: setters, and lists shortened by a `Condition` on each element) stands where a
+`cancel` may, under `Guard.cancel`; below the owner it only makes an event less, so it is never a way to more harm than the event did.
+Text has no way in: it would forge words. A command that names an unknown player waits alone (`Firing.command`). Tests: `GmProgramGameTests`.

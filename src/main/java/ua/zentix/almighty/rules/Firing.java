@@ -80,6 +80,14 @@ final class Firing implements Run.Host<Declarative.Action> {
             canceled = true;
             return Run.Doing.DONE;
         }
+        if (a.kind().equals("alter")) {
+            // As far as a cancel may go, where a cancel may: beyond that it is the owner's.
+            String why = rule.rules.guard.cancel(rule.spec.creator(), event);
+            if (why != null) throw new IllegalStateException("not altered: " + why);
+            boolean less = !rule.rules.guard.owner(rule.spec.creator());
+            for (var change : Declarative.changes(a, fields)) ua.zentix.almighty.script.Alter.apply(event, change, less);
+            return Run.Doing.DONE;
+        }
         // What follows a call is late: no cancel stands there.
         if (cancels) return a.kind().equals("call") ? () -> false : Run.Doing.DONE;
         // It records into the rule's journal change: what a script's commands write is undoable too.

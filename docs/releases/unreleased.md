@@ -19,3 +19,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   whose time comes while it is paused catches up as its `missed` says instead of ending without having acted. A rule
   ends at its `ttl_hours`, not at the next event after them. A rule made without a name gets one, by which it can be
   removed.
+- A rule can change an event, not only stop it: a blast that spares one house, a blow that does half its harm (`alter`).

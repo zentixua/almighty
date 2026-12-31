@@ -214,6 +214,33 @@ public final class GmProgramGameTests {
         });
     }
 
+    //? if neoforge {
+    /** A blast that spares one side, and does half the harm: an event is altered, not only forbidden, also while an earlier firing's program goes on. */
+    @GameTest(template = "floor", batch = "gm_program_alter")
+    public static void anEventIsAltered(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        BlockPos mid = h.absolutePos(new BlockPos(8, 3, 8));
+        String near = "\"when\":{\"level\":{\"exists\":true}},";
+        add(gm, "pg-spares", "ExplosionEvent.Detonate", near + "\"then\":[{\"alter\":{\"affectedBlocks\":{\"remove\":{\"0\":{\"lt\":" + mid.getX() + "}}}}},{\"wait\":60}]");
+        try {
+            for (int i = 0; i < 2; i++) {
+                for (int x = -1; x <= 1; x += 2) h.getLevel().setBlockAndUpdate(mid.offset(x, 0, 0), Blocks.GLASS.defaultBlockState());
+                h.getLevel().explode(null, mid.getX() + 0.5, mid.getY() + 0.5, mid.getZ() + 0.5, 2, net.minecraft.world.level.Level.ExplosionInteraction.TNT);
+                check(h.getLevel().getBlockState(mid.west()).is(Blocks.GLASS), "spared: " + i + errors(gm, "pg-spares", after));
+                check(h.getLevel().getBlockState(mid.east()).isAir(), "the other side is not: " + i);
+            }
+            add(gm, "pg-bad", "ExplosionEvent.Detonate", "\"then\":[{\"alter\":{\"strength\":1}}]");
+            h.getLevel().explode(null, mid.getX() + 0.5, mid.getY() + 0.5, mid.getZ() + 0.5, 1, net.minecraft.world.level.Level.ExplosionInteraction.NONE);
+            check(errors(gm, "pg-bad", after).toString().contains("affectedBlocks"), "what it takes is said: " + errors(gm, "pg-bad", after));
+        } finally {
+            remove(gm, "pg-spares", "pg-bad");
+            for (int x = -1; x <= 1; x += 2) h.getLevel().setBlockAndUpdate(mid.offset(x, 0, 0), Blocks.AIR.defaultBlockState());
+        }
+        h.succeed();
+    }
+    //?}
+
     /** What an answer holds is somebody's words: a note that carries it on binds the mind as an unknown author does. */
     @GameTest(template = "floor", batch = "gm_program_words", timeoutTicks = 4000)
     public static void anAnswerCarriesItsAuthorOn(GameTestHelper h) throws Exception {

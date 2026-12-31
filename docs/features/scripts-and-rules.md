@@ -18,10 +18,10 @@ A rule waits for something and then acts, with no model involved:
 - **If:** conditions on the event's fields, such as the player's name or a position between two heights: all of them,
   any of them, or not them.
 - **Then:** up to 64 steps in order. A step can decide (if this, else that), repeat until something holds, wait, or use
-  any tool of the game master and go by its answer. Shorter forms cancel the event (it does not happen), run a command,
-  run a script, say something to players, wake one of the game master's minds with the event, or write a file. A rule
-  made for a player opens that player's companion when it is not open, and an owner's rule the companion of the player
-  the event is about.
+  any tool of the game master and go by its answer. Shorter forms cancel the event (it does not happen) or change it,
+  run a command, run a script, say something to players, wake one of the game master's minds with the event, or write a
+  file. A rule made for a player opens that player's companion when it is not open, and an owner's rule the companion of
+  the player the event is about.
 - **With:** what up to 8 of the game master's files hold now, such as a score or a plan, read as whoever the rule was
   made for: a file they may not read is as if it were not there. Reading counts toward the rule's time budget.
 

@@ -23,6 +23,7 @@ import ua.zentix.almighty.policy.Role;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -108,6 +109,86 @@ public final class GmGrantGameTests {
     private static java.util.Set<String> effectKinds(ua.zentix.almighty.policy.Roles roles, Role role) {
         return roles.kindGrants().stream().filter(g -> g.node().startsWith(ua.zentix.almighty.policy.Roles.EFFECT) && role.atLeast(g.role()))
                 .map(g -> g.node().substring(ua.zentix.almighty.policy.Roles.EFFECT.length())).collect(java.util.stream.Collectors.toSet());
+    }
+
+    private static JsonObject rights(GmServer gm, String json) throws RpcException {
+        return gm.dispatch().invoke(GM, "rights", params(json)).join().getAsJsonObject();
+    }
+
+    /** The one right in {@code of} whose field {@code key} is {@code value}. */
+    private static JsonObject right(JsonObject of, String key, String value) {
+        for (JsonElement e : of.getAsJsonArray("rights")) {
+            JsonObject r = e.getAsJsonObject();
+            if (r.has(key) && r.get(key).isJsonPrimitive() && r.get(key).getAsString().equals(value)) return r;
+        }
+        throw new GameTestAssertException("no right with " + key + " " + value + ": " + of);
+    }
+
+    /**
+     * Every right somebody has is read in one form, wherever it was written: a role given to them, a right lifted for a role
+     * and what the profile gives, each with its end and by whom; {@code end} is the path that ends it, for whoever could have
+     * given it. A player reads their own, another's only who may see players.
+     */
+    @GameTest(template = "floor", batch = "gm_grant_rights", timeoutTicks = 200)
+    public static void everyRightIsReadInOneFormAndEndedSooner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy policy = gm.policies().current();
+        UUID ownerId = UUID.randomUUID(), friendId = UUID.randomUUID();
+        ServerPlayer owner = player(h, "rights-owner", ownerId), friend = player(h, "rights-friend", friendId);
+        String toml = setUp(h, gm, "survival-friends", ownerId, "friends");
+        try {
+            String to = ticket(h, gm, owner, "a builder for tonight"), tf = ticket(h, gm, friend, "what may I do?");
+            gm.dispatch().invoke(GM, "role", params("{\"player\":\"rights-friend\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"" + to + "\"}")).join();
+            gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"area\",\"role\":\"member\",\"duration\":\"1h\",\"for\":\"" + to + "\"}")).join();
+            JsonObject own = rights(gm, "{\"player\":\"rights-friend\",\"for\":\"" + tf + "\"}");
+            JsonObject role = right(own, "source", "role given to a player"), lift = right(own, "end", "rights/lifts/area");
+            check(role.get("what").getAsString().equals("role builder") && role.has("until") && role.get("by").getAsString().startsWith("rights-owner")
+                    && role.get("end").getAsString().equals("rights/roles/rights-friend"), "the role: " + role);
+            check(lift.get("who").getAsString().equals("member and up") && lift.get("what").getAsString().equals("area") && lift.has("until") && lift.has("by"), "the lift: " + lift);
+            check(own.toString().contains("profile survival-friends"), "what the profile gives: " + own);
+            check(refused(gm, "rights", params("{\"player\":\"rights-owner\",\"for\":\"" + tf + "\"}")).status() == 403, "another's rights");
+            check(refused(gm, "rights", params("{\"for\":\"" + tf + "\"}")).status() == 403, "what was given to others");
+            JsonObject given = rights(gm, "{\"for\":\"" + to + "\"}");
+            right(given, "end", "rights/roles/rights-friend");
+            right(given, "end", "rights/lifts/area");
+            // Ended sooner by whoever could have given it.
+            check(refused(gm, "grant", params("{\"kind\":\"area\",\"role\":\"clear\",\"for\":\"" + tf + "\"}")).status() == 403, "a member ends no lift");
+            check(refused(gm, "grant", params("{\"kind\":\"area\",\"role\":\"clear\"}")).status() == 403, "nor the agent on its own");
+            gm.dispatch().invoke(GM, "grant", params("{\"kind\":\"area\",\"role\":\"clear\",\"for\":\"" + to + "\"}")).join();
+            check(!gm.roles().kindHeld(Node.AREA, Role.MEMBER), "the lift is over");
+            check(!rights(gm, "{\"for\":\"" + to + "\"}").toString().contains("rights/lifts/area"), "and no longer listed");
+        } finally {
+            gm.roles().set(friendId, "rights-friend", null, null, Role.OWNER, "test");
+            tearDown(h, gm, toml, policy, owner, friend);
+        }
+        h.succeed();
+    }
+
+    /** A role and a lifted right that run out are events with the right in them, once each; one taken back before is none. */
+    @GameTest(template = "floor", batch = "gm_grant_ended", timeoutTicks = 400)
+    public static void whatRunsOutSaysSo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        UUID id = UUID.randomUUID();
+        List<String> heard = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ServerPlayer friend = GmGameTests.player(h, "ended-friend", id, line -> heard.add(line.getString()));
+        long after = gm.streams().last();
+        gm.roles().set(id, "ended-friend", Role.BUILDER, java.time.Duration.ofSeconds(2), Role.OWNER, "test");
+        gm.roles().grantKind(Node.AREA, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
+        gm.roles().grantKind(Node.RULES, Role.MEMBER, System.currentTimeMillis() + 2_000, "test");
+        gm.roles().clearKind(Node.RULES);
+        java.util.function.Supplier<List<JsonObject>> ended = () -> gm.streams().stream("system", after).stream().filter(e -> e.get("type").getAsString().equals("right.ended")).toList();
+        h.startSequence()
+                .thenWaitUntil(() -> check(ended.get().size() == 2 && heard.stream().anyMatch(l -> l.contains("builder")), "both ends said: " + ended.get() + " " + heard))
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    var all = ended.get();
+                    check(all.size() == 2, "once each: " + all);
+                    check(all.stream().anyMatch(e -> e.get("form").getAsString().equals("role") && e.get("uuid").getAsString().equals(id.toString())
+                            && e.get("what").getAsString().equals("role builder")), "the role: " + all);
+                    check(all.stream().anyMatch(e -> e.get("form").getAsString().equals("lift") && e.get("what").getAsString().equals("area")), "the lift: " + all);
+                    h.getLevel().getServer().getPlayerList().remove(friend);
+                })
+                .thenSucceed();
     }
 
     @GameTest(template = "floor", batch = "gm_grant_always", timeoutTicks = 200)

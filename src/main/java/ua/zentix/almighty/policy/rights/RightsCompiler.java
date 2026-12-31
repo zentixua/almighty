@@ -49,6 +49,8 @@ public final class RightsCompiler {
     public static final String ASK_REQUESTER = "requester", ASK_ADMIN = "admin", ASK_OWNER = "owner_now";
 
     /** The source the owner's own copy of a profile ({@code config/almighty/profiles/}) gives its rows. */
+    /** What the source of a right lifted for a role begins with; whoever gave it follows. */
+    static final String GIVEN = "grant by ";
     public static final String OWNER_COPY = " (owner's copy)";
 
     /** The counter of the {@code minds.open} rows: live minds one person (or an agent unasked) may have opened. */
@@ -71,7 +73,7 @@ public final class RightsCompiler {
         // The owner's [Tonight]/[Always]: a node or an effect kind to a role and up, never to an unverified name.
         for (Roles.KindGrant g : grants) {
             String kind = g.node().startsWith(Roles.EFFECT) ? g.node().substring(Roles.EFFECT.length()) : Node.KIND + g.node();
-            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, "grant by " + g.by(), g.until(), true));
+            c.rows.add(new Row(new AtLeast(g.role()), kind, ANYWHERE, null, Grant.ALLOW, null, GIVEN + g.by(), g.until(), true));
         }
         for (Policy.Zone z : policy.zones().values()) c.zone(z);
         if (profile != null) c.profile(profile);

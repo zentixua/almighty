@@ -142,6 +142,10 @@ public final class Api {
             com.mojang.authlib.GameProfile looked = ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player"));
             return gm.onMain(() -> gm.roleChanges().role(a, looked));
         });
+        m.put("rights", a -> {
+            com.mojang.authlib.GameProfile looked = a.has("player") ? ua.zentix.almighty.platform.Mc.findProfile(server, a.string("player")) : null;
+            return gm.onMain(() -> new ua.zentix.almighty.policy.rights.HeldRights(gm).read(a, looked));
+        });
         m.put("grant", a -> gm.onMain(() -> gm.roleChanges().grant(a)));
         m.put("changes", a -> {
             int limit = a.integer("limit", 20, 1, 200);

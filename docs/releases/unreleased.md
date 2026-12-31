@@ -91,3 +91,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
   why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
   long replies took is no longer counted.
+- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave it
+  and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a right or
+  a player's consent runs out, the player is told and the game master hears a `right.ended` event ([Asking the
+  owner](../admin/permissions.md#asking-the-owner)).

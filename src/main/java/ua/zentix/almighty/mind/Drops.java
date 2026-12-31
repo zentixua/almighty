@@ -29,6 +29,7 @@ public final class Drops {
             "pack", new Door("packs/", "name", "packs"),
             "client", new Door("client/", "name", "programs"),
             "role", new Door("rights/roles/", "player", null),
+            "rights", new Door("rights/roles/", "player", "rights"),
             "grant", new Door("rights/lifts/", "kind", null));
 
     /** Holds the methods of {@code m} to the drops: {@code hidden} says whether a mind (its name) dropped a path. */
@@ -38,7 +39,7 @@ public final class Drops {
             if (mind == null) return inner.call(a);
             String name = JsonFields.string(a.raw(), door.name());
             // A player may be named by their UUID too.
-            java.util.UUID id = name == null || !method.equals("role") ? null : ua.zentix.almighty.platform.Uuids.parse(name.strip());
+            java.util.UUID id = name == null || !door.name().equals("player") ? null : ua.zentix.almighty.platform.Uuids.parse(name.strip());
             String known = id == null ? null : ua.zentix.almighty.policy.Nodes.nameOf(id);
             if (name != null && (hidden.test(mind, door.path(name)) || known != null && hidden.test(mind, door.path(known)))) throw RpcException.notFound("No " + door.path(name));
             return door.list() == null ? inner.call(a) : inner.call(a).thenApply(o -> without(o, door, path -> hidden.test(mind, path)));
@@ -48,7 +49,11 @@ public final class Drops {
     private static JsonElement without(JsonElement answer, Door door, java.util.function.Predicate<String> hidden) {
         if (answer instanceof JsonObject o && o.get(door.list()) instanceof com.google.gson.JsonArray all) {
             com.google.gson.JsonArray seen = new com.google.gson.JsonArray();
-            for (JsonElement e : all) if (!hidden.test(door.path(JsonFields.string(e.getAsJsonObject(), "name")))) seen.add(e);
+            for (JsonElement e : all) {
+                // A right names the path that ends it; one that has none is no file.
+                String at = door.list().equals("rights") ? JsonFields.string(e.getAsJsonObject(), "end") : door.path(JsonFields.string(e.getAsJsonObject(), "name"));
+                if (at == null || !hidden.test(at.toLowerCase(java.util.Locale.ROOT))) seen.add(e);
+            }
             o.add(door.list(), seen);
         }
         return answer;

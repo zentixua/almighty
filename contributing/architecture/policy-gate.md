@@ -209,6 +209,13 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `ClaimRights.refusal`): the content kind `others.claims`, which no default row grants; a row naming it lifts it at
   every check (build, commands, rules, bots), and the refusal names it (`GmLimitsGameTests.claimsAreALiftableKind`).
 
+- One form for every right (`policy/rights/HeldRights`, method `rights`): the five places a right is written in stay apart (the
+  defaults with profile and policy, `roles.json`, `kind-grants.json`, consents, a permission plugin), because they differ in who may
+  write them and where they live; what is read is one shape, with `end`, the path of `file` that ends it, for whoever could have given
+  it (`RoleChanges.clear` for a lift). A consent is shown to its two sides and the owner. What runs out is told by
+  `policy/rights/EndedRights`, once a second: `right.ended` on `system`, a line to whom it was for (now or as they come back, held in
+  memory), a note to the mind of a consent; ends while the server was off are told at its start (`down_since`). The files are not
+  rewritten for it: an undo of a later change to them would conflict.
 - Words propose rows (E2.14, L4 "words never grant rights"): `grant {kind, role, until|duration|always}`
   (`policy/RoleChanges.grant`, node `policy`) writes one time-bound row into `kind-grants.json` (the same rows as the owner's
   clicked grants: `until`, `by` as the row's source; never `Roles.NEVER_GRANTED`, never guests or owners). From the

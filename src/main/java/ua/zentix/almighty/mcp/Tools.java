@@ -537,11 +537,11 @@ public final class Tools {
      * {@code {"files": {path: text or {"url" | "file" | "base64": ..}} | "zip_base64": .., "keep"? (add to the pack, null takes a
      * file out), "players"?: "all" or names, "required"?, "prompt"?}}, an empty text removes it; read shows its files, list the packs.</li>
      * <li>{@code rights/roles/<player>}: a player's role ({@code role}); write {@code {"role", "duration"? | "until"?}},
-     * an empty text clears it. As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
+     * an empty text clears it; read: every right they have, list: the roles given ({@code rights}). As asked by an admin or the owner it applies; otherwise the owner is asked.</li>
      * <li>{@code rights/lifts/<kind>}: a time-bound lift of an effect kind or method node for a role and up
-     * ({@code grant}); write {@code {"role", "until" | "duration" | "always"}}.</li>
+     * ({@code grant}); write {@code {"role", "until" | "duration" | "always"}}, an empty text ends it sooner; read and list: what is lifted.</li>
      * </ul>
-     * Only write (and for packs read and list) is a lever here: their undo is the change's ({@code build {undo_change}}).
+     * Write, read and list are levers here: their undo is the change's ({@code build {undo_change}}).
      * Own code: these methods have their own rights and friction (the owner's approval of a role or a lift, the pack's
      * content checks), so a path here is routed to them rather than becoming a stored file the gate would read as one.
      */
@@ -557,8 +557,15 @@ public final class Tools {
             return call("pack", "action", new com.google.gson.JsonPrimitive("read"), "name", new com.google.gson.JsonPrimitive(name));
         }
         if (lever.equals(PACKS) && (action.equals("list") || action.equals("read"))) return call("pack", "action", new com.google.gson.JsonPrimitive("list"));
+        if (!lever.equals(PACKS) && (action.equals("list") || action.equals("read"))) {
+            if (action.equals("read") && name.isEmpty()) throw new ToolError("file: " + lever + "<name>, one name; list shows them all");
+            var given = new com.google.gson.JsonPrimitive(lever.equals(ROLES) ? "roles" : "lifts");
+            if (name.isEmpty()) return call("rights", "given", given);
+            var of = new com.google.gson.JsonPrimitive(name);
+            return lever.equals(ROLES) ? call("rights", "player", of) : call("rights", "given", given, "kind", of);
+        }
         if (!action.equals("write")) {
-            throw new ToolError("file: " + lever + " is written only (" + (lever.equals(PACKS) ? "read and list show the packs; " : "")
+            throw new ToolError("file: " + lever + " takes write, read and list ("
                     + "undo a write with build {undo_change} from its receipt)");
         }
         if (name.isEmpty() || name.contains("/")) throw new ToolError("file: " + lever + "<name>, one name");
@@ -595,9 +602,9 @@ public final class Tools {
                 return new Call("role", p);
             }
             default -> {
-                if (body == null) throw new ToolError("file: " + path + ": a lift ends at its time (the owner clears it sooner); write {\"role\", \"until\"}");
                 p.addProperty("kind", name);
-                takeOnly(path, body, p, "role", "until", "duration", "always");
+                if (body == null) p.addProperty("role", "clear");
+                else takeOnly(path, body, p, "role", "until", "duration", "always");
                 return new Call("grant", p);
             }
         }

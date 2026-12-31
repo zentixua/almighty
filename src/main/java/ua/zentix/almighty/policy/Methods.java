@@ -124,6 +124,8 @@ public final class Methods {
                 p -> !FILE_WRITES.contains(action(p, "list")), Trait.NO_RECEIPT, Trait.WAITS);
         row("role", Node.POLICY);
         row("grant", Node.POLICY);
+        // One's own rights are for anybody; another's ask for observe.players (HeldRights).
+        row("rights", Node.KNOWLEDGE, Trait.READS);
         // Listing packs is a look (reading one's files is for whoever may write them); a required pack, whose refusal
         // disconnects, is a right of its own, the owner's by default.
         row("pack", (a, isBot) -> "list".equals(a.string("action", null)) ? Node.OBSERVE_WORLD

@@ -96,12 +96,15 @@ class ToolsTest {
         call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"{\\\"role\\\":\\\"builder\\\",\\\"duration\\\":\\\"3h\\\"}\",\"for\":\"Artem\"}",
                 "role", "{\"player\":\"Petya\",\"role\":\"builder\",\"duration\":\"3h\",\"for\":\"Artem\"}");
         call("file", "{\"action\":\"write\",\"path\":\"rights/roles/Petya\",\"text\":\"\"}", "role", "{\"player\":\"Petya\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}", "grant", "{\"kind\":\"world.explosive\",\"role\":\"clear\"}");
+        call("file", "{\"action\":\"read\",\"path\":\"rights/roles/Petya\"}", "rights", "{\"player\":\"Petya\"}");
+        call("file", "{\"action\":\"list\",\"path\":\"rights/roles/\"}", "rights", "{\"given\":\"roles\"}");
+        call("file", "{\"action\":\"read\",\"path\":\"rights/lifts/world.explosive\"}", "rights", "{\"given\":\"lifts\",\"kind\":\"world.explosive\"}");
         call("file", "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"{\\\"role\\\":\\\"member\\\",\\\"until\\\":\\\"tonight\\\"}\"}",
                 "grant", "{\"kind\":\"world.explosive\",\"role\":\"member\",\"until\":\"tonight\"}");
         for (String bad : List.of("{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"[1]\"}",
                 "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{\\\"evil\\\":1}\"}",
                 "{\"action\":\"write\",\"path\":\"rights/roles/a/b\",\"text\":\"\"}",
-                "{\"action\":\"write\",\"path\":\"rights/lifts/world.explosive\",\"text\":\"\"}",
                 "{\"action\":\"history\",\"path\":\"rights/roles/Petya\"}",
                 "{\"action\":\"write\",\"path\":\"packs/sky\",\"text\":\"{}\",\"readers\":[\"all\"]}")) {
             assertThrows(Tools.ToolError.class, () -> route("file", bad), bad);

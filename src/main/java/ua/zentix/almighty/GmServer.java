@@ -435,6 +435,7 @@ public final class GmServer {
         JsonObject up = new JsonObject();
         long down = gm.streams.lastTime();
         if (down > 0) up.addProperty("down_since", down);
+        gm.endedRights = new ua.zentix.almighty.policy.rights.EndedRights(gm, down);
         gm.streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("start", up));
         // Packs are served on the game port of a dedicated server (players of a LAN world reach no such port).
         if (!gametest && server.isDedicatedServer() && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
@@ -475,6 +476,13 @@ public final class GmServer {
         }
     }
 
+    /** Null until the world is up. */
+    private ua.zentix.almighty.policy.rights.EndedRights endedRights;
+
+    public ua.zentix.almighty.policy.rights.EndedRights endedRights() {
+        return endedRights;
+    }
+
     /** What follows files, settings, rights and end times: a second late is soon enough. */
     private void everySecond() {
         // The owner's journal bounds, read again as the config file changes.
@@ -491,6 +499,7 @@ public final class GmServer {
         clients.recheck();
         lifted.tick(this, ua.zentix.almighty.policy.Logins.players(server));
         Nodes.refresh(server);
+        if (endedRights != null) endedRights.tick();
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), rightsDir, System.currentTimeMillis());
         rules.files(server.getResourceManager(), rulesDir, System.currentTimeMillis());
     }

@@ -183,7 +183,7 @@ class ToolsTest {
     void aRefusalNamesWhatTheToolTakes() {
         for (String[] c : new String[][]{
                 {"view", "{\"kind\":\"blocks\",\"start\":[0,0,0]}", "view: does not take start; it takes kind, center, size, from, to, "},
-                {"view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1]}", "view: missing parameter direction; given: kind, from, to; it takes kind, from, to, direction, dimension, image, wait"},
+                {"view", "{\"kind\":\"look\",\"from\":[0,0,0],\"to\":[1,1,1]}", "view: missing parameter direction; given: kind, from, to; it takes kind, from, to, direction, image, dimension, wait"},
                 {"view", "{\"kind\":\"blocks\",\"from\":[0,0,0],\"to\":[1,1,1],\"who\":\"A\"}", "view blocks: does not take who; it takes kind, from, to, properties, find, dimension, wait"},
                 {"build", "{\"undo_history\":{\"from\":[0,1,2],\"start\":1}}", "build undo_history: does not take start; it takes from, to, since, until, by"}}) {
             String said = assertThrows(Tools.ToolError.class, () -> route(c[0], c[1]), c[1]).getMessage();

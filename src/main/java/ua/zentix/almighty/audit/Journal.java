@@ -293,7 +293,7 @@ public final class Journal {
                 return;
             }
             // The first step, or the first since somebody else changed it.
-            rest(held);
+            if (held != null) written(held);
             global(kind, after, before.restore());
             settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
         }

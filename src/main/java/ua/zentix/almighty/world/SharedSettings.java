@@ -74,7 +74,7 @@ public final class SharedSettings {
      * how many scores an objective may have to be set back: past them the command is no undoable one ({@link #keeps}). {@code
      * MAX_HELD}: characters of who uses a thing kept beside one that was added; one with more stays, as if others used it.
      */
-    static final int MAX_BYTES = 8 << 20, MAX_SCORES = 2_000, MAX_HELD = 20_000;
+    static final int MAX_BYTES = 4 << 20, MAX_SCORES = 2_000, MAX_HELD = 20_000;
 
     /**
      * One value as it {@code is}, a text or a storage's own tag, with what sets it so, made only when it is wanted; one that cannot be
@@ -97,7 +97,7 @@ public final class SharedSettings {
 
     /** What commands name: things by name or id, storage values by the keys their paths begin with. */
     public static final class Named {
-        private final Set<String> names = new HashSet<>(), keys = new HashSet<>();
+        private final Set<String> names = new HashSet<>(), keys = new HashSet<>(), removed = new HashSet<>(), added = new HashSet<>();
         /** A path that does not say where it begins; a command that takes things away. */
         private boolean everyKey, removing;
 
@@ -106,7 +106,11 @@ public final class SharedSettings {
             removing |= path.contains("remove");
             for (ParsedArgument<?, ?> a : arguments) {
                 switch (a.getResult()) {
-                    case String name -> names.add(name);
+                    case String name -> {
+                        names.add(name);
+                        if (path.contains("remove")) removed.add(name);
+                        if (path.contains("add")) added.add(name);
+                    }
                     case ResourceLocation id -> names.add(id.toString());
                     case CompoundTag merged -> keys.addAll(Mc.keys(merged));
                     case NbtPathArgument.NbtPath at -> begins(at);
@@ -130,8 +134,25 @@ public final class SharedSettings {
         public void add(Named more) {
             names.addAll(more.names);
             keys.addAll(more.keys);
+            removed.addAll(more.removed);
+            added.addAll(more.added);
             everyKey |= more.everyKey;
             removing |= more.removing;
+        }
+
+        /** What is both taken away and added by the commands together: it is there before and after them, but not with what it held. */
+        public Set<String> anew() {
+            Set<String> out = new HashSet<>(removed);
+            out.retainAll(added);
+            return out;
+        }
+
+        /** The value of a storage that {@code path} begins with. */
+        public static Named storage(String id, Object path) {
+            Named out = new Named();
+            out.names.add(id);
+            out.add(List.of(), List.of(new ParsedArgument<>(0, 0, path)));
+            return out;
         }
 
         /** Whole storages. */
@@ -322,7 +343,9 @@ public final class SharedSettings {
             var board = server.getScoreboard();
             for (DisplaySlot slot : DisplaySlot.values()) {
                 Objective shown = board.getDisplayObjective(slot);
-                if (shown != null) out.accept(value("display " + slot.getSerializedName(), shown.getName(), "scoreboard objectives setdisplay " + slot.getSerializedName() + " " + shown.getName()));
+                if (shown == null) continue;
+                String show = "scoreboard objectives setdisplay " + slot.getSerializedName() + " " + shown.getName();
+                out.accept(new Value("display " + slot.getSerializedName(), shown.getName(), is -> word(is.toString()) ? List.of(show) : List.of()));
             }
             for (String name : named.names) {
                 Objective o = board.getObjective(name);
@@ -663,7 +686,7 @@ public final class SharedSettings {
         return new Value(kind, after.toString(), is -> anew);
     }
 
-    /** Whether commands can say a team's name. */
+    /** Whether commands can say the name of a team or an objective. */
     private static boolean word(String name) {
         return !name.isEmpty() && name.chars().allMatch(c -> StringReader.isAllowedInUnquotedString((char) c));
     }

@@ -1147,6 +1147,8 @@ public final class GmJournalGameTests {
                     List.of("scoreboard objectives add sokills dummy", "scoreboard objectives setdisplay sidebar sokills", "scoreboard objectives remove sokills"),
                     List.of("scoreboard players set #so-steve somoney 0", "scoreboard players set #so-steve somoney 1", "scoreboard objectives remove somoney"),
                     List.of("scoreboard objectives remove somoney", "scoreboard objectives add somoney dummy", "scoreboard players set #so-steve somoney 4"),
+                    // Nobody in it is named.
+                    List.of("scoreboard objectives remove somoney", "scoreboard objectives add somoney dummy"),
                     List.of("team add sonew", "team join sonew #so-steve"),
                     List.of("team join sored #so-steve", "team remove sored"),
                     List.of("team remove soblue", "team add sonew", "team join sonew #so-steve", "team modify sonew color blue"),
@@ -1243,10 +1245,10 @@ public final class GmJournalGameTests {
             all = new net.minecraft.nbt.CompoundTag();
             all.put("db", new net.minecraft.nbt.LongArrayTag(new long[1 << 20 | 1]));
             storage.set(id, all);
-            for (String c : List.of("data remove storage almighty:so db", "execute store result storage almighty:so db int 1 run seed", "data merge storage almighty:so {db:1}", "data modify storage almighty:so {} merge value {db:1}")) {
+            for (String c : List.of("data remove storage almighty:so db", "execute store result storage almighty:so db int 1 run seed", "execute store result storage almighty:so db int 1 run clone 0 64 0 1 65 1 10 64 10", "data merge storage almighty:so {db:1}", "data modify storage almighty:so {} merge value {db:1}")) {
                 check(undoable.apply(c).equals("none"), "too large to keep: " + c + ": " + undoable.apply(c));
             }
-            check(undoable.apply("data modify storage almighty:so v set value 1").equals("journal"), "what is beside it is not");
+            for (String c : List.of("data modify storage almighty:so v set value 1", "execute store result storage almighty:so v int 1 run seed")) check(undoable.apply(c).equals("journal"), "what is beside it is not: " + c);
         } finally {
             storage.set(id, new net.minecraft.nbt.CompoundTag());
             for (String o : List.copyOf(Gt.objectives(server))) if (o.startsWith("sobig")) somebody.accept("scoreboard objectives remove " + o);

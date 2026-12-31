@@ -265,6 +265,13 @@ public final class CommandRecord {
             all = new Plan();
             all.unrecorded = true;
         }
+        // An objective cleared by taking it away and adding it: whoever had a score in it, though no line names them.
+        for (String name : all.named.anew()) {
+            Objective cleared = source.getServer().getScoreboard().getObjective(name);
+            if (cleared == null) continue;
+            all.objectives.add(name);
+            for (var s : source.getServer().getScoreboard().listPlayerScores(cleared)) all.holders.put(s.owner(), ScoreHolder.forNameOnly(s.owner()));
+        }
         if (all.positions > MAX_POSITIONS) {
             all.boxes.clear();
             all.unrecorded = true;

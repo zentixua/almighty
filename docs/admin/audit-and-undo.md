@@ -30,7 +30,7 @@ See what the game master did and for whom, undo it, and stop it at once.
   border's settings, each value by itself, and a team, objective or bar that was removed comes back with all it had (a
   bar is shown again to those of its players who are online). One the change made stays when others have used it since.
   Not brought back, so below the owner such a command needs the owner's yes first: an objective with over 2000 scores
-  that is removed, a storage value over 8 MB, and the default game mode while `server.properties` forces it on everyone.
+  that is removed, a storage value over 4 MB, and the default game mode while `server.properties` forces it on everyone.
   Not recorded: the name or number format of a single score, and a command that touches over 1000 scores at once. What a
   script changes through its own code (a `gm.sync` block) rather than the game master's methods, and what a game
   master's datapack's functions do on the tick, are not recorded either: such a change says it is not fully undoable,

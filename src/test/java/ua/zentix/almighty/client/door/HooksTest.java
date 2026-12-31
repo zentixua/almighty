@@ -213,33 +213,7 @@ class HooksTest {
     @Test
     void aFunctionsAnswerIsNoOtherThanAHooks() throws Exception {
         List<String> ends = new ArrayList<>();
-        Values values = new Values(new Values.Host() {
-            @Override
-            public boolean clientThread() {
-                return true;
-            }
-
-            @Override
-            public void later(Runnable work) {
-                work.run();
-            }
-
-            @Override
-            public void say(String line) {}
-
-            @Override
-            public long waited() {
-                return 0;
-            }
-
-            @Override
-            public void cost(long nanos) {}
-
-            @Override
-            public void end(String why) {
-                ends.add(why);
-            }
-        }, java.util.Set.of());
+        Values values = new Values(new QuietHost(ends), java.util.Set.of());
         supplier = (java.util.function.Supplier<?>) values.in(new ua.zentix.almighty.client.program.BoxFunction() {
             @Override
             public Object call(Object... args) {

@@ -274,7 +274,7 @@ final class GuardTest {
     /** A sign-in token never leaves; what only begins like one does, and a long run of such beginnings takes no longer than its letters. */
     @Test
     void aTokenIsHiddenInOneWalk() {
-        Values values = new Values(() -> true, Set.of());
+        Values values = new Values(new QuietHost(new ArrayList<>()), Set.of());
         String token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl";
         assertEquals("a (hidden) b", values.hide("a " + token + " b"));
         assertEquals("(hidden)", values.hide("eyJeyJeyJ" + token));

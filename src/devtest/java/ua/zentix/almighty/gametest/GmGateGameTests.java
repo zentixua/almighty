@@ -247,6 +247,9 @@ public final class GmGateGameTests {
             check(r.get("total").getAsInt() == 2 && !r.toString().contains("ep-rider") && !r.toString().contains(rider.getUUID().toString()), "no player in it: " + r);
             check(r.has("players_left_out"), "and it says so: " + r);
             check(entities(gm, at.offset(0, 40, 0), 6, "").has("players_left_out"), "said where nobody is too");
+            r = entities(gm, at, 6, ",\"type\":\"pig\",\"fields\":[\"type\",\"passengers\"]");
+            check(r.has("players_left_out") && !r.toString().contains("ep-rider"), "a rider is left out, and it says so: " + r);
+            check(!entities(gm, at, 6, ",\"type\":\"pig\"").has("players_left_out"), "pigs alone leave nobody out");
             // A rule goes by the answer alone: "nobody there" would be a lie to it. Of what cannot be a player it is told.
             JsonObject near = params("{\"center\":[%d,%d,%d],\"radius\":6}", at.getX(), at.getY(), at.getZ()), pigs = near.deepCopy(), byWhere = near.deepCopy();
             pigs.addProperty("type", "pig");
@@ -262,7 +265,7 @@ public final class GmGateGameTests {
                 }
             }
             // Players themselves, and what an entity saves: a leash's holder, whom a wolf is angry at.
-            for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
+            for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"where\":{\"passengers\":{\"exists\":false}}", ",\"type\":\"wolf\",\"where\":{\"not\":{\"owner\":{\"exists\":true}}}", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
                 try {
                     entities(gm, at, 6, asked);
                     throw new GameTestAssertException("told: " + asked);
@@ -277,7 +280,7 @@ public final class GmGateGameTests {
         h.succeed();
     }
 
-    /** Who stands is still, whatever pulls at them; who falls is not; and a mob a player rides goes as the player steers. */
+    /** Who stands is still, whatever pulls at them, and who falls is not. */
     @GameTest(template = "floor", batch = "gm_gate_entities_speed", timeoutTicks = 200, skyAccess = true)
     public static void whoStandsIsStill(GameTestHelper h) {
         GmServer gm = gm(h);

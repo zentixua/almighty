@@ -106,16 +106,21 @@ public final class EntityList extends Job {
             if (!(type instanceof JsonPrimitive p) || !p.isString()) return type;
             String text = p.getAsString();
             if (text.startsWith("#")) throw RpcException.badRequest("where.type: a tag goes in the argument type");
-            if (ship(text)) return new JsonPrimitive(Ship.TYPE);
+            if (ship(text) && Ships.available()) return new JsonPrimitive(Ship.TYPE);
             Predicate<EntityType<?>> named = EntityList.type(text);
             List<String> ids = BuiltInRegistries.ENTITY_TYPE.stream().filter(named).map(t -> EntityType.getKey(t).toString()).toList();
-            if (ids.size() > 1 && !ids.contains("minecraft:" + text)) throw RpcException.badRequest("where.type: " + text + " is any of " + String.join(", ", ids) + ": name one whole");
-            return new JsonPrimitive(ids.size() == 1 ? ids.get(0) : "minecraft:" + text);
+            if (ids.size() > 1) throw RpcException.badRequest("where.type: " + text + " is any of " + String.join(", ", ids) + ": name one whole");
+            return new JsonPrimitive(ids.get(0));
         }
 
         /** Whether it asks for what entities save, which names other players. */
         public boolean data() {
             return EntityFields.data(where.paths()) || fields != null && EntityFields.data(fields);
+        }
+
+        /** Whether it chooses by what may be other players' to tell: to whoever may not see them "no rider" would be a lie. */
+        public boolean byPlayers() {
+            return EntityFields.ofPlayers(where.paths());
         }
 
         /** The fields an answer shows: across dimensions, where each is belongs to the usual ones. */
@@ -140,6 +145,7 @@ public final class EntityList extends Job {
     private final JsonArray list = new JsonArray();
     private JsonObject result;
     private long kept;
+    private boolean dropped;
 
     /**
      * {@code dimension}: the one to look in; null: all, where no place is named. {@code players}: whether whoever asks
@@ -154,12 +160,12 @@ public final class EntityList extends Job {
         all.addAll(shown);
         this.fields = new EntityFields(all, players, requester, isBot);
         Predicate<EntityType<?>> type = type(asked.type());
-        this.leavesPlayersOut = !players && BuiltInRegistries.ENTITY_TYPE.stream().anyMatch(t -> EntityType.getKey(t).toString().equals("minecraft:player") && type.test(t));
+        this.leavesPlayersOut = !players && (EntityFields.ofPlayers(shown) || BuiltInRegistries.ENTITY_TYPE.stream().anyMatch(t -> EntityType.getKey(t).toString().equals("minecraft:player") && type.test(t)));
         for (ServerLevel level : dimension == null ? server.getAllLevels() : List.of(dimension)) {
             // Alive only, as vanilla's selectors (@e): a mob killed in a chunk that does not tick keeps its body in the level
             // with no health and never finishes dying; counted, it read as a live mob that a kill had missed.
             Predicate<Entity> wanted = e -> e.isAlive() && type.test(e.getType())
-                    && !(e instanceof ServerPlayer p && !ua.zentix.almighty.policy.Logins.here(p));
+                    && !(e instanceof ServerPlayer p && !ua.zentix.almighty.policy.Logins.here(p)) && !fields.hidden(e);
             if (asked.box() != null) there.addAll(level.getEntities((Entity) null, asked.box(), wanted));
             else for (Entity e : level.getAllEntities()) if (wanted.test(e)) there.add(e);
             if (asked.type() != null && !ship(asked.type())) continue;
@@ -236,7 +242,7 @@ public final class EntityList extends Job {
 
     private void read(Object thing) {
         Entity e = thing instanceof Entity x ? x : null;
-        if (e != null && (e.isRemoved() || fields.hidden(e))) return;
+        if (e != null && e.isRemoved()) return;
         if (!asked.where().isEmpty() && !asked.where().holds(fields.of(thing, tested, asked.centre()))) return;
         Vec3 pos = e == null ? ((Ship) thing).pos() : e.position();
         found.add(new Found(thing, e == null ? Ship.TYPE : EntityType.getKey(e.getType()).toString(), asked.centre() == null ? 0 : pos.distanceToSqr(asked.centre())));
@@ -252,7 +258,7 @@ public final class EntityList extends Job {
         result.addProperty("total", total);
         result.add("by_type", Observe.top(types, 30));
         // Never silently: an answer without them would read as "nobody there". Said whether or not one was, which would tell where they are.
-        if (leavesPlayersOut) result.addProperty("players_left_out", "other players are left out: seeing them needs almighty.observe.players");
+        if (leavesPlayersOut) result.addProperty("players_left_out", "other players are left out, as riders and owners too: seeing them needs almighty.observe.players");
     }
 
     @Override
@@ -261,12 +267,16 @@ public final class EntityList extends Job {
     }
 
     @Override
-    protected void release() {}
+    protected void release() {
+        there.clear();
+        found.clear();
+    }
 
     /** Counts alone: anybody may look at the jobs, and what is listed is for who asked. */
     @Override
     protected void details(JsonObject out) {
         if (total >= 0) out.addProperty("total", total);
+        if (dropped) out.addProperty("dropped", "the list is no longer kept: ask again");
     }
 
     /** It was read with the rights of who asked; to anybody else it may tell of players. */
@@ -285,6 +295,7 @@ public final class EntityList extends Job {
     public void dropRetained() {
         if (kept == 0) return;
         kept = 0;
+        dropped = true;
         withoutPayload();
     }
 

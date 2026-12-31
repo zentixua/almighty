@@ -107,6 +107,9 @@ final class ApiViews {
     static CompletableFuture<JsonElement> entities(GmServer gm, Args a) throws RpcException {
         EntityList.Asked asked = EntityList.Asked.of(a);
         if (asked.data()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "what entities save (data), which names players");
+        if (asked.byPlayers()) {
+            gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "choosing by vehicle, passengers, owner or team, which may be another player's");
+        }
         boolean players = Api.seesPlayers(gm, a, "other players among the entities");
         int wait = Api.waitSeconds(a);
         return gm.onMain(() -> {
@@ -115,7 +118,7 @@ final class ApiViews {
             EntityList list = new EntityList(gm.server(), asked, in, players, a.caller().requester(), gm.bots()::isBotName);
             // A rule goes by the answer alone, with nobody to read that some were left out: it would clear a place people stand in.
             if (a.caller().standing() && list.leavesPlayersOut()) {
-                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "players among what a rule asks for; name a type without them, such as #minecraft:undead");
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "players among what a rule asks for; name a type without them, such as #minecraft:undead, and no riders or owners");
             }
             if (list.small()) return CompletableFuture.<JsonElement>completedFuture(list.now());
             gm.jobs().admit();

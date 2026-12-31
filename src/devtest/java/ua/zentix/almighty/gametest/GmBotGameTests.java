@@ -1005,6 +1005,10 @@ public final class GmBotGameTests {
                     Vec3 d = boat.position().subtract(at.get());
                     double speed = d.horizontalDistance();
                     check(speed > 0.395 && speed < 0.401 && Math.abs(d.z) < 0.01, "boat per tick: " + d + ", speed " + speed + " (client: 0.3993)");
+                    // Who asks what moves is told so, of the boat and of the bot in it.
+                    JsonObject seen = now(call(h, "entities", params("{\"center\":[%d,%d,%d],\"radius\":4,\"where\":{\"speed\":{\"gt\":7}},\"fields\":[\"type\",\"speed\"]}",
+                            boat.getBlockX(), boat.getBlockY(), boat.getBlockZ()))).getAsJsonObject();
+                    check(seen.get("total").getAsInt() == 2, "boat and rower at eight blocks a second: " + seen);
                     yaw.set(boat.getYRot());
                     turn.set(act(h, "GmTestRower", "[{\"release\":\"forward\"},{\"hold\":\"left\"},{\"wait\":20},{\"release\":\"all\"}]"));
                 })

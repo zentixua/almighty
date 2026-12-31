@@ -416,6 +416,8 @@ public final class GmProgramGameTests {
             // Fields stand for what a question takes anywhere, however many there are.
             for (String fields : new String[] {"if entity @e[type={player.type},x={pos.0},y={pos.1},z={pos.2},distance=..5]", "if block {pos.0} {pos.1} {pos.2} {state}",
                     "if block ~ ~ ~ piston[facing={player.name}]", "if items entity @s weapon.{player.name} *", "if items entity @s {pos.0} {state}{player.name}", "if blocks {pos.0} {pos.1} {pos.2} 5000 64 5000 ~{player.name} ~ ~ all"}) {
+                // Each loader's event has its own name for the block.
+                fields = fields.replace("{state}", Gt.BREAK_EVENT.startsWith("PlayerBlock") ? "{blockState}" : "{state}");
                 String made = call(gm, "rule.add", "{\"on\":\"" + Gt.BREAK_EVENT + "\",\"name\":\"pg-asks\",\"persist\":false," + asks(fields, "\"cancel\"") + "}").toString();
                 check(made.contains("not all of it was checked") == fields.contains("{player.name}"), fields + ": " + made);
             }

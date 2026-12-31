@@ -59,6 +59,10 @@ public final class Page implements BoxPart {
         private byte[] all;
         private int at;
 
+        synchronized boolean taken() {
+            return all == null;
+        }
+
         synchronized String take() {
             if (all == null) throw new IllegalStateException("over " + MAX_LENT + " others were asked for before these bytes were taken");
             String piece = new String(all, at, Math.min(PIECE, all.length - at), StandardCharsets.ISO_8859_1);
@@ -80,6 +84,7 @@ public final class Page implements BoxPart {
         Bytes b = new Bytes();
         b.all = all;
         synchronized (lent) {
+            lent.removeIf(Bytes::taken);
             lent.add(b);
             if (lent.size() > MAX_LENT) lent.poll().drop();
         }

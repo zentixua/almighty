@@ -27,9 +27,13 @@ public final class CanvasPixels {
     /** By their element, the one drawn last at the end. */
     private static final Map<Img, Kept> KEPT = new LinkedHashMap<>(16, 0.75f, true);
     /** SVG as pixels, by address: what is in one has no end that could be reckoned, so only the picture threads draw it. */
-    private static final Map<String, BufferedImage> SVG = new LinkedHashMap<>(16, 0.75f, true);
+    private static final Map<String, Kept> SVG = new LinkedHashMap<>(16, 0.75f, true);
 
-    private record Kept(String address, BufferedImage picture) {}
+    private record Kept(String address, BufferedImage picture) {
+        long weight() {
+            return (long) picture.getWidth() * picture.getHeight() + address.length();
+        }
+    }
 
     private CanvasPixels() {}
 
@@ -41,29 +45,26 @@ public final class CanvasPixels {
     static synchronized BufferedImage keep(Img img, String address, BufferedImage picture) {
         if (picture == null) return null;
         KEPT.put(img, new Kept(address, picture));
-        long all = 0;
-        for (Kept k : KEPT.values()) all += (long) k.picture.getWidth() * k.picture.getHeight();
-        for (var i = KEPT.values().iterator(); all > KEPT_PIXELS; i.remove()) {
-            BufferedImage p = i.next().picture;
-            all -= (long) p.getWidth() * p.getHeight();
-        }
+        fit(KEPT);
         return picture;
     }
 
     /** A picture thread drew this SVG. */
     public static synchronized BufferedImage svg(String address, BufferedImage picture) {
-        SVG.put(address, picture);
-        long all = 0;
-        for (BufferedImage p : SVG.values()) all += (long) p.getWidth() * p.getHeight();
-        for (var i = SVG.values().iterator(); all > KEPT_PIXELS / 2 && SVG.size() > 1; i.remove()) {
-            BufferedImage p = i.next();
-            all -= (long) p.getWidth() * p.getHeight();
-        }
+        SVG.put(address, new Kept(address, picture));
+        fit(SVG);
         return picture;
     }
 
+    /** The oldest go: past 64, or past so many pixels; an address may hold a whole picture itself. */
+    private static void fit(Map<?, Kept> all) {
+        long sum = 0;
+        for (Kept k : all.values()) sum += k.weight();
+        for (var i = all.values().iterator(); all.size() > 1 && (sum > KEPT_PIXELS || all.size() > 64); i.remove()) sum -= i.next().weight();
+    }
+
     static synchronized BufferedImage svg(String address) {
-        return SVG.get(address);
+        return SVG.get(address) instanceof Kept k ? k.picture : null;
     }
 
     /** The page is gone; {@code last}: no other is left. */

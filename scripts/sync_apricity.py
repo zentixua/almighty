@@ -139,7 +139,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
     private double fine(double scale) {
         double most = Math.min((double) com.sighs.apricityui.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight),
-                Math.sqrt((double) com.sighs.apricityui.resource.Pictures.CANVASES / intrinsicWidth / intrinsicHeight));
+                Math.sqrt((double) com.sighs.apricityui.resource.Pictures.roomFor(document, this) / intrinsicWidth / intrinsicHeight));
         return plain ? 1 : Math.clamp(scale, 1, Math.max(1, most));
     }
 
@@ -151,6 +151,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 
     /** From now on one pixel is kept for each of its own. */
     public void plain() {
+        if (getClass() != Canvas.class) return;
         plain = true;
         applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
     }

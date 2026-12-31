@@ -18,6 +18,7 @@ const cuts = new Set(); // canvases with an open record: later drawing goes afte
 const LONGEST = 400_000;
 const flush = () => {
   for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown && !beside(c)) state(c).shown = false; }
+  tidy();
   for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
   if (out.some((r) => r[0] === 0 && FIELD.test(JSON.stringify(r[2])))) again();
   for (const cut of cuts) cut();
@@ -73,7 +74,10 @@ const letGo = (root) => {
 };
 // Whether the game knows the element now: one in much that is outside the page waits until that is in it.
 const beside = (el) => {
-  if (state(el).lost) throw new Error('this ' + el.localName + ' beside the page was let go, ' + BESIDE + ' others were used since: keep fewer, or set its width anew and begin it again');
+  const s = state(el);
+  // Put back into the page it is there anew, blank, and drawn with what was set before.
+  if (s.lost && el.isConnected && !shelf.contains(el)) { s.lost = false; s.context?.again(); }
+  if (s.lost) throw new Error('this ' + el.localName + ' beside the page was let go, ' + BESIDE + ' others were used since: keep fewer, or set its width anew and begin it again');
   if (el.localName === 'canvas') drawn.add(el);
   if (el.parentNode === shelf && el === shelf.firstChild && el !== shelf.lastChild) shelf.append(el);
   if (el.isConnected) return true;
@@ -84,14 +88,18 @@ const beside = (el) => {
   if (!shelf.isConnected) doc.head.append(shelf);
   shelf.append(root);
   weights.set(root, w);
+  return true;
+};
+// At the end of a turn: what was made beside the page to be put into it is there by then.
+const tidy = () => {
   let kept = 0, all = 0;
   for (const r of [...shelf.childNodes].reverse()) {
     if (state(r).loading) continue; // a picture on its way
     kept++;
-    all += weights.get(r) ?? 1;
-    if (r !== root && (kept > BESIDE || all > HEAVY)) letGo(r);
+    const much = r.localName === 'canvas' || r.localName === 'img' ? 0 : weights.get(r) ?? 1;
+    all += much;
+    if (kept > BESIDE || much && all > HEAVY) letGo(r);
   }
-  return true;
 };
 const NOWHERE = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
 const ask = (el, name, args = []) => {
@@ -316,7 +324,7 @@ const context = (canvas) => {
     set: (_, k, v) => { now[k] = v; draw(['=' + k, arg(v)]); return true; },
   });
   // A size set anew wipes the canvas: what follows is drawn after that, and what waits to be drawn is wiped as well.
-  return { api, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
+  return { api, again() { for (const k in now) if (k !== 'dash' && now[k] !== FRESH[k]) draw(['=' + k, arg(now[k])]); }, reset() { cut(); if (!canvas.isConnected) state(canvas).waits = null; now = { ...FRESH }; stack = []; } };
 };
 G.HTMLCanvasElement = class { static [Symbol.hasInstance](v) { return v instanceof Element && v.localName === 'canvas'; } };
 G.CanvasRenderingContext2D = class {};

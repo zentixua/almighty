@@ -15,6 +15,7 @@ import java.awt.geom.PathIterator;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -88,13 +89,15 @@ public final class Pictures {
 
     /**
      * A canvas of this page takes this many pixels now, 0 when it is gone. Without room for it those kept beside the page go,
-     * the one not used for longest first: whether a program still holds one cannot be known. Render thread.
+     * the one not used for longest first: whether a program still holds one cannot be known. Before any goes, those kept finer
+     * than their own pixels are so no more. Render thread.
      */
     public static void canvas(Document page, Canvas canvas, long pixels) {
         Map<Canvas, Long> of = DRAWN.computeIfAbsent(page, p -> new WeakHashMap<>());
         if (pixels > 0) of.put(canvas, pixels);
         else of.remove(canvas);
-        while (pixels > 0 && of.values().stream().mapToLong(Long::longValue).sum() > CANVASES) {
+        if (pixels > 0 && sum(of) > CANVASES) for (Canvas c : new ArrayList<>(of.keySet())) if (c != canvas && c.getSurfaceScale() > 1) c.plain();
+        while (pixels > 0 && sum(of) > CANVASES) {
             Canvas oldest = null;
             for (Canvas c : of.keySet()) if (c != canvas && beside(c, page) && (oldest == null || c.used < oldest.used)) oldest = c;
             if (oldest == null) {
@@ -104,6 +107,18 @@ public final class Pictures {
             oldest.lost = true;
             oldest.gone();
         }
+    }
+
+    private static long sum(Map<Canvas, Long> of) {
+        long all = 0;
+        for (long n : of.values()) all += n;
+        return all;
+    }
+
+    /** Pixels this canvas may take without any other giving way. */
+    public static long roomFor(Document page, Canvas canvas) {
+        Map<Canvas, Long> of = DRAWN.get(page);
+        return of == null ? CANVASES : CANVASES - sum(of) + of.getOrDefault(canvas, 0L);
     }
 
     private static boolean beside(Element e, Document page) {

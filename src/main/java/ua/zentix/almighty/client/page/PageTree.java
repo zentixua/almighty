@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -408,14 +409,16 @@ final class PageTree {
 
     /** Pictures of all patterns of the page together, pixels: past it the oldest are let go, whether the program still draws with them or not. */
     static final int MAX_PATTERNS = 1 << 22;
-    private final ArrayDeque<CanvasPattern> patterns = new ArrayDeque<>();
+    private static final int PATTERNS = 1000;
+    /** The one drawn with last at the end. */
+    private final LinkedHashSet<CanvasPattern> patterns = new LinkedHashSet<>();
     private long patterned;
 
     private void patterns(CanvasPattern p) {
         patterns.add(p);
         patterned += p.pixels();
-        while (patterned > MAX_PATTERNS && patterns.size() > 1) {
-            CanvasPattern old = patterns.poll();
+        while (patterns.size() > 1 && (patterned > MAX_PATTERNS || patterns.size() > PATTERNS)) {
+            CanvasPattern old = patterns.removeFirst();
             patterned -= old.pixels();
             old.gone();
         }
@@ -620,6 +623,7 @@ final class PageTree {
             if (o.has("path")) return type.isAssignableFrom(CanvasPath2D.class) ? path(o.getAsJsonArray("path")) : null;
             Object x = o.has("$") ? paints.get(o.get("$").getAsInt()) : o.has("el") ? nodes.get(o.get("el").getAsString()) : null;
             if (x instanceof Canvas c) used(c);
+            if (x instanceof CanvasPattern p && patterns.remove(p)) patterns.add(p);
             return type.isInstance(x) ? x : null;
         }
         if (v instanceof JsonArray a) {

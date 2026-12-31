@@ -344,10 +344,11 @@ public final class FileTree {
             if (!path.isEmpty() && table(path) && !action.equals("search")) {
                 // A mind's file: drop hides a table as it hides a world file: 404, like a missing one.
                 if (!who.server() && hide.hidden(who, path)) throw RpcException.notFound("No file " + path);
-                return done(FileTables.table(tables, a, action, path));
+                return done(FileTables.table(tables, a, action, path, p -> who.server() || !hide.hidden(who, p)));
             }
             if (path.startsWith(CATALOG) || path.equals("catalog")) return FileTables.catalog(catalog, a, action);
             if (!folderAction) named(path);
+            if (!folderAction && !who.server() && hide.hidden(who, path) && inManual(path) != null) throw RpcException.notFound("No file " + path);
             return switch (action) {
                 case "read" -> {
                     Manual m = inManual(path);
@@ -364,7 +365,7 @@ public final class FileTree {
                     yield done(write(a, path, who, a.string("text"), action.equals("append")));
                 }
                 case "list" -> {
-                    List<Manual> notes = manual.get();
+                    List<Manual> notes = manual.get().stream().filter(m -> who.server() || !hide.hidden(who, m.path())).toList();
                     yield walking(() -> list(path, who, notes));
                 }
                 case "search" -> {
@@ -373,7 +374,7 @@ public final class FileTree {
                     // The owner's tables are read here, on the bridge thread, as the caller (their own rights rows decide).
                     FileTables.Found tableHits = FileTables.search(tables, a, path, words(query), p -> who.server() || !hide.hidden(who, p));
                     if (table(path) && !path.endsWith("/")) yield done(found(query, tableHits.hits(), tableHits.more()));
-                    List<Manual> notes = manual.get();
+                    List<Manual> notes = manual.get().stream().filter(m -> who.server() || !hide.hidden(who, m.path())).toList();
                     yield walking(() -> search(path, query, who, notes, tableHits));
                 }
                 case "history" -> {
@@ -757,10 +758,10 @@ public final class FileTree {
     /** A file's line for a client, and whether readers limit it. */
     public record Served(String line, boolean limited) {}
 
-    /** What a client is handed of a file under {@code media/} ({@link #serves}); null: nothing. */
+    /** What a client is handed of a file under {@code media/} ({@link #serves}, and no drop of a mind whose program runs there); null: nothing. */
     public Served served(String path, List<FileAccess.Who> all) throws IOException {
         Held held = held(path);
-        return held.text().isEmpty() || !serves(held.meta(), all) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
+        return held.text().isEmpty() || !serves(held.meta(), all) || all.stream().anyMatch(w -> hide.hidden(w, path)) ? null : new Served(held.text(), held.meta() != null && held.meta().restricted());
     }
 
     /**
@@ -1115,7 +1116,6 @@ public final class FileTree {
     private JsonElement list(String folder, FileAccess.Who who, List<Manual> manual) throws IOException, RpcException {
         JsonArray out = new JsonArray();
         int more = 0;
-        if (!folder.isEmpty() && table(folder)) return FileTables.folder(tables, folder);
         // The owner's tables first at the root (one line each), then the manual, then the tree.
         if (folder.isEmpty() && tables != null) {
             for (JsonElement t : FileTables.list(tables, "")) {

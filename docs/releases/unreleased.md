@@ -11,6 +11,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
   whose UUID is not verified, or a permission plugin's role above it. It used to read as done
   ([/almighty role](../reference/commands.md#almighty-role)).
+- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
+  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
 - A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
   stays quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the

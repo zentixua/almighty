@@ -316,7 +316,11 @@ public final class MindMethods {
             String s = d.strip();
             if (s.startsWith("almighty.")) s = s.substring("almighty.".length());
             if (s.startsWith("file:")) {
-                out.add("file:" + ua.zentix.almighty.documents.FileTree.clean(s.substring(5), true));
+                String path = ua.zentix.almighty.documents.FileTree.clean(s.substring(5), true);
+                if ((path + "/").startsWith(ua.zentix.almighty.documents.FileTree.CATALOG)) {
+                    throw RpcException.badRequest("drop: " + d + " hides nothing: the catalog is what this server has, the same for everyone");
+                }
+                out.add("file:" + path);
                 continue;
             }
             String id = s;

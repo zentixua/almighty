@@ -153,7 +153,11 @@ closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own
 (`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
 can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;
 `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the
-mind (`FileTree.hide`): reads 404, lists leave it out. Drop takes rights-table node ids and `file:<path>`.
+mind (`FileTree.hide`): reads 404, lists leave it out; so is what the
+`file` tool hands to a method of its own, `packs/`, `client/`, `rights/roles/`, `rights/lifts/` (`Drops.hold`, `DropsTest`),
+what a hidden program reports on `client/<name>` (`ApiStreams`, `RuleActions.reads`) and a hidden file under `media/` in the mind's own programs (`FileTree.served`; `GmClientGameTests.aDroppedProgramIsHiddenWithItsStream`);
+the norms still reach a mind that dropped `norms.md`, since they bind it;
+a drop of `catalog/` hides nothing and is refused. Drop takes rights-table node ids and `file:<path>`.
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and

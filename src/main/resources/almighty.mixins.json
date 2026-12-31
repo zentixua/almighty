@@ -5,6 +5,7 @@
   "plugin": "ua.zentix.almighty.platform.MixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "BlockItemAccess",
     "BlockMixin",
     "BotAdvancementsMixin",
     "ChunkMapAccess",

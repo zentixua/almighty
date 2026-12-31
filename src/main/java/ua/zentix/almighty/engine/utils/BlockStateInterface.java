@@ -52,6 +52,7 @@ public class BlockStateInterface {
      * writes the same answer twice.
      */
     private static final VoxelShape[] SHAPES = new VoxelShape[Block.BLOCK_STATE_REGISTRY.size()];
+    private static final VoxelShape[] OUTLINES = new VoxelShape[SHAPES.length];
     private static final Footing[] FOOTINGS = new Footing[SHAPES.length];
     /** Some body, no entity in particular: a mod may answer {@code CollisionContext.empty()} with another shape than bodies meet. */
     private static final CollisionContext SOMEBODY = new CollisionContext() {
@@ -325,6 +326,19 @@ public class BlockStateInterface {
             shape = Shapes.INFINITY;
         }
         return SHAPES[id] = shape;
+    }
+
+    /** What a crosshair meets of a block; a mod's that needs its place in the world counts as a whole one. */
+    public static VoxelShape outline(BlockState state) {
+        int id = Block.BLOCK_STATE_REGISTRY.getId(state);
+        VoxelShape shape = OUTLINES[id];
+        if (shape != null) return shape;
+        try {
+            shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, SOMEBODY);
+        } catch (RuntimeException e) {
+            shape = Shapes.block();
+        }
+        return OUTLINES[id] = shape;
     }
 
     /** The top of a block's collision shape: below zero for none, infinite for a mod's shape that needs its place in the world. */

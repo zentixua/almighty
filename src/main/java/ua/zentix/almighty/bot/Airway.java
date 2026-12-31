@@ -14,6 +14,7 @@ import ua.zentix.almighty.engine.pathing.calc.AirSearch;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.Body;
 import ua.zentix.almighty.engine.utils.Room;
+import ua.zentix.almighty.engine.utils.Sight;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.List;
@@ -164,6 +165,26 @@ final class Airway {
         if (++lost >= LOST) why = "stuck";
     }
 
+    /** A way found already ({@link #towards}), whose last corner is where the bot is sent. */
+    void follow(AirSearch.Way way) {
+        corners = way.corners();
+        whole = true;
+        next = 0;
+        aimed = corners.getLast().at();
+    }
+
+    /** The search for the nearest place from which something can be clicked. */
+    static AirSearch towards(ServerPlayer p, BlockStateInterface.Copy copy, Vec3 point, Sight sight) {
+        ServerLevel level = Mc.level(p);
+        BlockStateInterface blocks = new BlockStateInterface(level, copy);
+        Room room = room(p, blocks);
+        return new AirSearch(room.spare(room.hurting(p.position())), p.position(), point, sight.within(), at -> sight.from(blocks, at), wings(Flight.of(p)), null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
+    }
+
+    private static AirSearch.Wings wings(Flight flight) {
+        return new AirSearch.Wings(1 / flight.tap(), 1 / flight.tapUp(), flight.pushUp(), flight.tapUp());
+    }
+
     void forget() {
         lookout.forget();
     }
@@ -173,7 +194,7 @@ final class Airway {
         since = ticks;
     }
 
-    private Room room(ServerPlayer p, BlockStateInterface blocks) {
+    private static Room room(ServerPlayer p, BlockStateInterface blocks) {
         var size = p.getDimensions(Pose.STANDING);
         return new Room(blocks, new Body(size.width(), size.height(), 0, 0, 0, 0), Set.of(), null, List.of());
     }
@@ -185,10 +206,9 @@ final class Airway {
             BlockStateInterface.Copy copy = lookout.copy(level, p.getBlockX() >> 4, p.getBlockZ() >> 4, small ? 2 : BlockStateInterface.RADIUS, lost > 0 ? 0 : AGE);
             if (copy != null) {
                 aimed = goal;
-                var wings = new AirSearch.Wings(1 / flight.tap(), 1 / flight.tapUp(), flight.pushUp(), flight.tapUp());
                 Room there = room(p, new BlockStateInterface(level, copy));
                 into(there, here, goal);
-                AirSearch search = new AirSearch(there.spare(spared), here, goal, within, wings, lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
+                AirSearch search = new AirSearch(there.spare(spared), here, goal, within, wings(flight), lost > 1 ? lostAt : null, Mc.minBuildHeight(level), Mc.maxBuildHeight(level));
                 lookout.search(search::find, search::cancel);
             }
             return null;
@@ -229,7 +249,7 @@ final class Airway {
         return Go.FAILED;
     }
 
-    private static String body(ServerPlayer p) {
+    static String body(ServerPlayer p) {
         var size = p.getDimensions(Pose.STANDING);
         return Math.abs(size.width() - 0.6) < 0.01 && Math.abs(size.height() - 1.8) < 0.01 ? "" : " for " + new Body(size.width(), size.height(), 0.6, 1.252, 3, 0);
     }

@@ -164,8 +164,9 @@ final class Steps {
             }
             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
         }
+        if (a.has("cell")) return Cell.parse(a);
         if (a.has("walk_to")) return WalkTo.parse(a);
-        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: if, repeat, wait, find, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
+        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: if, repeat, wait, find, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, cell, walk_to");
     }
 
     static Set<Controls.Key> keys(Args a, String name) throws RpcException {

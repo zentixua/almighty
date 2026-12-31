@@ -83,6 +83,12 @@ final class FlyTo implements Steps.Walking {
         this.order = order;
     }
 
+    /** Along a way that was found already. */
+    FlyTo(WalkTo.Order order, AirSearch.Way way) {
+        this(order);
+        airway.follow(way);
+    }
+
     static boolean flying(ServerPlayer p) {
         return p.getAbilities().flying && !p.isPassenger();
     }
@@ -257,6 +263,11 @@ final class FlyTo implements Steps.Walking {
         }
         bot.controls.steer(p, want);
         return false;
+    }
+
+    /** Towards rest, for a bot that waits in the air. */
+    static void brake(Bot bot, ServerPlayer p) {
+        brake(bot, p, Flight.of(p), p.getDeltaMovement());
     }
 
     private static void brake(Bot bot, ServerPlayer p, Flight flight, Vec3 v) {

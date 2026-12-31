@@ -105,11 +105,14 @@ test('refused, not called and waiting for a yes each have an exit code', UNIX, a
 test('work that failed, in whole or in part, or still runs is no success', UNIX, async () => {
   for (const [json, code] of [['{"ok":false,"error":"Script failed to compile"}', 1], ['[{"command":"a","ok":true},{"command":"b","ok":false}]', 1],
     ['{"id":3,"kind":"build","state":"failed"}', 1], ['{"id":3,"kind":"build","state":"running"}', 5], ['{"id":3,"kind":"build","state":"done","ok":true}', 0],
-    ['{"state":"live"}', 0], ['null', 0], ['"x"', 0]] as const) {
+    ['[{"id":2,"kind":"script","state":"done","ok":false}]', 0], ['{"id":4,"kind":"script","state":"done","ok":true,"value":[{"ok":false}]}', 0],
+    ['{"id":3,"kind":"build","state":"cancelled"}', 1], ['{"state":"live"}', 0], ['null', 0], ['"x"', 0]] as const) {
     answer = () => ({ result: text(json) });
     const r = await gm(['script']);
     assert.deepEqual([r.code, r.out], [code, json + '\n'], json);
   }
+  answer = () => ({ result: text('{"id":3,"kind":"build","state":"cancelled"}') });
+  assert.equal((await gm(['job', '{"id": 3, "cancel": true}'])).code, 0, 'cancelled as asked');
 });
 
 test('its folder is the host\'s own: nothing a mind puts into its home leads the installation elsewhere', UNIX, () => {

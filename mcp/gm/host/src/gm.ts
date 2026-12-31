@@ -127,14 +127,18 @@ async function whole(tool: string, args: Record<string, unknown>, r: Result, jso
   return JSON.stringify({ ...first, text: first.text + rest.text });
 }
 
-/** Whether the work itself failed, or part of it: the bridge says so in the answer (`ok`, a job's `state`), not as a refusal. */
-function outcome(json: string): number {
+/** A job as the bridge describes one. */
+const isJob = (a: any) => typeof a?.id === 'number' && typeof a.kind === 'string' && typeof a.state === 'string';
+
+/** Whether the work itself failed, or a command of several: the bridge says so in the answer (`ok`, a job's `state`), not as
+ * a refusal. A list of jobs tells of other calls, and what a script returns is data. */
+function outcome(json: string, args: Record<string, unknown>): number {
   const a = JSON.parse(json);
-  if (a === null || typeof a !== 'object') return 0;
-  const parts: unknown[] = Array.isArray(a) ? a : Object.values(a).filter(Array.isArray).flat();
-  if (a.ok === false || parts.some(p => (p as { ok?: unknown } | null)?.ok === false)) return EXIT.failed;
-  if (typeof a.id !== 'number' || typeof a.kind !== 'string' || typeof a.state !== 'string') return 0;   // no job
-  return a.state === 'done' ? 0 : a.state === 'failed' || a.state === 'cancelled' ? EXIT.failed : EXIT.runs;
+  if (Array.isArray(a)) return a.some(p => p?.ok === false && !isJob(p)) ? EXIT.failed : 0;
+  if (a?.ok === false) return EXIT.failed;
+  if (!isJob(a) || a.state === 'done') return 0;
+  if (a.state === 'cancelled' && args.cancel === true) return 0;
+  return a.state === 'failed' || a.state === 'cancelled' ? EXIT.failed : EXIT.runs;
 }
 
 /** Writes the pictures of an answer beside the work and says where. */
@@ -182,7 +186,7 @@ async function main(): Promise<number> {
   }
   if (r._meta?.[PENDING]) code = EXIT.waits;
   // A part of an answer is no JSON one can be sure of.
-  else if (code === 0) code = outcome(json);
+  else if (code === 0) code = outcome(json, args);
   process.stdout.write(json + '\n');
   if (said.length) process.stderr.write(said.join('\n') + '\n');
   return code;

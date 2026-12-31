@@ -731,12 +731,19 @@ public final class FileTree {
      */
     public JsonObject put(String path, Media.Given given, Args a, FileAccess.Who who) throws IOException, RpcException {
         if (given.by() != null) {
-            String now = held(path).text();
+            Held held = held(path);
+            String now = held.text();
             Media.over(path, now, given.by());
             // Still that one when it lands.
             a.raw().addProperty("base", version(now));
-            // Whom it is for is said once: each other list would be kept with its version.
-            if (!now.isEmpty()) a.raw().remove("readers");
+            // Whom it is for is said once: each other list would be kept with its version. Never passed over: what was meant for few would be everyone's.
+            if (!now.isEmpty() && a.has("readers")) {
+                Set<String> want = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER), have = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                want.addAll(a.strings("readers"));
+                if (held.meta() != null && held.meta().readers() != null) held.meta().readers().forEach(n -> have.add(n.name()));
+                if (!want.equals(have)) throw RpcException.badRequest(path + " is there already and for " + (have.isEmpty() ? "everyone" : String.join(", ", have)) + ": a client sets readers on a new file alone, take another name");
+                a.raw().remove("readers");
+            }
         }
         return media.put(path, given, text -> write(a, path, who, text, false));
     }

@@ -21,11 +21,18 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
   checks as before.
 - A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
-- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
-  away again.
 - **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
   looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
 - **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
+  away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
+- **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
+  names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
+  `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
+- **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
+  at `changes` before you repeat a call.
+- **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
+  or on one computer do not lock each other out of the sign-in.

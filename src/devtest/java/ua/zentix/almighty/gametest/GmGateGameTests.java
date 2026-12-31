@@ -202,7 +202,7 @@ public final class GmGateGameTests {
             // No place: everywhere, each with where it is.
             JsonObject all = gm.dispatch().invoke(GM, "entities", params("{\"where\":{\"name\":\"ef-walker\"}}")).join().getAsJsonObject();
             check(all.get("total").getAsInt() == 1 && all.getAsJsonArray("found").get(0).getAsJsonObject().has("dimension"), "without a place: " + all);
-            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"fields\":[\"colour\"]")) {
+            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"fields\":[\"colour\"]", ",\"fields\":[\"data.\"]")) {
                 try {
                     entities(gm, at, 8, slip);
                     throw new GameTestAssertException("a slip was taken as a question: " + slip);
@@ -220,8 +220,8 @@ public final class GmGateGameTests {
     }
 
     /**
-     * Without observe.players a list of entities leaves other players out, on a mount too, and the saved data of what is
-     * somebody's, and says so whether or not anybody was there; asking for players themselves is refused.
+     * Without observe.players a list of entities leaves other players out, on a mount too, and says so whether
+     * or not anybody was there; asking for players themselves, or for what entities save, is refused.
      */
     @GameTest(template = "floor", batch = "gm_gate_entities_private")
     public static void entitiesKeepWhatIsPrivate(GameTestHelper h) throws Exception {
@@ -237,17 +237,18 @@ public final class GmGateGameTests {
             named.setCustomName(net.minecraft.network.chat.Component.literal("Rosie"));
             server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), "ride ep-rider mount " + mount.getUUID());
             gm.policies().set(Policy.parse("preset = \"public\""));
-            JsonObject r = entities(gm, at, 6, ",\"fields\":[\"type\",\"passengers\",\"data.Health\"]");
+            JsonObject r = entities(gm, at, 6, ",\"fields\":[\"type\",\"passengers\",\"pos\"]");
             check(r.get("total").getAsInt() == 2 && !r.toString().contains("ep-rider") && !r.toString().contains(rider.getUUID().toString()), "no player in it: " + r);
-            check(r.has("players_left_out") && !r.toString().contains("data.Health") && r.has("data_left_out"), "and it says so: " + r);
-            r = entities(gm, at, 6, ",\"where\":{\"data.Health\":{\"gt\":0}}");
-            check(r.get("total").getAsInt() == 0 && r.has("data_left_out"), "nor may a condition tell of it: " + r);
+            check(r.has("players_left_out"), "and it says so: " + r);
             check(entities(gm, at.offset(0, 40, 0), 6, "").has("players_left_out"), "said where nobody is too");
-            try {
-                entities(gm, at, 6, ",\"type\":\"player\"");
-                throw new GameTestAssertException("players were listed");
-            } catch (RpcException e) {
-                check(e.status() == 403, "players themselves: " + e.getMessage());
+            // Players themselves, and what an entity saves: a leash's holder, whom a wolf is angry at.
+            for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
+                try {
+                    entities(gm, at, 6, asked);
+                    throw new GameTestAssertException("told: " + asked);
+                } catch (RpcException e) {
+                    check(e.status() == 403, asked + ": " + e.getMessage());
+                }
             }
         } finally {
             gm.policies().set(before);
@@ -272,6 +273,8 @@ public final class GmGateGameTests {
             check(asked.isDone(), "still reading");
             JsonObject r = asked.join().getAsJsonObject();
             check(r.has("state") && r.get("total").getAsInt() == 40 && r.getAsJsonArray("nearest").size() == 3, "half of them, three shown: " + r);
+            // Anybody may look at the jobs: how many, never which.
+            check(!GmGameTests.call(h, "jobs", new JsonObject()).join().toString().contains("em_even"), "the job tells no more than counts");
         });
     }
 

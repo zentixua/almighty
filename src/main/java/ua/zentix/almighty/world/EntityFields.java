@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.mojang.logging.LogUtils;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -18,10 +19,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.OwnableEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Inbox;
 import ua.zentix.almighty.platform.Mc;
-import ua.zentix.almighty.policy.effect.Whose;
 import ua.zentix.almighty.query.Fields;
 
 import java.util.ArrayList;
@@ -36,9 +37,11 @@ import java.util.function.Predicate;
  * What can be asked and shown of one thing in the world, an entity or a mod's {@link Ship}: named fields, read only when
  * asked for, and {@code data}, all the entity saves (vanilla's own form, what {@code /data get entity} shows), so a mod's
  * fields are reached without a word here. The same names serve a condition ({@code query/Condition}) and an answer. A thing
- * without a field (a cow's owner) simply has none. Server thread.
+ * without a field (a cow's owner) simply has none. Saved data names players in many places (a leash's holder, whom a wolf is
+ * angry at, who threw an item), mods' too, so only who may see players asks for it. Server thread.
  */
 final class EntityFields {
+    private static final Logger LOG = LogUtils.getLogger();
     /** What an answer shows of each unless told otherwise. */
     static final List<String> USUAL = List.of("type", "name", "uuid", "pos", "health", "tags");
     static final String DATA = "data";
@@ -71,6 +74,7 @@ final class EntityFields {
     static void check(Collection<String> paths, String at) throws RpcException {
         for (String path : paths) {
             String field = path.split("\\.", 2)[0];
+            if (path.endsWith(".") || path.contains("..")) throw RpcException.badRequest(at + ": \"" + path + "\" has an empty part");
             if (!KNOWN.contains(field)) {
                 throw RpcException.badRequest(at + ": no field \"" + field + "\"; there are " + String.join(", ", new java.util.TreeSet<>(KNOWN))
                         + " (data.<path>: what the entity saves, as /data get entity shows it)");
@@ -137,7 +141,8 @@ final class EntityFields {
             case "speed" -> new JsonPrimitive(Observe.round(movement(e).length(), 1));
             case "health" -> living == null ? null : new JsonPrimitive(Observe.round(living.getHealth(), 1));
             case "max_health" -> living == null ? null : new JsonPrimitive(Observe.round(living.getMaxHealth(), 1));
-            case "team" -> e.getTeam() == null ? null : new JsonPrimitive(e.getTeam().getName());
+            // A pet is on its owner's team while they are online.
+            case "team" -> e.getTeam() == null || !players && e instanceof OwnableEntity ? null : new JsonPrimitive(e.getTeam().getName());
             case "tags" -> {
                 if (Mc.tags(e).isEmpty()) yield null;
                 JsonArray tags = new JsonArray();
@@ -206,14 +211,16 @@ final class EntityFields {
         return new JsonPrimitive(online == null ? id.toString() : Mc.name(online.getGameProfile()));
     }
 
-    /** Whether its saved data is kept from whoever asks, as {@code /data get entity} would be: it is someone else's. */
-    boolean withheld(Entity e) {
-        return !players && Whose.of(e, requester, isBot).others();
-    }
-
+    /** A mod's entity that cannot be saved has none: one such never fails a whole list. */
     private JsonElement saved(Entity e) {
-        if (withheld(e)) return null;
-        CompoundTag all = Mc.savedData(e), asked = all;
+        CompoundTag all;
+        try {
+            all = Mc.savedData(e);
+        } catch (RuntimeException broken) {
+            LOG.warn("Almighty: {} cannot be read: {}", EntityType.getKey(e.getType()), broken.toString());
+            return null;
+        }
+        CompoundTag asked = all;
         if (keys != null) {
             asked = new CompoundTag();
             for (String k : keys) if (all.get(k) != null) asked.put(k, all.get(k));
@@ -232,7 +239,7 @@ final class EntityFields {
             JsonElement v = Fields.at(read, path);
             if (v == null) continue;
             out.add(path, v);
-            if (thing instanceof Entity e && (path.equals("name") && !(e instanceof ServerPlayer) || path.startsWith("vehicle") || path.startsWith("passengers")
+            if (path.equals("name") && !(thing instanceof ServerPlayer) || thing instanceof Entity && (path.startsWith("vehicle") || path.startsWith("passengers")
                     || path.startsWith(DATA))) theirs.add(path);
         }
         if (!theirs.isEmpty()) out.add("untrusted", Inbox.untrusted(theirs.toArray(String[]::new)));

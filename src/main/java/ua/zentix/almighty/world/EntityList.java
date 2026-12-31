@@ -71,6 +71,11 @@ public final class EntityList extends Job {
             return new Asked(centre, box, args.string("type", null), where, fields, args.integer("limit", 50, 0, MAX_ENTITIES));
         }
 
+        /** Whether it asks for what entities save, which names other players. */
+        public boolean data() {
+            return EntityFields.data(where.paths()) || fields != null && EntityFields.data(fields);
+        }
+
         /** The fields an answer shows: across dimensions, where each is belongs to the usual ones. */
         private List<String> shown(boolean everywhere) {
             if (fields != null) return fields;
@@ -89,7 +94,7 @@ public final class EntityList extends Job {
     private final List<Found> found = new ArrayList<>();
     /** Other players are among what was asked for, and not for whoever asks. */
     private final boolean leavesPlayersOut;
-    private int next, withheld;
+    private int next;
     private final JsonArray list = new JsonArray();
     private JsonObject result;
 
@@ -172,14 +177,11 @@ public final class EntityList extends Job {
         if (result == null) begin();
         if (list.size() == Math.min(asked.limit(), found.size())) {
             result.add(asked.centre() == null ? "found" : "nearest", list);
-            if (withheld > 0) result.addProperty("data_left_out", withheld + " belong to someone or have a name: reading their data needs almighty.observe.players");
             there.clear();
             found.clear();
             return false;
         }
         Object thing = found.get(list.size()).thing();
-        // Counted where the condition did not already.
-        if (thing instanceof Entity e && EntityFields.data(shown) && !EntityFields.data(tested) && fields.withheld(e)) withheld++;
         list.add(fields.shown(thing, shown, asked.centre()));
         return true;
     }
@@ -187,7 +189,6 @@ public final class EntityList extends Job {
     private void read(Object thing) {
         Entity e = thing instanceof Entity x ? x : null;
         if (e != null && (e.isRemoved() || fields.hidden(e))) return;
-        if (e != null && EntityFields.data(tested) && fields.withheld(e)) withheld++;
         if (!asked.where().isEmpty() && !asked.where().holds(fields.of(thing, tested, asked.centre()))) return;
         Vec3 pos = e == null ? ((Ship) thing).pos() : e.position();
         found.add(new Found(thing, e == null ? Ship.TYPE : EntityType.getKey(e.getType()).toString(), asked.centre() == null ? 0 : pos.distanceToSqr(asked.centre())));
@@ -213,8 +214,15 @@ public final class EntityList extends Job {
     @Override
     protected void release() {}
 
+    /** Counts alone: anybody may look at the jobs, and what is listed is for who asked. */
     @Override
     protected void details(JsonObject out) {
-        if (result != null) for (var e : result.entrySet()) out.add(e.getKey(), e.getValue());
+        if (state() == State.DONE) out.addProperty("total", result.get("total").getAsInt());
+    }
+
+    @Override
+    protected void payload(JsonObject out) {
+        for (var e : result.entrySet()) out.add(e.getKey(), e.getValue());
+        result = null;
     }
 }

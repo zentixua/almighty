@@ -106,6 +106,7 @@ final class ApiViews {
     /** Entities by type and any field ({@link EntityList}): at once, or, where there is much to read, in portions as a job. */
     static CompletableFuture<JsonElement> entities(GmServer gm, Args a) throws RpcException {
         EntityList.Asked asked = EntityList.Asked.of(a);
+        if (asked.data()) gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "what entities save (data), which names players");
         boolean players = Api.seesPlayers(gm, a, "other players among the entities");
         int wait = Api.waitSeconds(a);
         return gm.onMain(() -> {

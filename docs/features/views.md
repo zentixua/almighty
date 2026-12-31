@@ -36,8 +36,8 @@ the block text). For a place where no player is, the game master loads it in the
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
 
 Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a player's
-own eyes see and of a list of creatures, as is what the game keeps about someone's pet or a named creature; the answer
-says so.
+own eyes see and of a list of creatures, and the answer says so. What the game or a mod saves about a creature may name
+players, so asking for that needs it too.
 
 ## How to use it
 

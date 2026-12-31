@@ -184,8 +184,8 @@ of value, such as `lt` with a text, is refused. On a person's line the fields al
 Read a few events of the stream with `events` first to see their fields.
 
 A field that can never be there is refused as the rule is made: one that a loader event, a clock or `tick:<n>` does
-not have (the refusal lists those it has), or a file that `files` does not name. What a stream's events hold is not fixed, so
-there the answer carries a `note` when none of the events so far has the field. A rule file of the owner is not checked
+not have (the refusal lists those it has), or a file that `files` does not name. What a stream's events hold is not
+fixed, so there the answer carries a `note` when none of the events so far has the field. A rule file of the owner is not checked
 this way.
 
 ```json

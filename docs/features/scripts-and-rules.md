@@ -127,7 +127,8 @@ A rule that turned itself off stays off after a restart. It works again when the
 of your own rule files, when you change the rule in it.
 
 A rule that could never act is refused as it is made, with the reason: its condition names something the event does
-not have, or its message has a wrong field. Where that cannot be known, the game master is told that no event so far had it.
+not have, or its message has a wrong field. Where that cannot be known, the game master is told that no event so
+far had it.
 
 ## Who may use it
 

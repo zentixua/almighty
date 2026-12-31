@@ -208,6 +208,7 @@ public final class GmBotButtonGameTests {
         GmGameTests.mind(gm, judge);
         Bot bot = spawn(h, Caller.INTERNAL, "GmTestConsent");
         ServerPlayer p = bot.player();
+        CompletableFuture<?>[] typed = new CompletableFuture<?>[1];
         JsonObject asked = params("{\"commands\":[\"say consented\"]}");
         Confirmations.Pending question = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, high, "command", asked, p.getUUID(), Node.COMMAND, p.getUUID(), "GmTestConsent");
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
@@ -218,10 +219,11 @@ public final class GmBotButtonGameTests {
                             + "{\"action\":\"write\",\"path\":\"rights/grants/bb.json\",\"text\":\"{\\\"grantee\\\":\\\"bb-judge\\\",\\\"kinds\\\":[\\\"self.move\\\"],\\\"minutes\\\":1}\"}}}]}]}")));
                     check(ChatActions.newest().recipients().contains(p.getUUID()), "the bot was sent the button");
                     p.sendSystemMessage(button("Allow", Mc.runCommand("/almighty confirm " + question.nonce())));
-                    f.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"wait\":3},{\"press_button\":\"Allow\"},{\"chat\":\"/almighty confirm " + question.nonce() + "\"}]"));
+                    f.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
                 })
                 .thenWaitUntil(() -> results(f.get(0)))
                 .thenExecute(() -> {
+                    typed[0] = act(h, Caller.INTERNAL, "GmTestConsent", "[{\"chat\":\"/almighty confirm " + question.nonce() + "\"}]");
                     // As a menu of a plugin would run it for whoever clicked there: past the steps.
                     h.getLevel().getServer().getCommands().performPrefixedCommand(p.createCommandSourceStack(), "almighty confirm " + question.nonce());
                     if (ua.zentix.almighty.platform.Dialogs.confirm(p, Component.literal("?"), Component.literal("Sure?"), "/almighty confirm " + question.nonce(), "/almighty deny " + question.nonce(),
@@ -229,7 +231,10 @@ public final class GmBotButtonGameTests {
                         f.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Yes\"}]"));
                     }
                 })
-                .thenWaitUntil(() -> results(f.getLast()))
+                .thenWaitUntil(() -> {
+                    results(f.getLast());
+                    check(typed[0].isDone(), "still running");
+                })
                 .thenExecute(() -> {
                     var answer = gm.decisions().decide(question.nonce(), p, true);
                     var consents = gm.grants().of(p.getUUID());
@@ -239,7 +244,7 @@ public final class GmBotButtonGameTests {
                     gm.policies().set(before);
                     JsonArray r = results(f.get(0));
                     check(at(r, 1).get("pressed").getAsString().equals("Join") && consents.isEmpty(), "no consent is written: " + consents + r);
-                    check(at(r, 3).has("refused") && at(r, 4).has("refused"), "neither the button nor the words: " + r);
+                    check(at(r, 3).has("refused") && typed[0].isCompletedExceptionally(), "neither the button nor the words: " + r);
                     if (f.size() > 1) check(at(results(f.get(1)), 1).has("refused"), "nor the dialog: " + results(f.get(1)));
                     check(!answer.decided() && waits, "the question still waited for a person: " + answer.log());
                 })

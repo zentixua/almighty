@@ -122,6 +122,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   `riding`.
 - A bot reads a menu's numbers, a mod's included: how far a furnace or a brewing stand is, what an anvil asks. It also
   sees what the buttons of an enchanting table, a stonecutter and a loom choose between.
+- A bot presses buttons in its chat and answers dialogs (from 26.1), with its own rights alone. Its press is never a
+  person's yes: it answers none of the server's questions and gives nobody's consent.
 - People sleep the night through without waiting for a bot to go to bed.
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's

@@ -48,6 +48,14 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
   counts the blocks that really broke. To write on a sign, `click use` it first.
 - A menu's items show their given `name` and `lore` in `state`: in a menu a plugin or datapack makes of items, that is
   what each one does. `inbox_dropped` counts mail older than the 200 lines a bot keeps.
+- What a line in the `inbox` lets a player click is its `buttons` (`label`, `does`, `value`). `{"press_button": "Join"}`
+  presses the newest one with those words (their case aside), `{"press_button": 1, "line": 12}` the second of line 12. On
+  26.x `state` has the open `dialog` (`text`, `inputs`, `buttons`): `press_button` is then one of its, with
+  `"with": {"<input's key>": value}` for what the inputs shall hold; `close` closes it as Escape does.
+  A button runs with the bot's own rights and never beyond yours, whoever wrote it, and its command is checked as one
+  typed with `chat`: read `value` before you press a stranger's. Your own `say` buttons work too, on the bot. A press is
+  nobody's word: a bot cannot answer a question of the server (`/almighty confirm`), and a press writes no consent. A
+  link, a text to copy or a command to complete is only told (`only_shown`).
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand

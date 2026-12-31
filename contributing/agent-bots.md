@@ -156,6 +156,11 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
+- `press_button` (`Talk`, `Buttons`, `OpenDialog` on 26.x) does what the client does at a click: a command goes the way of the `chat` step
+  (deny list, content limits, drops), a custom click to the server, a link or a text only into the result. The game master's own button
+  (`almighty act <id>`, `ChatActions`) runs as the bot: `Caller.acts` names the bot, so its own role bounds the call beside the
+  sender's rights, and what the bot's maker may not do is refused first. There is no ticket, so nothing it does is anybody's own act
+  (`Tickets.isOwn`): no grant is written. A button of the server itself runs through the bot's maker, not as the server.
 - `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`MenuView`): `offers`; `numbers`, every number the menu sends its screen, a mod's too, by name for the game's own menus and by its place for others; `choices`, what `menu_button` picks between.
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries

@@ -48,7 +48,18 @@ final class ApiStreams {
     }
 
     private static CompletableFuture<JsonElement> say(GmServer gm, Args a) throws RpcException {
-        List<Deliveries.Delivery> deliveries = Deliveries.parse(a);
+        List<Deliveries.Delivery> deliveries = a.has("pass") && !a.has("deliveries") ? List.of() : Deliveries.parse(a);
+        if (a.has("pass")) {
+            if (a.caller().mind() == null) throw RpcException.badRequest("pass: only a mind is handed lines");
+            List<String> pass = a.strings("pass");
+            if (pass.isEmpty()) throw RpcException.badRequest("pass: at least one delivery id");
+            gm.minds().pass(a.caller().mind(), pass);
+            if (deliveries.isEmpty()) {
+                JsonObject out = new JsonObject();
+                out.add("passed", a.raw().get("pass").deepCopy());
+                return CompletableFuture.completedFuture(out);
+            }
+        }
         Streams.Source source = Streams.Source.of(a.caller());
         return gm.onMain(() -> Deliveries.deliver(gm, a.caller(), a.raw(), deliveries, source));
     }
@@ -190,7 +201,9 @@ final class ApiStreams {
                     if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
                 case "client", "seen" -> {
-                    // What a player's client says: whom its player's lines reach, and of a program whoever made it.
+                    // What a player's client says: whom its player's lines reach, and of a program whoever made it; not
+                    // a mind that dropped the program's path, which the stream has too.
+                    if (mind != null && gm.minds().hidden(mind, stream)) return null;
                     if (!lines && !a.caller().principal().equals(ua.zentix.almighty.platform.JsonFields.string(e, "by"))
                             && (author == null || !author.equals(self) && (mind == null || !serving.computeIfAbsent(author, p -> gm.minds().serves(mind, p))))) return null;
                 }

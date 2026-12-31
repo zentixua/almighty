@@ -60,6 +60,9 @@ export interface Delivery {
   z?: number;
   /** On a person's line: what was under their crosshair then, a block or an entity. Absent when nothing was. */
   looking_at?: Look;
+  /** On a person's line that called nobody (`via` conversation or alone): what others had said in the open chat since their
+   * line before, oldest first. Absent when nobody had. */
+  chat?: { player: string; text: string; time: number }[];
   /** Server time of the event, epoch ms. */
   time: number;
   text: string;

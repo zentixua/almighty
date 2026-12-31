@@ -1,7 +1,6 @@
 package ua.zentix.almighty.view;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -24,8 +23,8 @@ import java.util.Map;
  * {@code ".": "minecraft:air"} to the palette. Server thread; the small box is read immediately.
  */
 public final class BlockText {
-    static final int MAX_EDGE = 64;
-    static final int MAX_BLOCKS = 32_768;
+    public static final int MAX_EDGE = 64;
+    public static final int MAX_BLOCKS = 32_768;
     /** Palette characters: exclude '.', '?', space, quote and backslash (which would require JSON escaping). */
     static final String SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789#@%&*+=-~^:;!$<>/|()[]{},_'`";
 
@@ -42,7 +41,7 @@ public final class BlockText {
         return blocks <= MAX_BLOCKS;
     }
 
-    public static JsonElement read(ServerLevel level, int[] from, int[] to, boolean properties) {
+    public static JsonObject read(ServerLevel level, int[] from, int[] to, boolean properties) {
         int minX = Math.min(from[0], to[0]), minY = Math.min(from[1], to[1]), minZ = Math.min(from[2], to[2]);
         int sx = Math.abs(from[0] - to[0]) + 1, sy = Math.abs(from[1] - to[1]) + 1, sz = Math.abs(from[2] - to[2]) + 1;
         Map<String, Character> symbols = new LinkedHashMap<>();

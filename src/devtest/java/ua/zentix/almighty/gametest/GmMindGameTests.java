@@ -114,7 +114,7 @@ public final class GmMindGameTests {
             ua.zentix.almighty.policy.Policy before = gm.policies().current();
             try {
                 gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"then\":[{\"script\":\"throw new IllegalStateException('x')\"}]}"));
                 GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
                 GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
                 cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
@@ -199,7 +199,7 @@ public final class GmMindGameTests {
                 .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
         gm.minds().open(opening(name, List.of()));
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"then\":[{\"script\":\"Integer.parseInt(event.text)\"}]}"));
         h.startSequence()
                 .thenExecute(() -> says.accept("give me op"))
                 .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))
@@ -343,6 +343,125 @@ public final class GmMindGameTests {
                     }
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * drop: "kinds of effects (world.explosive)": a mind kept from one does it by no way, though it acts as the owner: a command, a
+     * function, a build, a rule, a bot of its own, or code; what it was not kept from it does.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_drop_kind", timeoutTicks = 300)
+    public static void aMindKeptFromAKindDoesItNoWay(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        String name = "mt-notnt";
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        String here = at.getX() + " " + at.getY() + " " + at.getZ(), pos = "[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]";
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\""));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"%s\",\"brief\":\"You build.\",\"drop\":[\"world.explosive\"]}", name));
+            Caller mind = GM.withMind(name);
+            GmGameTests.now(as(gm, GM, "command", "{\"commands\":[\"setblock %s tnt\",\"setblock %s air\"]}", here, here));
+            GmGameTests.now(as(gm, mind, "command", "{\"commands\":[\"setblock %s stone\"]}", here));
+            String build = "{\"ops\":[{\"op\":\"set\",\"pos\":" + pos + ",\"block\":\"minecraft:%s\"}],\"wait\":0}";
+            for (String[] no : new String[][] {
+                    {"command", "{\"commands\":[\"execute positioned " + here + " run setblock ~ ~ ~ tnt\"]}"},
+                    {"command", "{\"commands\":[\"summon tnt " + here + "\"]}"},
+                    {"function", "{\"lines\":[\"setblock " + here + " tnt\"]}"},
+                    {"build", build.formatted("tnt")},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-tnt\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"},
+                    {"script", "{\"code\":\"1\"}"}}) {
+                RpcException e = refused(as(gm, mind, no[0], no[1].replace("%", "%%")), no[0]);
+                check(e.status() == 403, no[0] + ": " + e.status() + " " + e.getMessage());
+            }
+            // Working for the owner in person, who lacks nothing: by nothing unread, and by no line that meets what the one before it made.
+            java.util.UUID ownerId = java.util.UUID.randomUUID();
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // They never join: beside a permission plugin (26.3-fabric has one) it has answered for them before.
+            Gt.answered(ownerId);
+            Caller person = mind.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner")), ownerId);
+            for (String[] no : new String[][] {
+                    {"build", build.formatted("tnt")},
+                    {"command", "{\"commands\":[\"place structure minecraft:desert_pyramid " + here + "\"]}"},
+                    {"command", "{\"commands\":[\"function almighty_test:none\"]}"},
+                    {"command", "{\"commands\":[\"setblock " + here + " repeating_command_block{auto:1b,Command:'summon tnt'}\"]}"},
+                    {"command", "{\"commands\":[\"summon command_block_minecart " + here + "\"]}"},
+                    {"build", build.formatted("command_block")},
+                    {"script", "{\"code\":\"1\"}"},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-tnt\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"},
+                    {"rule.add", "{\"on\":\"game/join\",\"name\":\"mt-code\",\"then\":[{\"script\":\"1\"}]}"}}) {
+                RpcException e = refused(as(gm, person, no[0], no[1].replace("%", "%%")), no[0]);
+                check(e.status() == 403, no[0] + " for the owner: " + e.status() + " " + e.getMessage());
+                if (no[0].equals("command")) check(e.getMessage().endsWith(ua.zentix.almighty.policy.Gate.DROPPED), "nobody can allow it: " + e.getMessage());
+            }
+            check(gm.gate().rights(person, params("{}")).owner(), "it does work with the owner's rights");
+            // What it may do for them it does once they are there: beside a permission plugin nothing runs as a player who is away.
+            GmGameTests.player(h, "nt-owner", ownerId);
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            String lines = GmGameTests.now(as(gm, person, "command", "{\"commands\":[\"summon marker " + here + " {Tags:['nt-here']}\",\"execute at @e[tag=nt-here] run summon tnt\",\"kill @e[tag=nt-here]\"]}")).toString();
+            check(lines.contains("kept from world.explosive"), "a later line is read at its turn: " + lines);
+            check(h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.item.PrimedTnt.class, new net.minecraft.world.phys.AABB(at).inflate(4)).isEmpty(), "no TNT stands there");
+            // One opened on its words is kept from the same, code included.
+            // Another mind may not take up in a rule what this one is kept from.
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"mt-free\",\"brief\":\"You help.\"}"));
+            Caller free = GM.withMind("mt-free").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner", null, java.util.Set.of("world.explosive"))), ownerId);
+            GmGameTests.now(as(gm, free, "mind.open", "{\"name\":\"mt-child\",\"brief\":\"You help.\"}"));
+            var child = gm.gate().dropped("mt-child");
+            check(child.contains("world.explosive") && child.contains(ua.zentix.almighty.policy.Node.ENGINE.kind()), "its child is kept too: " + child);
+            check(refused(as(gm, free, "rule.add", "{\"on\":\"game/join\",\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a rule on its words").status() == 403, "no rule on a kept mind's words");
+            check(refused(as(gm, free, "rule.set", "{\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a change of one on its words").status() == 403, "nor a change of one");
+            GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
+            check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
+                    "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
+            GmGameTests.now(as(gm, mind, "bot.spawn", "{\"name\":\"GmTestNoTnt\",\"pos\":" + pos.replace("%", "%%") + ",\"gamemode\":\"survival\"}"));
+            var bot = gm.bots().find("GmTestNoTnt");
+            as(gm, mind, "bot.act", "{\"name\":\"GmTestNoTnt\",\"actions\":[{\"wait\":150}],\"wait\":0}");
+            bot.player().setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TNT));
+            String why = gm.bots().acts().refusal(bot.player(), ua.zentix.almighty.bot.BotActs.Act.PLACE, h.getLevel(), at.above(3), null);
+            check(why != null && why.contains("world.explosive"), "its bot places none: " + why);
+            check(refused(as(gm, GM, "mind.open", "{\"name\":\"mt-x\",\"brief\":\"x\",\"drop\":[\"chat.all\"]}"), "words go by their node").status() == 400, "speak.all is the way");
+        } finally {
+            as(gm, GM, "bot.remove", "{\"name\":\"GmTestNoTnt\"}");
+            var came = h.getLevel().getServer().getPlayerList().getPlayerByName("nt-owner");
+            if (came != null) h.getLevel().getServer().getPlayerList().remove(came);
+            close(gm, name);
+            close(gm, "mt-child");
+            close(gm, "mt-free");
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
+    /** A rule of the owner's own, made by a mind kept from harm, is read as it runs: from where the owner stands, whom it meets there. */
+    @GameTest(template = "floor", batch = "gm_mind_drop_rule", timeoutTicks = 200)
+    public static void aKeptMindsRuleIsReadWhereItRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        java.util.UUID ownerId = java.util.UUID.randomUUID();
+        var owner = GmGameTests.player(h, "nh-owner", ownerId);
+        var bob = GmGameTests.player(h, "nh-bob", java.util.UUID.randomUUID());
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(4, 2, 4));
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            owner.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            bob.teleportTo(at.getX() + 1.5, at.getY(), at.getZ() + 0.5);
+            GmGameTests.now(as(gm, GM, "mind.open", "{\"name\":\"nh-mind\",\"brief\":\"You help.\",\"drop\":[\"others.harm\"]}"));
+            var c = new ua.zentix.almighty.rules.Declarative.Creator("gm", ownerId, "nh-owner", "mind:nh-mind");
+            String why = null;
+            try {
+                gm.ruleActions().command(c, null, null, "kill @a[name=nh-bob,distance=..5]", "nh-rule");
+            } catch (RpcException e) {
+                why = e.getMessage();
+            }
+            check(why != null && why.contains("others.harm") && bob.isAlive(), "refused at the fire: " + why);
+        } finally {
+            close(gm, "nh-mind");
+            gm.policies().set(before);
+            for (var p : java.util.List.of(owner, bob)) h.getLevel().getServer().getPlayerList().remove(p);
+        }
+        h.succeed();
     }
 
     /** The token the host reads authenticates as the mind; the mind acts with its opener's rights minus drop, and only the host agent speaks the host protocol. */
@@ -639,6 +758,51 @@ public final class GmMindGameTests {
         check(got.size() == 1, "one " + kind + " handed to " + mind + ": " + got);
         GmGameTests.now(as(gm, GM, "host.report", "{\"mind\":\"%s\",\"tasks\":[],\"spend_usd\":0,\"busy\":true}", mind));
         return got.getFirst().get("delivery").getAsString();
+    }
+
+    /**
+     * almighty.rules.timer (a guest's): whoever may make no rules has their game master wake itself at a moment, and nothing
+     * more; how many wait at once is the owner's number, and they take no place among the server's rules.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_timer", timeoutTicks = 400)
+    public static void aGuestsMindSetsItselfATimer(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer guest = player(h, "mt-timer", UUID.randomUUID());
+        String name = Minds.companionName("mt-timer");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            gm.rules().guard(gm.ruleActions(), System::currentTimeMillis);
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(guest);
+        };
+        long after = gm.streams().last();
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"public\"\nidentity = \"proxy\"\n[defaults]\nmax_rules = 1\nmax_timers_per_mind = 2"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            Caller mind = GM.withMind(gm.minds().companion(guest.getUUID(), "mt-timer"));
+            gm.minds().line(name, guest.getUUID(), "mt-timer", 0, null, "look at me again in a minute", null, null);
+            hand(gm, name, "line");
+            String timer = "{\"on\":\"%s\",\"name\":\"%s\",\"then\":[{\"deliver\":\"mind/" + name + "\",\"note\":\"look again\"}%s]}";
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +1m", "mt-t1", ""));
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +50m", "mt-t2", ""));
+            RpcException more = refused(as(gm, mind, "rule.add", timer, "clock:at +50m", "mt-t3", ""), "a third");
+            check(more.status() == 429 && more.getMessage().contains("max_timers_per_mind"), "the owner's number: " + more.getMessage());
+            GmGameTests.now(as(gm, mind, "rule.add", timer, "clock:at +40m", "mt-t2", ""));
+            for (String[] no : new String[][] {{"clock:every 1m", ""}, {"clock:at +1m", ",{\"command\":\"say hi\"}"}, {"game/join", ""}}) {
+                RpcException e = refused(as(gm, mind, "rule.add", timer, no[0], "mt-t4", no[1]), no[0]);
+                check(e.status() == 403 && e.details().get("node").getAsString().equals("almighty.rules"), "still a rule, a builder's: " + e.getMessage());
+            }
+            GmGameTests.now(as(gm, mind, "rule.remove", "{\"name\":\"mt-t2\"}"));
+            gm.rules().guard(gm.ruleActions(), () -> System.currentTimeMillis() + 120_000);
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> check(gm.streams().stream("mind/" + name, after).stream().anyMatch(e -> e.toString().contains("look again")), "not woken yet"))
+                .thenExecute(cleanup)
+                .thenSucceed();
     }
 
     /**

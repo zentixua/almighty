@@ -152,8 +152,12 @@ public final class DenyList {
                 // A script call's code runs on its own thread: game objects only inside gm.sync.
                 return ScriptGuard.check(string(p.get("code")), true);
             }
-            case "rule.add" -> {
-                return script(string(p.get("script")));
+            case "rule.add", "rule.set" -> {
+                for (String code : ua.zentix.almighty.rules.Declarative.scripts(p.get("then"))) {
+                    String no = script(code);
+                    if (no != null) return no;
+                }
+                return null;
             }
             case "build", "area.prepare" -> {
                 // A compat module's unsafe region (Sable's plots); none without such a mod.
@@ -344,13 +348,13 @@ public final class DenyList {
         return ScriptGuard.check(code);
     }
 
-    /** A function line with its {@code $(name)} macro arguments filled in. */
+    /** A function line with its {@code $(name)} macro arguments filled in, as vanilla fills them: what is checked is what runs. */
     public static String expand(String line, JsonObject args) {
         Matcher m = MACRO.matcher(line);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
             JsonElement v = args.get(m.group(1));
-            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : v.isJsonPrimitive() ? v.getAsString() : v.toString()));
+            m.appendReplacement(out, Matcher.quoteReplacement(v == null ? m.group(0) : ua.zentix.almighty.act.CommandRunner.macroValue(v)));
         }
         m.appendTail(out);
         return out.toString();

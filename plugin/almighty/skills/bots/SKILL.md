@@ -7,20 +7,9 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
 
 # Bots
 
-Bots are your own players. They join like a player (marked `[bot]` in the tab list) and act only through what a
-client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary player.
-
-- `bot {action: "spawn", name, pos?, dimension?, gamemode?, skin?}`; `remove`; `list`; `state` (body, inventory,
-  vehicle and its keys, open menu, mail: chat, whispers, titles, deaths).
 - A bot loads the world around itself, as a player does: it needs no `area prepare` to walk and work anywhere, and an area
   prepared for it only takes room from other work.
-- `bot {action: "act", name, actions: [...]}` runs steps in order; instant steps run back to back in one tick,
-  only `wait` and `walk_to` take time. A step is one action: look, then click, is two steps. A failed step stops the program; `replace: true` drops the running one.
-- Steps: `{"hold": "forward"|["forward","sprint"], "ticks": n}`, `{"release": "all"}`, `{"wait": ticks}`,
-  `{"if": ...}`, `{"repeat": ...}`, `{"find": ...}`, `{"look": [yaw, pitch]}`, `{"turn": [dyaw, dpitch]}`, `{"look_at": [x,y,z] | name}`,
-  `{"click": "attack"|"use", "at": ...}`, `{"pick": "block"|"<item>"}`, `{"slot": 0-8}`, `{"drop": "one"|"stack"}`, `{"menu": slot, "mode": ...}`,
-  `{"close": true}`, `{"chat": "text" | "/command"}`, `{"sign": [x,y,z], "lines": [...]}`, `{"respawn": true}`,
-  `{"walk_to": [x, y, z]}`, `{"press": "<mod key name>"}`, `{"payload": "mod:packet", "data": base64}`.
+- A step is one action: look, then click, is two steps; `hold` takes several keys, `["forward", "sprint"]`. A failed step stops the program; `replace: true` drops the running one.
 - `walk_to` on foot finds the way as a player would: round walls, up hills and stairs, over beds, lanterns and mods'
   blocks no higher than a jump (it cannot tell which of those hurt, a running saw for one: lead it round them), over
   water, down ladders, through doors and gates that a hand opens (it closes none behind it). It breaks and places nothing and does not swim
@@ -74,20 +63,23 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
     `effects`, `menu`, `carries`: the ids of what it has with it), `ticks` the program has run (20 a second; a pause does
     not count), `last` (the last step's result) and whatever a step
     kept: `"as": "foe"` beside a step keeps its result as `foe`, and `"{foe.uuid}"` puts a value of it into a later step.
-  - Whom a step means may be a condition: `{"nearest": {"type": "minecraft:zombie"}, "within": 24}` (up to 64) in `at`,
-    `look_at`, `walk_to` and `find`. Fields: `type`, `name`, `uuid`, `distance`, `health`, `hostile`, `holding`, `riding`,
-    `team`, `tags`, `gamemode` and `bot` of a player, `visible` (asked of the 32 nearest that fit in all else). Of other players a
-    bot tells what its eyes see, near by; their team, tags and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
-    `{"find": whom, "as": name}` answers with these fields, or `found: false`.
-  - Five minutes of fighting: `[{"repeat": [{"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold":
-    "use", "ticks": 34}, {"wait": 35}]}, {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as":
-    "foe"}, {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until":
-    {"attack_strength": 1}}, {"click": "attack", "at": {"nearest": {"hostile": true}}}], "else": [{"wait": 20}]}], "until":
-    {"ticks": {"gte": 6000}}}]`.
+  - Whom a step means may be a condition: `{"nearest": {"type": "zombie"}, "within": 24}` (up to 64) in `at`, `look_at`, `walk_to` and `find`. Its fields are those of `entities` (`hostile`, `health`, `equipment.mainhand.item`, `vehicle.type`, `tags` ...) but `data`, and `visible` (asked of the 32 nearest that fit in all else). Of other players a
+    bot tells what its eyes see, near by; their team, tags, effects and mode only to who may see players. Nobody there is no failure: the step says `ignored`.
+    `{"find": whom, "as": name}` answers with the usual ones of them, or `found: false`.
   - A key held in a loop is let go when the loop ends, fails or is replaced. The answer has one result for each step that acts, by its place (`"step": 3`, `"step": "0.repeat.2"`; `wait`, `if` and
     `repeat` have none, so go by `step`, not by the position in the list): of one done often the latest, with `times`. A loop without `times` runs until its
     condition holds, its scope is stopped or the bot leaves; a bot that dies goes on once it is back (`auto_respawn`).
-- Yaw: 0 south, 90 west, -90 east, 180 north; pitch down is positive.
+  - Five minutes of fighting, eating when hurt; and a patrol that calls out what it meets:
+```
+bot {"action": "act", "name": "Guard", "wait": 0, "actions": [{"repeat": [
+  {"if": {"health": {"lt": 8}, "carries": {"contains": "minecraft:bread"}}, "then": [{"pick": "minecraft:bread"}, {"hold": "use", "ticks": 34}, {"wait": 35}]},
+  {"pick": "minecraft:iron_sword"}, {"find": {"nearest": {"hostile": true}}, "as": "foe"},
+  {"if": {"foe.found": true}, "then": [{"walk_to": "{foe.uuid}", "max_ticks": 60}, {"wait": 15, "until": {"attack_strength": 1}},
+    {"click": "attack", "at": {"nearest": {"hostile": true}}}], "else": [{"wait": 20}]}], "until": {"ticks": {"gte": 6000}}}]}
+bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
+  {"walk_to": [10, 64, 4]}, {"walk_to": [10, 64, 12]}, {"find": {"nearest": {"hostile": true}, "within": 16}, "as": "foe"},
+  {"if": {"foe.found": true}, "then": [{"chat": "A {foe.type} at the gate!"}]}], "until": {"foe.found": true}, "times": 50}]}
+```
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.
 - In creative flight `walk_to` goes in a straight line to `[x, y, z]`, the feet at `y`, and stops there at rest, at most
@@ -105,6 +97,10 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
+- What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
+  right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
+  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
+  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the
@@ -113,8 +109,14 @@ client has: keys, mouse, hotbar, menus, chat. Servers and mods see an ordinary p
   (`team join`) and it stays there; out of that team it is back in `almighty_bots` within a second.
 - Bots leave when the server stops, and nothing spawns them again by itself. `spawn` with the same name and no `pos`
   brings one back where it was, with its inventory; repeat `skin`, `marker` and `auto_respawn` if you had set them. For
-  bots that must be there after every start, a mind keeps a rule that wakes it to do it: `rule {action: "add", name:
-  "bots-back", on: "server/restart", then: [{"deliver": "mind/<you>", "note": "spawn Guide and Guard again, without
-  pos"}]}`. Below the owner the rule expires (`ttl_hours`, at most 7 days): renew it.
+  a bot that must be there after every start keep a rule, which needs nobody awake:
+  `rule {action: "add", name: "guard-back", on: "server/restart", then: [`
+  `{"call": {"tool": "bot", "args": {"action": "spawn", "name": "Guard"}}},`
+  `{"call": {"tool": "bot", "args": {"action": "act", "name": "Guard", "actions": [...], "wait": 0}}}]}`.
+  What it was doing is not kept: the second step is what it shall begin (first a `walk_to` or a `wait`, so the world
+  around it is there); without it, a `{"deliver": "mind/<you>", "note": ...}` tells you it is back. One rule for each bot: a
+  spawn refused (`bots.max`, `bot_minutes`) ends its rule's steps. The rule goes with your scope and when your mind closes;
+  below the owner it expires (`ttl_hours`, at most 7 days): renew it. With a permission plugin (LuckPerms) a rule somebody
+  asked for does not run while they are offline at the start, as the plugin has not answered for them yet.
 - A bot costs the server as much as a player: remove bots you no longer need. Whether a bot may take a real player's
   name or skin is the server's call: a refusal says so.

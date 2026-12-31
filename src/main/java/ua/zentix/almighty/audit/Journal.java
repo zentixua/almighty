@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
@@ -51,6 +52,10 @@ public final class Journal {
     /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SETTINGS_MAX = 1000;
+    /** Characters of what sets them back that an open change holds; past them each step is written as it comes. */
+    static final long SETTINGS_TEXT = 16 << 20;
+    /** Writes to one player a change records as they happen ({@link Change#player}); more are a rule's, and wait for its end as one. */
+    private static final int AT_ONCE = 16;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
     public static final String DOCUMENTS = ".files.json";
     /** The position budget of this journal ({@link #MAX_POSITIONS}; smaller only in tests, on a journal of their own). */
@@ -200,7 +205,7 @@ public final class Journal {
         private long blocks;
         private int entities;
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
-        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>();
+        private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
@@ -242,7 +247,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (a boss bar's settings; what execute store or summon wrote; a write too large to copy; a setting nothing sets back): its undo is partial. */
+        /** It changed what the journal does not record (what execute store wrote into a block or an entity, or execute summon made; a write too large to copy; a setting nothing sets back): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -256,7 +261,8 @@ public final class Journal {
 
         /** A global setting this change set: recorded so its undo puts the value before back (record type 9). */
         public void global(String kind, String after, List<String> restore) {
-            if (recording()) out.global(kind, after, restore);
+            if (out.size() >= maxBytes / 2) truncated = true;
+            else if (recording()) out.global(kind, after, restore);
         }
 
         /** A rule this change added or removed (record type 4, {@code rules/RuleUndo}). */
@@ -275,10 +281,14 @@ public final class Journal {
          */
         public void setting(ua.zentix.almighty.world.Globals.Recorded before, String after) {
             String kind = before.kind();
+            // An undo goes back through a team, an objective or a boss bar that came or went in its place among what is in it.
+            boolean thing = ua.zentix.almighty.world.SharedSettings.thing(kind);
+            if (thing) settings.replaceAll((k, held) -> written(held));
             var held = settings.get(kind);
-            var both = held == null ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
+            var both = held == null || thing ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
             if (both != null) {
-                settings.put(kind, both);
+                if (held.restore().isEmpty()) heldText += both.restore().stream().mapToLong(String::length).sum();
+                settings.put(kind, heldText > SETTINGS_TEXT ? written(both) : both);
                 return;
             }
             if (held == null && settings.size() >= SETTINGS_MAX) {
@@ -286,9 +296,26 @@ public final class Journal {
                 return;
             }
             // The first step, or the first since somebody else changed it.
-            rest(held);
+            if (held != null) written(held);
             global(kind, after, before.restore());
             settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
+        }
+
+        /** Whether the next step of {@code kind} from {@code found} needs nothing that sets it back: one before it has that. */
+        public boolean follows(String kind, String found) {
+            var held = settings.get(kind);
+            return held != null && !held.restore().isEmpty() && held.after().equals(found) && !ua.zentix.almighty.world.SharedSettings.thing(kind);
+        }
+
+        /** Characters of the commands held in {@link #settings}. */
+        private long heldText;
+
+        /** One of them with its steps so far recorded, so that what follows is a record of its own. */
+        private ua.zentix.almighty.world.Globals.Recorded written(ua.zentix.almighty.world.Globals.Recorded held) {
+            if (held.restore().isEmpty()) return held;
+            rest(held);
+            heldText -= held.restore().stream().mapToLong(String::length).sum();
+            return new ua.zentix.almighty.world.Globals.Recorded(held.kind(), held.after(), List.of());
         }
 
         /** The steps of one of them after its first, as one record. */
@@ -419,6 +446,7 @@ public final class Journal {
         public synchronized void release() {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
+            for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -474,11 +502,43 @@ public final class Journal {
             blocks++;
         }
 
-        /** What this change's call did to one player ({@link PlayerSnapshot}), encoded. Server thread. */
-        public void player(PlayerSnapshot.Delta delta, CompoundTag encoded) {
+        /** How often this change did something to each player, and what it did after the first {@link #AT_ONCE} times, as one delta: written at its end. */
+        private final Map<UUID, Integer> times = new java.util.HashMap<>();
+        private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
+        private MinecraftServer server;
+
+        /**
+         * What this change's call did to one player ({@link PlayerSnapshot}). A rule may do it each tick: the first few are
+         * recorded at once, so a crash leaves both halves of a trade, and all that follow as one at the end, as a score's steps are
+         * ({@link #setting}). Past {@link #SETTINGS_MAX} slots
+         * (gifts that fell beside them) the change is partial. Server thread.
+         */
+        public void player(MinecraftServer server, PlayerSnapshot.Delta delta) {
             if (!recording()) return;
-            out.player(encoded);
+            this.server = server;
             players.add(delta.player());
+            if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
+                write(server, delta);
+            } else {
+                var held = since.get(delta.player());
+                var both = held == null ? delta : PlayerSnapshot.merge(List.of(held, delta));
+                if (both.slots().size() > SETTINGS_MAX) {
+                    unrecorded();
+                    return;
+                }
+                since.put(delta.player(), both);
+            }
+            if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** An item that cannot be written (a mod's) leaves the change partial, never open. */
+        private void write(MinecraftServer server, PlayerSnapshot.Delta delta) {
+            try {
+                out.player(PlayerSnapshot.encoded(server, delta));
+            } catch (RuntimeException e) {
+                unrecorded();
+                LOG.warn("Almighty journal: what change {} did to {} cannot be written: {}", id, delta.name(), e.toString());
+            }
         }
 
         /**
@@ -802,6 +862,14 @@ public final class Journal {
         return c;
     }
 
+    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
+    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+        JsonArray kinds = new JsonArray();
+        dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
+        JsonObject e = index.get(c.id);
+        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
+    }
+
     /**
      * Told on the server thread when a change ends (its call and every job of it), before it leaves the index if empty
      * (box holds, {@code world/Holds}).
@@ -854,6 +922,10 @@ public final class Journal {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
             e.add("players", ps);
+            // Whose items it touched: theirs to restore (Affected). Of anyone else in players it changed only their state.
+            JsonArray items = new JsonArray();
+            for (UUID u : c.items) items.add(u.toString());
+            e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
         e.addProperty("bytes", c.out.size() + e.toString().length());
@@ -894,9 +966,9 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed what the journal does not record (a boss bar's settings, what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
-            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, an objective's or a team's settings, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a player's spawn point, a recipe, a biome, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }

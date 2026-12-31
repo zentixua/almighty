@@ -74,15 +74,18 @@ skipped, never replaced with air.
 ### What undo puts back, and what it cannot
 
 Undo reverts what the game master's own operations recorded: blocks from builds and block commands (`fill`,
-`setblock`, `clone`, `place template`, block data and loot), items it gave online players or took from them, the
-creatures it summoned, scores, global settings (time, weather, game rules, difficulty, the world border), and its
-files, rules, settings, datapacks, resource packs and programs kept on clients.
+`setblock`, `clone`, `place template`, block data and loot), what it did to online players (items given or taken,
+place, game mode, effects, tags, experience, health, food), the creatures it summoned, scores, what the whole server
+shares (time, weather, game rules, difficulty, the world border, the world's spawn, the tick rate, teams, objectives,
+boss bars, command storage), and its files, rules, settings, datapacks, resource packs and programs kept on clients.
 
-Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, a player's
-place, effects, experience and game mode, `setblock` and `fill` in `destroy` mode, what a bot mines or builds, and what
-a script changes in its own code. Below the owner, such an action that touches other players or the world waits for the
-owner's yes first. What a [program run once on a client](client-programs.md) did is not undone either; it needs the
-right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
+Some things are `undoable: none`: explosions, fire and spreading fluids, mobs killed, moved or changed, `setblock` and
+`fill` in `destroy` mode, what a bot mines or builds, and what a script changes in its own code. Others are `partial`:
+a player who was moved goes back only while they are still near where they were sent, and one who was in creative
+keeps what they took. An effect given to another player ends with the undo, but what it did to them meanwhile stays,
+so it counts as the first kind. Below the owner, either kind of action on another player, and the first kind on the
+world, waits for the owner's yes first. What a [program run once on a client](client-programs.md) did is not undone
+either; it needs the right to run programs there, not the owner's yes. The full list is in [Audit, undo and the stop
 button](../admin/audit-and-undo.md).
 
 ### Roll back what others did

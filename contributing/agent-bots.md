@@ -15,7 +15,7 @@ again (a new click for `attack`/`use`).
   time they are done, since a step keeps its own progress. Its conditions see `Bot.fields` (what `state` answers, without
   mail and programs), `ticks`, `last` and results kept with `as`; `{name.field}` in a step is filled from kept results
   only, with letters, digits and `_ : . -`, so nobody's words become a command. `Steps.Target` is a point, a name or
-  UUID, or `nearest` with a condition on `Eye.fields`; `Steps.Nobody` (nobody matches) is told in the step's result and does
+  UUID, or `nearest` with a condition on the fields of `world/EntityFields` that eyes tell (`Eye.ASKED`; of a player the caller may not know, `Eye.SEEN`); `Steps.Nobody` (nobody matches) is told in the step's result and does
   not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick; the bot's fields are worked out
   once between two steps (without bag, menu and crosshair unless a condition asks), and once 512 creatures were looked at the
   next step waits for the next tick (`aCrowdDoesNotHoldTheTick`: 40 searches among 300 creatures take 24 ticks, the worst 7 ms). Rights that depend on what a step holds read
@@ -91,7 +91,7 @@ again (a new click for `attack`/`use`).
       is `playerFeet`), since goals are.
     - `Tread` holds the keys for a body of any speed on any ground: vanilla keeps a part of the speed each tick, so the key
       goes up when the glide covers the rest, looking against the drift; when one press would carry it past, it sneaks.
-    - A move that did not work (slipped off, 40 ticks over its cost) is left out of the searches of the same walk
+    - A move that did not work (slipped off, 50 ticks without getting nearer) is left out of the searches of the same walk
       (`IPlayerContext.avoid`), so the next way is another one; the final reason counts them.
     - A move is done only where the next one of the path takes over (`MovementStride.goesOn`): the executor looks for an
       earlier move that knows the body's cell otherwise, does it again, and so on without end within one tick.
@@ -100,6 +100,13 @@ again (a new click for `attack`/`use`).
       140 at 8, 1 ms at 16, where a player's took 61 to 68; a search 2.4 ms against 1.1 to 1.6, 32 ms at 8, 250 ms at 16, on
       the worker. In random rubble three blocks high, 12 fields and seven sizes, 160 of 168 ways were walked to the end, and six
       of the others ended in `no way found`.
+    - To a floor under water a body sinks: at most 40 ticks a block, less where falling water beside a wall pushes it down. The
+      cost counts it; the clocks do not have to, since they run only while the body gets no nearer.
+    - Somebody in the way: vanilla pushes two touching bodies apart by 0.1 a tick, and a walk presses with 0.098, so two whose
+      middles are a block or more apart when they touch hold each other for good; players' bodies slip past. After 12 ticks
+      without getting nearer the way is searched again with the living things around counted as taken (`PathingBehavior.goRound`);
+      with no way round, the body stands aside for 30 ticks without a key, which lets it be pushed along. Of two that meet the
+      later spawned does so first, or both would step to the same side. A player's body has no such search: it keeps the core's moves.
     - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
     - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
       `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).
@@ -156,6 +163,7 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
+- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`offers`, `cost`, `costs`).
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries
   and a NeoForge connection, like the network layer); handle with the mod's normal handler through the bot's

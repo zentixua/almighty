@@ -13,6 +13,8 @@ the player's `mods/`. This page is for the server owner and for players.
 - **Show pictures and use large data by name:** the game master names a picture's address on the web, the server
   fetches it and keeps it with the world, and windows and panels show it, moving pictures (GIF) too. When the game
   master replaces it, everyone sees the new one. Data such as a level or a long table works the same way.
+- **Play sound:** music and effects from files the game master names the same way, and tones a program computes. The
+  player's own game plays them, at its master volume.
 - **Hand files up to the server:** a picture, a recording or a long table that a program has in the player's game goes to
   the server under a name, and the game master looks at the picture or reads the text. It is kept with the world like the
   game master's other files, with a history and [undo](building.md#what-undo-puts-back-and-what-it-cannot).
@@ -108,10 +110,14 @@ saved and run again when you switch it back on.
 ## Limits
 
 - On one client run up to 6 programs that the player asked for themself and 6 others. The server keeps 256 of each kind.
-- A program's code and its data are at most 256 KB each, and it has 16 MB of memory of its own.
-- Pages show PNG, JPEG, GIF and SVG pictures of up to 8 million pixels, such as 3840 × 2160; WebP is not shown. The
-  game master is told which picture a player does not see and why.
-- A picture or a data file is at most 8 MB, all of them with their earlier versions 512 MB. The server reads only
+- A program's code and its data are at most 256 KB each, and it has 32 MB of memory of its own.
+- Pages show PNG, JPEG, WebP, GIF, BMP and SVG pictures of up to 8 million pixels, such as 3840 × 2160. The game
+  master is told which picture a player does not see and why.
+- One program shows up to 64 pages at once, such as a window over a panel or several boards in the world. What they hold
+  is counted together.
+- Sound files are Ogg Vorbis, MP3 or WAV. A program plays up to 32 sounds at once, about seven of them longer than ten
+  seconds.
+- A picture, a sound or a data file is at most 8 MB, all of them with their earlier versions 512 MB. The server reads only
   public `https` addresses, for someone with the right [`almighty.web`](../reference/permission-nodes.md) (members by
   default). A client gets a file only while a program runs there, asks nobody but your server for it and writes
   nothing to disk. A file that is limited to some readers goes to nobody else.

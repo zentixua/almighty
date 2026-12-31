@@ -41,11 +41,13 @@ its size, the game master is told the size. On a horse, a mule or a camel the wa
 on a pig or on a strider the bot goes straight instead.
 
 A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
-zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between. It
-ends when it is done, when the game master stops it, or when the bot leaves.
+zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
+It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
+move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu with what is written on its items, and the chat, whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers and what an anvil asks, and the chat,
+whispers and titles it received.
 
 ### Vehicles
 
@@ -106,6 +108,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 ## Limits
 
 - `bots.max` bots at once (8). A bot costs the server as much as a player.
+- Nobody waits for a bot at night: people in their beds sleep it through while bots are up.
 - A bot takes no player slot: `max-players` counts people only, and so do the number and the names in the server list.
   `/list` and the tab list show bots too. The whitelist is for people as well: enforcing or reloading it kicks no bot.
 - All bots together take at most `bots.ms_per_tick` (10 ms) of each server tick.
@@ -124,9 +127,10 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - On foot a bot steps over low blocks, those of mods too, and cannot tell which of a mod's blocks hurt.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
-- Bots leave when the server stops and do not come back by themselves. The game master can bring a bot back under the
-  same name, where it was and with what it carried; ask it to do so after every start if you want them always there
-  (asked by anyone below the owner, that lasts at most 7 days).
+- Bots leave when the server stops. Ask the game master to keep one there after every start: a rule brings it back
+  under the same name, where it was and with what it carried, and it begins what you asked for, not what it was in the
+  middle of (asked by anyone below the owner, that lasts at most 7 days). With a permission plugin such as LuckPerms
+  a bot a player asked for does not come back by itself yet: ask for it again once you are online.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

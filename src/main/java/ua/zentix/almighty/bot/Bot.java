@@ -93,7 +93,7 @@ public final class Bot {
     final String name;
     final UUID uuid;
     final boolean marked;
-    private final Bots bots;
+    final Bots bots;
     private final BotConnection connection = new BotConnection();
     private final EmbeddedChannel channel;
     private final BotSink sink = new BotSink();
@@ -116,6 +116,9 @@ public final class Bot {
     public volatile UUID spawnedFor;
     /** The scope its spawn joined ({@code scope/Scopes}): a stop of it removes the bot. */
     public volatile String scope;
+    /** The scope of the last program that began, once one has (server thread). */
+    private String driver;
+    private boolean driven;
     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
     private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
@@ -299,6 +302,20 @@ public final class Bot {
         return p == null ? null : p.requester;
     }
 
+    /**
+     * The mind the bot acts for, or null: what it may not do, its bot may not. Whose program runs (or is next), else ran last,
+     * since a key it left held goes on after it; whose bot this is before any.
+     */
+    String mind() {
+        Program p = current != null ? current : programs.peek();
+        return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
+    }
+
+    /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
+    boolean ofOwner() {
+        return bots.owner(agent(), requester(), mind());
+    }
+
     /** The agent whose call gave the running (or next) program. */
     String agent() {
         Program p = current != null ? current : programs.peek();
@@ -412,6 +429,8 @@ public final class Bot {
             if (current == null) {
                 current = programs.poll();
                 if (current == null) return;
+                driver = current.scope;
+                driven = true;
             }
             // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
             if (bots.scopePaused(current.scope)) {
@@ -834,15 +853,48 @@ public final class Bot {
         JsonArray items = new JsonArray();
         for (Slot slot : menu.slots) {
             if (!slot.hasItem()) continue;
-            JsonObject s = Steps.item(slot.getItem()).getAsJsonObject();
-            worded(s, slot.getItem());
+            JsonObject s = shown(slot.getItem());
             s.addProperty("slot", slot.index);
             s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
             items.add(s);
         }
         o.add("items", items);
         o.add("carried", Steps.item(menu.getCarried()));
+        // What the screen says beside its slots, and a choice is made by.
+        if (menu instanceof net.minecraft.world.inventory.MerchantMenu trader) {
+            JsonArray offers = new JsonArray();
+            for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
+                JsonObject one = new JsonObject();
+                JsonArray wants = new JsonArray();
+                wants.add(shown(offer.getCostA()));
+                if (!offer.getCostB().isEmpty()) wants.add(shown(offer.getCostB()));
+                one.add("wants", wants);
+                one.add("gives", shown(offer.getResult()));
+                if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
+                offers.add(one);
+            }
+            o.add("offers", offers);
+        }
+        if (menu instanceof net.minecraft.world.inventory.AnvilMenu anvil) o.addProperty("cost", anvil.getCost());
+        if (menu instanceof net.minecraft.world.inventory.EnchantmentMenu table) {
+            JsonArray costs = new JsonArray();
+            for (int cost : table.costs) costs.add(cost);
+            o.add("costs", costs);
+        }
         if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
+        return o;
+    }
+
+    /** An item as whoever looks at it sees it: what is written on it, and its enchantments, which tell one book from another. */
+    private static JsonObject shown(ItemStack stack) {
+        JsonObject o = Steps.item(stack).getAsJsonObject();
+        worded(o, stack);
+        JsonObject levels = new JsonObject();
+        for (var kind : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
+            var of = stack.get(kind);
+            if (of != null) for (var e : of.entrySet()) levels.addProperty(e.getKey().getRegisteredName(), e.getIntValue());
+        }
+        if (!levels.isEmpty()) o.add("enchantments", levels);
         return o;
     }
 

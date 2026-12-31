@@ -1,5 +1,6 @@
 package ua.zentix.almighty.web.loader;
 
+import ua.zentix.almighty.web.resource.RoundGradient;
 import ua.zentix.almighty.web.spi.AuiServices;
 
 import java.io.ByteArrayInputStream;
@@ -9,6 +10,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Where a page's pictures, fonts and styles come from. Written for Almighty in place of ApricityUI's loader, which also
@@ -34,7 +38,21 @@ public final class Loader {
     /** Set by the client part; null: there is no server to ask. */
     public static volatile Media media;
 
+    /** What programs hold behind {@code blob:} addresses, which nobody can guess. */
+    private static final Map<String, byte[]> BLOBS = new ConcurrentHashMap<>();
+
     private Loader() {}
+
+    /** An address for these bytes, until {@link #revoke}. */
+    public static String blob(byte[] bytes) {
+        String url = "blob:" + UUID.randomUUID();
+        BLOBS.put(url, bytes);
+        return url;
+    }
+
+    public static void revoke(String url) {
+        BLOBS.remove(url);
+    }
 
     /** The name of the server's file an address stands for ({@code media/<name>}, with what a page or {@link Media#address} added), else null. */
     private static String media(String path) {
@@ -46,6 +64,7 @@ public final class Loader {
     public static InputStream getResourceStream(String path) {
         if (path == null || path.isBlank()) return null;
         if (isData(path)) return data(path);
+        if (path.startsWith("blob:")) return BLOBS.get(path) instanceof byte[] b ? new ByteArrayInputStream(b) : null;
         if (path.contains("..") || path.contains("//")) return null;
         String name = path.startsWith("/") ? path.substring(1) : path, file = media(path);
         if (file != null) {
@@ -85,6 +104,8 @@ public final class Loader {
     public static String resolve(String context, String raw) {
         if (raw == null || raw.isBlank()) return "";
         String name = raw.trim();
+        // The engine's own word for a gradient it paints.
+        if (name.startsWith(RoundGradient.ADDRESS)) return "";
         if (isRemotePath(name)) return name;
         if (name.startsWith("/")) return named(name.substring(1));
         ArrayDeque<String> way = new ArrayDeque<>();

@@ -8,11 +8,14 @@ player's computer. Policy (who may do what) is in [`policy.toml`](policy.md).
 ## `config/almighty-common.toml`
 
 Written with comments on first start. The server rereads the file within seconds of a change; the Applies column says
-whether a change takes effect then, only when the server starts again, or only for companions opened after it. On Fabric
-a file with a mistake keeps the current settings, and the log names the key. An owner (or a role holding
-`almighty.file.settings`) can also change these settings by asking the game master, except the machine's own keys (where
-the bridge listens, its certificate, public addresses, the restart supervision and the on and off switches), which
-change only by hand. The game master's names are in `policy.toml` (`[agents.<name>]`, see
+whether a change takes effect then, only when the server starts again, or only for companions opened after it. On
+Fabric a file with a mistake keeps the current settings, and the log names the key. A key this version does not have
+(an older setting, a mistyped name) does nothing and is named in the log when the server starts, with the one that
+took its place if there is one; NeoForge also takes its line out of the file, without a name when you edit the file
+while the server runs, and keeps the old file beside it (`almighty-common-1.toml.bak`). An owner (or a role holding
+`almighty.file.settings`) can also change these settings by asking the game master, except the machine's own keys
+(where the bridge listens, its certificate, public addresses, the restart supervision and the on and off switches),
+which change only by hand. The game master's names are in `policy.toml` (`[agents.<name>]`, see
 [`policy.toml`](policy.md#agentsname)).
 
 | Key | Default | Applies | Meaning |
@@ -31,7 +34,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
 | `work.ms_per_tick` | `3.0` | At once | Time per server tick that builds, undos, pictures and other world calls get however busy the server is, in ms (0.5 to 20). In the time the server would sleep between ticks they work on, whatever this says. |
 | `work.build_max_blocks` | `2000000` | At once | Most block positions in one build or one saved place. A saved place takes about 0.3 KB of memory a position while its file is written or read: 640 MB for 2,000,000. |
-| `work.max_chunks` | `0` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. `0`: half the server's heap at 512 KiB a chunk (4096 chunks with 4 GB), and never below 1500. That is also the most it can be; a value above it is replaced by the default. A large value adds that many chunk tickets at once when a big area is prepared. |
+| `work.max_chunks` | `0` | Restart | Most chunks the game master keeps loaded at once for builds and prepared areas, counting a ring of neighbouring chunks. `0`: half the server's heap at 512 KiB a chunk (4096 chunks with 4 GB), and never below 1500. That is also the most it can be; a value above it is replaced by the default. A large value adds that many chunk tickets at once when a big area is prepared. When too few are left, prepared areas nobody has used for 5 minutes give theirs up, the longest unused first, and whoever prepared them is told. |
 | `work.jobs_per_scope`, `work.jobs_per_agent` | `32`, `256` | Restart | Jobs (builds, undos, pictures) one scope of an agent (a mind, a helper of it), and all its scopes together, may have waiting or running; more are refused until some finish. |
 | `feed.lag_ms` | `1000` | At once | Write a `lag` event when more than this many ms pass between two ticks. |
 | `feed.gm_messages` | `120` | At once | Messages one player may address to the game master per hour; more get a reply from the server saying when they can write again and never reach the agent. The server's owners have no limit. |
@@ -45,8 +48,7 @@ change only by hand. The game master's names are in `policy.toml` (`[agents.<nam
 | `streams.days` | `7` | At once | Days an event stays in the streams. |
 | `streams.kept_lines` | `8` | At once | Lines kept for a player who is offline (the game master's lines to them, receipts, dropped requests) and shown at their next join. Past it the oldest are left out, and the player is told how many. |
 | `consistency.hold_seconds` | `60` | At once | The game master's block work holds its place while it runs and this many seconds after: another request there is refused as busy and the game master tells its player whose work is there, so two requests never silently overwrite each other. One conversation of the game master never blocks itself; two do hold each other off, also for one player. 0: off. |
-| `consistency.global_window_seconds` | `60` | At once | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player what holds now. 0: never. |
-| `consistency.global_settle_ms` | `1000` | At once | A change of a global setting answers the game master after this many ms (counted in server ticks of 50 ms), with the state then, so it tells its player the true end state. |
+| `consistency.global_window_seconds` | `60` | At once | When another request changes the same global setting (time, weather, a game rule, difficulty, the world border) within this many seconds of a player's request, the server tells that player, and the mind that did it, what holds now. 0: never. |
 | `audit.days` | `30` | Restart | Days of audit log kept in `logs/almighty/`. |
 | `journal.max_days` | `30` | At once | Days of changes kept undoable. Older changes are dropped, and the server log says how many. |
 | `journal.max_mb` | `256` | At once | Megabytes of changes kept undoable on disk; beyond it the oldest go first. One change records at most half of it. 4 million changed blocks take about 48 MB. |

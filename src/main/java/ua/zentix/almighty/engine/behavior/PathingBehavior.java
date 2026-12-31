@@ -33,6 +33,7 @@ import ua.zentix.almighty.engine.pathing.calc.AStarPathFinder;
 import ua.zentix.almighty.engine.pathing.calc.AbstractNodeCostSearch;
 import ua.zentix.almighty.engine.pathing.movement.CalculationContext;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
+import ua.zentix.almighty.engine.pathing.movement.movements.MovementStride;
 import ua.zentix.almighty.engine.pathing.path.PathExecutor;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.Body;
@@ -43,6 +44,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -79,6 +81,8 @@ public final class PathingBehavior {
     private static final int OFF = 2;
     /** So near the border of a cell a wide body stands in both. */
     private static final double BORDER = 0.26;
+    /** Ticks a body stands aside where there is no way round somebody. */
+    private static final int STANDS = 30;
     /** Columns of the copy per tick: at most 0.4 ms once warm. */
     private static final int COLUMNS = 24;
     /** Lost paths, or paths walked to their end, in a row without coming nearer. */
@@ -113,6 +117,9 @@ public final class PathingBehavior {
     private Body body;
     private int lost, noNearer, sunkTicks, aside, searches, furthest, stalled, aloft;
     private double falling;
+    /** Somebody is in the way: the next search goes round them. Ticks it still stands aside for them. */
+    private boolean round;
+    private int standing;
     /** The goal moved: search again while walking on. */
     private boolean renew;
     /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
@@ -123,6 +130,8 @@ public final class PathingBehavior {
     private boolean moved;
     private Goal aimed;
     private BetterBlockPos lostAt;
+    /** How near the body, one that is not a player's, came to the next place of the path. */
+    private double closest = Double.MAX_VALUE;
     private double nearest = Double.MAX_VALUE, highest = Double.NEGATIVE_INFINITY;
 
     public PathingBehavior(Baritone baritone) {
@@ -251,6 +260,9 @@ public final class PathingBehavior {
         nearest = Double.MAX_VALUE;
         ctx.avoidNothing();
         ctx.startAt(null);
+        ctx.goRound(false);
+        round = false;
+        standing = 0;
         lostAt = null;
         baritone.getInputOverrideHandler().clearAllKeys();
         baritone.getLookBehavior().target = null;
@@ -270,6 +282,12 @@ public final class PathingBehavior {
         }
         String unable = ctx.unable();
         if (unable != null) return unable;
+        if (standing > 0) {
+            // Without a key it is pushed along, which lets the other one by.
+            standing--;
+            baritone.getInputOverrideHandler().clearAllKeys();
+            return null;
+        }
         if (current != null) return walk();
         if (atGoal()) {
             cancel();
@@ -278,16 +296,31 @@ public final class PathingBehavior {
         return result == null ? prepare() : found();
     }
 
+    /** Somebody holds the body up: the present way is given up for one round them. */
+    public void goRound() {
+        // One found meanwhile knows nothing of them.
+        forget();
+        round = true;
+    }
+
     /** Forgets the way and the search, not how the walk has gone so far. */
     private void drop() {
         ctx.startAt(null);
+        ctx.goRound(false);
+        round = false;
+        standing = 0;
+        forget();
+        current = null;
+        baritone.getInputOverrideHandler().clearAllKeys();
+    }
+
+    /** The search under way, not the way: that one may be in the middle of its tick. */
+    private void forget() {
         if (search != null) search.cancel();
         if (result != null) result.cancel(false);
         search = null;
         result = null;
         copy = null;
-        current = null;
-        baritone.getInputOverrideHandler().clearAllKeys();
     }
 
     /** "No way found", and for which body when it is not a player's. */
@@ -320,7 +353,8 @@ public final class PathingBehavior {
         if (current.getPosition() > furthest) {
             furthest = current.getPosition();
             stalled = 0;
-        } else stalled++;
+            closest = Double.MAX_VALUE;
+        } else if (context.room == null || !closer()) stalled++;
         boolean stuck = stalled > STALLED * body.slowness();
         if (!current.failed() && !current.finished() && !stuck) {
             if (renew || copy != null || result != null) renew(safe);
@@ -351,6 +385,22 @@ public final class PathingBehavior {
         if (failed && (lost += stuck ? 2 : 1) >= (context.room == null ? LOST : LOST_OTHERS)) return "stuck: it keeps losing the path here";
         if (!failed && ++noNearer >= NO_NEARER) return noWay();
         return null;
+    }
+
+    /**
+     * Whether the body still gets nearer to the place after the furthest it has reached: sinking through water takes its
+     * time. One that slips back and comes again gets no nearer than it was.
+     */
+    private boolean closer() {
+        List<BetterBlockPos> places = current.getPath().positions();
+        if (furthest + 1 >= places.size()) return false;
+        BetterBlockPos next = places.get(furthest + 1);
+        Vec3 at = ctx.mover().position();
+        double left = at.distanceTo(new Vec3(next.x + 0.5, next.y, next.z + 0.5));
+        if (left >= closest - MovementStride.NEARER) return false;
+        closest = left;
+        stalled = 0;
+        return true;
     }
 
     /** The next way is copied and searched for while the bot walks the old one, or it would stand still each time. */
@@ -442,6 +492,8 @@ public final class PathingBehavior {
         early = current != null;
         aimed = goal;
         ctx.copy = copy;
+        ctx.goRound(round);
+        round = false;
         BetterBlockPos start = body.ordinary() ? pathStart() : roomStart();
         if (start == null) start = ctx.playerFeet();
         CalculationContext searched = new CalculationContext(baritone, true);
@@ -469,9 +521,18 @@ public final class PathingBehavior {
         if (done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
         if (small && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) {
             wide = renew = true;
+            round = ctx.goesRound();
             return null;
         }
         IPath path = done.getPath().orElse(null);
+        if (ctx.goesRound()) {
+            ctx.goRound(false);
+            boolean on = path != null && path.length() > 1 && goal.heuristic(path.getDest()) < goal.heuristic(ctx.playerFeet());
+            if (done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL && !on) {
+                standing = STANDS;
+                return null;
+            }
+        }
         Helper.LOG.debug("Search {}: {}", done.getType(), path);
         BetterBlockPos feet = ctx.playerFeet();
         if (early && (path == null || path.length() < 2 || path.positions().stream().noneMatch(b -> b.distSqr(feet) <= OFF * OFF))) {
@@ -485,6 +546,7 @@ public final class PathingBehavior {
         current = new PathExecutor(this, path);
         if (early) current.snipsnapifpossible();
         furthest = current.getPosition();
+        closest = Double.MAX_VALUE;
         return null;
     }
 }

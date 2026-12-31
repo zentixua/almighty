@@ -111,6 +111,54 @@ public final class GmConsentGameTests {
         h.succeed();
     }
 
+    /**
+     * A consent that runs out is heard by its two sides only: an event on its file's stream, a line to the person, a note to the
+     * mind, which carries nobody's words: the mind may not name the person in {@code for} by it. Until then the right
+     * is read by its sides, and by no other mind.
+     */
+    @GameTest(template = "floor", batch = "gm_consent_ended", timeoutTicks = 200)
+    public static void aConsentThatRunsOutIsHeardByItsTwoSides(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<String> heard = new java.util.ArrayList<>();
+        ServerPlayer ann = player(h, "ce_ann", UUID.randomUUID(), line -> heard.add(line.getString()));
+        String judge = "ce-judge", other = "ce-other", path = "rights/grants/ce_ann/bb.json";
+        Policy before = gm.policies().current();
+        try {
+            gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"member\""));
+            Nodes.refresh(h.getLevel().getServer());
+            GmGameTests.mind(gm, judge);
+            GmGameTests.mind(gm, other);
+            GmGameTests.now(as(gm, GM.withMind(judge), "say", params("{\"deliveries\": [{\"to\": \"to/ce_ann\", \"text\": \"Join?\", \"buttons\": [{\"label\": \"Join\","
+                    + " \"call\": {\"tool\": \"file\", \"args\": {\"action\": \"write\", \"path\": \"rights/grants/bb.json\", \"text\":"
+                    + " \"{\\\"grantee\\\": \\\"ce-judge\\\", \\\"kinds\\\": [\\\"self.move\\\"], \\\"minutes\\\": 1}\"}}}]}]}")));
+            h.getLevel().getServer().getCommands().performPrefixedCommand(ann.createCommandSourceStack(), "almighty act " + ChatActions.newest().id());
+            check(gm.grants().of(ann.getUUID()).size() == 1, "her consent: " + gm.grants().all());
+            long after = gm.streams().last(), now = System.currentTimeMillis();
+            var ends = new ua.zentix.almighty.policy.rights.EndedRights(gm, now);
+            ends.tick(now + 30_000);
+            check(gm.streams().stream("file/" + path, after).isEmpty(), "not over yet");
+            ends.tick(now + 90_000);
+            ends.tick(now + 95_000);
+            check(gm.streams().stream("file/" + path, after).size() == 1, "one end: " + gm.streams().stream("file/" + path, after));
+            JsonObject events = params("{\"streams\":[\"file/*\"],\"after\":" + after + "}");
+            check(GmGameTests.now(as(gm, GM.withMind(judge), "events", events.deepCopy())).toString().contains("\"end\""), "the mind it was given to hears it");
+            check(!GmGameTests.now(as(gm, GM.withMind(other), "events", events.deepCopy())).toString().contains("ce_ann"), "another mind does not");
+            check(heard.stream().anyMatch(l -> l.contains("ce-judge")), "she is told: " + heard);
+            List<JsonObject> notes = gm.streams().stream("mind/" + judge, after);
+            check(notes.size() == 1 && ua.zentix.almighty.stream.Words.of(notes.get(0)).isEmpty(), "a note by nobody: " + notes);
+            JsonObject move = commands("tp ce_ann " + xyz(h.absolutePos(new BlockPos(2, 2, 2))));
+            move.addProperty("for", "ce_ann");
+            check(refused(as(gm, GM.withMind(judge), "command", move), "acting as her").status() == 403, "it may not act as her by the note");
+        } finally {
+            if (!gm.grants().of(ann.getUUID()).isEmpty()) GmGameTests.now(GmGameTests.call(h, "file", params("{\"action\":\"purge\",\"path\":\"" + path + "\"}")));
+            gm.minds().close(judge, "test end");
+            gm.minds().close(other, "test end");
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(ann);
+        }
+        h.succeed();
+    }
+
     /** The judge acts on its participants by their grants, never on others, never past a grant's end or a leave. */
     @GameTest(template = "floor", batch = "gm_consent", timeoutTicks = 200)
     public static void aJudgeActsOnParticipantsWhoGrantedItUntilTheyLeave(GameTestHelper h) throws Exception {

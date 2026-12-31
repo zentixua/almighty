@@ -38,6 +38,12 @@ cancels. So a raid in three waves, or a door that closes again after ten seconds
 run scripts. It stops with its game, stands still while it is paused, and never asks anybody for a yes: what would need
 one is refused.
 
+A rule can also wait for something to become so: a player reaches three wins, walks into the goal or drops to low
+health, or night falls in the world. The game master needs no script to watch for it.
+
+A rule that stops something can look at the world as it is at that moment: nobody breaks blocks while a duel's score
+says it runs, except for its referee. If it cannot tell, because a place is not loaded, it stops the act and says so.
+
 How long a rule is kept is part of it, and the game master's answer says which it is:
 
 | Kept | Where | A restart | A new map |
@@ -53,6 +59,9 @@ stands or left, and on a map they have never joined, from its spawn; with a perm
 until that player joins once ([While the player is away](#while-the-player-is-away)). If a world already has a rule of
 its own by the same name, that one is used there. In single-player each world is a game of its own, so keep a rule for
 the server only when you mean all your worlds.
+
+You can ask for one thing about a rule to change, or for a single rule to rest and go on later, while the rest of the
+game runs; how often it has acted and how long it lasts stay.
 
 When a rule cancels something a player did, that player is told once a minute at most: "A rule stopped that: \<rule>
 (made by \<player>)." If the rule ran a command or a script of its own in its place, as an item's rule does, the line
@@ -111,7 +120,7 @@ A rule turns itself off, stays in the list as off, and the game master hears why
 - computes for the third time longer on average than its time budget per tick over 20 ticks (5 ms by default, at most
   2.5 ms for a rule made below the owner). A script run stopped for computing over 20 times its budget (at least 50 ms,
   at most 10 s) counts as one of the three. The very first run does not count, and the first two times are allowed
-  because code is slow when it runs for the first time;
+  because code is slow when it runs for the first time (the limit of one run leaves such time out by itself);
 - keeps the server waiting past that budget 10 times, without 10 seconds of normal runs in between;
 - fails 10 times in a row;
 - emits more than 200 events from its script in 20 ticks.
@@ -123,11 +132,20 @@ they are slow. A rule that only stops something (a protected place, a forbidden 
 failures too: it protects something, and what its files hold is read at most once a second. It turns off only when it
 alone takes all of the server's time.
 
+A rule that turned itself off stays off after a restart. It works again when the game master makes it anew or, for a
+script in one of your own rule files, when you change the rule in it. Your rule files without a script are on again
+after a restart. Messages that nobody could take because the game master was away do not switch a rule off.
+
+A rule that could never act is refused as it is made, with the reason: its condition needs something the event does
+not have, or its message has a wrong field. Where that cannot be known, the game master is told that no event so
+far had it.
+
 ## Who may use it
 
 | Node | Default role | Allows |
 |---|---|---|
 | [`almighty.rules`](../reference/permission-nodes.md) | builder | Rules without scripts |
+| [`almighty.rules.timer`](../reference/permission-nodes.md) | guest | Timers: the game master wakes itself once at a moment, and does nothing else |
 | [`almighty.scripts.run`](../reference/permission-nodes.md) | builder | Run scripts the owner approved |
 | [`almighty.engine`](../reference/permission-nodes.md) | owner | Scripts and rules with scripts: code in the server's Java process |
 | [`almighty.rules.everywhere`](../reference/permission-nodes.md) | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |
@@ -174,11 +192,12 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when made below the owner |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
-| `max_rules` | `100` | Rules on the server at once |
+| `max_rules` | `100` | Rules on the server at once (without the timers below) |
+| `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without the right to rules |
 
 ## Limits
 
-- Rules on the server: `max_rules` (100).
+- Rules on the server: `max_rules` (100); timers of a mind whose player may make no rules: `max_timers_per_mind` (5).
 - Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner,
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.

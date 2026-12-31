@@ -15,6 +15,7 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.knowledge` | guest | Read notes, the server catalog and the event streams |
 | `almighty.observe.world` | guest | Look at the world: status, maps, views, blocks, entities, jobs |
 | `almighty.observe.self` | guest | Look at the requester themself, or a mind at the player it works for: status, position, inventory, view, their history and that of their claim |
+| `almighty.rules.timer` | guest | Have the game master wake itself at one moment ("look at me again in a minute") |
 | `almighty.speak.reply` | guest | Answer players privately |
 | `almighty.command` | guest | Run commands and functions at the requester's own operator level |
 | `almighty.policy` | guest | Read and propose changes to Almighty's own files |
@@ -29,12 +30,13 @@ a node whose default is admin or owner. Changes apply within two seconds.
 | `almighty.area` | builder | Keep areas loaded |
 | `almighty.rules` | builder | Rules without scripts |
 | `almighty.scripts.run` | builder | Run scripts the owner approved |
-| `almighty.observe.players` | admin | Look at other players: where they are, what they see and what they changed in the world |
+| `almighty.observe.players` | admin | Look at other players: where they are, what they see and what they changed in the world, and what the game saves about creatures and players (`data` in a list of entities) |
 | `almighty.observe.lines` | admin | Read what players said to another agent and what others were shown and how their game ran (`player/`, `to/` and `seen/` streams) |
-| `almighty.bots.admin` | admin | Creative or spectator bots, client packets, skins |
+| `almighty.bots.admin` | admin | Creative or spectator bots, mods' client packets, skins |
 | `almighty.bots.disguise` | owner | Bots that look like players: no `[bot]` marker, or a name or skin of a player your server knows. Lower it in your own `config/almighty/rights/` file; joining players are then told |
 | `almighty.undo.any` | admin | Undo other agents' and players' changes; roll back what others did, from a logging mod's log; cancel jobs, stop, pause or re-budget scopes, close minds, remove bots, and remove or replace rules made for others |
 | `almighty.audit` | admin | Read the audit log |
+| `almighty.logs` | owner | Read the server's log files (`logs/`) through the game master |
 | `almighty.approve` | admin | Decide players' commands above their rights (`ask_admin`) |
 | `almighty.engine` | owner | Scripts and rules with scripts: code in the server's Java process |
 | `almighty.rules.everywhere` | owner | Rules that cancel something with no place in the world (a chat message, a command) for everyone |

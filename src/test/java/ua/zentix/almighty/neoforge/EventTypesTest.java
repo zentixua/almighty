@@ -27,4 +27,21 @@ class EventTypesTest {
                 data("a/Plain", "java/lang/Object")), "mymod", parent, mod);
         assertEquals(Map.of("a.MyEvent", "mymod", "a.MyEvent$Inner", "mymod"), EventTypes.events(parent, mod));
     }
+
+    /** A rule on a parent event is asked what the events below it have: those that cannot be read here (a client's, a missing mod's) are none. */
+    @Test
+    void eventsThatDoNotLoadHaveNothing() {
+        class Below extends java.util.EventObject {
+            Below() {
+                super("");
+            }
+
+            @SuppressWarnings("unused")
+            public String getTarget() {
+                return "";
+            }
+        }
+        assertEquals(Set.of("source", "target"), Set.copyOf(EventTypes.fieldsBelow(java.util.EventObject.class,
+                List.of("java.util.EventObject", Below.class.getName(), "not.There", "java.lang.String")).stream().filter(p -> !p.equals("class")).toList()));
+    }
 }

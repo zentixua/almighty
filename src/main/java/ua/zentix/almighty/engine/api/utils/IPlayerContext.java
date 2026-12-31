@@ -3,8 +3,10 @@ package ua.zentix.almighty.engine.api.utils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -14,6 +16,7 @@ import ua.zentix.almighty.engine.utils.Room;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -29,6 +32,10 @@ public final class IPlayerContext {
     private Set<Room.Step> avoided = Set.of();
     /** Where the present way began, when that is no cell's own place. */
     private Room.Start start;
+    /** Bodies the next search takes for obstacles, as they stand when it begins. */
+    private List<AABB> others = List.of();
+    /** Blocks around the body in which others are gone round. */
+    private static final double NEAR = 8;
 
     public IPlayerContext(Supplier<ServerPlayer> player) {
         this.player = player;
@@ -56,7 +63,22 @@ public final class IPlayerContext {
 
     /** Where the body stands and what it gets through; null for a player's, which the core's own moves know. */
     public Room room(BlockStateInterface bsi) {
-        return body().ordinary() ? null : new Room(bsi, body(), avoided, start);
+        return body().ordinary() ? null : new Room(bsi, body(), avoided, start, copy == null ? List.of() : others);
+    }
+
+    /** The next search goes round whoever stands around the body; see {@link #others}. */
+    public void goRound(boolean round) {
+        others = round ? level().getEntities(mover(), mover().getBoundingBox().inflate(NEAR), this::inTheWay).stream().map(Entity::getBoundingBox).toList() : List.of();
+    }
+
+    /** Whether the search under way was told to. */
+    public boolean goesRound() {
+        return !others.isEmpty();
+    }
+
+    /** Living things push each other off; what the body rides or carries does not. */
+    public boolean inTheWay(Entity other) {
+        return other instanceof LivingEntity && other.isPushable() && !other.isPassengerOfSameVehicle(mover());
     }
 
     public void startAt(Room.Start start) {

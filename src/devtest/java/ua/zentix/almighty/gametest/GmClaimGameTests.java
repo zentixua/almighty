@@ -140,7 +140,7 @@ public final class GmClaimGameTests {
                     "the line carries the claims on Alex's lines: " + touching);
             // A claimer that handed the line on and then failed (a file it may not write) has still taken it: nobody else gets it.
             call(gm, "rule.add", "{\"on\":\"player/cl-alex\",\"name\":\"cl-half\",\"claim\":true,\"priority\":70,"
-                    + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"set\":\"x\"}}]}");
+                    + "\"then\":[{\"deliver\":\"mind/cl-arena\"},{\"file\":{\"path\":\"notes/cl-half.md\",\"text\":\"x\"}}]}");
             check(gm.inbox().gm(alex, "half a duel", "gm", () -> {}) == null, "accepted");
             check(lines(gm, "cl-arena").size() == 3 && lines(gm, "cl-judge").size() == 1, "taken once, by the half-failed claimer");
             check(!gm.minds().isLive(companion) || lines(gm, companion).isEmpty(), "the companion got nothing");
@@ -198,7 +198,7 @@ public final class GmClaimGameTests {
             look = lines(gm, "pl-host").get(1).getAsJsonObject("looking_at");
             check(look != null && look.has("entity") && look.getAsJsonObject("entity").get("uuid").getAsString().equals(pig.getUUID().toString())
                     && "mind:pl-host/zoo".equals(look.get("scope").getAsString()), "the entity before the block, with its scope: " + look);
-            JsonObject status = call(gm, "player", "{\"name\":\"pl-alex\"}").getAsJsonObject().getAsJsonObject("looking_at");
+            JsonObject status = call(gm, "player", "{\"player\":\"pl-alex\"}").getAsJsonObject().getAsJsonObject("looking_at");
             check(status.getAsJsonObject("entity").get("uuid").equals(look.getAsJsonObject("entity").get("uuid")), "status {player} sees the same: " + status);
             // A mind that may not look at people is not told where they are.
             remove(gm, "pl-host");
@@ -215,6 +215,89 @@ public final class GmClaimGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();
+    }
+
+    /**
+     * A line in an open conversation that called nobody may answer another player: it brings what others had just said, and a mind that
+     * sees it was not for it passes it by its id, after which its turn's own text reaches nobody (30.12: "in the
+     * middle", said to the other player, was answered). A line that called is owed an answer.
+     */
+    @GameTest(template = "floor", batch = "gm_claim_uncalled", timeoutTicks = 100)
+    public static void aLineToAnotherPlayerCanBePassedOver(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        long from = gm.streams().last();
+        ServerPlayer alex = player(h, "un-alex", UUID.randomUUID(), c -> { }), bo = player(h, "un-bo", UUID.randomUUID(), c -> { });
+        Policy before = gm.policies().current();
+        gm.policies().set(Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\", \"" + bo.getUUID() + "\"]"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        String mind = "un-host";
+        Runnable cleanup = () -> {
+            remove(gm, "un-host");
+            close(gm, mind);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+            h.getLevel().getServer().getPlayerList().remove(bo);
+        };
+        try {
+            gm.minds().open(opening(mind));
+            call(gm, "rule.add", "{\"on\":\"player/un-alex\",\"name\":\"un-host\",\"claim\":true,\"priority\":10,\"then\":[{\"deliver\":\"mind/un-host\"}]}");
+            chat(gm, bo, "an old line");
+            check(gm.inbox().gm(alex, "hello", "gm", () -> { }) == null, "accepted");
+            JsonObject called = lines(gm, mind).getFirst();
+            check(!called.has("chat"), "a line that called brings no chat: " + called);
+            RpcException owed = refused(gm, GM.withMind(mind), "say", "{\"pass\":[\"" + called.get("delivery").getAsString() + "\"]}");
+            check(owed.getMessage().contains("un-alex called you"), owed.getMessage());
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + called.get("delivery").getAsString() + "\",\"reply\":\"Hi!\"}");
+            chat(gm, alex, "back in a moment");
+            chat(gm, bo, "where did you put it?");
+            chat(gm, alex, "in the middle");
+            List<JsonObject> lines = lines(gm, mind);
+            JsonObject line = lines.getLast();
+            check(line.get("text").getAsString().equals("in the middle") && line.get("via").getAsString().equals("conversation"), "the line: " + lines);
+            check(line.getAsJsonArray("chat").size() == 1 && line.getAsJsonArray("chat").get(0).getAsJsonObject().get("text").getAsString().equals("where did you put it?"),
+                    "what the other had said since their line before: " + line);
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + lines.getFirst().get("delivery").getAsString() + "\",\"reply\":\"See you.\"}");
+            // A line that came meanwhile stays owed: only the one named is passed.
+            chat(gm, alex, "now build me a house");
+            JsonObject next = lines(gm, mind).getLast();
+            String id = line.get("delivery").getAsString();
+            JsonObject passed = gm.dispatch().invoke(GM.withMind(mind), "say", com.google.gson.JsonParser.parseString("{\"pass\":[\"" + id + "\"]}").getAsJsonObject()).join().getAsJsonObject();
+            check(passed.getAsJsonArray("passed").size() == 1, "the line named: " + passed);
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + id + "\",\"reply\":\"That was for Bo.\"}");
+            call(gm, "host.ack", "{\"mind\":\"un-host\",\"delivery\":\"" + next.get("delivery").getAsString() + "\",\"reply\":\"A house it is.\"}");
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    List<String> said = gm.streams().stream("to/un-alex", from).stream().filter(e -> e.has("text")).map(e -> e.get("text").getAsString()).toList();
+                    check(said.contains("A house it is."), "the line that came meanwhile is answered: " + said);
+                    check(said.stream().noneMatch(s -> s.contains("That was for Bo")), "nobody hears a word of the one passed: " + said);
+                    check(gm.minds().host().waiting(alex.getUUID()) == null, "nothing waits");
+                })
+                .thenExecute(cleanup)
+                .thenSucceed();
+    }
+
+    private static void chat(GmServer gm, ServerPlayer p, String text) {
+        JsonObject d = new JsonObject();
+        d.addProperty("player", ua.zentix.almighty.platform.Mc.name(p.getGameProfile()));
+        d.addProperty("uuid", p.getUUID().toString());
+        d.addProperty("text", text);
+        gm.inbox().chat(p, d, text);
+    }
+
+    private static RpcException refused(GmServer gm, Caller c, String method, String params) {
+        try {
+            gm.dispatch().invoke(c, method, com.google.gson.JsonParser.parseString(params).getAsJsonObject()).join();
+        } catch (RpcException e) {
+            return e;
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException r) return r;
+            throw e;
+        }
+        throw new GameTestAssertException(method + " " + params + " was not refused");
     }
 
     /** Never silent: no host connected, the person is told nobody is listening and why, in their language. */

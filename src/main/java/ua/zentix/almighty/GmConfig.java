@@ -66,7 +66,6 @@ public final class GmConfig {
     public static final Setting<Double> BOTS_MS_PER_TICK;
     public static final Setting<Integer> HOLD_SECONDS;
     public static final Setting<Integer> GLOBAL_WINDOW_SECONDS;
-    public static final Setting<Integer> GLOBAL_SETTLE_MS;
 
     /** work.max_chunks as it holds: what the owner set, else the ceiling this heap gives; never below one chunk with its ring. */
     public static int maxChunks() {
@@ -137,9 +136,7 @@ public final class GmConfig {
                         "this many seconds after: other requests' block work there is refused as busy, naming the holder, so two requests",
                         "never silently overwrite each other. One mind never blocks itself; two do, also for one player. 0: off.");
         GLOBAL_WINDOW_SECONDS = b.integer("global_window_seconds", 60, 0, 3600, "When another request changes the same global setting (time, weather, a game rule, difficulty, the world",
-                        "border) within this many seconds of a player's request, that player is told what holds now. 0: never told.");
-        GLOBAL_SETTLE_MS = b.integer("global_settle_ms", 1000, 0, 5000, "A call that changes a global setting answers after this many ms, with the state then and any later change of",
-                        "the same setting by another request, so the agent tells its player the true end state. Counted in server ticks (50 ms each).");
+                        "border) within this many seconds of a player's request, that player and the mind that did it are told what holds now. 0: never told.");
         // The streams' retention is the owner's; each maximum is the stability bound (kept events live in the heap).
         b.section("streams");
         STREAMS_MAX_EVENTS = b.integer("max_events", ua.zentix.almighty.stream.Streams.MAX_EVENTS, 1_000, 1_000_000,

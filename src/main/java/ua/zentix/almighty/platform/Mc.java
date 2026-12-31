@@ -655,6 +655,62 @@ public final class Mc {
         //?}
     }
 
+    /** The command that sets the world's spawn where it is, facing as it does. */
+    public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*var at = server.getRespawnData();
+        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), new java.math.BigDecimal(String.valueOf(at.yaw())).toPlainString(), new java.math.BigDecimal(String.valueOf(at.pitch())).toPlainString());
+        *///?} else {
+        var level = server.overworld();
+        var at = level.getSharedSpawnPos();
+        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), new java.math.BigDecimal(String.valueOf(level.getSharedSpawnAngle())).toPlainString());
+        //?}
+    }
+
+    /** Whether every dimension follows the overworld's border (before 26.1). */
+    public static boolean sharedBorder() {
+        //? if >=26.1 {
+        /*return false;
+        *///?} else {
+        return true;
+        //?}
+    }
+
+    /** How far outside a border nobody is hurt. */
+    public static double borderBuffer(net.minecraft.world.level.border.WorldBorder border) {
+        //? if >=26.1 {
+        /*return border.getSafeZone();
+        *///?} else {
+        return border.getDamageSafeZone();
+        //?}
+    }
+
+    /** A custom boss bar's value and maximum. */
+    public static int[] bossbar(net.minecraft.server.bossevents.CustomBossEvent bar) {
+        //? if >=26.1 {
+        /*return new int[] {bar.value(), bar.max()};
+        *///?} else {
+        return new int[] {bar.getValue(), bar.getMax()};
+        //?}
+    }
+
+    /** Every registry the server has: the game's, mods', data-driven ones and those a reload replaces (loot tables, predicates). Any thread. */
+    public static net.minecraft.core.HolderLookup.Provider allRegistries(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*return server.reloadableRegistries().lookup();
+        *///?} else {
+        return server.reloadableRegistries().get();
+        //?}
+    }
+
+    public static java.util.List<ResourceKey<? extends net.minecraft.core.Registry<?>>> registryKeys(net.minecraft.core.HolderLookup.Provider registries) {
+        //? if >=26.1 {
+        /*return registries.listRegistryKeys().toList();
+        *///?} else {
+        return registries.listRegistries().toList();
+        //?}
+    }
+
     /** A registry's tags as (tag id, size), in the registry's order; empty if the registry is absent. */
     public static java.util.List<java.util.Map.Entry<ResourceLocation, Integer>> tagSizes(net.minecraft.core.RegistryAccess access,
                                                                                     ResourceKey<? extends net.minecraft.core.Registry<?>> key) {
@@ -972,6 +1028,14 @@ public final class Mc {
         }
         *///?}
         return null;
+    }
+
+    /** Whether an effect acts once, at its first tick (instant health), instead of over a time. */
+    public static boolean instant(net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> effect) {
+        //? if >=26.3 {
+        /*return effect.value().isInstantaneous();
+        *///?} else
+        return effect.value().isInstantenous();
     }
 
     /**

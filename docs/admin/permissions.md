@@ -98,6 +98,10 @@ stricter:
 - Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
   on a server open to strangers.
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
+  Without `build` its bots change no block either.
+  That can be a kind of effect too: "may build, but never with TNT". It then does not do it for you either, and runs
+  nothing the server cannot read beforehand: no scripts, no functions of datapacks, no unknown commands of mods, no
+  `/place`, no command blocks, spawners or blocks with data of their own.
 
 ## Presets
 
@@ -147,7 +151,7 @@ floor = "builder"
   for (a rule's note, a named mob's message) is not their request. `floor = "owner"` written here is your word that
   the app speaks for you, and it keeps them.
 - **profile** (`full` or `compact`) and **images** (`true` or `false`) are that agent's MCP defaults: `compact` gives
-  5 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
+  6 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.
@@ -192,11 +196,12 @@ server reads each command with the game's own parser, names its effect (`self.mo
 - beyond them it is refused with what is missing in plain words and who can allow it;
 - a command of a mod no effect table names runs only at the level the player could type it themself;
 - what undo cannot bring back and that lands on another player or the world (a kill, a spawn point set for someone,
-  teleporting, pranking, giving effects to or changing the game mode of another player, a game rule, a biome, an
-  explosion, fire or a fluid poured, a map reset) asks an owner first, never the owner's own request; a cow killed runs
-  at once (the world's mobs are the game master's to play with), and the time set too, since undo restores it. With no
-  owner online the request is refused, saying who can allow it, and waits in the owner's `/almighty inbox`. A profile
-  where that is normal play lifts it with `owner_decides_unrestorable = false` (minigames and single-player do);
+  teleporting, pranking or harming another player, giving them an effect or taking one, taking their levels, changing
+  their game mode, a biome, an explosion, fire or a fluid poured, a map reset) asks an owner first, never the owner's
+  own request; a cow killed runs at once (the world's mobs are the game master's to play with), and the time, a game
+  rule or a team set too, since undo restores them. With no owner online the request is refused, saying who can allow
+  it, and waits in the owner's `/almighty inbox`. A profile where that is normal play lifts it with
+  `owner_decides_unrestorable = false` (minigames and single-player do);
 - a creature with a name counts as somebody else's, so removing or changing it asks the owner. The exception is one
   the game master summoned, with that name, at the player's own request: for that player it is a mob like any unnamed
   one, and claims and zones hold for it as for those. The exception ends when a player clicks the creature and changes
@@ -204,7 +209,8 @@ server reads each command with the game's own parser, names its effect (`self.mo
   journal (`journal.max_days`, 30 days by default). A trade, or a command run for another player, does not end it;
 - content limits and quotas hold on every path ([Zones, quotas and limits](limits.md)).
 
-A function runs line by line below the owner, each line decided at its turn; a refused line stops the rest.
+A function runs line by line. Below the owner each line is decided at its turn, and a refused line stops the rest;
+the owner's is checked whole before its first line.
 `[safety] confirm_first` still asks the requester for the kinds you list there. Other methods (`build`,
 `script` …) keep their capabilities. `/almighty check <player> <command>` shows the effect and every step of the
 decision. The owner can name a mod's commands in `config/almighty/effects/*.json` (the format of
@@ -226,6 +232,13 @@ hold the right are asked too. The player hears who was asked. The line offers:
 `/almighty grants` lists the rights given to roles; `/almighty grants clear <right>` takes one back. They are kept in
 `config/almighty/kind-grants.json`. An owner gets at most 6 such lines an hour; the rest wait in `/almighty inbox`.
 Public servers and single-player worlds never ask this way.
+
+Ask the game master what somebody may do ("what may Alex do here, and until when?"): it reads every right they have in
+one form, wherever it was written: who has it, for what, where, how much, until when, given by whom, and what ends it
+sooner. Players can ask about themselves, admins about others. Whoever could give a role or a right can also have it
+ended before its time. When a role or a player's consent runs out, the player is told at once, or as they come back
+while the server stays up; when a right given to a role does, the players online who lose it are. The game masters who
+may read that right hear an `end` event on `file/` and its path.
 
 A world uses the profile you chose for the server. Without a choice it gets one when Almighty first starts on it (the
 template setup picks, `<world>/almighty/world.toml`). Another template is chosen by asking the game master (Rights by
@@ -277,6 +290,11 @@ facts and the exact call: at most 3 questions per admin and one per player or ag
 waiting request is never asked again. The rest wait in `/almighty inbox`, announced by one quiet line at most every 10
 minutes. An approved request runs once with that admin's rights. Empty `ask_admin` (the default) means such requests are
 simply refused.
+
+Ask the game master what waits for a yes and what was refused, and why: a player hears about their own, whoever may decide
+a request hears about it too, the owner about all; refusals of everybody are for whoever may read the audit log. A player
+who no longer wants what they asked for says so, and the question is taken back: nobody can allow it any more, unless
+somebody else asked for the same.
 
 See also: [Permission tasks](permission-tasks.md) · [`policy.toml`](../reference/policy.md) ·
 [Permission nodes](../reference/permission-nodes.md) · [Zones, quotas and limits](limits.md) · [LuckPerms](luckperms.md)

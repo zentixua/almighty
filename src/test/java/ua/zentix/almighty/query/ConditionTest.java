@@ -67,6 +67,15 @@ class ConditionTest {
         assertFalse(holds("{\"all\":[{\"tags\":{\"contains\":\"a\"}},{\"tags\":{\"contains\":\"c\"}}]}"));
     }
 
+    /** Saved data has yes and no as 1 and 0. */
+    @Test
+    void yesAndNoAreAskedOfSavedData() throws Exception {
+        JsonObject mob = json("{\"data\":{\"NoAI\":1,\"Baby\":0,\"Color\":14},\"open\":true}");
+        assertTrue(Condition.parse(json("{\"data.NoAI\":true,\"data.Baby\":false,\"open\":true,\"data.Color\":{\"ne\":true}}"), "where").holds(mob));
+        assertFalse(Condition.parse(json("{\"data.Baby\":true}"), "where").holds(mob));
+        assertFalse(Condition.parse(json("{\"open\":false}"), "where").holds(mob));
+    }
+
     @Test
     void whatCannotHoldAsWrittenIsRefusedWithItsPlace() {
         for (String bad : new String[] {"{\"a\":{\"like\":1}}", "{\"a\":{}}", "{\"a\":{\"in\":\"x\"}}", "{\"a\":{\"in\":[]}}", "{\"a\":{\"lt\":\"5\"}}", "{\"a\":{\"gte\":null}}",
@@ -78,6 +87,18 @@ class ConditionTest {
         assertTrue(said.contains("when.any.1.b.lt"), said);
         assertThrows(RpcException.class, () -> holds("{\"not\":".repeat(20) + "{\"a\":1}" + "}".repeat(20)), "deeper than it is read");
         assertThrows(RpcException.class, () -> holds("{\"any\":[" + "{\"a\":1},".repeat(64) + "{\"a\":1}]}"), "more than one event should be asked");
+    }
+
+    @Test
+    void whetherItCanHoldWithoutAField() throws Exception {
+        for (String can : new String[] {"{\"a\":1}", "{\"x\":null}", "{\"x\":{\"ne\":1}}", "{\"x\":{\"exists\":false}}", "{\"not\":{\"x\":1}}", "{\"any\":[{\"x\":1},{\"a\":1}]}",
+                "{\"not\":{\"x\":1,\"a\":1}}", "{\"not\":{\"any\":[{\"x\":1},{\"a\":1}]}}"}) {
+            assertTrue(Condition.parse(json(can), "when").mayHold("x"::equals), can);
+        }
+        for (String never : new String[] {"{\"x\":1,\"a\":1}", "{\"x\":{\"lt\":1}}", "{\"x\":{\"exists\":true}}", "{\"not\":{\"x\":{\"ne\":1}}}", "{\"any\":[{\"x\":1},{\"x\":2,\"a\":1}]}",
+                "{\"not\":{\"any\":[{\"x\":null},{\"a\":1}]}}"}) {
+            assertFalse(Condition.parse(json(never), "when").mayHold("x"::equals), never);
+        }
     }
 
     @Test

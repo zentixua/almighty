@@ -50,6 +50,7 @@ import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.platform.Uuids;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.world.EntityFields;
 import ua.zentix.almighty.world.Observe;
 
 import java.util.ArrayList;
@@ -228,12 +229,19 @@ final class Steps {
                 Args of = new Args(o);
                 for (String k : o.keySet()) if (!k.equals("nearest") && !k.equals("within")) throw RpcException.badRequest(name + ": nearest (a condition on an entity's fields) and within, not " + k);
                 if (!of.has("nearest")) throw RpcException.badRequest(name + ": {\"nearest\": {\"type\": \"minecraft:zombie\"}, \"within\": 24}");
-                return new Target(null, null, null, Condition.parse(o.get("nearest"), name + ".nearest"), of.integer("within", WITHIN, 1, WITHIN_MOST));
+                return new Target(null, null, null, near(o.get("nearest"), name + ".nearest"), of.integer("within", WITHIN, 1, WITHIN_MOST));
             }
             double[] v = numbers(a, name, 3);
             boolean block = v[0] == Math.rint(v[0]) && v[1] == Math.rint(v[1]) && v[2] == Math.rint(v[2]);
             BlockPos named = block ? BlockPos.containing(v[0], v[1], v[2]) : null;
             return new Target(block ? Vec3.atCenterOf(named) : new Vec3(v[0], v[1], v[2]), named, null, null, 0);
+        }
+
+        /** On the fields {@code entities} has, so far as eyes tell them. */
+        private static Condition near(JsonElement given, String at) throws RpcException {
+            Condition c = Condition.parse(EntityFields.types(given, at, true), at);
+            EntityFields.check(c.paths(), at, Eye.ASKED);
+            return c;
         }
 
         static Target entity(String who) {
@@ -284,7 +292,7 @@ final class Steps {
                 return true;
             }
             out.addProperty("found", true);
-            JsonObject fields = Eye.fields(bot, p, e, true);
+            JsonObject fields = Eye.found(bot, p, e);
             for (String k : fields.keySet()) out.add(k, fields.get(k));
             return true;
         }
@@ -412,6 +420,8 @@ final class Steps {
                 throw RpcException.badRequest("data: packet bytes in base64");
             }
             if (data.length > MAX_BYTES) throw RpcException.badRequest("data: at most " + MAX_BYTES + " bytes");
+            String step = ClientPackets.step(id.toString());
+            if (step != null) throw RpcException.badRequest("payload: " + id + " is what the step " + step + " sends: use that");
             return new Payload(id, data);
         }
 
@@ -419,13 +429,15 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "payload");
             out.addProperty("id", id.toString());
+            ClientPackets.Own own = ClientPackets.of(id.toString());
+            if (own != null && !own.open().test(p)) return ignored(out, own.needs() + " is not there");
             RegistryFriendlyByteBuf buf = Platform.get().registryBuffer(Unpooled.buffer(data.length + 64), Mc.server(p).registryAccess());
-            ServerboundCustomPayloadPacket packet;
+            Packet<?> packet;
             int left;
             try {
-                buf.writeResourceLocation(id);
+                if (own == null) buf.writeResourceLocation(id);
                 buf.writeBytes(data);
-                packet = ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
+                packet = own != null ? own.codec().decode(buf) : ServerboundCustomPayloadPacket.STREAM_CODEC.decode(buf);
                 left = buf.readableBytes();
             } catch (Exception | StackOverflowError | LinkageError e) {
                 // Netty catches this for a client and disconnects it; in the server tick a codec error would crash the server.
@@ -433,7 +445,21 @@ final class Steps {
             } finally {
                 buf.release();
             }
-            if (packet.payload() instanceof DiscardedPayload) throw new Failed("no client packet " + id + " among the server's mods");
+            if (packet instanceof ServerboundCustomPayloadPacket mod && mod.payload() instanceof DiscardedPayload) {
+                throw new Failed("no client packet " + id + " among the server's mods; of the game's own: " + String.join(", ", ClientPackets.names()));
+            }
+            if (own != null) {
+                String wrong = own.wrong().of(p, packet);
+                if (wrong != null) throw new Failed(id + ": " + wrong);
+                for (String text : own.texts().apply(packet)) {
+                    // As the chat and sign steps take it, but for the lines of a page.
+                    for (int i = 0; i < text.length(); i++) {
+                        if (text.charAt(i) != '\n' && !StringUtil.isAllowedChatCharacter(text.charAt(i))) throw new Failed(id + ": no § and no control characters");
+                    }
+                    String why = bot.ofOwner() ? null : ua.zentix.almighty.policy.Forgery.text(text, true);
+                    if (why != null) throw new Failed(why);
+                }
+            }
             // The network layer would disconnect a client for a packet longer than the codec consumed.
             if (left > 0) throw new Failed("packet " + id + ": extra bytes after decoding: " + left);
             bot.send(packet);
@@ -574,6 +600,14 @@ final class Steps {
             out.addProperty("do", "chat");
             MinecraftServer server = Mc.server(p);
             boolean unsigned = server.enforceSecureProfile() && p.getChatSession() == null;
+            if (!text.startsWith("/") && GmServer.of(server) instanceof GmServer gm) {
+                String why = gm.effectDecisions().botSpeech(bot.agent(), bot.requester());
+                if (why != null) {
+                    out.addProperty("refused", why);
+                    gm.bots().acts().refused(bot, "chat", why, bot.requester());
+                    return true;
+                }
+            }
             if (text.startsWith("/")) {
                 String command = text.substring(1);
                 CommandSourceStack source = p.createCommandSourceStack();
@@ -582,7 +616,7 @@ final class Steps {
                 String denied = DenyList.botCommand(CommandTree.of(server), source, command);
                 // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
                 if (denied == null && GmServer.of(server) instanceof GmServer gm) {
-                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), source, command);
+                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), bot.mind(), source, command);
                 }
                 if (denied != null) {
                     out.addProperty("refused", denied);

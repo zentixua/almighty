@@ -99,13 +99,13 @@ class RightsTableDiffTest {
         for (String m : GateTest.METHODS) out.add(new String[]{m, "{}"});
         for (String m : List.of("host.poll", "host.ack", "role")) out.add(new String[]{m, "{}"});
         out.add(new String[]{"entities", "{\"type\":\"minecraft:cow\"}"});
-        out.add(new String[]{"see", "{\"name\":\"Robo\"}"});
-        out.add(new String[]{"see", "{\"name\":\"Someone\"}"});
-        out.add(new String[]{"player", "{\"name\":\"" + ticketName + "\"}"});
+        out.add(new String[]{"see", "{\"who\":\"Robo\"}"});
+        out.add(new String[]{"see", "{\"who\":\"Someone\"}"});
+        out.add(new String[]{"player", "{\"player\":\"" + ticketName + "\"}"});
         out.add(new String[]{"say", "{\"deliveries\":[{\"to\":\"to/" + ticketName + "\",\"text\":\"hi\"}]}"});
         out.add(new String[]{"script", "{\"code\":\"1\"}"});
         out.add(new String[]{"script", "{\"name\":\"approved\"}"});
-        out.add(new String[]{"rule.add", "{\"script\":\"1\"}"});
+        out.add(new String[]{"rule.add", "{\"then\":[{\"script\":\"1\"}]}"});
         out.add(new String[]{"bot.spawn", "{\"gamemode\":\"creative\"}"});
         out.add(new String[]{"bot.act", "{\"actions\":[{\"payload\":\"x\"}]}"});
         out.add(new String[]{"file", "{\"action\":\"write\",\"path\":\"world/x.md\",\"text\":\"x\"}"});
@@ -392,7 +392,7 @@ class RightsTableDiffTest {
 
     static String charged(Charges c, UUID p, ContentLimits.Amounts a, long explosions) {
         try {
-            c.charge("gm", p, a, explosions, 0);
+            c.charge("gm", p, new Taken(a, explosions, 0, java.util.Map.of()));
             return "ok";
         } catch (RpcException e) {
             return e.status() + " " + e.code() + " " + e.getMessage();

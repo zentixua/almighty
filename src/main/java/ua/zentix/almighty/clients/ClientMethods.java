@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * The bridge's methods for programs on clients: {@code client} (what {@code file} does on {@code client/<name>}: write,
- * read, list, history, undo, remove, purge) and {@code client.run} ({@code script {on, code}}); and a rule's write.
+ * read, list, history, undo, remove, purge) and {@code client.run} ({@code script {on, code | path, args}}); and a rule's write.
  */
 public final class ClientMethods {
     private ClientMethods() {}
@@ -30,8 +30,12 @@ public final class ClientMethods {
     public static void add(GmServer gm, Map<String, Method> m) {
         m.put("client", a -> client(gm, a));
         m.put("client.run", a -> {
-            String player = a.string("player"), code = a.string("code");
+            String player = a.string("on"), code = a.string("code");
+            // As a script reads them; on the first line, so an error's line stays the code's own.
+            if (a.has("args")) code = "const args = " + a.object("args") + "; " + code;
+            String runs = code;
             if (code.length() > Program.MAX_CODE) throw RpcException.badRequest("code: at most " + Program.MAX_CODE / 1024 + " KB; a picture or other large data goes by name: write it as a file under media/ (note client_programs)");
+            int wait = Math.clamp(a.integer("wait", Clients.RUN_S, 0, 50), 1, Clients.RUN_S);
             Clients.Who who = who(gm, a);
             return gm.onMain(() -> {
                 ServerPlayer p = Logins.byName(gm.server(), player);
@@ -39,7 +43,7 @@ public final class ClientMethods {
                 if (gm.bots().of(p) != null) throw RpcException.badRequest(player + " is a bot: it has no client");
                 boolean own = p.getUUID().equals(who.me().player());
                 who.require(own ? Node.CLIENT_SELF : Node.CLIENT, own ? "a program on the player's own client" : "a program on another player's client");
-                return gm.clients().run(p, who.me(), code);
+                return gm.clients().run(p, who.me(), runs, wait);
             }).thenCompose(f -> f).thenApply(o -> (JsonElement) o);
         });
     }
@@ -117,7 +121,7 @@ public final class ClientMethods {
     }
 
     /**
-     * A rule's {@code {"file": {"path": "client/<name>", "set": ...}}} as its creator, in the rule's change: how a program's
+     * A rule's {@code {"file": {"path": "client/<name>", "text": ...}}} as its creator, in the rule's change: how a program's
      * event is answered with no model in between. {@code text}: JSON, already filled in ({@code Declarative.fillJson}).
      */
     public static void write(GmServer gm, Creator c, String name, String text) throws RpcException {

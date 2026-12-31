@@ -78,6 +78,8 @@ public final class MindWiring {
             String d = gm.minds().deliveryOf(caller.mind(), caller.requester());
             if (d == null) return;
             String summary = JsonFields.string(params, Summary.PARAM);
+            // Lines passed over are no work for the person, whose newest line this would count as served.
+            if (method.equals("say") && !params.has("deliveries")) return;
             gm.minds().effect(caller.mind(), d, method + (summary != null ? ": " + summary : "") + (change > 0 ? " (change " + change + ")" : ""));
         });
         gm.status().waiting(p -> gm.minds().host().waiting(p));

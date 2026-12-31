@@ -151,8 +151,10 @@ public final class Recorder {
         row[Span.NUMBERS.indexOf(name)] = value;
     }
 
-    /** The number the game's F3 text begins with (some mods add their own behind it). */
+    /** The total in the game's F3 text: what it begins with, from 26.1 on what follows its T (some mods add their own behind it). */
     private static double particles(String text) {
+        //? if >=26.1
+        /*text = text.substring(text.lastIndexOf("T ") + 2);*/
         int end = 0;
         while (end < text.length() && end < 9 && Character.isDigit(text.charAt(end))) end++;
         return end == 0 ? Double.NaN : Integer.parseInt(text.substring(0, end));

@@ -133,6 +133,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
   picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
   of its reach.
+- On NeoForge 26.1 and newer a program on a player's client can read textures and other files of the game
+  and its mods, as on the other versions; it was refused.
 - A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
   table. They are files of the game master like any other, with a history and undo
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).

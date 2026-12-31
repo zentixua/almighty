@@ -701,18 +701,19 @@ public final class EffectDecisions {
      * Creative is a game mode, not a right: without this a creative bot would hold what its requester may not be given.
      * Server thread, as the bot's step runs.
      */
-    public String botItem(String agent, UUID requester, ServerPlayer bot, ItemStack stack) {
+    public String botItem(String agent, UUID requester, String mind, ServerPlayer bot, ItemStack stack) {
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        var subject = gm.gate().subject(agent, requester);
+        var subject = gm.gate().subject(agent, requester, mind);
+        if (subject == null) return "not allowed: mind " + mind + " is closed";
         if (subject.role() == Role.OWNER) return null;
         var give = gm.effects().table().lookup(List.of("give"));
         String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);
         var pos = bot.blockPosition();
-        String why = gm.gate().actorRefusal(agent, requester, kind, Node.BOTS, Dims.id(Mc.level(bot)),
+        String why = gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         // A zone closed to commands is closed to what stands in for one.
-        if (why == null) why = gm.gate().actorRefusal(agent, requester, null, Node.COMMAND, Dims.id(Mc.level(bot)),
+        if (why == null) why = gm.gate().actorRefusal(agent, requester, mind, null, Node.COMMAND, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         if (why != null) return why;
         // As in a rule: nobody can be asked while the step runs.

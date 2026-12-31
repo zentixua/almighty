@@ -41,7 +41,7 @@ public final class RuleActions implements Guard {
 
     @Override
     public ua.zentix.almighty.flow.Run.Doing call(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {
-        return calls.start(c, rule, tool, args, owner(c));
+        return calls.start(c, rule, tool, args);
     }
 
     /** Server stop. */

@@ -44,7 +44,7 @@ final class Firing implements Run.Host<Declarative.Action> {
     private boolean answers;
     /** What to tell the player whose act it stopped, and the commands that must end before it is known. */
     private boolean canceled, instead, answered, told;
-    private int waiting;
+    int waiting;
 
     Firing(Rule rule, Object event, JsonObject fields, LineClaims.Line line, boolean cancels) {
         this.rule = rule;
@@ -108,7 +108,7 @@ final class Firing implements Run.Host<Declarative.Action> {
                 return guard.call(c, rule.label(), a.target(), Declarative.fillArgs(a.args(), fields));
             }
             case "say" -> guard.say(c, rule.label(), filled(a.deliveries(), !decl.files().isEmpty()), decl.saysFile() || answers ? Words.withUnknown(fields) : fields);
-            case "command" -> command(Declarative.fill(a.text(), fields, true));
+            case "command" -> command(a, Declarative.fill(a.text(), fields, true));
             case "deliver" -> deliver(a);
             case "file" -> guard.file(c, rule.label(), Declarative.fill(a.target(), fields, true), a.mode(),
                     a.target().startsWith(Declarative.CLIENT) ? Declarative.fillJson(a.text(), fields) : Declarative.fill(a.text(), fields, false));
@@ -130,16 +130,15 @@ final class Firing implements Run.Host<Declarative.Action> {
     }
 
     /** Runs a command, or, when it names a player the server has to ask about first, leaves it to run once that is known: only it waits. */
-    private void command(String command) throws Exception {
+    private void command(Declarative.Action a, String command) throws Exception {
         CompletableFuture<?> names = rule.rules.guard.waits(rule.spec.creator(), List.of(command));
         if (names == null) {
             instead |= rule.rules.guard.command(rule.spec.creator(), event, fields, command, rule.label());
             return;
         }
-        waiting++;
+        rule.waits(this);
         names.whenCompleteAsync((v, e) -> {
-            rule.late(this, e, () -> instead |= rule.rules.guard.command(rule.spec.creator(), event, fields, command, rule.label()));
-            waiting--;
+            rule.late(this, a, e, () -> instead |= rule.rules.guard.command(rule.spec.creator(), event, fields, command, rule.label()));
             tell();
         }, rule.rules.server);
     }

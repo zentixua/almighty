@@ -17,6 +17,25 @@ class DeclarativeTest {
         return JsonParser.parseString(s).getAsJsonObject();
     }
 
+    /** The form of a rule's program: what must stand within the event, what a call may name, and that no field becomes more than a plain word of it. */
+    @Test
+    void aProgramsSteps() throws Exception {
+        for (String bad : new String[] {"[{\"wait\":1},\"cancel\"]", "[{\"call\":{\"tool\":\"status\"}},\"cancel\"]", "[{\"repeat\":[\"cancel\"],\"times\":2}]",
+                "[{\"if\":{\"a\":1},\"then\":[{\"wait\":1}]},\"cancel\"]", "[{\"command\":\"list\",\"as\":\"r\"}]", "[{\"call\":{\"tool\":\"status\"},\"as\":\"files\"}]",
+                "[{\"call\":{\"tool\":\"status\"},\"as\":\"untrusted\"}]", "[{\"call\":{\"tool\":\"nothing\"}}]", "[{\"call\":{\"tool\":\"status\",\"args\":{\"for\":\"Ann\"}}}]",
+                "[{\"call\":{\"tool\":\"status\",\"args\":{\"scope\":\"x\"}}}]", "[{\"call\":{\"tool\":\"status\",\"args\":{\"colour\":1}}}]"}) {
+            assertThrows(RpcException.class, () -> then(bad), bad);
+        }
+        Declarative.Decl d = then("[{\"if\":{\"a\":1},\"then\":[\"cancel\"]},{\"call\":{\"tool\":\"status\"},\"as\":\"r\"},{\"say\":[{\"to\":\"out/x\",\"text\":\"{r.pos}\"}]}]");
+        assertTrue(d.cancels() && !d.guards() && !d.fillsFields(), "an answer is no field of the event's");
+        assertTrue(then("[{\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"tp @s {pos.0} 1 1\"]}}}]").fillsFields(), "a place handed on by a call");
+        JsonObject f = json("{\"n\":3,\"name\":\"Ann\",\"list\":[1,\"a\"],\"text\":\"x; op @a\",\"deep\":{\"a\":[\"b c\"]}}");
+        assertEquals(json("{\"a\":3,\"b\":[\"hi Ann\"],\"c\":[1,\"a\"],\"code\":\"{name}\"}"), Declarative.fillArgs(json("{\"a\":\"{n}\",\"b\":[\"hi {name}\"],\"c\":\"{list}\",\"code\":\"{name}\"}"), f));
+        for (String field : new String[] {"text", "deep", "none"}) {
+            assertThrows(Declarative.Unsafe.class, () -> Declarative.fillArgs(json("{\"a\":\"{" + field + "}\"}"), f), field);
+        }
+    }
+
     private static Declarative.Decl then(String then) throws RpcException {
         return Declarative.parse(null, JsonParser.parseString(then));
     }

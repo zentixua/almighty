@@ -59,6 +59,13 @@ final class Rule {
     boolean running;
     /** The run that goes on after its event, or null; how many events came meanwhile. */
     private Firing going;
+    /** Its commands that wait for a player's name ({@link Firing}). */
+    private int waiting;
+    /**
+     * Why it is over (its limit, its time), while what it began still goes on; null: it is not. Until that ends it stays in the list,
+     * so it can be seen, removed and replaced, but takes no event and is not saved.
+     */
+    String ending;
     private long busy;
     /** Ticks a program may go on for (an hour): one meant to go on for longer is a rule on {@code clock:}, which a restart does not end. */
     static final int MAX_LIFE = 72_000;
@@ -92,9 +99,8 @@ final class Rule {
     void unlisten() {
         if (listener != null) rules.bus.unsubscribe(listener);
         listener = null;
-        // What a rule that ended by itself began goes on to its end, its scripts with it.
-        if (!ranOut) stopGoing();
-        if (going == null) spec.close();
+        stopGoing();
+        spec.close();
     }
 
     /** Ends what goes on after its event, if anything does. */
@@ -102,9 +108,12 @@ final class Rule {
         Firing f = going;
         if (f == null) return;
         going = null;
-        rules.going.remove(this);
         f.run.stop();
-        if (!rules.has(id)) spec.close();
+    }
+
+    /** One that is over ends once nothing it began goes on. */
+    private void settle() {
+        if (ending != null && going == null && waiting == 0 && rules.has(id)) end(ending);
     }
 
     /**
@@ -121,7 +130,7 @@ final class Rule {
      * tick count; {@code line}: the person's line this rule claims (null: a copy or no line).
      */
     Fired fire(Object event, JsonObject fields, LineClaims.Line line) {
-        if (off != null || running) return Fired.SKIPPED;
+        if (off != null || running || ending != null) return Fired.SKIPPED;
         Declarative.Creator creator = spec.creator();
         if (paused()) return Fired.SKIPPED;
         if (!rules.server.isSameThread()) {
@@ -188,11 +197,8 @@ final class Rule {
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
         if (spec.limit() > 0 && spec.persist()) rules.state(spec).fired(label(), fired);
-        if (went != Go.FAILED && heldFor != null) unhold();
-        if (went == Go.ON) {
-            going = f;
-            rules.going.add(this);
-        }
+        if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
+        if (went == Go.ON) going = f;
         f.tell();
         // A line handed on is taken, even when a later action failed (reported as the rule's error): the next claimer must not
         // get it too (exactly one taker).
@@ -209,7 +215,7 @@ final class Rule {
         try {
             f.run.tick();
         } catch (Exception e) {
-            if (told) failed(f, e, tick);
+            if (told) failed(f, f.current, e, tick);
         } finally {
             f.run.stop();
         }
@@ -229,7 +235,8 @@ final class Rule {
         if (rests != null) {
             stopGoing();
             // A rule that was turned off, removed or is held says so itself.
-            if (off == null && (ranOut || rules.has(id) && heldFor == null)) error("its program was stopped: " + rests, null, 0, false, tick);
+            if (off == null && heldFor == null) error("its program was stopped: " + rests, null, 0, false, tick);
+            settle();
             return;
         }
         time.window(tick);
@@ -246,6 +253,7 @@ final class Rule {
         }
         if (went != Go.ON) stopGoing();
         if (off == null) overBudget(tick);
+        settle();
     }
 
     /**
@@ -386,10 +394,11 @@ final class Rule {
         timed = !ran.add(part);
         try {
             if (!f.run.tick()) return Go.ON;
-            errorsInRow = 0;
+            // A command of it that still waits, or failed after its name was asked, is part of it.
+            if (f.waiting == 0 && f.failure == null) errorsInRow = 0;
             return Go.DONE;
         } catch (Exception e) {
-            failed(f, e, tick);
+            failed(f, f.current, e, tick);
             return Go.FAILED;
         } finally {
             running = false;
@@ -398,8 +407,16 @@ final class Rule {
         }
     }
 
-    /** A command that waited for a player's name, and only it, may run now (server thread); {@code e}: the name cannot be known. */
-    void late(Firing f, Throwable e, Late work) {
+    /** {@code f} begins to wait for a player's name. */
+    void waits(Firing f) {
+        waiting++;
+        f.waiting++;
+    }
+
+    /** The command {@code a}, which waited for a player's name, and only it, may run now (server thread); {@code e}: the name cannot be known. */
+    void late(Firing f, Declarative.Action a, Throwable e, Late work) {
+        waiting--;
+        f.waiting--;
         long tick = rules.server.getTickCount();
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
@@ -411,8 +428,9 @@ final class Rule {
                     try {
                         work.run();
                         if (heldFor != null && rules.has(id)) unhold();
+                        if (f.waiting == 0 && f.failure == null && f.run.over()) errorsInRow = 0;
                     } catch (Exception x) {
-                        failed(f, x, tick);
+                        failed(f, a, x, tick);
                     }
                     return null;
                 });
@@ -420,11 +438,13 @@ final class Rule {
                 running = false;
                 time.charge(start, true);
             }
-        } else if (rests == null || ranOut) {
+        } else if (rests == null || ending != null) {
             // A rule that rests skips its fire, as ever; one that ended by itself is not there to show why.
+            f.failure = rests != null ? rests : String.valueOf(e.getMessage());
             error(rests != null ? rests : (e instanceof CompletionException && e.getCause() != null ? e.getCause() : e).getMessage(), null, 0, false, tick);
         }
         if (off == null && rules.has(id)) overBudget(tick);
+        settle();
     }
 
     interface Late {
@@ -455,8 +475,8 @@ final class Rule {
                 ownerChecked = false;
                 return false;
             }
-            // One that ended while a fire waited is no longer there to be held.
-            if (rules.has(id)) hold(creator.describe() + " may no longer have this rule: " + lost, false);
+            // One that is over is not there to be held.
+            if (ending == null) hold(creator.describe() + " may no longer have this rule: " + lost, false);
             return false;
         }
         if (heldFor != null) {
@@ -475,23 +495,30 @@ final class Rule {
         return true;
     }
 
-    /** Whether it would act on what comes now: not off, paused, or held for a right its creator lacks. */
+    /** Whether it would act on what comes now: not off, over, paused, or held for a right its creator lacks. */
     boolean goes() {
-        return off == null && !paused() && (ownerMade() || mayStill(rules.server == null ? 0 : rules.server.getTickCount()));
+        return off == null && ending == null && !paused() && (ownerMade() || mayStill(rules.server == null ? 0 : rules.server.getTickCount()));
     }
 
-    /** Set when the rule ended by itself after a fire (its limit, its time): what that fire waits for still runs. */
-    private boolean ranOut;
-
+    /** It is over by itself (its limit, its time): what it began still goes on to its end, then it is gone. */
     void ranOut(String reason) {
-        ranOut = true;
-        end(reason);
+        if (ending != null) return;
+        if (going == null && waiting == 0) {
+            end(reason);
+            return;
+        }
+        ending = reason;
+        if (listener != null) rules.bus.unsubscribe(listener);
+        listener = null;
+        // A restart finds it over.
+        rules.state(spec).forget(label());
+        if (spec.persist()) rules.save();
     }
 
     /** Why a fire that waited may do no more: what kept the rule from firing now would, but its own end; null when it may go on. */
     private String rests() {
         if (off != null) return "the rule was turned off: " + off;
-        if (!ranOut && !rules.has(id)) return "the rule was removed";
+        if (!rules.has(id)) return "the rule was removed";
         if (paused()) return "the rule is paused";
         return ownerMade() || mayStill(rules.server.getTickCount()) ? null : "its creator may no longer have this rule";
     }
@@ -622,8 +649,7 @@ final class Rule {
     }
 
     /** A refused or failed action ends the firing and is a rule error (10 in a row turn it off). */
-    private void failed(Firing f, Exception failure, long tick) {
-        Declarative.Action current = f.current;
+    private void failed(Firing f, Declarative.Action current, Exception failure, long tick) {
         String kind = current == null ? "" : current.kind();
         switch (failure) {
             case Firing.Told told -> { }
@@ -826,6 +852,7 @@ final class Rule {
         // The server turned it off by itself (budget, errors, flood): its owning mind hears it (mind/News).
         d.addProperty("unasked", true);
         post("system", "rule.off", d);
+        settle();
     }
 
     /** Dead man's switch: autopilot bots release the last input (otherwise nose-down control sends an aircraft into the sea). */
@@ -895,8 +922,9 @@ final class Rule {
             out.addProperty("event", b.event().name());
             out.addProperty("mod", b.event().mod());
         }
-        out.addProperty("state", off != null ? "off" : heldFor != null ? "held" : "on");
+        out.addProperty("state", off != null ? "off" : ending != null ? "ending" : heldFor != null ? "held" : "on");
         if (off != null) out.addProperty("reason", off);
+        else if (ending != null) out.addProperty("reason", ending + "; its program goes on to its end");
         else if (heldFor != null) out.addProperty("reason", heldFor);
         if (detail && spec.params().get("script") instanceof com.google.gson.JsonPrimitive code) out.add("script", code);
         else out.addProperty("script", spec.scripts());

@@ -58,8 +58,6 @@ public final class Rules {
     /** Where the rules of this world and those kept for the server ({@link RuleSpec.Keep}) are saved; null: nowhere. */
     private final Path store, serverStore;
     private final Map<Long, Rule> rules = new LinkedHashMap<>();
-    /** The rules whose program goes on after its event, one that ended by its limit too. */
-    final java.util.Set<Rule> going = new java.util.LinkedHashSet<>();
     /** The live rules, highest priority first (ties: newest first); rebuilt when the set changes. */
     private List<Rule> ordered = List.of();
     /** Saved rules that could not load at startup (scripts disabled, missing event): remain in the file until removed. */
@@ -168,8 +166,6 @@ public final class Rules {
             r.end(reason);
             names.add(r.label());
         }
-        // What a rule that ended by its limit began goes on without it: it is the scope's too.
-        for (Rule r : List.copyOf(going)) if (in.test(r.spec.creator().scope())) r.stopGoing();
         // The server's that only waits here (this world has its own of the name) would go on with the next map.
         boolean gone = unloaded.removeIf(u -> {
             JsonObject spec = u.getAsJsonObject("spec");
@@ -249,7 +245,7 @@ public final class Rules {
     /** Re-reads the persisted rules (server thread): those from the file replace the persisted ones live; others stay. */
     void reloadPersisted() {
         for (Rule r : List.copyOf(rules.values())) {
-            if (r.spec.persist()) drop(r);
+            if (r.spec.persist() && r.ending == null) drop(r);
         }
         unloaded.clear();
         load();
@@ -350,7 +346,7 @@ public final class Rules {
         reorder();
         LOG.info("GM: rule {} on {}", rule.label(), spec.on());
         if (!loading && spec.file() == null) {
-            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null ? old.spec.params() : null, savedBefore);
+            RuleUndo.record("added", rule.id, spec.name(), spec.params(), old != null && old.ending == null ? old.spec.params() : null, savedBefore);
         }
         if (spec.persist() || old != null && old.spec.persist() || replacedSaved) save();
         JsonObject out = rule.describe(false);
@@ -446,6 +442,8 @@ public final class Rules {
     /** Drops a rule by somebody's act, which an undo brings back. */
     private void takenOut(Rule rule) {
         drop(rule);
+        // One that is over was not taken out by this: an undo does not begin it anew.
+        if (rule.ending != null) return;
         if (rule.spec.file() == null) RuleUndo.record("removed", rule.id, rule.spec.name(), rule.spec.params(), null, null);
         if (rule.spec.persist()) save();
     }
@@ -519,7 +517,7 @@ public final class Rules {
     public List<String[]> cancelling() {
         List<String[]> out = new ArrayList<>();
         for (Rule r : rules.values()) {
-            if (r.off != null || !r.spec.decl().cancels()) continue;
+            if (r.off != null || r.ending != null || !r.spec.decl().cancels()) continue;
             out.add(new String[] {r.label(), r.spec.on(), r.spec.creator().describe()});
         }
         return out;
@@ -563,7 +561,7 @@ public final class Rules {
      */
     public void tick() {
         long tick = server.getTickCount();
-        for (Rule r : List.copyOf(going)) r.goOn(tick);
+        for (Rule r : ordered) r.goOn(tick);
         if (pendingSize.get() > 0) {
             List<JsonObject> events = new ArrayList<>();
             for (JsonObject e; (e = pending.poll()) != null; ) {
@@ -726,7 +724,6 @@ public final class Rules {
     /** Server shutdown: remove rules from the bus (static, so it outlives singleplayer worlds), write the rules' state. */
     public void stop() {
         for (Rule r : List.copyOf(rules.values())) r.unlisten();
-        for (Rule r : List.copyOf(going)) r.stopGoing();
         rules.clear();
         ordered = List.of();
         onStreams = false;
@@ -780,7 +777,7 @@ public final class Rules {
         if (store == null) return;
         JsonArray list = new JsonArray();
         for (Rule r : rules.values()) {
-            if (r.spec.persist() && (r.spec.keep() == RuleSpec.Keep.SERVER) == servers) list.add(r.spec.params());
+            if (r.spec.persist() && r.ending == null && (r.spec.keep() == RuleSpec.Keep.SERVER) == servers) list.add(r.spec.params());
         }
         for (JsonObject u : unloaded) if (servers(u.getAsJsonObject("spec")) == servers) list.add(u.get("spec"));
         // Most servers keep none: no empty file appears among the owner's.

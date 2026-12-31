@@ -102,9 +102,10 @@ public final class GmBotFlightGameTests {
                 worst[i + 1] = Math.max(worst[i + 1], height);
                 check(flat <= FLAT && height <= HEIGHT, line);
                 check(aside[0] <= LINE, "it flies straight: " + line);
-                check(after < 0.01, "the step ends at rest: " + line);
+                check(after < 0.9, "the step ends when it is as good as at rest: " + line);
                 check(r.get("reached").getAsBoolean() && !r.has("reason"), line);
-                check(Math.abs(r.get("distance_left").getAsDouble() - off.length()) < 0.02, "distance_left is taken at rest: " + line);
+                double told = r.get("distance_left").getAsDouble();
+                check(told < 0.61 && Math.abs(told - at[1].distanceTo(at[2])) < 0.4, "distance_left is that of the end, within reach: " + line);
                 check(bot.player().getAbilities().flying, "it still flies: " + line);
             });
         }
@@ -112,6 +113,154 @@ public final class GmBotFlightGameTests {
             LogUtils.getLogger().info(String.format(Locale.ROOT, "Almighty #689 flight: worst of %d legs: no sprint %.2f flat, %.2f height; sprint %.2f flat, %.2f height",
                     LEGS.size(), worst[0], worst[1], worst[2], worst[3]));
             leave(h, "GmFlyExact");
+        }).thenSucceed();
+    }
+
+    /** One hop of {@link #flightArrivesAndIsDone}: how far it goes from where it hovers, by whom, and what is measured. */
+    private static final class Hop {
+        final String name;
+        final float speed;
+        final Vec3 way;
+        final boolean sprint, wall;
+        /** The distance asked for, and the size of the body. */
+        double within = 0.6, size = 1;
+        Vec3 from, to;
+        CompletableFuture<JsonElement> done;
+        /** Ticks until the bot is first within the distance asked for, and until the step is over; how far it went past; what it touched. */
+        int there, ticks;
+        double past;
+        boolean touched;
+
+        Hop(String name, float speed, double x, double y, double z, boolean sprint, boolean wall) {
+            this.name = String.format(Locale.ROOT, "speed %.2f, %s%s%s", speed, name, sprint ? ", sprint" : "", wall ? ", beside a wall" : "");
+            this.speed = speed;
+            this.way = new Vec3(x, y, z);
+            this.sprint = sprint;
+            this.wall = wall;
+        }
+
+        Hop with(double within, double size) {
+            this.within = within;
+            this.size = size;
+            return this;
+        }
+    }
+
+    /** An ordinary body's speed in flight, a slow and a fast one. */
+    private static final float[] SPEEDS = {0.05F, 0.02F, 0.15F};
+    /** The promise: once the bot is where it was sent, the step is over within half a second, however fast the bot flies. */
+    private static final int BRAKES = 10;
+
+    /**
+     * A hop is over when the bot is there, not when the last of its glide has died away; it does not go past the point, touches
+     * no wall right behind it, and stays within reach with its keys up. For a body of any speed and size, over any distance.
+     */
+    @GameTest(template = "field", batch = "gm_bot_flight_hops", timeoutTicks = 12000, skyAccess = true)
+    public static void flightArrivesAndIsDone(GameTestHelper h) {
+        List<Hop> hops = new java.util.ArrayList<>();
+        for (float speed : SPEEDS) {
+            for (double n : new double[] {1, 2, 5, 10, 40}) {
+                hops.add(new Hop(n + " across", speed, n, 0, 0, false, false));
+                hops.add(new Hop(n + " across", speed, n, 0, 0, true, false));
+            }
+            hops.add(new Hop("5 sideways", speed, 0, 0, 5, false, false));
+            hops.add(new Hop("10 aslant", speed, -7, 3, 7, false, false));
+            for (double n : new double[] {1, 2, 5, 10, -1, -2, -5, -10}) hops.add(new Hop(n + " up", speed, 0, n, 0, false, false));
+            hops.add(new Hop("5 across", speed, 5, 0, 0, false, true));
+            hops.add(new Hop("5 across", speed, 5, 0, 0, true, true));
+            hops.add(new Hop("20 across", speed, 20, 0, 0, true, true));
+            hops.add(new Hop("20 across", speed, 20, 0, 0, true, false).with(3, 1));
+            hops.add(new Hop("10 aslant", speed, -7, 3, 7, false, false).with(3, 1));
+            hops.add(new Hop("2 across", speed, 2, 0, 0, false, false).with(3, 1));
+            hops.add(new Hop("5 across", speed, 5, 0, 0, false, false).with(0.1, 1));
+            hops.add(new Hop("5 across", speed, 5, 0, 0, true, false).with(0.6, 3));
+        }
+        Bot bot = spawn(h, "GmFlyHops");
+        CompletableFuture<JsonElement> up = act(h, "GmFlyHops", "{\"fly\":true}");
+        int[] at = {-1, 0};
+        List<String> wrong = new java.util.ArrayList<>();
+        // The hop is watched from here and begun by the sequence, in ticks of the game.
+        h.onEachTick(() -> {
+            if (at[0] < 0 || at[0] >= hops.size() || !bot.online()) return;
+            Hop hop = hops.get(at[0]);
+            if (hop.done == null) return;
+            Vec3 pos = bot.player().position();
+            if (!hop.done.isDone()) hop.ticks++;
+            if (hop.there == 0 && pos.distanceTo(hop.to) <= hop.within) hop.there = Math.max(1, hop.ticks);
+            hop.past = Math.max(hop.past, pos.subtract(hop.to).dot(hop.way.normalize()));
+            hop.touched |= bot.player().horizontalCollision;
+        });
+        GameTestSequence seq = h.startSequence().thenWaitUntil(() -> results(up));
+        for (int i = 0; i < hops.size(); i++) {
+            Hop hop = hops.get(i);
+            int n = i;
+            seq = seq.thenExecute(() -> {
+                Vec3 from = h.absoluteVec(new Vec3(10.5, 20, 20.5));
+                for (int y = 18; y < 24; y++) for (int z = 18; z < 24; z++) {
+                    // The near face half a block behind the point: an ordinary body, 0.6 wide, has 0.2 blocks to spare.
+                    if (hop.wall) h.setBlock(new BlockPos((int) (10 + hop.way.x) + 1, y, z), Blocks.STONE);
+                }
+                bot.player().setDeltaMovement(Vec3.ZERO);
+                bot.player().teleportTo(from.x, from.y, from.z);
+                bot.player().getAbilities().setFlyingSpeed(hop.speed);
+                bot.player().getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.SCALE).setBaseValue(hop.size);
+            }).thenIdle(2).thenExecute(() -> {
+                hop.from = bot.player().position();
+                hop.to = hop.from.add(hop.way);
+                BlockPos o = h.absolutePos(BlockPos.ZERO);
+                hop.done = act(h, "GmFlyHops", walkTo(h, new double[] {hop.to.x - o.getX(), hop.to.y - o.getY(), hop.to.z - o.getZ()}, ",\"within\":" + hop.within + ",\"sprint\":" + hop.sprint));
+                at[0] = n;
+            }).thenWaitUntil(() -> results(hop.done)).thenIdle(40).thenExecute(() -> {
+                JsonObject r = results(hop.done).get(0).getAsJsonObject();
+                double rest = bot.player().position().distanceTo(hop.to);
+                int ticks = r.get("ticks").getAsInt();
+                String line = String.format(Locale.ROOT, "%s, within %.1f, size %.0f: %d ticks, there after %d, %.2f past, at rest %.2f off%s; %s", hop.name, hop.within, hop.size, ticks, hop.there, hop.past, rest, hop.touched ? ", touched" : "", r);
+                LogUtils.getLogger().info("Almighty flight hop: {}", line);
+                if (!r.get("reached").getAsBoolean() || ticks - hop.there > BRAKES || hop.past > FLAT || hop.wall && hop.touched || rest > hop.within) wrong.add(line);
+                if (hop.wall) for (int y = 18; y < 24; y++) for (int z = 18; z < 24; z++) h.setBlock(new BlockPos((int) (10 + hop.way.x) + 1, y, z), Blocks.AIR);
+            });
+        }
+        seq.thenExecute(() -> {
+            leave(h, "GmFlyHops");
+            check(wrong.isEmpty(), wrong.size() + " of " + hops.size() + " hops: " + wrong);
+        }).thenSucceed();
+    }
+
+    /** Ten hops in one program, a click after each, as a builder works: every click lands, and the bot is never long without one. */
+    @GameTest(template = "field", batch = "gm_bot_flight_chain", timeoutTicks = 3000, skyAccess = true)
+    public static void aBuilderFliesAndClicksWithoutHanging(GameTestHelper h) {
+        int count = 10;
+        StringBuilder steps = new StringBuilder("{\"fly\":true},{\"hold\":\"jump\",\"ticks\":6},{\"wait\":30}");
+        BlockPos[] blocks = new BlockPos[count];
+        for (int i = 0; i < count; i++) {
+            blocks[i] = new BlockPos(9 + 5 * i, 3, i % 2 == 0 ? 14 : 18);
+            h.setBlock(blocks[i], Blocks.STONE);
+            BlockPos b = h.absolutePos(blocks[i]);
+            steps.append(',').append(walkTo(h, new double[] {blocks[i].getX() + 0.5, 4.2, 16.5}, "")).append(",{\"click\":\"attack\",\"at\":[" + b.getX() + "," + b.getY() + "," + b.getZ() + "]}");
+        }
+        spawn(h, "GmFlyChain", 5.5, 16.5);
+        CompletableFuture<JsonElement> f = act(h, "GmFlyChain", steps.toString());
+        int[] ticks = {0, 0, 0, 0};
+        h.onEachTick(() -> {
+            ticks[0]++;
+            int gone = 0;
+            for (BlockPos b : blocks) if (h.getBlockState(b).isAir()) gone++;
+            if (gone > ticks[1]) {
+                // The first is the way there.
+                if (ticks[1] > 0) ticks[3] = Math.max(ticks[3], ticks[0] - ticks[2]);
+                ticks[1] = gone;
+                ticks[2] = ticks[0];
+            }
+        });
+        h.startSequence().thenWaitUntil(() -> results(f)).thenExecute(() -> {
+            JsonArray all = results(f);
+            int flown = 0;
+            for (JsonElement e : all) if (e.getAsJsonObject().has("reached")) flown += e.getAsJsonObject().get("ticks").getAsInt();
+            LogUtils.getLogger().info("Almighty flight chain: {} hops in {} ticks, {} between two clicks at most; {}", count, flown, ticks[3], all);
+            leave(h, "GmFlyChain");
+            check(ticks[1] == count, "every click lands: " + ticks[1] + ", " + all);
+            // Even a player who never lets go of the key flies half a block a tick.
+            check(ticks[3] <= 40, "a hop of 5 blocks and its click in two seconds: " + ticks[3]);
         }).thenSucceed();
     }
 

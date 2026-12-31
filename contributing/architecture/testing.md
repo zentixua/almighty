@@ -107,7 +107,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   rates (`Almighty #689`).
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
-  the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
+  the straight line, comes to rest within 0.3 blocks across and 0.25 in height and says so; hops of 1 to 40 blocks by an
+  ordinary, a slow and a fast body are over within half a second of being there, do not go past and touch no wall behind the
+  goal, and ten hops with a click each go on without hanging (`Almighty flight hop`, `Almighty flight chain`); a wall, a time limit and lost
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
   a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).

@@ -7,42 +7,49 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Collections;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 /**
  * {@code walk_to} in creative flight (#689): straight to a point, or to someone and along with them (#770), height
- * included, ending at rest there. A key goes up as soon as the glide left in the bot covers the rest of the way, and the
- * result is read once the glide is over.
+ * included. It arrives as a player does who steers well: at the speed the opposite key can still take off in time
+ * ({@link Flight}), and it is over once the bot is within {@code within} and stays there with every key up.
  * Across and up or down are separate keys with their own speeds: the height follows the straight line at the bot's
  * place, and the bot goes across no faster than its climb can follow, so it stays within about a block of the line.
- * One press moves a bot 0.54 blocks across and 0.375 up or down, so it comes to rest up to half of that off.
+ * Across, two presses in directions of their own end at any point; up and down there are only whole ones, 0.375 blocks each
+ * for an ordinary body, so the height it comes to is up to half of that off.
  * Someone on the move is caught up with by taking their speed into the glide: at rest towards them, not the ground.
  * No way round obstacles: less than 0.1 blocks closer in 60 ticks (after someone: not half a block moved) means stuck.
  */
 final class FlyTo implements Steps.Walking {
-    /**
-     * Vanilla's flight ({@code LivingEntity.travel}, {@code Player.travel}): the speed kept each tick, across and up or down.
-     * 26.4 scales the first by the attribute {@code air_drag_modifier}, which nothing in vanilla gives a player.
-     */
-    private static final double KEPT_FLAT = 0.91, KEPT_UP = 0.6;
     /** Slower than this on an axis is zero to vanilla ({@code LivingEntity.aiStep}): the bot moves no more. */
     private static final double STILL = 0.003;
     private static final int STUCK = 60, COAST = 100, COAST_MOST = 600;
     /** How far ahead on the line (blocks across) the height is taken, so that on a steep way it leads and the bot follows. */
     private static final double LEAD = 0.5;
-    /** To someone: this much nearer than {@code within}, for the half presses it comes to rest off. */
+    /** How near to the point the glide has to end for the keys to rest, blocks across: under {@link #LEAD}, or the height would wait for the rest of the way. */
+    private static final double FINE = LEAD / 2;
+    /** The part of a press that has to be wanted for a key to go on, and to go back: rather a little slow than past the point. */
+    private static final double ON = 0.9, OFF = 0.1;
+    /** Of {@code within}, blocks: up to here the bot goes to the point itself, with more it stops that much sooner. */
+    private static final double USUAL = 0.6;
+    /** To someone: this much nearer than {@code within}, for what it comes to rest off. */
     private static final double INSIDE = 0.4;
     /** How much of what they moved in the last tick goes into {@link #pace}: a client's packets do not come evenly. */
     private static final double FRESH = 0.3;
     /** Further than this in one tick is a teleport, blocks. */
     private static final double LEAP = 4;
 
+    /** The keys across, each a quarter turn to the right of the one before. */
+    private static final List<Controls.Key> ACROSS = List.of(Controls.Key.FORWARD, Controls.Key.RIGHT, Controls.Key.BACK, Controls.Key.LEFT);
+
     private final WalkTo.Order order;
-    /** The point; to someone, the place beside them, on the bot's side. */
-    private double x, z;
-    /** NaN: the height it has when the step starts. */
-    private double y;
+    /** The point asked for; its height is the one the bot has when the step starts, where none was named. */
+    private Vec3 goal;
+    /** Where it comes to rest: the point, or short of it where that is near enough; to someone, the place beside them, on the bot's side. */
+    private double x, y, z;
     private int ticks, sinceBetter, coasted, coastedReady;
     /** The way as it was at the start: across, and up (negative: down); the line the bot keeps to. */
     private double across, up;
@@ -51,15 +58,11 @@ final class FlyTo implements Steps.Walking {
     private Vec3 them, pace = Vec3.ZERO, drawn, from;
     private double best = Double.MAX_VALUE;
     private Level level;
-    /** Why it gave up, empty once it is with them; the keys are up and it waits for the glide to end. */
+    /** Why it gave up, empty once it is with them; it brakes and waits until it is at rest. */
     private String gaveUp;
 
     FlyTo(WalkTo.Order order) {
         this.order = order;
-        if (order.point() == null) return;
-        x = order.point().x;
-        y = order.point().y;
-        z = order.point().z;
     }
 
     static boolean flying(ServerPlayer p) {
@@ -70,7 +73,7 @@ final class FlyTo implements Steps.Walking {
     public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
         if (level == null) {
             level = p.level();
-            if (Double.isNaN(y)) y = p.getY();
+            if (order.point() != null) goal = Double.isNaN(order.point().y) ? new Vec3(order.point().x, p.getY(), order.point().z) : order.point();
         }
         Entity target = null;
         if (order.whom() != null && gaveUp == null) {
@@ -85,12 +88,14 @@ final class FlyTo implements Steps.Walking {
                 gaveUp = gone.getMessage();
             }
         }
-        Vec3 v = p.getDeltaMovement();
+        // The speed the coming tick starts with: what vanilla takes for none is none.
+        Vec3 was = p.getDeltaMovement(), v = new Vec3(Math.abs(was.x) < STILL ? 0 : was.x, Math.abs(was.y) < STILL ? 0 : was.y, Math.abs(was.z) < STILL ? 0 : was.z);
         // At the start, and after something else moved the bot (a teleport, a glide while its scope was paused): the line from here.
         boolean anew = last == null || last.distanceTo(p.position()) > 4 + 2 * v.length();
         if (anew) {
             best = Double.MAX_VALUE;
             sinceBetter = 0;
+            if (goal != null) shortOf(p.position());
         }
         // Also once they went on; that gets the bot no further, so it may still be stuck.
         if (anew || them != null && them.distanceTo(drawn) > 1) {
@@ -99,49 +104,68 @@ final class FlyTo implements Steps.Walking {
             up = y - p.getY();
         }
         last = p.position();
-        double left = p.position().distanceTo(them != null ? them : new Vec3(x, y, z));
+        double left = p.position().distanceTo(them != null ? them : goal);
         if (p.isDeadOrDying()) return end(bot, p, out, left, "the bot died");
         if (p.level() != level) return end(bot, p, out, left, "the bot is in another dimension");
         if (!flying(p)) return end(bot, p, out, left, "the bot no longer flies");
-        boolean rest = v.horizontalDistance() < STILL && Math.abs(v.y) < STILL;
+        boolean still = v.equals(Vec3.ZERO);
+        Flight flight = Flight.of(p);
+        // What the glide leaves of the way across and in height, should every key go up now.
+        double ex = x - p.getX() - flight.glide(v.x), ez = z - p.getZ() - flight.glide(v.z), ey = y - p.getY() - Flight.glideUp(v.y);
+        boolean arrived = left <= order.within() && stays(v, ex, ey, ez, flight.tapUp());
         if (gaveUp == null && ticks >= order.maxTicks()) gaveUp = order.follow() && left <= order.within() + Walk.SLACK ? "" : "did not arrive within " + order.maxTicks() + " ticks";
         if (gaveUp == null && order.whom() != null && !order.follow() && left <= order.within()) gaveUp = "";
         ticks++;
         if (gaveUp != null) {
-            cancel(bot, p);
             // A bot waiting for chunks keeps its speed: it is not at rest yet.
             if (Controls.ready(p)) coastedReady++;
-            return (rest || coastedReady > COAST || ++coasted > COAST_MOST) && end(bot, p, out, left, gaveUp.isEmpty() || order.whom() == null && left <= order.within() ? null : gaveUp);
+            if (still || gaveUp.isEmpty() && !order.follow() && arrived || coastedReady > COAST || ++coasted > COAST_MOST) {
+                return end(bot, p, out, left, gaveUp.isEmpty() || order.whom() == null && left <= order.within() ? null : gaveUp);
+            }
+            Set<Controls.Key> brake = EnumSet.noneOf(Controls.Key.class);
+            press(p, flight.stop(v), p.getYRot(), false, brake);
+            if (Math.abs(v.y) > flight.pushUp() / 2) brake.add(v.y > 0 ? Controls.Key.SNEAK : Controls.Key.JUMP);
+            bot.controls.steer(p, brake);
+            return false;
         }
-        // What is left of the way once the glide is over: speeds v, v*k, v*k*k... add up to v / (1 - k). Their pace is no glide.
-        double dx = x - p.getX() - (v.x - pace.x) / (1 - KEPT_FLAT), dz = z - p.getZ() - (v.z - pace.z) / (1 - KEPT_FLAT);
-        double flat = Math.sqrt(dx * dx + dz * dz), restY = p.getY() + v.y / (1 - KEPT_UP);
-        // What one tick of a key adds to the speed (0.98: vanilla's damping of a key's impulse) and how far that carries it, glide included.
-        double push = p.getAbilities().getFlyingSpeed() * 0.98, tap = push / (1 - KEPT_FLAT), tapUp = p.getAbilities().getFlyingSpeed() * 3 / (1 - KEPT_UP);
-        boolean there = flat <= tap / 2;
-        if (order.whom() == null && rest && there && Math.abs(y - restY) <= tapUp / 2) {
+        double dx = x - p.getX(), dz = z - p.getZ(), way = Math.hypot(dx, dz), fine = Math.min(order.within() / 2, FINE);
+        boolean there = Math.hypot(ex, ez) <= fine;
+        if (order.whom() == null && (arrived || still && there && Math.abs(ey) <= flight.tapUp() / 2)) {
             return end(bot, p, out, left, left <= order.within() ? null : "this is as near as flight stops: name a larger within");
         }
         Set<Controls.Key> want = EnumSet.noneOf(Controls.Key.class);
-        boolean slope = across > tap && Math.abs(up) > tapUp / 2;
-        if (!there) {
-            Steps.rotate(p, (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F, p.getXRot());
-            // The speed across at which the height, at nine tenths of its own full speed (tapUp a tick), still follows the line.
-            double most = slope ? 0.9 * tapUp * across / Math.abs(up) : Double.MAX_VALUE;
-            double speed = (v.x * dx + v.z * dz) / flat;
-            // On a way too steep for that: one press whenever the height has got as far as the bot will be across.
-            boolean behind = !slope || flat >= across * Math.abs(y - p.getY()) / Math.abs(up);
-            if (speed + push <= most || behind) want.add(Controls.Key.FORWARD);
-            // Sprinting doubles the push: near the end it would carry the bot past. After someone about as fast as flight
-            // without it (tap is that speed too), the bot would only fall behind: there it sprints from six presses off. Not nearer: a late
-            // packet of theirs counts elevenfold in what seems left of the way.
-            if (order.sprint() && (flat > tap * 10 || flat > tap * 6 && pace.horizontalDistance() > 0.9 * tap) && speed + 2 * push <= most) want.add(Controls.Key.SPRINT);
+        boolean slope = across > flight.tap() && Math.abs(up) > flight.tapUp() / 2;
+        // Looking where it goes; on the last block the look stays, or it would swing round with every correction.
+        float facing = way > 1 ? yaw(dx, dz) : p.getYRot();
+        boolean moving = pace.horizontalDistance() > STILL;
+        if (!moving && way <= Math.max(order.within(), flight.push())) {
+            if (!there) press(p, flight.settle(ex * flight.lost(), ez * flight.lost(), dx, dz, fine * flight.lost()), facing, false, want);
+        } else if (!moving || Math.hypot(ex + flight.glide(pace.x), ez + flight.glide(pace.z)) > flight.tap() / 2) {
+            // How the speed should change. After someone on the move only what the glide leaves is counted, with their pace taken off: where
+            // they are now would count nearly whole, and a late packet of theirs would throw the bot about.
+            double fastest = moving ? 0 : Math.min(flight.fastest(way), flight.top(order.sprint()));
+            double ax = moving ? ex * flight.lost() + pace.x : fastest * dx / way - v.x, az = moving ? ez * flight.lost() + pace.z : fastest * dz / way - v.z;
+            double most = Math.hypot(ax, az), push = flight.push(), speed = (v.x * dx + v.z * dz) / way;
+            if (ax * dx + az * dz <= 0) {
+                if (moving || most > push * OFF) press(p, new Vec3(ax, 0, az), facing, false, want);
+            } else if (moving || most > push * ON) {
+                // The speed across at which the height, at nine tenths of its own full speed (tapUp a tick), still follows the line.
+                double follows = slope ? 0.9 * flight.tapUp() * across / Math.abs(up) : Double.MAX_VALUE;
+                // On a way too steep for that: one press whenever the height has got as far as the bot will be across.
+                boolean behind = !slope || Math.hypot(ex, ez) >= across * Math.abs(y - p.getY()) / Math.abs(up);
+                // Sprinting doubles the push. After someone about as fast as flight without it (tap is that speed too), the bot would only
+                // fall behind: there it sprints from six presses off, else from ten. Not nearer: a late packet of theirs counts elevenfold in what
+                // seems left of the way.
+                boolean dash = order.sprint() && speed + 2 * push <= follows
+                        && (moving ? most > push * (pace.horizontalDistance() > 0.9 * flight.tap() ? 6 : 10) : most > push * (1 + ON));
+                if (speed + push <= follows || behind) press(p, new Vec3(ax, 0, az), facing, dash, want);
+            }
         }
-        if (target != null && !want.contains(Controls.Key.FORWARD)) Steps.lookAt(p, target.getEyePosition());
-        double part = slope ? Math.clamp((Math.hypot(x - p.getX(), z - p.getZ()) - LEAD) / across, 0, 1) : 0;
-        double dy = y - up * part - restY;
-        if (dy > tapUp / 2) want.add(Controls.Key.JUMP);
-        else if (dy < -tapUp / 2) want.add(Controls.Key.SNEAK);
+        if (target != null && Collections.disjoint(want, ACROSS)) Steps.lookAt(p, target.getEyePosition());
+        double part = slope ? Math.clamp((way - LEAD) / across, 0, 1) : 0;
+        double dy = ey - up * part;
+        if (dy > flight.tapUp() / 2) want.add(Controls.Key.JUMP);
+        else if (dy < -flight.tapUp() / 2) want.add(Controls.Key.SNEAK);
         // Chunks ahead not ready: the bot waits for them (Controls.move), which is not being stuck.
         // After someone it is the bot that has to get on, however far off they are by then.
         boolean better = order.whom() == null ? left < best - 0.1 : left <= order.within() + Walk.SLACK || from == null || from.distanceTo(p.position()) > 0.5;
@@ -152,6 +176,46 @@ final class FlyTo implements Steps.Walking {
         } else if (Controls.ready(p) && ++sinceBetter >= STUCK) gaveUp = "stuck" + WalkTo.against(p);
         bot.controls.steer(p, want);
         return false;
+    }
+
+    /**
+     * Whether the bot stays where it is wanted with every key up: the glide ends well within {@code within}, not past the point asked for,
+     * where a wall may be, and as near to its height as whole presses bring it.
+     */
+    private boolean stays(Vec3 v, double ex, double ey, double ez, double tapUp) {
+        double off = Math.hypot(ex, ez), past = -(ex * v.x + ez * v.z);
+        Vec3 to = them != null ? them : goal, rest = new Vec3(x - ex, y - ey, z - ez);
+        return off <= order.within() / 2 && past <= (FINE + spare()) * v.horizontalDistance() && Math.abs(ey) <= tapUp / 2 && rest.distanceTo(to) <= order.within();
+    }
+
+    /**
+     * Holds the one of the four keys that is nearest to this way for a bot facing {@code facing}, and turns it by the rest: braking is
+     * the key back, not a turn round. Sprinting is forward only.
+     */
+    private static void press(ServerPlayer p, Vec3 push, float facing, boolean sprint, Set<Controls.Key> want) {
+        if (push == null) return;
+        float to = yaw(push.x, push.z);
+        int side = sprint ? 0 : Math.floorMod(Math.round(Mth.wrapDegrees(to - facing) / 90), 4);
+        Steps.rotate(p, to - 90 * side, p.getXRot());
+        want.add(ACROSS.get(side));
+        if (sprint) want.add(Controls.Key.SPRINT);
+    }
+
+    private static float yaw(double dx, double dz) {
+        return (float) (Mth.atan2(dz, dx) * Mth.RAD_TO_DEG) - 90.0F;
+    }
+
+    /** How much further off than usual is near enough. */
+    private double spare() {
+        return goal == null ? 0 : Math.max(0, order.within() - USUAL);
+    }
+
+    /** Names the place on the straight line from here where the bot is near enough; one that is there already stays. */
+    private void shortOf(Vec3 from) {
+        Vec3 way = goal.subtract(from), to = way.length() <= spare() ? from : goal.subtract(way.normalize().scale(spare()));
+        x = to.x;
+        y = to.y;
+        z = to.z;
     }
 
     /** Names the place beside them anew: at their height, on the side the bot comes from, so that it does not fly into them. */

@@ -4,6 +4,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.query.Condition;
+import ua.zentix.almighty.query.Fields;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -18,8 +20,7 @@ import java.util.regex.Pattern;
  * ({@code then}). A loader event's fields are those of {@code Json.fields(event)}; a stream event's are the event itself
  * (with the bindings of its {@code on} pattern); a path is dotted ({@code entity.name}, {@code pos.1}).
  * <ul>
- * <li>{@code when}: {@code {"path": value}} (equal), or {@code {"path": {"ne"|"lt"|"gt"|"in"|"contains"|"exists": x}}};
- * all must hold.</li>
+ * <li>{@code when}: a {@link Condition} on those fields.</li>
  * <li>{@code then}: {@code "cancel"} (a loader event only), {@code {"command": text}}, {@code {"script": groovy}},
  * {@code {"say": [deliveries as in say]}}, {@code {"deliver": "mind/<m>", "note"?: text}},
  * {@code {"file": {"path": p, "set"|"append": text}}}. {@code {path}} in shown text (say text, a note, a file's
@@ -32,7 +33,6 @@ public final class Declarative {
     private Declarative() {}
 
     static final int MAX_ACTIONS = 8;
-    static final int MAX_CONDITIONS = 16;
     static final int MAX_FILES = 8;
     /** Levels of a file's JSON a rule sees, as many as any value a call is given ({@code Json#exact}). */
     static final int MAX_DEPTH = 64;
@@ -43,8 +43,6 @@ public final class Declarative {
     public static final String CLIENT = "client/";
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z0-9_.]{1,64})}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
-    private static final Pattern INDEX = Pattern.compile("\\d{1,3}");
-    private static final Set<String> OPS = Set.of("ne", "lt", "gt", "in", "contains", "exists");
     private static final String THEN = "then: \"cancel\", {\"command\": text}, {\"script\": groovy}, {\"say\": [deliveries]},"
             + " {\"deliver\": \"mind/<name>\", \"note\": text}, {\"file\": {\"path\": p, \"set\" or \"append\": text}}";
 
@@ -111,29 +109,23 @@ public final class Declarative {
 
     /**
      * {@code files}: what a fire reads, the name it goes by ({@code {files.<name>}}) and its path. Told once, for every fire:
-     * {@code whenEvent} and {@code whenFiles}, the conditions on the event and on what its files hold; {@code kinds}, the
-     * kinds of its actions; {@code asked}, the event's properties its conditions name.
+     * {@code whenEvent}, {@code whenFiles} and {@code whenBoth}, the conditions on the event, on what its files hold, and on
+     * the two together ({@code any} of a field and a file); {@code kinds}, the kinds of its actions; {@code asked}, the
+     * event's properties its conditions name.
      */
-    public record Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles,
+    public record Decl(Condition when, List<Action> then, java.util.Map<String, String> files, Condition whenEvent, Condition whenFiles, Condition whenBoth,
                        Set<String> kinds, Set<String> asked) {
-        Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files) {
+        Decl(Condition when, List<Action> then, java.util.Map<String, String> files) {
             // Without files of its own a rule's files.<name> is a field of the event as any other, and mostly absent.
-            this(when, then, files, files.isEmpty() ? when : part(when, false), files.isEmpty() ? new JsonObject() : part(when, true));
-        }
-
-        private Decl(JsonObject when, List<Action> then, java.util.Map<String, String> files, JsonObject whenEvent, JsonObject whenFiles) {
-            this(when, then, files, whenEvent, whenFiles, then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
-                    whenEvent.keySet().stream().map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
+            this(when, then, files, files.isEmpty() ? when : when.part(p -> p.stream().noneMatch(Declarative::ofFile)),
+                    files.isEmpty() ? Condition.ALWAYS : when.part(p -> p.stream().allMatch(Declarative::ofFile)),
+                    files.isEmpty() ? Condition.ALWAYS : when.part(p -> p.stream().anyMatch(Declarative::ofFile) && !p.stream().allMatch(Declarative::ofFile)),
+                    then.stream().map(Action::kind).collect(java.util.stream.Collectors.toUnmodifiableSet()),
+                    when.paths().stream().filter(p -> files.isEmpty() || !ofFile(p)).map(p -> p.split("\\.", 2)[0]).collect(java.util.stream.Collectors.toUnmodifiableSet()));
         }
 
         Decl with(List<Action> actions) {
-            return new Decl(when, actions, files, whenEvent, whenFiles, kinds, asked);
-        }
-
-        private static JsonObject part(JsonObject when, boolean ofFiles) {
-            JsonObject out = new JsonObject();
-            for (var e : when.entrySet()) if (ofFile(e.getKey()) == ofFiles) out.add(e.getKey(), e.getValue());
-            return out;
+            return new Decl(when, actions, files, whenEvent, whenFiles, whenBoth, kinds, asked);
         }
 
         /** Whether its conditions ask for this property of an event ({@code untrusted} is told of all of them). */
@@ -304,21 +296,7 @@ public final class Declarative {
 
     /** {@code when}, {@code then} and {@code files} as given; no {@code then} is a 400 (a rule does something). */
     public static Decl parse(JsonElement when, JsonElement then, JsonElement read) throws RpcException {
-        JsonObject w = new JsonObject();
-        if (when != null) {
-            if (!when.isJsonObject()) throw RpcException.badRequest("when: an object of field conditions, such as {\"entity.name\": \"Steve\"}");
-            w = when.getAsJsonObject();
-            if (w.size() > MAX_CONDITIONS) throw RpcException.badRequest("when: at most " + MAX_CONDITIONS + " conditions");
-            for (var e : w.entrySet()) {
-                if (!e.getKey().matches("[A-Za-z0-9_.]{1,64}")) throw RpcException.badRequest("when: field path " + e.getKey());
-                if (e.getValue().isJsonObject()) {
-                    JsonObject c = e.getValue().getAsJsonObject();
-                    if (c.size() != 1 || !OPS.contains(c.keySet().iterator().next())) {
-                        throw RpcException.badRequest("when." + e.getKey() + ": a value, or one of " + String.join(", ", new java.util.TreeSet<>(OPS)));
-                    }
-                }
-            }
-        }
+        Condition w = Condition.parse(when, "when");
         if (then == null) throw RpcException.badRequest("then: what the rule does (or script: code)");
         JsonArray list;
         if (then.isJsonArray()) {
@@ -421,54 +399,6 @@ public final class Declarative {
         return s;
     }
 
-    /** The field at a dotted path (array elements by index); null if absent. */
-    static JsonElement path(JsonObject fields, String path) {
-        JsonElement at = fields;
-        for (String part : path.split("\\.")) {
-            if (at == null) return null;
-            if (at.isJsonObject()) at = at.getAsJsonObject().get(part);
-            else if (at.isJsonArray() && INDEX.matcher(part).matches() && Integer.parseInt(part) < at.getAsJsonArray().size()) {
-                at = at.getAsJsonArray().get(Integer.parseInt(part));
-            } else return null;
-        }
-        return at == null || at.isJsonNull() ? null : at;
-    }
-
-    public static boolean matches(JsonObject when, JsonObject fields) {
-        for (var e : when.entrySet()) {
-            JsonElement v = path(fields, e.getKey()), want = e.getValue();
-            if (!want.isJsonObject()) {
-                if (!same(v, want)) return false;
-                continue;
-            }
-            var c = want.getAsJsonObject().entrySet().iterator().next();
-            JsonElement x = c.getValue();
-            boolean ok = switch (c.getKey()) {
-                case "ne" -> !same(v, x);
-                case "lt" -> number(v) != null && number(x) != null && number(v) < number(x);
-                case "gt" -> number(v) != null && number(x) != null && number(v) > number(x);
-                case "in" -> x.isJsonArray() && x.getAsJsonArray().asList().stream().anyMatch(y -> same(v, y));
-                case "contains" -> v != null && (v.isJsonArray() ? v.getAsJsonArray().asList().stream().anyMatch(y -> same(y, x))
-                        : v.isJsonPrimitive() && x.isJsonPrimitive() && v.getAsString().contains(x.getAsString()));
-                case "exists" -> (v != null) == (x.isJsonPrimitive() && x.getAsJsonPrimitive().isBoolean() && x.getAsBoolean());
-                default -> false;
-            };
-            if (!ok) return false;
-        }
-        return true;
-    }
-
-    private static Double number(JsonElement e) {
-        return e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber() ? e.getAsDouble() : null;
-    }
-
-    private static boolean same(JsonElement a, JsonElement b) {
-        if (a == null) return b == null || b.isJsonNull();
-        if (number(a) != null && number(b) != null) return number(a).doubleValue() == number(b).doubleValue();
-        if (a.isJsonPrimitive() && b.isJsonPrimitive()) return a.getAsString().equals(b.getAsString());
-        return a.equals(b);
-    }
-
     /**
      * Fill {@code {path}} with field values. {@code safe}: only short values of letters, digits and {@code _ : . -}
      * (names, ids, numbers), else {@link Unsafe}; otherwise any value as plain text.
@@ -481,7 +411,7 @@ public final class Declarative {
         Matcher m = FIELD.matcher(template);
         StringBuilder out = new StringBuilder();
         while (m.find()) {
-            String s = text(path(fields, m.group(1)));
+            String s = text(Fields.at(fields, m.group(1)));
             if (safe && !SAFE.matcher(s).matches()) throw new Unsafe(m.group(1));
             m.appendReplacement(out, Matcher.quoteReplacement(written.apply(s)));
         }
@@ -518,7 +448,7 @@ public final class Declarative {
         if (!(e instanceof com.google.gson.JsonPrimitive p) || !p.isString()) return e;
         Matcher whole = FIELD.matcher(p.getAsString());
         if (whole.matches()) {
-            JsonElement v = path(fields, whole.group(1));
+            JsonElement v = Fields.at(fields, whole.group(1));
             return v == null ? com.google.gson.JsonNull.INSTANCE : v.deepCopy();
         }
         return new com.google.gson.JsonPrimitive(fill(p.getAsString(), fields, false));

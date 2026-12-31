@@ -17,17 +17,6 @@ class DeclarativeTest {
         return JsonParser.parseString(s).getAsJsonObject();
     }
 
-    @Test
-    void conditions() throws Exception {
-        JsonObject fields = json("{\"player\":{\"name\":\"Steve\",\"pos\":[10,64,-3]},\"state\":\"minecraft:diamond_ore\",\"tags\":[\"a\",\"b\"]}");
-        assertTrue(Declarative.matches(json("{\"player.name\":\"Steve\",\"player.pos.1\":64}"), fields));
-        assertFalse(Declarative.matches(json("{\"player.name\":\"Alex\"}"), fields));
-        assertTrue(Declarative.matches(json("{\"player.pos.0\":{\"gt\":5},\"player.pos.2\":{\"lt\":0}}"), fields));
-        assertTrue(Declarative.matches(json("{\"state\":{\"in\":[\"minecraft:diamond_ore\",\"minecraft:gold_ore\"]}}"), fields));
-        assertTrue(Declarative.matches(json("{\"state\":{\"contains\":\"diamond\"},\"tags\":{\"contains\":\"b\"}}"), fields));
-        assertTrue(Declarative.matches(json("{\"missing\":{\"exists\":false},\"state\":{\"ne\":\"x\"}}"), fields));
-    }
-
     private static Declarative.Decl then(String then) throws RpcException {
         return Declarative.parse(null, JsonParser.parseString(then));
     }

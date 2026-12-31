@@ -168,10 +168,24 @@ to do with times that fell while the server was down: `skip`, `once` or `all` (u
 
 ### `when`
 
-Conditions on the event's fields, all of which must hold (up to 16): `{"path": value}` or
-`{"path": {"ne" | "lt" | "gt" | "in" | "contains" | "exists": x}}`. Paths are dotted (`source.name`, `pos.1`). On a
-person's line the fields also include `from` and `text`. Read a few events of the stream with `events` first to see
-their fields.
+Conditions on the event's fields, all of which must hold (up to 64 comparisons):
+
+| Entry | Holds when |
+|---|---|
+| `"path": value` | the field equals the value |
+| `"path": {"gte": 0, "lt": 60}` | every operator holds: `ne`, `lt`, `lte`, `gt`, `gte`, `in` (a list), `contains`, `exists` (`true` or `false`) |
+| `"all": [conditions]` | each of them holds |
+| `"any": [conditions]` | at least one of them holds |
+| `"not": condition` | it does not hold |
+
+Paths are dotted (`source.name`, `pos.1`). A field that is not there equals nothing and is neither less nor more; `ne`,
+`not` and `exists: false` hold for it. A condition that could never hold as written, such as `lt` with a text, is
+refused. On a person's line the fields also include `from` and `text`. Read a few events of the stream with `events`
+first to see their fields.
+
+```json
+{"any": [{"pos.1": {"gte": 0, "lt": 60}}, {"not": {"entity.name": {"in": ["Alex", "Rin"]}}}]}
+```
 
 ### `then`
 

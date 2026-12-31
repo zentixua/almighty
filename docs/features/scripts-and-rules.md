@@ -15,7 +15,8 @@ A rule waits for something and then acts, with no model involved:
 - **When:** a line a player sends to the game master, a chat message, a game or mod event (a death, a login, a block
   broken), a file changing, a time (once, every few minutes, or a cron schedule in a time zone), or every few ticks.
   Times the server was down are caught up after a restart as the rule says.
-- **If:** conditions on the event's fields, such as the player's name or a position.
+- **If:** conditions on the event's fields, such as the player's name or a position between two heights: all of them,
+  any of them, or not them.
 - **Then:** up to 8 actions in order: cancel the event (it does not happen), run a command, run a script, say something
   to players, wake one of the game master's minds with the event, or write a file. A rule made for a player opens that
   player's companion when it is not open, and an owner's rule the companion of the player the event is about.

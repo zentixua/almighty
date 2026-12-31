@@ -199,9 +199,10 @@ server, its players, the imported classes, Groovy's own way through a call) with
 `gm.sync` after a start held the server thread for 160 to 220 ms and was cut at its cap, now 30 to 45. Measured with 100 rules about
 something else, 1.21.1: a loader event 200 → 55 microseconds, a stream event 124 → 54.
 
-Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (conditions on the
-event's fields: equal, `ne`, `lt`, `gt`, `in`, `contains`, `exists`; a stream rule's fields are the event, its
-bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
+Declarative rules (`rules/Declarative`; node `almighty.rules`, builder): `when` (a `query/Condition` on the
+event's fields, the one language of conditions on data: compared fields, `all`, `any`, `not`; divided into what asks the event,
+what asks the rule's files and what asks both, so files are read only for an event that may matter, `Decl.whenEvent`; a stream rule's
+fields are the event, its bindings and `from` on a person's line) and `then` (`cancel` for loader events, `{command}`, `{script}`,
 `{say: [deliveries]}` as the `say` method's, through `Deliveries.deliverAsRule`: the creator's template markup renders, filled fields escaped, no actions minted; below owner no clicks and no
 buttons, the GM's own say checks; `{deliver: "mind/<m>", note?}`; `{file: {path, set|append}}`). A `deliver`
 outside a claimed line is a `note` on `mind/<m>` (origin `note`, the rule as its source, the event's fields, cut to

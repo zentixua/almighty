@@ -188,7 +188,7 @@ final class Rule {
     private JsonObject seen(Object event) throws RpcException, Declarative.Unsafe {
         Declarative.Decl d = spec.decl();
         JsonObject f = d.asked().isEmpty() ? new JsonObject() : Json.fields(event, d::asks);
-        if (!Declarative.matches(d.whenEvent(), f)) return null;
+        if (!d.whenEvent().holds(f)) return null;
         if (d.fills()) f = Json.fields(event);
         return filesHold(f) ? f : null;
     }
@@ -199,7 +199,7 @@ final class Rule {
      * and at most once a second, however many of them come ({@link #files}).
      */
     boolean sees(JsonObject f) throws RpcException, Declarative.Unsafe {
-        return Declarative.matches(spec.decl().whenEvent(), f) && filesHold(f);
+        return spec.decl().whenEvent().holds(f) && filesHold(f);
     }
 
     private boolean filesHold(JsonObject f) throws RpcException, Declarative.Unsafe {
@@ -212,7 +212,7 @@ final class Rule {
         if (files.failed() instanceof RpcException e) throw e;
         if (files.failed() instanceof RuntimeException e) throw e;
         f.add(Declarative.FILES, files.read().get(Declarative.FILES));
-        return files.holds();
+        return files.holds() && d.whenBoth().holds(f);
     }
 
     /** What the rule's files held ({@code files}, as its conditions see it) and whether its conditions on them hold, or why they could not be read. */
@@ -263,7 +263,7 @@ final class Rule {
             return new Files(null, false, e, names, version, policy, tick);
         }
         whole.add(Declarative.FILES, read);
-        return new Files(whole, Declarative.matches(spec.decl().whenFiles(), whole), null, names, version, policy, tick);
+        return new Files(whole, spec.decl().whenFiles().holds(whole), null, names, version, policy, tick);
     }
 
     /** The {@link #error} brief of a failed {@link #sees}: a refusal and an unsafe field name only plain names, any other error may quote what a file holds. */

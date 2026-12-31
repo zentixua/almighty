@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.stream.Streams;
 
 import java.nio.file.Files;
@@ -195,7 +196,7 @@ class KeptRulesTest {
     void whatARuleSeesOfItsFiles() throws Exception {
         assertEquals("3", Declarative.fill("{files.s.red}", files("{\"red\":3}", "games/war/s.json"), true));
         assertEquals("a plan", Declarative.fill("{files.s}", files("a plan", "notes/plan.md"), false));
-        assertTrue(Declarative.matches(json("{\"files.s\":{\"exists\":false}}"), files(null, "games/none.json")), "none, or not theirs to read");
+        assertTrue(Condition.parse(json("{\"files.s\":{\"exists\":false}}"), "when").holds(files(null, "games/none.json")), "none, or not theirs to read");
         assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "{red"));
         // Read, copied and written as text on the server thread: one that would overflow its stack is refused.
         assertThrows(IllegalStateException.class, () -> Declarative.content("games/war/s.json", "[".repeat(1000) + "]".repeat(1000)));
@@ -209,6 +210,19 @@ class KeptRulesTest {
         // What a file holds is no player's place: it needs no right to look at players; the event's own fields do.
         assertFalse(parse("{\"command\":\"say {files.s.pos}\"}", "games/war/s.json").fillsFields());
         assertTrue(parse("{\"command\":\"say {files.s.pos} {x}\"}", "games/war/s.json").fillsFields());
+    }
+
+    /** What a condition asks of the event is read from it, however deep it stands: its words' author goes along ({@code Json#fields}). */
+    @Test
+    void aConditionOnBothTheEventAndAFileIsAskedOnceBothAreThere() throws Exception {
+        Declarative.Decl d = Declarative.parse(json("{\"player\":\"Ann\",\"files.s.on\":true,\"any\":[{\"entity.name\":\"Cow\"},{\"not\":{\"files.s.red\":3}}]}"),
+                JsonParser.parseString("[\"cancel\"]"), json("{\"s\":\"games/war/s.json\"}"));
+        assertEquals(java.util.Set.of("player", "entity"), d.asked());
+        assertEquals(java.util.Set.of("player"), d.whenEvent().paths());
+        assertEquals(java.util.Set.of("files.s.on"), d.whenFiles().paths());
+        assertEquals(java.util.Set.of("entity.name", "files.s.red"), d.whenBoth().paths());
+        assertEquals(java.util.Set.of("files", "player"), Declarative.parse(json("{\"any\":[{\"files.s\":1},{\"player\":1}]}"),
+                JsonParser.parseString("[\"cancel\"]")).asked(), "without files of its own they are fields of the event");
     }
 
     private static Declarative.Decl parse(String then, String path) throws RpcException {

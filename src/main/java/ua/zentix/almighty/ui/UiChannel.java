@@ -120,9 +120,10 @@ public final class UiChannel {
     }
 
     static String welcome(ServerPlayer player, Voice voice) {
-        if (voice == null) return UiProtocol.welcome(null, "unavailable");
+        boolean seen = ua.zentix.almighty.GmConfig.CLIENTS_RECORD.get();
+        if (voice == null) return UiProtocol.welcome(null, "unavailable", seen);
         JsonObject feature = voice.feature(player);
-        return UiProtocol.welcome(feature, feature == null ? voice.offReason(player) : null);
+        return UiProtocol.welcome(feature, feature == null ? voice.offReason(player) : null, seen);
     }
 
     /** Voice changed (key, enabled, model): every online player whose client said hello gets a fresh welcome. */
@@ -180,6 +181,9 @@ public final class UiChannel {
             case UiProtocol.VOICE_USED -> {
                 if (voice != null && Logins.here(player)) voice.used(player, UiProtocol.utterance(m), m.number("seconds", Double.NaN),
                         m.number("first_partial_ms", -1), m.string("outcome"), m.number("text_length", 0));
+            }
+            case UiProtocol.SEEN -> {
+                if (gm != null && Logins.here(player)) gm.seen().receive(player, m);
             }
             case UiProtocol.PROGRAM_EVENT, UiProtocol.PROGRAM_STATE, UiProtocol.PROGRAM_RESULT, UiProtocol.MEDIA_GET -> {
                 Programs p = programs;

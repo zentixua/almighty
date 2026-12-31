@@ -256,7 +256,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * What a rule's creator may read: a person's line ({@code player/}) or what they were shown ({@code to/}) only
+     * What a rule's creator may read: a person's line ({@code player/}) or what they were shown ({@code to/}, {@code seen/}) only
      * their own, or with {@code observe.lines}; a mind's inbox only that mind's; a file's change only if they may read
      * the file. The rest as {@code events} shows it to an agent.
      */
@@ -266,7 +266,7 @@ public final class RuleActions implements Guard {
         String stream = event.get("stream").getAsString();
         String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
         return switch (kind) {
-            case "player", "to" -> {
+            case "player", "to", "seen" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)
                         || claim && kind.equals("player") && linesGranted(c, stream.substring(7))

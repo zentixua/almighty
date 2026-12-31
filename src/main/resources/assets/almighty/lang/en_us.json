@@ -385,6 +385,9 @@
   "almighty.programs.button": "Programs: %s",
   "almighty.programs.allow": "Programs from servers",
   "almighty.programs.stop": "Stop: %s",
+  "almighty.configuration.record": "Record",
+  "almighty.configuration.to_servers": "Tell servers how my game runs",
+  "almighty.configuration.to_servers.tooltip": "Tell a server that keeps a record how smoothly your game runs and what of the server's it does not show, so that its game master can help. Numbers and names of the game's own things alone: nothing you type or read.",
   "almighty.configuration.programs": "Programs",
   "almighty.configuration.from_servers": "Programs from servers",
   "almighty.configuration.from_servers.tooltip": "A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave."

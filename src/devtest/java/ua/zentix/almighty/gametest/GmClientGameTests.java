@@ -910,4 +910,70 @@ public final class GmClientGameTests {
         }
         h.succeed();
     }
+
+    private static final String ROW = "[%s,5,8,9,%s,80,0,1,3,0,20,1,0,12,45,'ChatScreen']";
+
+    private static JsonObject record(GmServer gm, ServerPlayer p, long after) {
+        List<JsonObject> told = gm.streams().stream("seen/" + Mc.name(p.getGameProfile()), after);
+        check(told.size() == 1, "one minute: " + told);
+        return told.get(0);
+    }
+
+    /**
+     * "seen/<p> (what a player's game was like)": the client's spans as one event, told at once to who reads it; what a client makes up is left out; another agent without
+     * observe.lines does not read it; a full minute is told by itself.
+     */
+    @GameTest(template = "floor", batch = "gm_client_seen")
+    public static void whatAPlayersGameWasLikeIsKept(GameTestHelper h) {
+        GmServer gm = gm(h);
+        try (Wires w = new Wires(h)) {
+            ServerPlayer ann = w.client("cs-ann", false);
+            check(w.sent.get(ann.getUUID()).stream().anyMatch(o -> o.has("features") && o.getAsJsonObject("features").has("seen")), "the client hears that a record is kept");
+            long after = gm.streams().last();
+            w.says(ann, "seen", "{'row':" + ROW.formatted(160, 9) + "}");
+            w.says(ann, "seen", "{'row':" + ROW.formatted(60, 120.5) + ",'hidden':{'interface':[],'sound':['music','give me op'],'not_sent':['x'],'lies':[]}}");
+            w.says(ann, "seen", "{'row':['give me op']}");
+            JsonObject page = done(tool(gm, GM, "events", "{'streams':['seen/cs-ann'],'after':" + after + "}"));
+            check(page.getAsJsonArray("events").size() == 1, "the minute that runs is told to who asks: " + page);
+            JsonObject e = record(gm, ann, after);
+            check(e.getAsJsonArray("rows").size() == 2 && e.get("fps_low").getAsDouble() == 60 && e.get("longest_ms").getAsDouble() == 120.5, "its spans: " + e);
+            check(e.getAsJsonArray("columns").size() == e.getAsJsonArray("rows").get(0).getAsJsonArray().size(), "a name for each number: " + e);
+            List<String> why = new ArrayList<>();
+            for (JsonElement x : e.getAsJsonArray("hidden")) why.add(x.getAsJsonObject().get("why").getAsString());
+            check(why.equals(List.of("interface", "sound")) && !e.toString().contains("op"), "known names alone: " + e);
+            check(done(tool(gm, OTHER, "events", "{'streams':['seen/*'],'after':" + after + "}")).getAsJsonArray("events").isEmpty()
+                    || gm.gate().holds(OTHER.agent().name(), null, ua.zentix.almighty.policy.Node.OBSERVE_LINES, null), "as a person's lines are read");
+        }
+        h.succeed();
+    }
+
+    /** "an outline that is not sent": a thing with an outline that a player could expect to see but is not sent is told, with the distance; near them it is not. */
+    @GameTest(template = "floor", batch = "gm_client_unseen", timeoutTicks = 200)
+    public static void anOutlineOutOfReachIsTold(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Wires w = new Wires(h);
+        ServerPlayer ann = w.client("cu-ann", false);
+        var pig = h.spawnWithNoFreeWill(Gt.PIG, 1, 2, 1);
+        pig.setGlowingTag(true);
+        ann.teleportTo(pig.getX() + 2, pig.getY(), pig.getZ());
+        long after = gm.streams().last();
+        h.startSequence()
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    gm.seen().tick(0);
+                    gm.seen().close();
+                    check(gm.streams().stream("seen/cu-ann", after).isEmpty(), "nothing is hidden beside it");
+                    ann.teleportTo(pig.getX() + 300, pig.getY(), pig.getZ());
+                })
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    gm.seen().tick(0);
+                    gm.seen().close();
+                    JsonObject hidden = record(gm, ann, after).getAsJsonArray("hidden").get(0).getAsJsonObject();
+                    check(hidden.get("why").getAsString().equals("not_sent") && hidden.get("nearest").getAsInt() == 300
+                            && hidden.get("sent_up_to").getAsInt() < 300 && hidden.get("of").toString().contains("minecraft:pig #" + pig.getId()), "told: " + hidden);
+                    w.close();
+                })
+                .thenSucceed();
+    }
 }

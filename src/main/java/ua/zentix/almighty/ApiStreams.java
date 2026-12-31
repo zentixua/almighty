@@ -66,6 +66,8 @@ final class ApiStreams {
             if (!Streams.validName(s.replace("*", "x"))) throw RpcException.badRequest("streams: " + s + " is no stream name or pattern");
         }
         Streams.Reader reader = reader(gm, a);
+        List<String> seen = streams.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT).startsWith("seen/")).toList();
+        if (!seen.isEmpty()) told(gm, seen);
         JsonObject page;
         try {
             page = gm.streams().read(streams, after, latest ? PART : limit, wait * 1000L, reader);
@@ -101,6 +103,20 @@ final class ApiStreams {
             if (setup != null) page.add("setup", setup);
         }
         return CompletableFuture.completedFuture(page);
+    }
+
+    /** The minute that runs in the players' records ends before it is read. */
+    private static void told(GmServer gm, List<String> seen) {
+        try {
+            gm.onMain(() -> {
+                gm.seen().close(seen);
+                return null;
+            }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            // A server that stands still: what is told already is answered.
+        }
     }
 
     /**
@@ -162,8 +178,8 @@ final class ApiStreams {
                     // Whom the names stand for is the check's; a reader is told names, as by a read.
                     if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
-                case "client" -> {
-                    // What a program on a client reported: whoever made the program, and whom its player's lines reach.
+                case "client", "seen" -> {
+                    // What a player's client says: whom its player's lines reach, and of a program whoever made it.
                     if (!lines && !a.caller().principal().equals(ua.zentix.almighty.platform.JsonFields.string(e, "by"))
                             && (author == null || !author.equals(self) && (mind == null || !serving.computeIfAbsent(author, p -> gm.minds().serves(mind, p))))) return null;
                 }

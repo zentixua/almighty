@@ -173,7 +173,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - Tests: `ProgramTest` (document, patch, rate, a rule's filled data), `ToolsTest.programsOnClientsAreFilesAndScripts`, GameTest
   `GmClientGameTests` (sending and the answer, undo, forged and late messages, runs, whose rights, scope, rules, restart).
 
-## What makes a game slow (`diagnose/`, `client/diagnose/`)
+## What makes a game slow, and what a player did not see (`diagnose/`, `client/diagnose/`)
 
 - `diagnose/Profile` records one thread with Java's own recorder (`RecordingStream`) and answers plain maps: laps (a
   client's frames, a server's ticks), time, slow laps and garbage by mod, memory, processor load. `diagnose/Blame` turns a
@@ -192,6 +192,17 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   crash-report system section, the person's home folder shortened to `~`.
 - The server: a script calls `Profile.record("Server thread", seconds)`. `/jfr` writes a file no agent can read, spark's profiler
   has no interface and uploads its result.
+- **The record of what was** (`diagnose/Seen`, `Span`, `Hidden`; `client/diagnose/Recorder`): "it lagged" and "I did not see it" come after the moment, so
+  it is kept all the time, on the stream `seen/<player>`, one event a minute (about 1.5 KB). The client part sends a row each 5 s (`seen`): the spread of `Profile.FRAMES`' lengths and
+  counters the game has anyway. 5 s, because a rate that falls for a few seconds and comes back is gone in the average of a minute, and frames over a bound never show it.
+  The card's share is vanilla's own sampler (F3's "GPU"), which `CardMixin` lets run without F3. `pace` times one small fixed piece of work each second: the only sign a
+  program gets that the processor itself runs slower. Java's recorder is not used here: about a percent of the game, and files.
+- `hidden` is one reading of the client's state (interface, chat, volumes, particles, outlines), not a check for each thing sent: whatever a server sends meets the same state. What a
+  client cannot know is what it is not sent: `Seen` compares the glowing entities with the game's own lists of who is sent what (`ChunkMapAccess`,
+  `TrackedEntityAccess`), for players without the client part too. A mod may draw a far player where the game sends none (LOD Server Support does): a figure without outline or team.
+- A client says numbers and known names, never text; read as a person's lines are (`observe.lines`, a mind that serves them, themselves). A reader ends the minute that runs (`ApiStreams.told`).
+- Not told: a sound or particles dropped for their distance; whether another mod leaves out a body the game would draw.
+- Tests: `SpanTest`, `GmClientGameTests.whatAPlayersGameWasLikeIsKept`, `anOutlineOutOfReachIsTold`.
 - Tests: `src/slowmod` is a planted slow mod, a mod of its own on every loader: GameTest `GmProfileGameTests` (its own code, a
   mixin, garbage, freezes, nothing). A client with it: `./gradlew :<node>:runClient -Pslow=IN_MIXIN`.
 

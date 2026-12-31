@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * What a rule reacts to ({@code on}): a stream or a pattern of streams ({@code player/<p>}, {@code player/*},
  * {@code chat}, {@code game/<type>}, {@code out/<n>}, {@code file/<path>}, {@code system/<kind>}, {@code server},
- * {@code server/restart}, {@code client/<program>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
+ * {@code server/restart}, {@code client/<program>}, {@code seen/<p>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
  * end of each server tick), a time ({@code clock:...}, {@link Schedule}), or {@code tick:<n>} (every n ticks).
  *
  * <p>A stream pattern is a glob ({@code *}); a whole segment written {@code {name}} matches one segment and binds it as
@@ -103,7 +103,7 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
     }
 
     /** The stream kinds a rule may name, so a stream is never mistaken for an event class and vice versa. */
-    List<String> KINDS = List.of("player", "chat", "game", "out", "file", "system", "server", "to", "mind", "client");
+    List<String> KINDS = List.of("player", "chat", "game", "out", "file", "system", "server", "to", "mind", "client", "seen");
 
     private static boolean stream(String on) {
         if (on.equals("*")) return true;

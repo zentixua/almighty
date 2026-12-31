@@ -135,7 +135,7 @@ the tick, with its creator's rights as they are when it fires.
 | Form | Fires on |
 |---|---|
 | `player/<p>`, `player/{p}`, `player/*` | A person's lines to the game master; `{p}` binds the name for `when` and `then` |
-| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
+| `chat`, `game/<type>`, `out/<name>`, `file/<path>`, `client/<program>`, `system/<kind>`, `to/<p>`, `seen/<p>`, `mind/<m>` | That stream's events; `*` globs a part |
 | `server/restart` | The server's start, with `down_since` |
 | An event class (`BlockEvent.BreakEvent`, `CommandEvent` on NeoForge; `PlayerBlockBreakEvents.BEFORE` on Fabric) | A loader or mod event; `event.types {query}` finds the names |
 | `clock:at +5m`, `clock:at 2026-12-12T20:00 Europe/Warsaw` | Once at that time |
@@ -156,6 +156,9 @@ Events on `client/<program>` come from a [program on players' clients](../featur
 `event` (what it sent with `emit`, in `event`), `log` (`console.log`, in `text`) and `ended` (`reason`), each with
 `player`. They are that player's word: check prices and scores on the server. To answer, a rule writes the program's
 data: `{"file": {"path": "client/<program>", "set": {"data": {…}}}}`.
+
+Events on `seen/<p>` tell once a minute how a player's game ran (`fps`, `fps_low`, `longest_ms`, and `rows` of five seconds named by `columns`)
+and what in it hid something the server sent (`hidden`): `{"on": "seen/*", "when": {"fps_low": {"lt": 20}}}`. The note `diagnose` explains them.
 
 Three events serve menus for players without the client part: a click in an open window (`ContainerClickEvent` on
 NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place), a dialog's button on 26.x

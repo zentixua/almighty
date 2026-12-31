@@ -25,6 +25,10 @@ can read:
   computer's hardware, Java and memory. Who may send one: `almighty.client` (admin by default), on one's own client
   `almighty.client.self` (member). You switch them all off with `[clients] enabled = false`, a player with **Programs
   from servers**;
+- from a client with Almighty installed, once every five seconds: frame times, how busy the graphics card is, how far the player moved and
+  how steeply they looked, how many entities and particles there are, which kind of screen is open (not what is in it), and
+  which of their settings hide something the server sends, such as a sound volume of 0. Nothing typed or read. You switch it off with
+  `[clients] record = false`, a player with `[record] to_servers = false`;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
@@ -76,7 +80,7 @@ bots that look like players, joining players are told of that too ([Safety](safe
 | What | Where | Kept |
 |---|---|---|
 | Audit log: every call with an effect and every refusal | `logs/almighty/audit-<date>.jsonl` | `audit.days`, 30 days |
-| Streams: what players said to the game master, chat, game and server events, what each player was shown, what programs on clients reported | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
+| Streams: what players said to the game master, chat, game and server events, what each player was shown, what programs on clients reported, how each player's game ran | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
 | Change journal: the blocks the game master wrote and what was there before | `<world>/almighty/changes/` | `journal.max_days`, 30 days, and at most `journal.max_mb`, 256 MB |
 | What the game masters remember: about players, skills, notes; every version | `config/almighty/files/` | Until erased, also when you change the map |
 | Their games and facts about places; every version | `<world>/almighty/files/` | Until erased, or with the world |

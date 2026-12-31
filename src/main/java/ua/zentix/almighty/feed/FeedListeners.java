@@ -101,6 +101,7 @@ public final class FeedListeners {
         GmServer gm = GmServer.of(Mc.server(p));
         if (gm != null) gm.clients().left(p);
         if (!Logins.here(p)) return;
+        if (gm != null) gm.seen().left(p);
         add(p, "leave", where(p));
         if (gm != null) gm.inbox().left(p);
         if (gm != null) gm.packs().left(p);
@@ -169,7 +170,7 @@ public final class FeedListeners {
         return d;
     }
 
-    static JsonObject where(ServerPlayer p) {
+    public static JsonObject where(ServerPlayer p) {
         JsonObject d = who(p);
         d.addProperty("dimension", Mc.id(p.level().dimension()).toString());
         d.addProperty("x", p.getBlockX());

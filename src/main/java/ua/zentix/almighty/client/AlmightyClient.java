@@ -5,6 +5,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
+import ua.zentix.almighty.client.diagnose.Recorder;
 import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.Programs;
@@ -55,6 +56,9 @@ public final class AlmightyClient {
         }, System::currentTimeMillis);
         Programs.init(m -> {
             if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
+        });
+        Recorder.init(m -> {
+            if (hooks.connected()) hooks.send(m);
         });
         // The game is asked for when it is needed: on NeoForge 26.x mods are made before it.
         MediaFiles.init(m -> Minecraft.getInstance().execute(() -> {
@@ -108,6 +112,7 @@ public final class AlmightyClient {
         StatusLine.clear(NOTICE);
         helloUntil = 0;
         offered = null;
+        Recorder.taken(false);
         Programs.left();
         MediaFiles.left();
         ComposeScreen.forget();
@@ -141,6 +146,7 @@ public final class AlmightyClient {
         welcomed = m;
         if (m.object("features") != null && m.object("features").get("voice") instanceof JsonObject) StatusLine.clear(NOTICE);
         JsonObject features = m.object("features");
+        Recorder.taken(features != null && features.has(UiProtocol.SEEN));
         boolean had = feature != null;
         feature = features != null && features.get("voice") instanceof JsonObject v ? v : null;
         // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
@@ -165,6 +171,7 @@ public final class AlmightyClient {
             offer();
         }
         Programs.tick();
+        Recorder.tick();
         MediaFiles.tick();
         Pages.tick();
         Minecraft mc = Minecraft.getInstance();

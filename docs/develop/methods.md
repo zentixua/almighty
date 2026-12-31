@@ -84,7 +84,7 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 | `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
-| `event.types` | `query`, `limit?` (50, up to 500) | Loader event names for `on` | `rule {action: "types"}` | `knowledge` |
+| `event.types` | `query`, `limit?` (50, up to 500) | `{matched, types}`: loader event names for `on`, and how many match | `rule {action: "types"}` | `knowledge` |
 
 Rules in full: [Scripts and rules](scripts.md#rules).
 

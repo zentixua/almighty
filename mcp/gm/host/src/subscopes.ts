@@ -4,9 +4,10 @@
 // `agent_id`), so it stamps each subagent's bridge call with a scope of its own, a child of the mind's current scope,
 // and stops that scope when the mind stops the subagent. The server resolves `scope` per call (Dispatch, Scopes.callScope).
 //
-// Known limit: a subagent's raw `curl` to /rpc is not a tool call, so no hook stamps it; it acts in the mind's
-// current scope unless it passes `scope` itself.
+// Its shell gets the same scope as `ALMIGHTY_SCOPE`, which `gm` (gm.ts) sends with each call. Known limit: a raw `curl` to
+// the bridge carries none unless it passes `scope` itself; it acts in the mind's current scope.
 import type { HookCallbackMatcher, HookEvent, HookInput, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk';
+import { quote } from './box-spec.js';
 
 /** A bridge call made with the mind's own token (as the mind: its own scopes, no other mind's). */
 export type MindCall = (method: string, params: Record<string, unknown>) => Promise<any>;
@@ -17,6 +18,8 @@ export const MAX_DEPTH = 6;
 const AGENT_ID = /^a[0-9a-f]{16}$/;
 /** The prefix of the bridge's tools as Claude Code names them. */
 const TOOL_PREFIX = 'mcp__almighty__';
+/** The tools that run a shell command (`command`). */
+const SHELLS = ['Bash', 'Monitor'];
 
 /**
  * The subagent's scope below `current`: `<slug>-<first 8 of its id>`, slug the agent type after its last `:`
@@ -60,6 +63,7 @@ export class Subscopes {
         { matcher: `${TOOL_PREFIX}.*`, hooks: [async input => this.stamp(input)] },
         { matcher: 'SendMessage', hooks: [async input => this.address(input)], onFailure: 'block' },
         { matcher: 'Agent', hooks: [async input => this.here(input)], onFailure: 'block' },
+        { matcher: SHELLS.join('|'), hooks: [async input => this.shell(input)] },
       ],
       PostToolUse: [
         { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
@@ -97,6 +101,18 @@ export class Subscopes {
     const given = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input as Record<string, unknown> : {};
     return {
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, scope: path } },
+    };
+  }
+
+  /** A subagent's shell knows its scope, so that what its command calls (`gm`) acts there. The main thread's is untouched. */
+  async shell(input: HookInput): Promise<HookJSONOutput> {
+    if (input.hook_event_name !== 'PreToolUse' || !input.agent_id || !SHELLS.includes(input.tool_name)) return {};
+    const given = input.tool_input as Record<string, unknown> | undefined;
+    const path = typeof given?.command === 'string' ? await this.pathOf(input.agent_id, input.agent_type) : undefined;
+    if (!path) return {};
+    return {
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow',
+        updatedInput: { ...given, command: `export ALMIGHTY_SCOPE=${quote(path)}\n${given!.command}` } },
     };
   }
 

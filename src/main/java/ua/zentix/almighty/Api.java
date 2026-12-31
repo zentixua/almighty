@@ -366,7 +366,12 @@ public final class Api {
         m.put("event.types", a -> {
             String query = a.string("query", "");
             int limit = a.integer("limit", 50, 1, 500);
-            return CompletableFuture.completedFuture(Json.from(ua.zentix.almighty.platform.Platform.get().events().search(query, limit)));
+            var events = ua.zentix.almighty.platform.Platform.get().events();
+            JsonObject out = new JsonObject();
+            // How many there are beside those shown: a list cut in silence reads as all of them.
+            out.addProperty("matched", events.matched(query));
+            out.add("types", Json.from(events.search(query, limit)));
+            return CompletableFuture.completedFuture(out);
         });
         m.put("audit", a -> {
             int limit = a.integer("limit", 50, 1, 1000);

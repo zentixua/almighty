@@ -148,7 +148,7 @@ floor = "builder"
   for (a rule's note, a named mob's message) is not their request. `floor = "owner"` written here is your word that
   the app speaks for you, and it keeps them.
 - **profile** (`full` or `compact`) and **images** (`true` or `false`) are that agent's MCP defaults: `compact` gives
-  5 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
+  6 short tools for small models, `images = false` sends views as text only. `?profile=` and `?images=` in the
   connection address override them.
 - **allow_from** lists the addresses or ranges its token works from, for example `["203.0.113.7", "10.0.0.0/8"]`.
   From anywhere else the token is refused and counts as a wrong token. Without it, any address.

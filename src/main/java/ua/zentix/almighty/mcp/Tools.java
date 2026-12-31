@@ -30,7 +30,7 @@ import java.util.Set;
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
     /** The compact profile for small-context local models: the rest through files (the manual, skills). */
-    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file");
+    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "job", "file");
 
     /**
      * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows

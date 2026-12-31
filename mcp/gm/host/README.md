@@ -91,8 +91,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
-  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
-  it, and the envelope says so. Each mind that had work under way (it was busy, or a note waited to
+  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the calls made for
+  it, those still running with their jobs, and the envelope says so. Each mind that had work under way (it was busy, or a note waited to
   send it on) resumes by its session id and, once the lines handed back are answered, is told in a host note when its
   process ended, which background tasks ended with it, that what runs on the server itself went on, and that
   what a command of its own drove there stopped too. A mind at rest is not

@@ -70,8 +70,9 @@ export function deliveryText(d: Delivery, at: Clock): string {
     tail += ` · speaker lacks: ${lacks.join(', ')}${said.length ? ` (${who})` : ''}`;
   }
   if (d.redelivered) {
+    // The server says of each whether it still runs. An older one names only those that ended, so none named is not "nothing done".
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
-    tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
+    tail += ` · redelivered after a restart; ${done.length ? `calls made for it before: ${done.join('; ')}` : 'the server names no call made for it'}`;
   }
   // A player's long text (the /gm box) keeps its line breaks; each line after the first is marked as theirs, so no line
   // of it can start an envelope and pass for another speaker or a note.

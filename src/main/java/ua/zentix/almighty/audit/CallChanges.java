@@ -38,8 +38,9 @@ public final class CallChanges implements Dispatch.Around {
         // moment fences what the call still does on the server thread (onMain).
         // The stop count first: a stop between the two reads then fences this call rather than slipping past.
         long seq = gm.scopes().seq();
-        Journal.Change c = gm.journal().begin(caller.name(), method, caller.requester(), gm.scopes().acting(caller), caller.mind(),
-                gm.dispatch().deliveryOf(caller, params));
+        String delivery = gm.dispatch().deliveryOf(caller, params);
+        Journal.Change c = gm.journal().begin(caller.name(), method, caller.requester(), gm.scopes().acting(caller), caller.mind(), delivery);
+        ua.zentix.almighty.mind.MindWiring.began(gm, caller, method, params, delivery, c);
         c.scopeSeq = seq;
         if (caller.mind() != null) gm.journal().dropped(c, kept(caller, params));
         // A script declares no box first, so its commands meet other requests' holds one by one; the owner's

@@ -78,7 +78,7 @@ final class Rule {
         this.rules = rules;
         this.id = id;
         this.spec = spec;
-        this.label = spec.name() != null ? spec.name() : "#" + id;
+        this.label = spec.name();
         this.time = new TimeBudget(spec.budgetMs());
         this.api = new ScriptApi(rules.server, true, this::emit, this::rests);
     }
@@ -137,10 +137,7 @@ final class Rule {
         }
         long tick = rules.server.getTickCount();
         if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
-        if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {
-            ranOut("expired (made for " + creator.describe() + "; ttl_hours)");
-            return Fired.SKIPPED;
-        }
+        if (expired(rules.clockMillis.getAsLong())) return Fired.SKIPPED;
         time.window(tick);
         // Everything from here counts toward the budget, a non-matching condition too.
         TimeBudget.Start start = TimeBudget.Start.now();
@@ -188,7 +185,9 @@ final class Rule {
         Firing f = new Firing(this, event, seen, line, false);
         Go went = go(f, Part.EVENT, tick, start);
         f.within = false;
-        fired++;
+        // A fire skipped because its creator is away is none.
+        if (!f.away) fired++;
+        if (spec.limit() > 0 && spec.persist()) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && heldFor != null) unhold();
         if (went == Go.ON) {
             going = f;
@@ -469,6 +468,18 @@ final class Rule {
         return true;
     }
 
+    /** Whether its {@code ttl_hours} are over: then it ends, whether or not an event came. */
+    boolean expired(long now) {
+        if (spec.expires() <= 0 || now < spec.expires()) return false;
+        ranOut("expired (made for " + spec.creator().describe() + "; ttl_hours)");
+        return true;
+    }
+
+    /** Whether it would act on what comes now: not off, paused, or held for a right its creator lacks. */
+    boolean goes() {
+        return off == null && !paused() && (ownerMade() || mayStill(rules.server == null ? 0 : rules.server.getTickCount()));
+    }
+
     /** Set when the rule ended by itself after a fire (its limit, its time): what that fire waits for still runs. */
     private boolean ranOut;
 
@@ -621,7 +632,12 @@ final class Rule {
                 JsonObject details = e.details() != null ? e.details() : new JsonObject();
                 // Its creator is away and this command needs them (#693): the fire is skipped, no error of the rule's, which
                 // ten in a row would turn off; it runs again once they are back.
-                if (details.has(ua.zentix.almighty.act.Absent.AWAY)) return;
+                if (details.has(ua.zentix.almighty.act.Absent.AWAY)) {
+                    f.away = true;
+                    // A rule with one time has no other: its mind hears that nothing was done.
+                    if (spec.trigger() instanceof Trigger.Clock c && c.schedule().once()) error(e.getMessage(), null, 0, false, tick);
+                    return;
+                }
                 if (details.get(Guard.NOBODY) instanceof com.google.gson.JsonPrimitive n) f.nobody = n.getAsString();
                 // A refusal for the creator's rights turns the rule off, but only for a command without fields: one with
                 // fields may be refused for what a fire filled in (another player triggered it), which is an error.

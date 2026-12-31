@@ -102,7 +102,7 @@ Make the server itself react, while you are busy or gone: anything that must hap
 | `priority` | integer | default `0`; add: higher runs first; among claims the highest wins |
 | `every` | integer | add: at most once per N ticks |
 | `limit` | integer | add: remove the rule after N firings (a repeating thing is one rule: clock:every with limit) |
-| `missed` | string | one of `skip`, `once`, `all`; add, clock: what to do with times the server was down |
+| `missed` | string | one of `skip`, `once`, `all`; add, clock: what to do with times that fell while the server was down or the rule paused |
 | `budget_ms` | number | add: average computing time per tick (default 5, at most 2.5 below owner) |
 | `persist` | boolean/string | one of `true`, `false`, `server`; default `true`; add: how long it is kept: true with this world (restarts too, a new map starts without it), "server" on every map (almighty.rules.server, the owner's by default; needs a name; acts for the person, not for this mind), false until the server restarts; the answer's kept says it |
 | `ttl_hours` | number | add: lifetime in hours (below owner at most 168) |

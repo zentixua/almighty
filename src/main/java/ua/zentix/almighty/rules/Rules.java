@@ -313,7 +313,9 @@ public final class Rules {
     }
 
     /** Add a rule; a same-named rule (or saved rule that did not load) is replaced only if {@code may} allows its creator. */
-    public JsonObject add(RuleSpec spec, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
+    public JsonObject add(RuleSpec given, java.util.function.Predicate<Declarative.Creator> may) throws RpcException {
+        // Every rule has a name: it is removed by it, and what it keeps over a restart is kept under it (ids are this run's).
+        RuleSpec spec = given.name() != null ? given : given.named(freeName());
         Rule old = spec.name() == null ? null : byName(spec.name());
         // What it replaces of its own home; one of the other home stays (this world's own of a name beside the server's).
         JsonObject savedBefore = spec.file() != null ? null : unloaded(spec.name(), spec.keep() == RuleSpec.Keep.SERVER);
@@ -340,6 +342,9 @@ public final class Rules {
             rule.nextFire = kept != null ? kept : c.schedule().first(clockMillis.getAsLong());
             state(spec).next(rule.label(), rule.nextFire);
         }
+        // A rule read back goes on counting towards its limit; a new one, also one that replaces another of the name, starts at none.
+        if (loading && spec.persist()) rule.fired = state(spec).fired(rule.label());
+        else if (spec.persist()) state(spec).fired(rule.label(), 0);
         boolean replacedSaved = savedBefore != null && unloaded.remove(savedBefore);
         rules.put(rule.id, rule);
         reorder();
@@ -351,6 +356,14 @@ public final class Rules {
         JsonObject out = rule.describe(false);
         out.addProperty("kept", spec.keep().said);
         return out;
+    }
+
+    /** A name no rule has, live or saved. */
+    private String freeName() {
+        while (true) {
+            String name = "rule-" + Integer.toHexString(java.util.concurrent.ThreadLocalRandom.current().nextInt(0x100000, 0x1000000));
+            if (byName(name) == null && unloaded(name, true) == null && unloaded(name, false) == null) return name;
+        }
     }
 
     /** Refuses a rule whose name is another's or that is one too many. */
@@ -565,7 +578,7 @@ public final class Rules {
         for (Rule r : List.copyOf(ordered)) {
             // No copy of a purged file stays.
             r.forgetStaleFiles();
-            if (r.off != null || !rules.containsKey(r.id)) continue;
+            if (!rules.containsKey(r.id) || r.expired(now) || r.off != null) continue;
             if (r.spec.trigger() instanceof Trigger.Clock c) clock(r, c, now);
             else if (r.spec.trigger() instanceof Trigger.Ticks t && tick % t.every() == 0) {
                 JsonObject f = new JsonObject();
@@ -608,6 +621,8 @@ public final class Rules {
     }
 
     private void clock(Rule r, Trigger.Clock c, long now) {
+        // Paused or held, it misses its times as if the server were down: what missed says of them holds once it goes on.
+        if (now >= r.nextFire && r.nextFire >= 0 && !r.goes()) return;
         Schedule.Due due = c.schedule().due(r.nextFire, now, c.missed());
         if (due.next() == r.nextFire) return;
         long scheduled = r.nextFire;
@@ -650,11 +665,13 @@ public final class Rules {
             return;
         }
         loading = true;
+        boolean named = false;
         try {
             for (JsonElement e : saved) {
                 try {
                     JsonObject o = e.getAsJsonObject();
                     // The file it lies in says whose it is, whatever a hand or an import wrote.
+                    named |= !o.has("name");
                     if (servers) o.addProperty("persist", RuleSpec.Keep.KEY);
                     else if (servers(o)) o.addProperty("persist", true);
                     if (servers && byName(ua.zentix.almighty.platform.JsonFields.string(o, "name")) != null) {
@@ -676,6 +693,7 @@ public final class Rules {
         } finally {
             loading = false;
         }
+        if (named) save();
     }
 
     /**

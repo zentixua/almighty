@@ -79,6 +79,7 @@ public final class LineClaims {
      */
     public String target(String stream, JsonObject event, UUID person) {
         for (Rule r : claimers(stream, person)) {
+            if (!r.goes()) continue;
             Trigger.Stream s = (Trigger.Stream) r.spec.trigger();
             JsonObject f = Rules.fields(event, Trigger.bind(s.pattern(), stream.toLowerCase(Locale.ROOT)));
             try {

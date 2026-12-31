@@ -69,7 +69,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   (NeoForge: an event class by short name, `BlockEvent.BreakEvent`, `CommandEvent`; Fabric: a callback field,
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
-  `missed: skip|once|all` for times that fell while the server was down (default: once for `at`, skip otherwise); or
+  `missed: skip|once|all` for times that fell while the server was down or the rule waited (default: once for `at`, skip otherwise); or
   `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
   (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),

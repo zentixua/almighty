@@ -123,8 +123,9 @@ tick, beyond it logged and dropped) and fired in the next server tick in `seq` o
 hears its own output. Clocks run in the same tick: `Schedule.due` counts the times due since the rule's next fire
 time; one under a minute late is on time, older ones are missed and fire as `missed` says (`skip`, `once`, `all` up
 to 100; default `once` for `at`, `skip` otherwise; the event carries `missed` and `scheduled`). Each clock rule's next
-time is kept in `rules.state.json` (`RuleState`, by rule name; an unnamed rule's only for this run), so a restart
-catches up from it (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
+time is kept in `rules.state.json` (`RuleState`, by rule name, which every rule has: `Rules.add` gives one to a rule without), so a restart
+catches up from it, beside it how often a rule with a `limit` has fired. A time that comes while the rule is paused or held is one it missed
+(`Rule.goes`), and a fire skipped because its creator is away counts toward no `limit` (`ScheduleTest`, `GmClaimGameTests.missedTimesAfterADowntime`); an `at` rule ends after its time.
 Own cron parser (`Cron`): no 5-field parser on the classpath, and cron-utils or Quartz would add far more than the
 150 lines it needs.
 

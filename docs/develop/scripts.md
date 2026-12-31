@@ -162,9 +162,9 @@ NeoForge, `ContainerClickCallback` on Fabric; `cancel` keeps the item in place),
 (`CustomClickActionEvent`, on Fabric `CustomClickCallback`, with what was filled in under `payload`) and `game/pack`, a
 player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
 
-A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what
-to do with times that fell while the server was down: `skip`, `once` or `all` (up to 100); the default is `once` for
-`at` and `skip` otherwise.
+A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what to
+do with times that fell while the server was down or the rule paused or held: `skip`, `once` or `all` (up to 100); the
+default is `once` for `at` and `skip` otherwise.
 
 ### `when`
 
@@ -238,9 +238,9 @@ restart. A rule removed by its `limit` still finishes what it began.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `name` | none | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
+| `name` | one the server makes, in the answer | 1 to 64 letters, digits, `_ . : -`; adding a rule with the same name replaces it |
 | `every` | 0 | At most once per this many ticks |
-| `limit` | 0 (none) | Remove the rule after this many fires |
+| `limit` | 0 (none) | Remove the rule after this many fires, counted over restarts; one skipped because its creator is away is none |
 | `priority` | 0 | Higher runs first; among claiming rules the highest wins |
 | `claim` | `false` | On `player/…`: the rule is the one taker of the person's line, instead of a copy |
 | `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |

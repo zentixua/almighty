@@ -111,6 +111,12 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return s.of(s.params(), creator, expires);
     }
 
+    /** The same rule under this name, which its saved form has too. */
+    RuleSpec named(String name) {
+        params.addProperty("name", name);
+        return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
+    }
+
     /** The same rule of another creator. */
     RuleSpec of(JsonObject params, Declarative.Creator creator, long expires) {
         return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);

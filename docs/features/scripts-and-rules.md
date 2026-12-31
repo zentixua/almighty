@@ -14,7 +14,7 @@ A rule waits for something and then acts, with no model involved:
 
 - **When:** a line a player sends to the game master, a chat message, a game or mod event (a death, a login, a block
   broken), a file changing, a time (once, every few minutes, or a cron schedule in a time zone), or every few ticks.
-  Times the server was down are caught up after a restart as the rule says.
+  Times that fell while the server was down or the rule paused are caught up as the rule says.
 - **If:** conditions on the event's fields, such as the player's name or a position between two heights: all of them,
   any of them, or not them.
 - **Then:** up to 64 steps in order. A step can decide (if this, else that), repeat until something holds, wait, or use

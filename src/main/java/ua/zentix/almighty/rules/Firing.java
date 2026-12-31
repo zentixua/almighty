@@ -34,6 +34,8 @@ final class Firing implements Run.Host<Declarative.Action> {
     boolean within = true;
     /** Ticks it has gone on for. */
     int lived;
+    /** Its creator is away and a command needs them: the fire counts as none. */
+    boolean away;
     /** What it is doing, for what its failure means. */
     Declarative.Action current;
     /** What its deliver made of a claimed line, and why one failed ({@link Rule.Fired}). */

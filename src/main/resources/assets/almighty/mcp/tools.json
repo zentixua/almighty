@@ -383,7 +383,7 @@
        "once",
        "all"
       ],
-      "description": "add, clock: what to do with times the server was down"
+      "description": "add, clock: what to do with times that fell while the server was down or the rule paused"
      },
      "budget_ms": {
       "type": "number",

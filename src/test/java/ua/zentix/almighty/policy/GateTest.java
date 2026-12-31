@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "ships", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -168,7 +168,8 @@ public class GateTest {
             }
         }
         assertEquals(Node.SPEAK_ALL, Methods.node("say", json("{\"deliveries\":[{\"to\":\"to/a\",\"style\":\"title\"}]}"), n -> false));
-        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "players are entities");
+        assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"center\":[0,0,0]}"), n -> false), "the list leaves players out");
+        assertEquals(Node.OBSERVE_PLAYERS, Methods.node("entities", json("{\"type\":\"player\"}"), n -> false));
         assertEquals(Node.OBSERVE_WORLD, Methods.node("entities", json("{\"type\":\"zombie\"}"), n -> false));
         assertEquals(Set.of(), Set.of());
     }

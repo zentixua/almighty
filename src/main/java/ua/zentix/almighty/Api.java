@@ -24,7 +24,6 @@ import ua.zentix.almighty.world.Areas;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.PrepareJob;
-import ua.zentix.almighty.world.Ships;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -118,7 +117,7 @@ public final class Api {
             boolean others = seesPlayers(gm, a, "players under a player's crosshair");
             return gm.onMain(() -> Observe.player(server, a, others));
         });
-        m.put("entities", a -> gm.onMain(() -> Observe.entities(server, a)));
+        m.put("entities", a -> ApiViews.entities(gm, a));
         ApiCommands.register(gm, m);
         // Resource packs on players. add {name, zip_base64 | files, keep?, players?: "all" | [names], required?, prompt?},
         // remove {name}, read {name}, list. The state is a document (packs.json), so undo {change} of the call pops or pushes back.
@@ -290,7 +289,6 @@ public final class Api {
         });
         m.put("bot.act", a -> gm.bots().act(a.string("name"), a.array("actions"), a.bool("replace", false), waitSeconds(a), a.raw()));
         m.put("see", a -> ApiViews.see(gm, a));
-        m.put("ships", a -> gm.onMain(() -> Ships.describe(server, a)));
         m.put("script", a -> script(gm, a));
         m.put("rule.add", a -> {
             // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.

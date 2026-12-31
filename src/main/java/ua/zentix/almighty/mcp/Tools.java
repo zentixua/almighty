@@ -24,7 +24,7 @@ import java.util.Set;
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
  * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
- * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
+ * {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
@@ -228,10 +228,10 @@ public final class Tools {
                 yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
-                a.allow("center", "radius", "start", "end", "type", "limit", "dimension");
+                a.allow("center", "radius", "start", "end", "type", "where", "fields", "limit", "dimension");
                 a.points(3, "center", "start", "end");
                 yield call("entities", "center", a.get("center"), "radius", a.get("radius"), "from", a.get("start"),
-                        "to", a.get("end"), "type", a.get("type"), "limit", a.get("limit"), "dimension", a.get("dimension"));
+                        "to", a.get("end"), "type", a.get("type"), "where", a.get("where"), "fields", a.get("fields"), "limit", a.get("limit"), "dimension", a.get("dimension"));
             }
             case "command" -> {
                 a.allow("commands", "lines", "args", "pos", "dimension", "override");

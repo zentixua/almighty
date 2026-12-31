@@ -398,7 +398,8 @@ final class Revert {
     }
 
     /**
-     * Undoes what the change did to entities and players: the player deltas are restored as one plan ({@link
+     * Undoes what the change did to entities and players: what it summoned goes, the creatures it changed are as they were ({@link
+     * CreatureState}), and the player deltas are restored as one plan ({@link
      * PlayerSnapshot#restore}), each player once. The {@code entities} and {@code players} fields of the answer, and
      * {@code incomplete} when a player was offline (the change then stays revertible for them).
      */
@@ -421,13 +422,25 @@ final class Revert {
             });
         }
         Set<String> taken = journal.takenSlots(id);
+        List<CreatureState.Delta> creatures = CreatureState.read(server, rec.creatures()).stream().filter(d -> !taken.contains(PlayerSnapshot.stateOf(d.id()))).toList();
+        Map<UUID, List<PlayerState.Part<?>>> later = new LinkedHashMap<>();
+        if (!creatures.isEmpty()) {
+            List<Entity> bodies = creatures.stream().map(d -> CreatureState.find(server, d.id())).filter(java.util.Objects::nonNull).toList();
+            var done = CreatureState.around(server, Journal.current(), bodies, () -> CreatureState.restore(server, creatures, jobs.isEmpty()));
+            out.add("creatures", done.json());
+            journal.markTaken(id, done.settled.stream().map(PlayerSnapshot::stateOf).toList());
+            later.putAll(done.later);
+        }
         List<PlayerSnapshot.Delta> deltas = new ArrayList<>();
         for (var d : deltas(p -> true)) {
             if (!journal.restored(id, d.player())) deltas.add(d);
             // Their things are back (their own restore, or a place that was not reached): only their state is left.
             else if (!PlayerSnapshot.left(d, taken).isEmpty()) deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
         }
-        if (deltas.isEmpty()) return out;
+        if (deltas.isEmpty()) {
+            placesBack(later, out);
+            return out;
+        }
         JsonArray players = new JsonArray(), offline = new JsonArray();
         // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
@@ -446,13 +459,18 @@ final class Revert {
             if (!outcome.waits().contains(r.player())) journal.markRestored(id, r.player());
             if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
         }
-        if (!outcome.later().isEmpty()) {
-            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
-            out.addProperty("places_pending", outcome.later().size());
-        }
+        later.putAll(outcome.later());
+        placesBack(later, out);
         out.add("players", players);
         if (!offline.isEmpty()) out.add("incomplete", offline);
         return out;
+    }
+
+    /** Whoever goes back once their place is ready. */
+    private void placesBack(Map<UUID, List<PlayerState.Part<?>>> later, JsonObject out) {
+        if (later.isEmpty()) return;
+        jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, later, creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
+        out.addProperty("places_pending", later.size());
     }
 
     /**

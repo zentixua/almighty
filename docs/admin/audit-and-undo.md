@@ -23,9 +23,11 @@ See what the game master did and for whom, undo it, and stop it at once.
   creative) stays, so below the owner teleporting, pranking, harming or taking levels from another player, giving or
   taking any effect (a helpful one too), or changing their game mode, needs the owner's yes first; items or levels for
   them, your own teleport or effects, and going to another player, do not. The answer to an undo names the players it
-  moved (`moved`). Attributes, advancements, recipes, the respawn point and what a player rides are not put back. Mobs
-  and other entities a command killed, moved or rewrote (`kill`, `tp`, `spreadplayers`, `data merge entity`,
-  `attribute`, `effect`, `item replace entity`, `tag`) are not put back: an undo leaves them as they are now.
+  moved (`moved`). Advancements, recipes, the respawn point and what a player rides are not put back. Mobs and other
+  entities a command changed (`tp`, `spreadplayers`, `tag`, `effect`, `attribute`, `damage`, `data merge entity`) get
+  back their place, tags, effects, attributes, name and health, each while it is as the change left it. One that a player
+  has tamed, named, mounted or put on a lead since stays as it is, whole, and one that died is not brought back. What
+  they hold, wear or ride and the rest of their data (`item replace entity`, `enchant`, `ride`) is not put back.
   Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns
   and what lava or water floods stay after an undo (the block the command itself placed is undone). So below the
   owner, a command, a build or a game master's bot that sets off explosives (summoned TNT, a mod's strike that a data

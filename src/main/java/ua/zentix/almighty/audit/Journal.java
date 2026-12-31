@@ -30,11 +30,11 @@ import static ua.zentix.almighty.platform.JsonFields.number;
 /**
  * The change journal (step 8): undo reverts exactly what the GM's own operations recorded, and they record it
  * at the operation itself, never through a hook on the game: a build's writes ({@code BuildJob}), a command's box, the
- * entities it spawned and the slots of the players its item commands target ({@code CommandRecord}), global settings
+ * entities it spawned and what its commands changed of players and other creatures ({@code CommandRecord}), global settings
  * (the lane, {@code world/GlobalChanges}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
  * before and after (and the block entity data before), handed to the disk at each tick's end ({@link JournalStore}), so a crash
  * mid-build leaves an undoable change. Undo is conflict-aware: a position goes back only while it holds what the change put there. What no operation
- * records (explosions, fire and fluids spreading, entities killed or moved, a script's own Java edits, a GM datapack's
+ * records (explosions, fire and fluids spreading, entities killed, a script's own Java edits, a GM datapack's
  * functions) is not undone; the effect tables say {@code undoable: none} or {@code partial} and the change says so.
  *
  * <p>The change recording on this thread is {@link #current} (set by the code that runs GM work, {@link #with}).
@@ -212,6 +212,8 @@ public final class Journal {
         /** Block writes alone (the index's {@code positions}); {@link #count} also counts player deltas and entities. */
         private long blocks;
         private int entities;
+        /** Creatures it changed (the index's {@code creatures}). */
+        private final java.util.Set<UUID> creatures = new java.util.HashSet<>();
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
         private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
@@ -456,6 +458,7 @@ public final class Journal {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
             for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
+            for (var d : sinceCreatures.values()) if (!d.state().isEmpty()) write(server, d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -514,6 +517,7 @@ public final class Journal {
         /** How often this change did something to each player, and what it did after the first {@link #AT_ONCE} times, as one delta: written at its end. */
         private final Map<UUID, Integer> times = new java.util.HashMap<>();
         private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
+        private final Map<UUID, CreatureState.Delta> sinceCreatures = new LinkedHashMap<>();
         private MinecraftServer server;
 
         /**
@@ -559,6 +563,24 @@ public final class Journal {
             if (!p.acted.add(pos.asLong())) return;
             p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
             out.acted(dim, pos.asLong());
+        }
+
+        /** What this change's call did to one creature that is no player ({@link CreatureState}), written as a player's is. Server thread. */
+        public void creature(MinecraftServer server, CreatureState.Delta delta) {
+            if (!recording()) return;
+            this.server = server;
+            creatures.add(delta.id());
+            if (times.merge(delta.id(), 1, Integer::sum) <= AT_ONCE) write(server, delta);
+            else sinceCreatures.merge(delta.id(), delta, (held, next) -> CreatureState.merge(List.of(held, next)));
+        }
+
+        private void write(MinecraftServer server, CreatureState.Delta delta) {
+            try {
+                out.creature(CreatureState.encoded(server, delta));
+            } catch (RuntimeException e) {
+                unrecorded();
+                LOG.warn("Almighty journal: what change {} did to a {} cannot be written: {}", id, delta.kind(), e.toString());
+            }
         }
 
         /** An item that cannot be written (a mod's) leaves the change partial, never open. */
@@ -868,9 +890,9 @@ public final class Journal {
         if (e.has("undo")) partial += sign;
     }
 
-    /** Positions, summoned entities and players a listed change holds. */
+    /** Positions, summoned entities, creatures and players a listed change holds. */
     private static long held(JsonObject e) {
-        return number(e, "positions", 0) + number(e, "entities", 0) + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
+        return number(e, "positions", 0) + number(e, "entities", 0) + number(e, "creatures", 0) + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
     }
 
     /** Open a change for a call with effects (server or bridge thread). */
@@ -954,6 +976,7 @@ public final class Journal {
         e.addProperty("positions", c.blocks);
         flagPartial(e, c);
         if (c.entities > 0) e.addProperty("entities", c.entities);
+        if (!c.creatures.isEmpty()) e.addProperty("creatures", c.creatures.size());
         if (!c.near.isEmpty()) {
             JsonArray ns = new JsonArray();
             for (UUID u : c.near) ns.add(u.toString());

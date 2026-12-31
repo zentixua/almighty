@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
@@ -20,7 +21,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /**
- * Players of an undone change who go back to where they were once that place is loaded and the change's blocks are back
+ * Players and creatures of an undone change who go back to where they were once that place is loaded and the change's blocks are back
  * there: a teleport onto an unloaded chunk would load it on the spot, one before the blocks would drop them where a floor
  * is still missing. The rest of their state (mode, effects) waits with it, or they would lose their flight in the air.
  * Whether each may still go back is asked again then ({@link PlayerState}).
@@ -78,8 +79,10 @@ final class PlacesBack extends Job {
         int missed = 0;
         for (var en : waiting.entrySet()) {
             ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
-            Map<PlayerState.Part<?>, PlayerState.Back> state = p == null || p.isDeadOrDying() ? Map.of()
-                    : PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true, creative));
+            Entity body = p != null ? p : CreatureState.find(server, en.getKey());
+            Map<PlayerState.Part<?>, PlayerState.Back> state = body == null || !body.isAlive() ? Map.of()
+                    : p != null ? PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true, creative))
+                    : CreatureState.around(server, into, List.of(body), () -> PlayerState.restore(body, en.getValue(), true, creative));
             if (state.isEmpty()) {
                 missed++;
                 continue;
@@ -87,10 +90,10 @@ final class PlacesBack extends Job {
             settled.accept(en.getKey());
             List<String> back = new ArrayList<>(), kept = new ArrayList<>();
             state.forEach((part, how) -> (how == PlayerState.Back.DONE ? back : kept).add(part.name()));
-            players.add(new PlayerSnapshot.Restored(p.getUUID(), Mc.name(p.getGameProfile()), true, back.size(), kept.size(), 0, back, kept).json());
+            players.add(new PlayerSnapshot.Restored(en.getKey(), p != null ? Mc.name(p.getGameProfile()) : body.getName().getString(), true, back.size(), kept.size(), 0, back, kept).json());
         }
         if (missed == 0) finish();
-        else fail(missed + " players could not go back to where they were (gone, dead, or the place did not load): undo the change again");
+        else fail(missed + " could not go back to where they were (gone, dead, or the place did not load): undo the change again");
     }
 
     private void hold(PlayerState.Place at) {

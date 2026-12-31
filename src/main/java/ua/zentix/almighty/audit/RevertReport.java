@@ -27,7 +27,7 @@ public final class RevertReport {
     private static final JsonPrimitive PLACE = new JsonPrimitive("place");
 
     /**
-     * @param result the revert's result ({@code entities}, {@code players}, {@code places}, {@code globals}, {@code files}, {@code rules},
+     * @param result the revert's result ({@code entities}, {@code creatures}, {@code players}, {@code places}, {@code globals}, {@code files}, {@code rules},
      *                 {@code block_entities}, {@code skipped}, {@code incomplete}, {@code positions})
      * @param jobs its block jobs' descriptions, in the order they run
      * @param partial the journal's reason the change is only partly recorded ({@code truncated}, {@code unrecorded},
@@ -57,6 +57,11 @@ public final class RevertReport {
         add(restored, "summoned_removed", number(e, "removed", 0));
         add(kept, "summoned", number(e, "kept", 0));
         add(missed, "summoned", number(e, "missing", 0));
+        JsonObject creatures = object(result, "creatures");
+        add(restored, "creature_parts", number(creatures, "restored", 0));
+        add(kept, "creature_parts", number(creatures, "conflicts", 0));
+        add(kept, "creatures", number(creatures, "kept", 0));
+        add(missed, "creatures", number(creatures, "missing", 0));
         long back = 0, conflicts = 0;
         JsonArray moved = new JsonArray();
         // places: those who went back to where they were by a job of its own.

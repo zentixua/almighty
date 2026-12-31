@@ -814,7 +814,7 @@ public final class Gate implements Dispatch.Check {
     public String dropped(String agent, UUID requester, String mind, Node node) {
         var s = subject(agent, requester, mind);
         return s == null || !s.drop().contains(node.kind()) ? null
-                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it; nobody can give it back to this mind";
+                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it. " + DROPPED;
     }
 
     /**

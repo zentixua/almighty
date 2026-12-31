@@ -13,7 +13,7 @@ import path from 'node:path';
 
 const EXIT = { failed: 1, usage: 2, cut: 3, waits: 4, runs: 5 };
 const USAGE = `gm <tool> [json | @file | -] [key=@file | key=- ...]
-  gm view '{"kind": "blocks", "start": [0, 64, 0], "end": [9, 70, 9]}' | jq .palette
+  gm view '{"kind": "blocks", "from": [0, 64, 0], "to": [9, 70, 9]}' | jq .palette
   gm script '{"args": {"round": 3}}' code=@fight.groovy     a file's text as an argument
 Prints the tool's whole JSON. Exit code: 1 refused or failed, 2 not called (the arguments), 3 only a part of the answer,
 4 it waits for somebody's yes, 5 its job still runs (gm job '{"id": …}' follows it); 0 done.

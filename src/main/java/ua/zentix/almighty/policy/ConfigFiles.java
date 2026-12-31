@@ -67,6 +67,9 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
     /** The policy text a granting proposal was made against (set by the server at ask time, never by the agent). */
     static final String BASE = "_policy_base";
 
+    /** The history entry an undo of the policy goes back to (set by the server, kept in a proposal until it is allowed). */
+    static final String UNDO_OF = "_undo_of";
+
     /** Almighty's config folder ({@code config/almighty}). */
     public Path dir() {
         return dir;
@@ -738,7 +741,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             p.addProperty("action", "write");
             p.addProperty("path", "policy.toml");
             p.addProperty("text", Files.readString(last, StandardCharsets.UTF_8));
-            p.addProperty("undo_of", last.getFileName().toString());
+            p.addProperty(UNDO_OF, last.getFileName().toString());
             if (a.raw().has("for")) p.add("for", a.raw().get("for"));
             return writePolicy(new Args(p, a.caller()), p.get("text").getAsString(), "undo");
         }
@@ -834,7 +837,7 @@ public final class ConfigFiles implements ua.zentix.almighty.documents.FileTree.
             // The owner's request applies a grant at once; what it grants, as the server reads the two files (never
             // the agent's summary), goes to them with [Undo], as grant's receipt.
             String ownerGrants = owner && a.caller().agent() != null && a.caller().requester() != null ? PolicyEdits.grants(old, neu) : null;
-            apply(p, text, a.raw().has("undo_of") ? a.raw().get("undo_of").getAsString() : null);
+            apply(p, text, a.raw().has(UNDO_OF) ? a.raw().get(UNDO_OF).getAsString() : null);
             if (ownerGrants != null) {
                 asker.receipt(a.caller().requester(), "policy.toml (sha256 " + sha(text) + ") grants " + ownerGrants,
                         gate.rights(a.caller(), a.raw()).ticket().name() + "'s words via " + a.caller().name());

@@ -82,6 +82,17 @@ final class Gt {
     static final EntityType<net.minecraft.world.entity.boss.enderdragon.EnderDragon> DRAGON = EntityType.ENDER_DRAGON;
     //?}
 
+    /** Effects 26.x renamed. */
+    //? if >=26.1 {
+    /*static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> SPEED = net.minecraft.world.effect.MobEffects.SPEED;
+    static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> JUMP = net.minecraft.world.effect.MobEffects.JUMP_BOOST;
+    static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> HEAL = net.minecraft.world.effect.MobEffects.INSTANT_HEALTH;
+    *///?} else {
+    static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> SPEED = net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED;
+    static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> JUMP = net.minecraft.world.effect.MobEffects.JUMP;
+    static final net.minecraft.core.Holder<net.minecraft.world.effect.MobEffect> HEAL = net.minecraft.world.effect.MobEffects.HEAL;
+    //?}
+
     /** Three game rules by their command names, a boolean and two integers (26.x renamed them). */
     //? if >=26.1 {
     /*static final String[] RULES = {"keep_inventory", "random_tick_speed", "max_entity_cramming"};

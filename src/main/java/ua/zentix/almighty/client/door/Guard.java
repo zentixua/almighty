@@ -556,12 +556,42 @@ public final class Guard {
         return place;
     }
 
-    /** What a sorter answers: as many numbers as there are points, each the number of one. */
+    /** {@code Math.multiplyExact} for a shift. */
+    public static int shifted(int n, int by) {
+        return Math.multiplyExact(n, 1 << (by & 31));
+    }
+
+    /** Longer than any card takes a vertex; the longest of the game's own has under a hundred bytes. */
+    private static final int LONGEST_VERTEX = 1 << 16;
+
+    /** In the making of a vertex' layout: where its parts lie, or the parts themselves, and how long it is. */
+    public static void layout(List<?> parts, int size) {
+        if (size < 0 || size > LONGEST_VERTEX) throw new IllegalArgumentException("a vertex of " + size + " bytes");
+        for (Object p : parts) within(p instanceof Integer at ? at : place(p), size);
+    }
+
+    private static int place(Object part) {
+        //? if >=26.4 {
+        /*if (part instanceof com.mojang.blaze3d.vertex.VertexFormatElement e) return e.offset();
+        *///?} elif >=26.3 {
+        /*if (part instanceof com.mojang.renderpearl.api.vertex.VertexFormatElement e) return e.offset();
+        *///?}
+        throw new IllegalArgumentException("no part of a vertex: " + part);
+    }
+
+    /**
+     * What a sorter answers: as many numbers as there are points, each the number of one. Another answer is an error of the program's that asks;
+     * where the game asks by itself the points stay in their own order, for nobody there would handle an error.
+     */
     public static int[] sorted(int[] order, Object points) {
         int n = points instanceof Object[] a ? a.length : count(points);
-        if (order.length != n) throw new IllegalArgumentException(order.length + " in order, of " + n);
-        for (int i : order) if (i < 0 || i >= n) throw new IllegalArgumentException("number " + i + " of " + n);
-        return order;
+        String wrong = order == null ? "no order" : order.length != n ? order.length + " in order, of " + n : null;
+        for (int i = 0; wrong == null && i < n; i++) if (order[i] < 0 || order[i] >= n) wrong = "number " + order[i] + " of " + n;
+        if (wrong == null) return order;
+        if (held()) throw new IllegalArgumentException(wrong);
+        int[] own = new int[n];
+        for (int i = 0; i < n; i++) own[i] = i;
+        return own;
     }
 
     private static int count(Object points) {

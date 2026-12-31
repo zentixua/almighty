@@ -111,15 +111,22 @@ final class Bytes {
     /** Longest wait of the game for a stream: a large file of a pack comes within a few hundredths of a second. */
     private static final long READ_MS = 1000;
 
+    /** Streams being read or left behind, of all programs together: each has a thread. */
+    private static final int READERS = 32;
+    private static final AtomicInteger ALL_READS = new AtomicInteger();
+
     /**
      * All of a stream, read on a thread of its own: one that has nothing to give for now would hold the game. Past its time it is closed, on
-     * another thread, for that may wait as well; its reader ends with it, or is left behind, held as a program's work is.
+     * another thread, for that may wait as well; its reader ends with it, or is left behind, held as a program's work is. It is not
+     * interrupted: in a file that would close what all of a mod's files are read through.
      *
      * @param reads the program's own streams that are still being read
      */
     static byte[] read(InputStream in, long ms, AtomicInteger reads) {
         if (reads.get() >= AT_ONCE) throw new IllegalStateException(AT_ONCE + " streams of the program's are still being read");
+        if (ALL_READS.get() >= READERS) throw new IllegalStateException("too many streams of programs' are still being read");
         reads.incrementAndGet();
+        ALL_READS.incrementAndGet();
         CompletableFuture<byte[]> all = new CompletableFuture<>();
         Thread reader = new Thread(() -> {
             Guard.hold();
@@ -130,6 +137,7 @@ final class Bytes {
             } finally {
                 Guard.release();
                 reads.decrementAndGet();
+                ALL_READS.decrementAndGet();
             }
         }, "almighty-program-stream");
         reader.setDaemon(true);
@@ -139,10 +147,10 @@ final class Bytes {
             enough(b.length);
             return b;
         } catch (TimeoutException e) {
-            giveUp(in, reader);
+            giveUp(in);
             throw new IllegalStateException("the stream gave no end within " + ms + " ms");
         } catch (InterruptedException e) {
-            giveUp(in, reader);
+            giveUp(in);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted");
         } catch (ExecutionException e) {
@@ -150,8 +158,7 @@ final class Bytes {
         }
     }
 
-    private static void giveUp(InputStream in, Thread reader) {
-        reader.interrupt();
+    private static void giveUp(InputStream in) {
         WORK.execute(() -> {
             Guard.hold();
             try {

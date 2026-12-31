@@ -12,7 +12,6 @@ import org.objectweb.asm.tree.IincInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -128,6 +127,7 @@ public final class Rewriter implements Opcodes {
     }
 
     private boolean all() {
+        for (MethodNode m : node.methods) sizes(m); // as it came: what is added below would not be followed
         for (MethodNode m : List.copyOf(node.methods)) references(m);
         List<MethodNode> own = switch (node.name) {
             case MEMORY -> memory();
@@ -139,7 +139,6 @@ public final class Rewriter implements Opcodes {
         for (MethodNode m : List.copyOf(node.methods)) {
             if (m.instructions.size() == 0) continue;
             calls(m);
-            sizes(m);
             vanilla(m);
             m.maxStack += DEEPER;
             boolean constructor = m.name.equals("<init>"), isStatic = (m.access & ACC_STATIC) != 0;
@@ -160,16 +159,20 @@ public final class Rewriter implements Opcodes {
         return changed;
     }
 
-    /** The size of a piece of a mesh's memory is reckoned without an overflow, in whichever class: what is written goes by the numbers it is made of. */
+    /**
+     * The size of a piece of a mesh's memory is reckoned without an overflow, in whichever class and through whatever locals: what is written
+     * goes by the numbers it is made of.
+     */
     private void sizes(MethodNode m) {
-        for (AbstractInsnNode i : m.instructions.toArray()) {
-            if (!(i instanceof MethodInsnNode c) || !c.owner.equals(MEMORY) || !c.name.equals("reserve")) continue;
-            for (AbstractInsnNode p = i.getPrevious(), before; p != null && !(p instanceof JumpInsnNode) && !(p instanceof VarInsnNode v && v.getOpcode() >= ISTORE); p = before) {
-                before = p.getPrevious();
-                if (p.getOpcode() != IMUL && p.getOpcode() != IADD) continue;
-                m.instructions.set(p, new MethodInsnNode(INVOKESTATIC, "java/lang/Math", p.getOpcode() == IMUL ? "multiplyExact" : "addExact", "(II)I", false));
-                changed = true;
-            }
+        for (AbstractInsnNode i : Addresses.reckoned(node.name, m, c -> c.owner.equals(MEMORY) && c.name.equals("reserve") && c.desc.equals("(I)J"))) {
+            m.instructions.set(i, switch (i.getOpcode()) {
+                case IMUL -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "multiplyExact", "(II)I", false);
+                case IADD -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "addExact", "(II)I", false);
+                case ISUB -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "subtractExact", "(II)I", false);
+                case L2I -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "toIntExact", "(J)I", false);
+                default -> new MethodInsnNode(INVOKESTATIC, GUARD, "shifted", "(II)I", false);
+            });
+            changed = true;
         }
     }
 
@@ -311,6 +314,15 @@ public final class Rewriter implements Opcodes {
             }
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
+            }
+            case "com/mojang/blaze3d/vertex/VertexFormat", "com/mojang/renderpearl/api/vertex/VertexFormat" -> { // whoever writes vertices goes by it, other mods too
+                if (!m.name.equals("<init>")) break;
+                int at = 1;
+                for (Type t : Type.getArgumentTypes(m.desc)) {
+                    if (t.getSort() == Type.INT) break;
+                    at++;
+                }
+                atStart(m, new VarInsnNode(ALOAD, at - 1), new VarInsnNode(ILOAD, at), new MethodInsnNode(INVOKESTATIC, GUARD, "layout", "(Ljava/util/List;I)V", false));
             }
             case "com/mojang/blaze3d/vertex/MeshData$SortState" -> { // it writes one after the other what a sorter, which anyone may be, has answered
                 for (AbstractInsnNode i : m.instructions.toArray()) {

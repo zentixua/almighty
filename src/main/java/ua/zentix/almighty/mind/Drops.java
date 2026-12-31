@@ -45,7 +45,9 @@ public final class Drops {
             java.util.UUID id = name == null || !door.name().equals("player") ? null : ua.zentix.almighty.platform.Uuids.parse(name.strip());
             String known = id == null ? null : ua.zentix.almighty.policy.Nodes.nameOf(id);
             if (name != null && (hidden.test(mind, door.path(name)) || known != null && hidden.test(mind, door.path(known)))) throw RpcException.notFound("No " + door.path(name));
-            return door.list() == null ? inner.call(a) : inner.call(a).thenApply(o -> without(o, door, path -> hidden.test(mind, path)));
+            return door.list() == null ? inner.call(a) : inner.call(a).thenApply(o -> without(o, door, path -> hidden.test(mind, path)
+                    // Who is kept from the audit's files is kept from what it says of refusals.
+                    || method.equals("refused") && hidden.test(mind, "logs/almighty")));
         }));
     }
 

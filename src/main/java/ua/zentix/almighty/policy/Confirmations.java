@@ -120,8 +120,8 @@ public final class Confirmations {
         volatile JsonElement result;
         volatile String decidedBy;
         volatile int count = 1;
-        /** Whether somebody else asked the same ({@link #count}): then it is not one asker's to take back. */
-        volatile boolean shared;
+        /** Who asked for it, and who else asked the same since ({@link #count}): then it is not one asker's to take back. */
+        final Set<UUID> askers, joined = java.util.concurrent.ConcurrentHashMap.newKeySet();
         final CompletableFuture<JsonObject> done = new CompletableFuture<>();
 
         Pending(Kind kind, Caller caller, String method, JsonObject params, String whole, UUID confirmer, Node node,
@@ -145,6 +145,7 @@ public final class Confirmations {
             this.node = node;
             this.requester = requester;
             this.requesterName = requesterName;
+            this.askers = Set.copyOf(caller.acts() == null && requester != null ? Set.of(requester) : caller.askers());
             this.same = digest(params);
         }
 
@@ -454,7 +455,8 @@ public final class Confirmations {
         if (kind == Kind.REQUESTER) {
             int mine = 0;
             for (Pending p : byId.values()) {
-                if (p.state != State.WAITING) continue;
+                // One taken back keeps its place until it would have run out: asking again and again chimes nobody.
+                if (p.state != State.WAITING && !(p.state == State.WITHDRAWN && now < p.expires)) continue;
                 if (p.kind == Kind.REQUESTER && Objects.equals(p.requester, requester)) mine++;
             }
             // A stability cap, not an owner default: a player reads a few questions at once. Marked hard, so the
@@ -467,7 +469,7 @@ public final class Confirmations {
                 if (p.kind == Kind.ADMIN && p.state == State.WAITING && p.same.equals(same) && p.method.equals(method)
                         && p.caller.principal().equals(caller.principal())) {
                     p.count++;
-                    if (!Objects.equals(p.requester, requester)) p.shared = true;
+                    for (UUID who : caller.acts() == null && requester != null ? Set.of(requester) : caller.askers()) if (!p.askers.contains(who)) p.joined.add(who);
                     return p;
                 }
             }
@@ -510,11 +512,11 @@ public final class Confirmations {
         return by != null && asked.over(by.toString(), GUESS) != null;
     }
 
-    /** Every waiting question (tests, setup's second check). */
+    /** Every waiting question. Looking ends none: the tick that expires one tells so. */
     public synchronized List<Pending> waiting() {
-        expire(clockMillis.getAsLong());
+        long now = clockMillis.getAsLong();
         List<Pending> out = new ArrayList<>();
-        for (Pending p : byId.values()) if (p.state == State.WAITING) out.add(p);
+        for (Pending p : byId.values()) if (p.state == State.WAITING && now < p.expires) out.add(p);
         return out;
     }
 
@@ -568,9 +570,10 @@ public final class Confirmations {
 
     /** Whoever asked it ({@code byName}) takes a waiting question back. Returns null if it ended so, else why not. */
     synchronized String withdraw(Pending p, String byName) {
-        expire(clockMillis.getAsLong());
         if (p.state != State.WAITING) return "it is " + p.state.name().toLowerCase(Locale.ROOT) + " already";
-        if (p.shared) return "somebody else asked the same";
+        // Its end is told by the tick that expires it.
+        if (clockMillis.getAsLong() >= p.expires) return "it is expired already";
+        if (!p.joined.isEmpty()) return "somebody else asked the same";
         p.decidedBy = byName;
         p.state = State.WITHDRAWN;
         p.end();

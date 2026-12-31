@@ -88,6 +88,13 @@ public final class Audit {
             String name = ua.zentix.almighty.policy.Nodes.nameOf(caller.requester());
             if (name != null) e.addProperty("player", name);
         }
+        // Whom a mind's call serves, where that is not the one it is recorded as (the weakest who bounds it).
+        java.util.Set<java.util.UUID> askers = caller.askers();
+        if (!askers.equals(caller.requester() == null ? java.util.Set.of() : java.util.Set.of(caller.requester()))) {
+            JsonArray who = new JsonArray();
+            askers.forEach(id -> who.add(id.toString()));
+            e.add("askers", who);
+        }
         e.addProperty("address", caller.address());
         e.addProperty("method", method);
         e.addProperty("params", paramsText);

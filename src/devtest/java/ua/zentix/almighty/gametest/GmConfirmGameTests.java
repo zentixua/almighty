@@ -687,6 +687,26 @@ public final class GmConfirmGameTests {
             check(asked(gm, "withdraw", ",\"id\":\"" + id + "\"", mine).contains("\"state\":\"withdrawn\""), "taken back");
             check(!gm.decisions().decide(p.nonce(), admin, true).decided(), "nobody allows it any more");
             check(!asked(gm, "asked", "", mine).contains(id), "it waits no more");
+            // A mind that several speak to: who asked counts, not the weakest its call is recorded as.
+            gm.decisions().confirmations().forgetHourForTests();
+            var g = new ua.zentix.almighty.policy.Gate.Actor(guest.getUUID(), "asked-guest");
+            var o = new ua.zentix.almighty.policy.Gate.Actor(other.getUUID(), "asked-other");
+            GmGameTests.mind(gm, "asked-mind");
+            Caller mind = GM.withMind("asked-mind");
+            Confirmations.Pending q = gm.decisions().confirmations().ask(Confirmations.Kind.ADMIN, mind.withActs(java.util.List.of(g), other.getUUID()),
+                    "command", params("{\"commands\":[\"time set 4321\"]}"), null, ua.zentix.almighty.policy.Node.COMMAND, other.getUUID(), "asked-other");
+            java.util.function.Function<Caller, String> list = c -> {
+                try {
+                    return gm.dispatch().invoke(c, "asked", params("{}")).join().toString();
+                } catch (RpcException e) {
+                    throw new GameTestAssertException(e.getMessage());
+                }
+            };
+            check(list.apply(mind.withActs(java.util.List.of(g), other.getUUID())).contains(q.id), "the one who asked");
+            check(!list.apply(mind.withActs(java.util.List.of(o), other.getUUID())).contains(q.id), "not the one it was recorded as");
+            String both = list.apply(mind.withActs(java.util.List.of(g, o), other.getUUID()));
+            check(!both.contains(q.id) && both.contains("name in for"), "for two at once nobody's own: " + both);
+            check(!list.apply(mind.withActs(java.util.List.of(), null)).contains(q.id), "nor on its own turn");
             // What was refused.
             check(asked(gm, "command", ",\"commands\":[\"op asked-guest\"]", mine).equals("403"), "refused");
             check(asked(gm, "refused", "", mine).contains("op asked-guest") && asked(gm, "refused", "", mine).contains("\"why\""), "their own: " + asked(gm, "refused", "", mine));
@@ -694,6 +714,7 @@ public final class GmConfirmGameTests {
             check(asked(gm, "refused", ",\"limit\":200", admins).contains("op asked-guest"), "whoever reads the audit reads all");
         } finally {
             gm.policies().set(before);
+            gm.minds().close("asked-mind", "test end");
             for (ServerPlayer x : java.util.List.of(admin, guest, other)) h.getLevel().getServer().getPlayerList().remove(x);
         }
         h.succeed();

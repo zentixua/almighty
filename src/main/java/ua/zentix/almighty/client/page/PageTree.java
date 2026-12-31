@@ -11,6 +11,7 @@ import ua.zentix.almighty.web.canvas.CanvasPattern;
 import ua.zentix.almighty.web.canvas.CanvasPixels;
 import ua.zentix.almighty.web.canvas.CanvasRenderingContext2D;
 import ua.zentix.almighty.web.element.Canvas;
+import ua.zentix.almighty.web.element.Img;
 import ua.zentix.almighty.web.event.Event;
 import ua.zentix.almighty.web.init.Document;
 import ua.zentix.almighty.web.init.Element;
@@ -331,6 +332,10 @@ final class PageTree {
         if (at instanceof Element x && Set.of("INPUT", "TEXTAREA", "SELECT").contains(x.tagName)) {
             o.put("value", x.getValue());
             o.put("checked", x.isChecked());
+        }
+        if (at instanceof Img i && type.equals("load")) {
+            o.put("naturalWidth", i.getNaturalWidth());
+            o.put("naturalHeight", i.getNaturalHeight());
         }
         o.put("type", type);
         LinkedList<String> path = new LinkedList<>();

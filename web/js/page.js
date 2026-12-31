@@ -62,6 +62,7 @@ const tell = (el, name, args = []) => about(el, [4, remoteId(el), name, args]);
 // Canvases and pictures that are not in the page are kept beside it, in the head, where nothing is shown: there they are drawn
 // on, loaded and read like any other. So are the last few canvases that left the page, with what they were in unless that is much.
 const shelf = doc.createElement('div'), BESIDE = 64, HEAVY = 500, drawn = new Set(), weights = new WeakMap();
+let uses = 0;
 shelf.setAttribute('style', 'display:none');
 const weight = (n) => {
   let w = 1 + (n.nodeType === 1 ? [...n.attributes].reduce((all, a) => all + a.value.length, 0) : n.data?.length ?? 0) / 200;
@@ -79,7 +80,7 @@ const beside = (el) => {
   if (s.lost && el.isConnected && !shelf.contains(el)) { s.lost = false; s.context?.again(); }
   if (s.lost) throw new Error('this ' + el.localName + ' beside the page was let go, ' + BESIDE + ' others were used since: keep fewer, or set its width anew and begin it again');
   if (el.localName === 'canvas') drawn.add(el);
-  if (el.parentNode === shelf && el === shelf.firstChild && el !== shelf.lastChild) shelf.append(el);
+  s.used = ++uses;
   if (el.isConnected) return true;
   let root = el;
   while (root.parentNode) root = root.parentNode;
@@ -93,8 +94,9 @@ const beside = (el) => {
 // At the end of a turn: what was made beside the page to be put into it is there by then.
 const tidy = () => {
   let kept = 0, all = 0;
-  for (const r of [...shelf.childNodes].reverse()) {
-    if (state(r).loading) continue; // a picture on its way
+  const last = (r) => r.localName === 'canvas' || r.localName === 'img' ? state(r).used : Math.max(0, ...[...r.querySelectorAll('canvas')].map((c) => state(c).used ?? 0));
+  const there = [...shelf.childNodes].filter((r) => !state(r).loading); // a picture on its way stays
+  if (there.length > BESIDE || there.some((r) => r.firstChild)) for (const [, r] of there.map((r) => [last(r), r]).sort((a, b) => b[0] - a[0])) {
     kept++;
     const much = r.localName === 'canvas' || r.localName === 'img' ? 0 : weights.get(r) ?? 1;
     all += much;
@@ -105,7 +107,8 @@ const NOWHERE = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bo
 const ask = (el, name, args = []) => {
   if (!el.isConnected) return name === 'computed' ? '' : name === 'getBoundingClientRect' ? { ...NOWHERE } : 0;
   flush();
-  return call('ask', remoteId(el), name, args);
+  // The turn's end may have let it go.
+  return el.isConnected ? call('ask', remoteId(el), name, args) : 0;
 };
 
 // ---- events: the game names the element by the ids from the root down; target, bubbling and listeners are the box's own
@@ -139,7 +142,7 @@ const find = (path) => {
   return n;
 };
 const fire = (el, type, fields = {}) => {
-  if (type === 'load' || type === 'error') state(el).loading = false;
+  if (type === 'load' || type === 'error') { const { naturalWidth, naturalHeight } = fields; Object.assign(state(el), { loading: false, naturalWidth, naturalHeight }); }
   if ('value' in fields) state(el).value = fields.value;
   if ('checked' in fields) state(el).checked = fields.checked;
   const e = new Event(type, { bubbles: !/^(focus|blur|mouseenter|mouseleave|load|scroll)$/.test(type), cancelable: true });
@@ -427,9 +430,9 @@ Object.assign(G, { ImageData, DOMMatrix, Path2D, createImageBitmap });
 // ---- pictures
 define(E, 'src', {
   get() { return this.getAttribute('src') ?? ''; },
-  set(v) { this.setAttribute('src', v); if (this.localName === 'img') { hear('load'); hear('error'); state(this).loading = !!v; beside(this); } },
+  set(v) { this.setAttribute('src', v); if (this.localName === 'img') { hear('load'); hear('error'); const s = state(this); s.loading = !!v; s.naturalWidth = s.naturalHeight = undefined; beside(this); } },
 });
-for (const name of ['naturalWidth', 'naturalHeight']) define(E, name, { get() { return ask(this, name); } });
+for (const name of ['naturalWidth', 'naturalHeight']) define(E, name, { get() { return state(this)[name] ?? ask(this, name); } });
 define(E, 'complete', { get() { return this.localName !== 'img' || ask(this, 'complete'); } });
 E.decode = function () {
   return new Promise((ok, no) => {

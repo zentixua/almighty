@@ -83,7 +83,7 @@ records who asked; what those people may do is read live at each check, from the
   its writer (a `say` to the mind: whom the call acts for, or the agent's ticket person, else the agent at its
   floor, `PersonLines.actors`; a rule's `deliver` and `say`: its creator, plus whoever's words the firing event holds,
   `RuleActions.noteBy`; a refused click: the clicker and whoever the button was made for; a confirmation's outcome: whom the asked call
-  acted as; the server's own change to the mind's work, or a global setting changed after it, `GlobalChanges.tick`, without the other's words: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
+  acted as; the server's own change to the mind's work, or a global setting changed after it, `GlobalChanges.tick`, which quotes no command: nobody). A writer's limits travel with its words (`Gate.Actor.via`, `drop`: another agent's ceiling and floor, a
   writing mind's opener agent and drops). An actor's identity is `(person, via, drop)`; its name is only a label, so
   one person under two name strings (a confirmation's label) is one actor. A note nobody wrote (a timer, the server's own rule) carries nobody: the mind's owner.
 - Whose words an event holds is said where the event is made and read in one place (`stream/Words`): `untrusted` lists its

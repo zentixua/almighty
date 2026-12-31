@@ -66,7 +66,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   the whole box in one tick, and `/place template` also spawns the template's entities again and is not recorded whole
   (#563). Its entities (`TemplateEntity`) are saved and laid only where the op says `entities`, after the last block, a few a portion: decided and
   charged before anything is written as the `summon` commands they are (`EffectDecisions.decide`), recorded as summoned, so the
-  undo takes them away (`entitiesComeBackWithTheirPlace`, `aTemplatesEntitiesAreSummonsToTheRights`). Below the owner a template's block data is left
+  undo takes them away (`entitiesComeBackWithTheirPlace`, `aTemplatesEntitiesAreSummonsToTheRights`); the block each stands in is
+  recorded unchanged, so the undo loads its chunk (`entitiesFarAwayComeAndGoWithTheirRiders`). Each decision parses one command on
+  the server thread, and only for as many as the hourly `summons` quota still has room for. Below the owner a template's block data is left
   out (`data_left_out`), or a saved chest would copy its items.
 
 - `view/`: top-down map (`MapView`, like a vanilla map), side/top/bottom view (`LookView`), eyes (`EyeView`), blocks as text

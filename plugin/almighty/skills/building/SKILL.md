@@ -29,8 +29,8 @@ description: "Building in the world with Almighty - build ops (fill, set, layers
   - A template is vanilla's file (`/place template` and structure blocks read it too) and stays until the owner deletes
     it; a name is used once, so save again under a new one. It must be saved in a call before the one that lays it down.
   - `"entities": true` on `save` keeps the item frames, paintings, armor stands and mobs in the box, never players, and on
-    `template` lays them down (`entities`; `entities_standing`: one stands there already), as summons: below the owner none with
-    items. Without it `entities_left_out` counts them. Tell your player.
+    `template` lays them down (`entities`; `entities_standing`: one stands there already), as summons,
+    each and its items counted (a standing one too): below the owner one a summon may not bring refuses the build. Without it `entities_left_out` counts them. Tell your player.
   - Chests, signs and the like come back with their contents. For a player below the owner they come back without
     (`data_left_out`), or their items would be made twice; those still standing are left as they are.
   - `template` lays down datapacks' and mods' structures too. `"mirror": "front_back"|"left_right"` and then `"rotation":

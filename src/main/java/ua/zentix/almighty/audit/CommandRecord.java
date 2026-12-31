@@ -583,7 +583,7 @@ public final class CommandRecord {
                     continue;
                 }
                 for (Entity e : found) {
-                    if (e instanceof ServerPlayer p) {
+                    if (e instanceof ServerPlayer p && !(p instanceof ua.zentix.almighty.bot.BotPlayer)) {
                         plan.players.put(p.getUUID(), p);
                     } else if (t.undoable(match, EffectTable.Target.ENTITIES, match.entry().kind(EffectTable.Target.ENTITIES)) != EffectTable.Undoable.JOURNAL) {
                         // A mob's or a bot's slots are not recorded: undo does not give them back.

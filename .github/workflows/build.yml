@@ -27,13 +27,18 @@ jobs:
           cache-dependency-path: mcp/gm/host/package-lock.json
       - run: npm ci
       - run: |
+          set +e +o pipefail
           bad=0
           for i in $(seq 1 30); do
-            [ $SECONDS -gt 1800 ] && break
+            [ $SECONDS -gt 1500 ] && break
             s=$SECONDS
             npm test > run.log 2>&1 && r=ok || { r=RED; bad=$((bad+1)); }
             echo "LOOP run $i $r $((SECONDS-s)) s"
-            [ $r = RED ] && { grep -nE "HANGS" -A45 run.log | cut -c1-300 | head -90; grep -nE "^ *not ok" -A14 run.log | cut -c1-300 | head -60; }
+            if [ $r = RED ]; then
+              grep -nE "HANGS" -A45 run.log | cut -c1-300 | head -90
+              grep -nE "^ *not ok" -A40 run.log | cut -c1-400 | head -120
+              grep -nE "^# (tests|pass|fail|cancelled)" run.log
+            fi
           done
           echo "LOOP red: $bad"
           [ $bad = 0 ]

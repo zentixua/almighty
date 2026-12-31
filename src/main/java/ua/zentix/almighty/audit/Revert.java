@@ -389,9 +389,16 @@ final class Revert {
             Summons s = take(left, new Summons());
             JsonObject en = said(s, new JsonObject());
             out.add("entities", en);
-            // A build lays far from anyone: the pieces load its chunks, and take what is there before they write.
-            if (!left.isEmpty()) for (Job j : jobs) if (j instanceof BuildJob piece) piece.takesFirst(() -> said(take(left, s), en));
-            journal.markRestored(id, null);
+            // A build lays far from anyone: the pieces load its chunks, and take what is there before they write. Until each of
+            // them has, an undo run again (one was cancelled) looks for the rest once more.
+            List<BuildJob> pending = new ArrayList<>();
+            if (!left.isEmpty()) for (Job j : jobs) if (j instanceof BuildJob piece) pending.add(piece);
+            if (pending.isEmpty()) journal.markRestored(id, null);
+            for (BuildJob piece : List.copyOf(pending)) piece.takesFirst(() -> {
+                said(take(left, s), en);
+                pending.remove(piece);
+                if (left.isEmpty() || pending.isEmpty()) journal.markRestored(id, null);
+            });
         }
         List<PlayerSnapshot.Delta> deltas = deltas(p -> !journal.restored(id, p));
         if (deltas.isEmpty()) return out;

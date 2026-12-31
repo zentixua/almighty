@@ -105,9 +105,11 @@ public record TemplateEntity(CompoundTag data, Vec3 pos, BlockPos block, Rotatio
             String dim = Mc.id(level.dimension()).toString();
             change.summoned(dim, e, false);
             for (Entity rider : e.getIndirectPassengers()) change.summoned(dim, rider, true);
-            // The undo loads the chunks of the blocks it puts back: the block an entity stands in is one, as it is.
+            // The undo loads the chunks of the blocks it puts back: the block an entity stands in is one, as it is, or the next
+            // above without data (a stand on a chest).
             BlockPos in = e.blockPosition();
             net.minecraft.world.level.chunk.LevelChunk chunk = level.getChunkSource().getChunkNow(in.getX() >> 4, in.getZ() >> 4);
+            for (int up = 0; up < 3 && chunk != null && chunk.getBlockState(in).hasBlockEntity(); up++) in = in.above();
             if (chunk != null && !chunk.getBlockState(in).hasBlockEntity()) change.record(dim, in, chunk.getBlockState(in), chunk.getBlockState(in), null);
         }
         return Laid.LAID;

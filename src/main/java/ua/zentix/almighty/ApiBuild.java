@@ -152,6 +152,7 @@ final class ApiBuild {
             ContentLimits.Amounts all = takes;
             long explosives = explosiveBlocks;
             double size = 0;
+            ua.zentix.almighty.policy.effect.EffectDecisions.ByEffect decided = null;
             boolean lasting = cells.entities().stream().anyMatch(ApiBuild::explodes);
             if (limited && !cells.entities().isEmpty()) {
                 // Read only where the quota has room for them: each is a command to parse.
@@ -159,7 +160,7 @@ final class ApiBuild {
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
                         cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
                 gm.effectDecisions().places().call(a, summons);
-                gm.effectDecisions().record(summons);
+                decided = summons;
                 all = all.plus(summons.takes());
                 explosives += summons.explosions();
                 size = summons.size();
@@ -174,6 +175,7 @@ final class ApiBuild {
             gm.consistency().claim(a.caller(), a.raw(), !limited, List.of(new ua.zentix.almighty.world.Consistency.Box("build",
                     Dims.id(level), new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]})));
             // Charged only once nothing refuses it (a busy box charges nothing).
+            if (decided != null) gm.effectDecisions().record(decided);
             if (limited) gm.charges().charge(a.caller().name(), requester, all, explosives, size);
             return BuildJob.build(level, gm.areas(), plan, cells.saves(), cells.entities(), cells.entitiesLeft());
         }, Api.waitSeconds(a));

@@ -2,7 +2,7 @@
 
 Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026; principle 2's rules for hard limits added on
 20.12.2026 (the hard-limits proposal, #725); wording updated for the session architecture
-(six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged. It replaces the 25-item checklist of 30.11.2026, which is kept in
+(six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged; principle 10 added on 31.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
 [archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
 as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
 
@@ -80,6 +80,11 @@ should do.
    and a lifted default can be seen by the players it affects.
 8. **One being at any scale.** See Scalability below.
 9. **Depends on no one.** One jar, any AI harness with all of its own tools.
+10. **Trust the game master.** Ours is stock Claude Code with all its functions. Almighty gives it tools and an
+    understanding of where it is and how things here work; how to think, wait, split work, settle things with other
+    minds and answer is its own decision. When it goes wrong, we look first at what it did not know and at our tools; a
+    weakness of Claude Code is reported to Anthropic, not worked around. Why, and examples:
+    [AGENTS.md](../AGENTS.md#the-game-master-is-stock-claude-code).
 
 ## Scalability
 

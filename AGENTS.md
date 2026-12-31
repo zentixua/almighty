@@ -38,6 +38,56 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 - `Locale.ROOT` for numbers in game text and commands (Artem's locale is Russian; `%.1f` would give a comma).
 - End each commit message with your own agent's `Co-Authored-By:` line.
 
+## The game master is stock Claude Code
+
+**Trust it.** The game master is Claude Code with all its functions, but for those that are off for a written reason. We
+give it tools (the world, the client) and understanding: where it is, how things here work, what it has. How to think,
+wait, split work, settle things with other minds and answer is its own decision.
+
+**Why.** Anthropic improves Claude Code with every update, and we get that for free; a layer of our own over it is
+fragile and gets in its way. A capable model works out what to do from knowing how things work, also in cases nobody
+foresaw; a rule helps only in the case it was written for. So explain the setup and the reason. What the server has to
+guarantee whoever asks (rights, undo, its own stability) stays in code.
+
+**When the game master did something wrong,** ask all three, in this order, before you change anything:
+
+1. What did it not know, or what could it not do? Find it in the record of that moment, then add the understanding or
+   repair the tool at its root. Understanding says how things are here and holds in every case (its base instruction, a
+   note, a tool's description); a sentence that only answers this one complaint is a rule in disguise.
+2. Does Claude Code do this by itself? Turn it on, before building anything, unless the reason it is off still holds. What
+   is off, and why: [claude-code-parity](contributing/architecture/claude-code-parity.md).
+3. Is it a weakness of Claude Code? Report it to Anthropic (a public step: Artem's word) and live with it.
+
+**The sign:** if your fix needs fixes of its own, you are repairing the wrong place. Stop and go back to why.
+
+<examples>
+<example>
+Problem: the game master is busy and answers a player late.
+Reasoning: what did it not know? That living people wait for it. Can Claude Code work and answer at the same time? Yes:
+long work can go to the background. So no mechanism of ours is needed, and one, such as a second conversation that answers
+in its place, would soon need others to keep the two in step.
+Solution: explain this in its instructions. The wait that is left is fine.
+</example>
+<example>
+Problem: two minds write to one player and disagree.
+Reasoning: what did they not know? That both had heard the request, and that the player sees one name. Letting only one of
+them write fails as soon as both should.
+Solution: give them that knowledge. They settle it themselves.
+</example>
+<example>
+Problem: a bot that was made bigger walks on the spot.
+Reasoning: the game master did right and our tool failed: it knows only an ordinary player's body. An exception for big bots
+would not help small ones.
+Solution: the bot reads the body it really has, one rule for any size.
+</example>
+<example>
+Problem: the speech service mixes up languages.
+Reasoning: this is the provider's part, so what do they have for it? Their documentation names a setting: the list of
+languages spoken. Hearing each line twice and comparing would be our guess in place of theirs.
+Solution: use the setting, and report to them what it cannot do.
+</example>
+</examples>
+
 ## Engineering standards
 
 **Build it the way an experienced, modern modding team would: on the standards the ecosystem already has, not on
@@ -146,8 +196,7 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
-session per mind; what of Claude Code is off and why:
-[claude-code-parity](contributing/architecture/claude-code-parity.md)), `tools/live/` (the live measurement;
+session per mind), `tools/live/` (the live measurement;
 [harness](contributing/architecture/harness.md)); versions, CI and release gates:
 [versions-and-loaders](contributing/architecture/versions-and-loaders.md); what each test covers:
 [testing](contributing/architecture/testing.md).

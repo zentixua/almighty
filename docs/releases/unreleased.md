@@ -5,8 +5,8 @@ English · [Русский](../ru/releases/unreleased.md)
 What `main` has that the latest release does not. Every pull request that changes what an owner, a player or an
 agent sees adds its line here and to the Russian twin; at release this file becomes `<version>.md`.
 
-- A message you write while the game master works does not interrupt it: it reads it when it has finished its current
-  step, so an answer sometimes waits ([While it works](../features/chat.md#while-it-works)).
+- A message you write while the game master works interrupts neither its work nor the shortening of a long conversation:
+  it reads it when it has finished its current step, so an answer sometimes waits ([While it works](../features/chat.md#while-it-works)).
 - The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
   stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
@@ -17,8 +17,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   such settings too. Since they come back, a player who may change the world's rules no longer waits for the owner's yes
   to have them changed ([Audit and undo](../admin/audit-and-undo.md)).
 - An objective the game master added stays after an undo when others have scores in it by then.
-- A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
-  quick and cheap.
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.

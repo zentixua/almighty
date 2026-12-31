@@ -1,9 +1,7 @@
 package ua.zentix.almighty.policy.effect;
 
 import com.google.gson.JsonArray;
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
-import com.mojang.brigadier.context.StringRange;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.arguments.coordinates.Coordinates;
 import net.minecraft.core.BlockPos;
@@ -64,13 +62,12 @@ public final class Places {
         int[] here = {(int) Math.floor(at.x), (int) Math.floor(at.y), (int) Math.floor(at.z)};
         Set<String> held = new LinkedHashSet<>(a.kinds());
         Map<String, Boolean> inside = new HashMap<>();
-        var dispatcher = CommandTree.of(server);
         for (int n = 0; n < list.size(); n++) {
             var e = list.get(n);
             if (!e.parsed()) continue;
             // Where it acts, as one box: what it writes (CommandZones.shape: fill/clone/place extents), else the hull of
             // the points it names, else its source. A deny meets the box; an agent_may grant must hold all of it.
-            var shape = lines.isEmpty() ? null : CommandZones.shape(dispatcher, lines.get(n), EffectTable.EMPTY);
+            var shape = lines.isEmpty() ? null : CommandZones.shape(lines.get(n), EffectTable.EMPTY);
             int[] lo, hi;
             if (shape != null && shape.lo() != null) {
                 lo = shape.lo();
@@ -118,8 +115,7 @@ public final class Places {
     /** A rule's zones and claims: its commands' boxes where the creator's role is denied, or a claim they may not build in. */
     public void rule(Declarative.Creator c, Role role, CommandSourceStack source, String command) throws RpcException {
         var subject = gm.ruleActions().subject(c, role);
-        var dispatcher = CommandTree.of(server);
-        CommandZones.check(dispatcher, CommandWalk.parse(dispatcher, source, command), (node, dim, lo, hi) -> {
+        CommandZones.check(CommandWalk.parse(CommandTree.of(server), source, command), (node, dim, lo, hi) -> {
             String d = gm.gate().zoneDenies(role, c.agent(), c.mind(), node, dim, lo, hi);
             if (d != null) throw new RpcException(403, "policy", d);
             // A rule's block edits go only where its creator may build (claims, unless others.claims is lifted), as its cancels do.
@@ -158,36 +154,26 @@ public final class Places {
             check.zone(Node.COMMAND, Dims.id(source.getLevel()), p, p);
             return;
         }
-        var dispatcher = CommandTree.of(server);
         // Each command of a request starts from where the requester is when it runs, but all are checked from where
         // they are now: after a command that moves them, relative places are refused (send them in a later call).
         boolean moved = false;
         for (int i = 0; i < decided.lines().size(); i++) {
             var line = decided.lines().get(i);
-            if (moved && relative(dispatcher, line)) {
+            if (moved && relative(line)) {
                 throw new RpcException(403, "policy", "Not run: a command with relative places after one that moves you, while zones or"
                         + " claims protect places; send it in a separate call");
             }
-            List<String> path = CommandWalk.path(dispatcher, line);
+            List<String> path = CommandWalk.path(line);
             moved |= !path.isEmpty() && MOVES.contains(path.get(0)) && CommandWalk.complete(line);
-            CommandZones.check(dispatcher, line, check);
+            CommandZones.check(line, check);
             if (claimed) for (Effect.At p : guarded(decided.read().get(i))) claim(subject, requester, p.dim(), p.x(), p.z(), p.x(), p.z());
         }
     }
 
     /** A place written relative (~ or ^) anywhere in a whole command. */
-    private static boolean relative(CommandDispatcher<CommandSourceStack> dispatcher,
-                                    ParseResults<CommandSourceStack> line) {
-        if (!CommandWalk.complete(line)) return false;
-        boolean[] relative = {false};
-        CommandWalk.read(dispatcher, line, new CommandWalk.Reader() {
-            @Override
-            public void argument(String name, Object value, StringRange range, boolean inExecute) {
-                if (value instanceof Coordinates c
-                        && (c.isXRelative() || c.isYRelative() || c.isZRelative())) relative[0] = true;
-            }
-        });
-        return relative[0];
+    private static boolean relative(ParseResults<CommandSourceStack> line) {
+        return CommandWalk.complete(line) && CommandWalk.parts(line).stream().anyMatch(p -> p.value() instanceof Coordinates c
+                && (c.isXRelative() || c.isYRelative() || c.isZRelative()));
     }
 
     /**

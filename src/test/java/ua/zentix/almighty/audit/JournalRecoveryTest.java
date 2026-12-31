@@ -78,6 +78,26 @@ class JournalRecoveryTest {
         }
     }
 
+    /** An edited block entity goes back to its data before the first edit, and only from what the last one left. */
+    @Test
+    void anEditedBlockEntityIsKeptAsTheLastEditLeftIt(@TempDir Path dir) throws IOException {
+        var at = net.minecraft.core.BlockPos.ZERO;
+        net.minecraft.nbt.CompoundTag[] tags = new net.minecraft.nbt.CompoundTag[3];
+        for (int i = 0; i < 3; i++) (tags[i] = new net.minecraft.nbt.CompoundTag()).putInt("n", i);
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "command", null);
+        c.afterEdit("minecraft:overworld", at, tags[2]);
+        c.beforeEdit("minecraft:overworld", at, tags[0]);
+        c.afterEdit("minecraft:overworld", at, tags[1]);
+        c.beforeEdit("minecraft:overworld", at, tags[1]);
+        c.afterEdit("minecraft:overworld", at, tags[2]);
+        c.release();
+        var edits = j.read(c.id, t -> null).blockEntities();
+        assertEquals(1, edits.size());
+        assertEquals(tags[0], edits.get(0).before());
+        assertEquals(tags[2], edits.get(0).after());
+    }
+
     /** A disk that refuses the index for a while: nothing of it is lost once it takes writes again. */
     @Test
     void indexLinesTheDiskRefusedAreWrittenLater(@TempDir Path dir) throws IOException {

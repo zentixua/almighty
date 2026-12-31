@@ -108,5 +108,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   it carried, and hands it its work ([Bots](../features/bots.md)).
 - What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
   places closed to the mind are closed to its bots.
-- The game master's note on scripts opens with what needs none: finding things by any field, changing one field of a file, a
-  rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these examples is run by the tests.
+- The game master's note on scripts opens with what needs none: finding things by any field, changing one field of
+  a file, a rule that looks and decides, a bot that repeats, a place mirrored or turned. Every one of these
+  examples is run by the tests.

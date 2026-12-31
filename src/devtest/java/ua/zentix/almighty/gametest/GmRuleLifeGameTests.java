@@ -202,6 +202,10 @@ public final class GmRuleLifeGameTests {
             c.rules.tick();
             c.rules.tick();
             check(c.said.size() == 2 && c.rules.describe().isEmpty(), "what it did before counts: " + c.said + c.rules.describe());
+            c.add("{\"on\":\"tick:1\",\"name\":\"many\",\"limit\":20," + SAY.replace("]}]}", "]},{\"command\":\"say hi\"}]}"));
+            for (int i = 0; i < 12; i++) c.rules.tick();
+            check(c.only().get("state").getAsString().equals("on") && c.only().get("errors").getAsLong() == 0, "their absence is no fault of the rule's: " + c.only());
+            c.rules.remove(new Args(JsonParser.parseString("{\"name\":\"many\"}").getAsJsonObject()), x -> true);
             c.add("{\"on\":\"clock:at +1m\",\"name\":\"alarm\",\"then\":[{\"command\":\"say hi\"}]}");
             c.minutes(1.1);
             c.rules.tick();

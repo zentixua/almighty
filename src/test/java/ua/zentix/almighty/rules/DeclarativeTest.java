@@ -28,6 +28,7 @@ class DeclarativeTest {
         }
         Declarative.Decl d = then("[{\"if\":{\"a\":1},\"then\":[\"cancel\"]},{\"call\":{\"tool\":\"status\"},\"as\":\"r\"},{\"say\":[{\"to\":\"out/x\",\"text\":\"{r.pos}\"}]}]");
         assertTrue(d.cancels() && !d.guards() && !d.fillsFields(), "an answer is no field of the event's");
+        assertTrue(then("[{\"alter\":{\"amount\":2}}]").sets() && !then("[{\"alter\":{\"drops\":{\"remove\":{\"count\":1}}}}]").sets(), "a value is the owner's, taking out is not");
         assertTrue(then("[{\"call\":{\"tool\":\"command\",\"args\":{\"commands\":[\"tp @s {pos.0} 1 1\"]}}}]").fillsFields(), "a place handed on by a call");
         JsonObject f = json("{\"n\":3,\"name\":\"Ann\",\"list\":[1,\"a\"],\"text\":\"x; op @a\",\"deep\":{\"a\":[\"b c\"]}}");
         assertEquals(json("{\"a\":3,\"b\":[\"hi Ann\"],\"c\":[1,\"a\"],\"code\":\"{name}\"}"), Declarative.fillArgs(json("{\"a\":\"{n}\",\"b\":[\"hi {name}\"],\"c\":\"{list}\",\"code\":\"{name}\"}"), f));

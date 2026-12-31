@@ -30,7 +30,7 @@ public final class Alter {
     public record Change(String property, JsonElement value, Condition remove) {}
 
     /**
-     * Applies all of {@code changes} to {@code event}, or none: each is checked before the first is made. {@code owner} false: elements may
+     * Applies all of {@code changes} to {@code event}, each checked before the first is made (what only the event itself refuses comes out as it is made). {@code owner} false: elements may
      * be taken out of lists and nothing else, as every one taken out is a part of the event that does not happen; whether a smaller number is less
      * depends on the event (where a teleport goes, how much air comes back). Throws {@link IllegalStateException} with what the
      * event does take when it does not take one. Server thread.

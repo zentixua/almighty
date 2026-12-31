@@ -173,6 +173,11 @@ public final class Declarative {
             return false;
         }
 
+        /** Whether it gives an event's property a value, more than taking elements out of its lists. */
+        public boolean sets() {
+            return actions("alter").stream().flatMap(a -> a.args.entrySet().stream()).anyMatch(e -> !ua.zentix.almighty.script.Alter.removes(e.getValue()));
+        }
+
         /** Whether what it gives an event is filled from the event's fields. */
         private boolean alters() {
             return actions("alter").stream().anyMatch(a -> hasFields(a.args.toString()));

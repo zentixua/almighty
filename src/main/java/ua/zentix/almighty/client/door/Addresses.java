@@ -1,11 +1,18 @@
 package ua.zentix.almighty.client.door;
 
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.analysis.Analyzer;
+import org.objectweb.asm.tree.analysis.AnalyzerException;
+import org.objectweb.asm.tree.analysis.Frame;
+import org.objectweb.asm.tree.analysis.SourceInterpreter;
+import org.objectweb.asm.tree.analysis.SourceValue;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -15,20 +22,22 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
  * Where a number is a place in the machine's memory. The game draws through native code and keeps raw addresses as plain
  * {@code long}s; a program that could choose one would write anywhere in the process, past every check in Java. So a method that
  * passes a {@code long} on to a class that works on raw memory is closed, and such a class itself may only be asked ({@link #asks}): its
- * other numbers are lengths and places it trusts. What its memory holds a program gets as a copy ({@link Bytes}). Read from each class as it is loaded.
+ * other numbers are lengths and places it trusts. A class that keeps such a number in a field of its own, a window's handle, say, is one of them
+ * ({@link #handles}). What its memory holds a program gets as a copy ({@link Bytes}). Read from each class as it is loaded.
  */
 final class Addresses {
     private Addresses() {}
 
     private static final Pattern MEMORY = Pattern.compile("sun/misc/Unsafe|jdk/internal/.*|org/lwjgl/system/(MemoryUtil|JNI|MemoryStack|Pointer.*|libc/.*)|java/lang/foreign/.*");
 
-    /** Classes that read or write raw memory, or have native code of their own. */
+    /** Classes that read or write raw memory, have native code of their own, or keep a handle that native code goes by. */
     private static final Set<String> RAW = ConcurrentHashMap.newKeySet();
     /** "name(descriptor)" of the methods of raw classes that take a long: by an interface the class itself does not show. */
     private static final Set<String> RAW_METHODS = ConcurrentHashMap.newKeySet();
@@ -38,6 +47,13 @@ final class Addresses {
     private static final String NATIVE = "";
     /** Classes that hand something to a native library or to raw memory: a long given to one may be kept and go there later. */
     private static final Set<String> NEAR = ConcurrentHashMap.newKeySet();
+
+    /** "owner.name" of the fields whose number goes to native code as it stands, whoever hands it over. */
+    private static final Set<String> HANDLES = ConcurrentHashMap.newKeySet();
+    /** Classes a raw one takes arrays of numbers from: places and lengths it goes by. */
+    private static final Set<String> MEASURES = ConcurrentHashMap.newKeySet();
+    /** Counts what is learned: an answer given before may be another one after. */
+    private static final AtomicInteger LEARNED = new AtomicInteger();
 
     /** Of the raw classes: "owner.name(descriptor)" of what only asks, to the calls into the game it makes meanwhile. */
     private static final Map<String, List<String>> ASKS = new ConcurrentHashMap<>();
@@ -52,30 +68,111 @@ final class Addresses {
         ABOVE.put(node.name, List.copyOf(above));
         boolean raw = false;
         for (MethodNode m : node.methods) {
+            boolean number = false;
             if ((m.access & Opcodes.ACC_NATIVE) != 0) raw = true;
             Set<String> to = new HashSet<>();
             for (AbstractInsnNode i : m.instructions) {
                 if (!(i instanceof MethodInsnNode call)) continue;
-                boolean number = takesLong(call.desc);
-                if (number && MEMORY.matcher(call.owner).matches()) raw = true;
-                else if (!number && !takesBuffer(call.desc)) continue;
+                boolean takes = takesLong(call.desc);
+                number |= takes && nativeCode(call.owner);
+                if (takes && MEMORY.matcher(call.owner).matches()) raw = true;
+                else if (!takes && !takesBuffer(call.desc)) continue;
                 else if (call.owner.startsWith("org/lwjgl/")) to.add(NATIVE);
                 else if (!Exits.library.test(call.owner)) to.add(call.owner + "." + call.name + call.desc);
             }
             if (!to.isEmpty()) {
                 PASSES.put(node.name + "." + m.name + m.desc, List.copyOf(to));
                 PASSING_CLASSES.add(node.name);
-                if (to.contains(NATIVE)) NEAR.add(node.name);
+                if (to.contains(NATIVE) && NEAR.add(node.name)) LEARNED.incrementAndGet();
             }
+            if (number && handles(node, m)) raw = true;
         }
         if (!raw) return;
         RAW.add(node.name);
+        measures(node);
         for (MethodNode m : node.methods) {
             if (quiet(m)) ASKS.put(node.name + "." + m.name + m.desc, calls(m));
             HAVE.computeIfAbsent(m.name + m.desc, k -> ConcurrentHashMap.newKeySet()).add(node.name);
         }
         NEAR.add(node.name);
         for (MethodNode m : node.methods) if (takesLong(m.desc) && !m.name.startsWith("<")) RAW_METHODS.add(m.name + m.desc);
+        LEARNED.incrementAndGet();
+    }
+
+    private static boolean nativeCode(String owner) {
+        return owner.startsWith("org/lwjgl/") || MEMORY.matcher(owner).matches();
+    }
+
+    /** Notes the fields whose number the method hands to native code. Is one of them the class' own? */
+    private static boolean handles(ClassNode node, MethodNode m) {
+        boolean own = false;
+        for (FieldInsnNode f : handed(node.name, m)) {
+            NEAR.add(f.owner); // a number given to its constructor may go there
+            if (HANDLES.add(f.owner + "." + f.name)) LEARNED.incrementAndGet();
+            own |= f.owner.equals(node.name);
+        }
+        return own;
+    }
+
+    private static Set<FieldInsnNode> handed(String owner, MethodNode m) {
+        Set<FieldInsnNode> from = new HashSet<>();
+        try {
+            Frame<SourceValue>[] frames = new Analyzer<>(new Origins()).analyze(owner, m);
+            for (int i = 0; i < frames.length; i++) {
+                if (frames[i] == null || !(m.instructions.get(i) instanceof MethodInsnNode call) || !nativeCode(call.owner)) continue;
+                Type[] args = Type.getArgumentTypes(call.desc);
+                for (int k = 0; k < args.length; k++) {
+                    if (args[k].getSort() == Type.LONG) for (AbstractInsnNode x : frames[i].getStack(frames[i].getStackSize() - args.length + k).insns) field(x, from);
+                }
+            }
+        } catch (AnalyzerException | RuntimeException | LinkageError e) {
+            // Not to be followed: then every number it reads counts.
+            for (AbstractInsnNode x : m.instructions) field(x, from);
+        }
+        return from;
+    }
+
+    private static void field(AbstractInsnNode x, Set<FieldInsnNode> to) {
+        if (x instanceof FieldInsnNode f && f.desc.equals("J") && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.GETSTATIC) && !Exits.library.test(f.owner)) to.add(f);
+    }
+
+    /** Where a value came from, through whatever locals it went. */
+    static final class Origins extends SourceInterpreter {
+        Origins() {
+            super(Opcodes.ASM9);
+        }
+
+        @Override
+        public SourceValue copyOperation(AbstractInsnNode copy, SourceValue value) {
+            return value;
+        }
+    }
+
+    private static void measures(ClassNode raw) {
+        for (MethodNode m : raw.methods) {
+            for (AbstractInsnNode i : m.instructions) {
+                String owner = i instanceof MethodInsnNode c && numbers(c.desc.substring(c.desc.indexOf(')') + 1)) ? c.owner : i instanceof FieldInsnNode f && numbers(f.desc) ? f.owner : null;
+                if (owner != null && !owner.equals(raw.name) && !Exits.library.test(owner)) MEASURES.add(owner);
+            }
+        }
+    }
+
+    private static boolean numbers(String type) {
+        return type.length() == 2 && type.charAt(0) == '[';
+    }
+
+    /** Does a raw class go by the arrays of numbers this one keeps? Then a program gets a copy of them. */
+    static boolean measures(String owner) {
+        return MEASURES.contains(owner);
+    }
+
+    /** Is the field's number one that native code goes by? */
+    static boolean handle(String owner, String name) {
+        return HANDLES.contains(owner + "." + name);
+    }
+
+    static int learned() {
+        return LEARNED.get();
     }
 
     private static boolean takesLong(String descriptor) {

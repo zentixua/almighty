@@ -20,7 +20,7 @@ public final class RuleUndo {
     private RuleUndo() {}
 
     /** Records one rule action in the running change (none running: nothing to undo it by). Server thread. */
-    static void record(String op, long id, String name, JsonObject spec, JsonObject replaced, JsonObject unloaded, long fired) {
+    static void record(String op, long id, String name, JsonObject spec, JsonObject replaced, JsonObject unloaded, long fired, String off) {
         Journal.Change change = Journal.current();
         if (change == null) return;
         JsonObject e = new JsonObject();
@@ -31,6 +31,8 @@ public final class RuleUndo {
         if (replaced != null) e.add("replaced", replaced);
         // How often the one taken out had fired: back, it goes on towards its limit from there.
         if (fired > 0) e.addProperty("fired", fired);
+        // And if the server had turned it off, it comes back off.
+        if (off != null) e.addProperty("off", off);
         // A saved rule that did not load (an import's never-run marker included): put back as it was, never live.
         if (unloaded != null) e.add("unloaded", unloaded);
         change.rule(e);
@@ -61,16 +63,17 @@ public final class RuleUndo {
             String label = name != null ? name : "#" + e.get("id").getAsLong();
             JsonObject spec = e.getAsJsonObject("spec");
             long fired = e.has("fired") ? e.get("fired").getAsLong() : 0;
+            String off = ua.zentix.almighty.platform.JsonFields.string(e, "off");
             if (e.get("op").getAsString().equals("added")) {
                 switch (rules.takeBack(e.get("id").getAsLong(), name, spec)) {
                     case GONE -> { }
                     case CHANGED -> conflicts.add(label + " (replaced since: kept)");
                     case DONE -> removed.add(label);
                 }
-                if (e.has("replaced")) back(rules, e.getAsJsonObject("replaced"), null, fired, label + " (the rule it replaced)", restored, conflicts);
-                if (e.has("unloaded")) back(rules, null, e.getAsJsonObject("unloaded"), 0, label + " (the saved rule it replaced)", restored, conflicts);
+                if (e.has("replaced")) back(rules, e.getAsJsonObject("replaced"), null, fired, off, label + " (the rule it replaced)", restored, conflicts);
+                if (e.has("unloaded")) back(rules, null, e.getAsJsonObject("unloaded"), 0, null, label + " (the saved rule it replaced)", restored, conflicts);
             } else {
-                back(rules, spec, e.has("unloaded") ? e.getAsJsonObject("unloaded") : null, fired, label, restored, conflicts);
+                back(rules, spec, e.has("unloaded") ? e.getAsJsonObject("unloaded") : null, fired, off, label, restored, conflicts);
             }
         }
         JsonObject out = new JsonObject();
@@ -81,9 +84,9 @@ public final class RuleUndo {
     }
 
     /** One rule back: live from its spec, or into the unloaded list as it was; already there (an undo retried) is skipped. */
-    private static void back(Rules rules, JsonObject spec, JsonObject unloaded, long fired, String label, JsonArray restored, JsonArray conflicts) {
+    private static void back(Rules rules, JsonObject spec, JsonObject unloaded, long fired, String off, String label, JsonArray restored, JsonArray conflicts) {
         if (unloaded == null && rules.isLive(spec)) return;
-        String why = unloaded != null ? rules.putBackUnloaded(unloaded) : rules.putBack(spec, fired);
+        String why = unloaded != null ? rules.putBackUnloaded(unloaded) : rules.putBack(spec, fired, off);
         if (why == null) restored.add(label);
         else conflicts.add(label + " (" + why + ")");
     }

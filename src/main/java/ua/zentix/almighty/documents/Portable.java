@@ -332,6 +332,6 @@ public final class Portable {
                 unloaded.add(spec.has("name") ? spec.get("name").getAsString() : "#" + unloaded.size());
             }
         }
-        return new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
+        return new com.google.gson.GsonBuilder().serializeNulls().setPrettyPrinting().disableHtmlEscaping().create().toJson(root);
     }
 }

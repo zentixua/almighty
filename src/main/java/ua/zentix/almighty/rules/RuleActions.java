@@ -173,7 +173,7 @@ public final class RuleActions implements Guard {
             if (person != null && (person.equals(ua.zentix.almighty.bot.Bots.uuid(name)) || !mind.equals(gm.minds().companionOf(person, name)))) person = null;
         }
         if (person == null) throw RpcException.notFound("No live mind " + mind + " (mind list shows them)");
-        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind);
+        if (!hostPresent()) throw RpcException.unavailable("No game master host is connected to open " + mind).detail(NOBODY, new com.google.gson.JsonPrimitive("host"));
         if (!ua.zentix.almighty.policy.Nodes.covers(person, ua.zentix.almighty.policy.Nodes.policy().floor(gm.minds().hostAgent()))) {
             // Away, and the permission plugin has not answered for them yet (#693): this fire is skipped, no error of the rule's.
             if (!ua.zentix.almighty.policy.Nodes.known(person)) {
@@ -181,7 +181,11 @@ public final class RuleActions implements Guard {
             }
             throw new RpcException(403, "policy", "The game master does not hear " + name + " (its trust floor in policy.toml), so no companion opens for them");
         }
-        gm.minds().companion(person, name);
+        try {
+            gm.minds().companion(person, name);
+        } catch (RpcException e) {
+            throw e.detail(NOBODY, new com.google.gson.JsonPrimitive("mind"));
+        }
     }
 
     @Override

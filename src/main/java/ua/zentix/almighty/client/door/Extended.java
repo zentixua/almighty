@@ -69,7 +69,7 @@ public final class Extended {
                 if (Modifier.isAbstract(m.getModifiers())) throw new IllegalArgumentException(parent.getSimpleName() + " leaves " + m.getName() + Reach.parameters(m) + " to who extends it: give a function for it");
                 continue;
             }
-            if (!Reach.open(m)) throw new SecurityException(m.getName() + " is closed: it leads out of the game or takes an address in memory");
+            if (!Reach.answers(m)) throw new SecurityException(m.getName() + " is closed: it leads out of the game or works on raw memory");
             met.add(key);
             methods.add(m);
             functions.add(f);

@@ -119,6 +119,11 @@ final class Reach {
         };
     }
 
+    /** May a program answer in the method's place, by a hook or in a class of its own? Not where raw memory goes by the number. */
+    static boolean answers(Method m) {
+        return open(m) && !Addresses.feeds(m);
+    }
+
     /** May a program write the field? Not where the number may be an address the native side goes to. */
     static void checkWrite(Field f) {
         Class<?> in = f.getDeclaringClass();

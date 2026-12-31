@@ -136,7 +136,7 @@ final class Hooked implements Hooks.Stand {
                 if (c == in) throw new IllegalArgumentException(name + " has no code in " + c.getName() + ": hook it in a class that has it");
                 continue;
             }
-            if (!Reach.open(m) || !Hooks.open(m) || Addresses.feeds(m)) throw new SecurityException(name + " of " + c.getName() + " takes no hook: it leads out of the game, speaks for the player, works on raw memory, or is too long. Hook what calls it");
+            if (!Reach.answers(m) || !Hooks.open(m)) throw new SecurityException(name + " of " + c.getName() + " takes no hook: it leads out of the game, speaks for the player, works on raw memory, or is too long. Hook what calls it");
             return m;
         }
         throw new NoSuchMethodException(in.getName() + " has no " + name + " of its own to hook; game.look(class) lists them");

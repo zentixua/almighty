@@ -73,12 +73,12 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   nothing is said for the player until the player's key at work ends. A text is known by its hash, the last 200,000 at least, until the program ends: as a command, on its way to the clipboard, or put
   into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with a list it wrote into, runs held.
   Not taken as an answer: closed classes, packets, reflection's objects, also one level deep in arrays and lists (`Values.given`); nor a stream to write into that the program did not make (`Values.writes`).
-- **Silent hooks** (`Hooks.run`): below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
+- **Silent hooks** (`Hooks.run`): after 3 s without a frame till the next, below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
   is being sent, after a method that read the clipboard, on a thread with the microphone, on the single-player server's threads. What the programs' turn,
   the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.
 - **Extended classes** (`Extended`, `game.extend`): a hidden class beside its parent, made with the loader's ASM; it holds only questions to the program.
 - **Final fields**: an object's own, by reflection; not where a constructor asks the guard (`Rewriter.asks`), nor a record's or a static one, which Java keeps.
-- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`) is neither written nor hooked, and such a table not handed out.
+- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`) is neither written nor hooked nor answered by an extended class, and such a table not handed out.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
   setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
   so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.

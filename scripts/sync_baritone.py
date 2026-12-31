@@ -20,8 +20,9 @@ COMMIT = "5bb372eff0cf0da68f7c29f3917ed8d4828e5288"  # branch 26.3, 22.11.2026, 
 MODIFIED = "2026-12-22"
 # Files changed further since then (the licence asks for the date of a change).
 MODIFIED_SINCE = {"pathing/movement/" + name + ".java": "2026-12-30" for name in (
-    "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
-MODIFIED_SINCE["pathing/path/PathExecutor.java"] = "2026-12-30"
+    "Movement", "MovementHelper", "movements/MovementAscend", "movements/MovementDescend", "movements/MovementDiagonal", "movements/MovementTraverse")}
+MODIFIED_SINCE |= dict.fromkeys(("api/Settings.java", "pathing/movement/CalculationContext.java",
+                                 "pathing/movement/Moves.java", "pathing/path/PathExecutor.java", "utils/pathing/Favoring.java"), "2026-12-30")
 REPO = Path(__file__).resolve().parent.parent
 PACKAGE = "ua.zentix.almighty.engine"
 OUT = REPO / "src/main/java" / PACKAGE.replace(".", "/")
@@ -33,15 +34,23 @@ TAKE = [API + p for p in (
     "utils/VecUtils.java", "utils/Pair.java", "utils/input/Input.java", "utils/interfaces/IGoalRenderPos.java")]
 TAKE += [MAIN + p for p in (
     "pathing/calc/**/*.java", "pathing/movement/**/*.java", "pathing/path/*.java", "pathing/precompute/*.java",
-    "utils/ToolSet.java", "utils/BlockStateInterfaceAccessWrapper.java", "utils/pathing/*.java",
+    "utils/BlockStateInterfaceAccessWrapper.java", "utils/pathing/*.java",
     "utils/accessor/IBlockStateFlags.java")]
-SKIP = {"IPathingControlManager.java", "PathingCommandContext.java"}
+SKIP = {"IPathingControlManager.java", "PathingCommandContext.java",
+        # An open set upstream itself no longer uses, and the block kinds of its chunk cache, which is not taken.
+        "LinkedListOpenSet.java", "PathingBlockType.java",
+        # Joins a next path to the present one; our PathingBehavior takes the new path instead.
+        "SplicedPath.java",
+        # Ways round mobs and spawners: the avoidance setting is off.
+        "Avoidance.java",
+        # Jumps over gaps: the allowParkour setting is off.
+        "MovementParkour.java",
+        # Jumping while running: the sprintJumping setting is off.
+        "SprintJump.java"}
 
 # 26.x names (upstream) and the 1.21.1 names of the committed source: the same pairs as in stonecutter.gradle.
-NAMES = [("Enderman", "EnderMan"), ("monster.spider.Spider", "monster.Spider"),
-         ("monster.zombie.ZombifiedPiglin", "monster.ZombifiedPiglin"), ("getUnitVec3i", "getNormal"),
-         ("MobEffects.JUMP_BOOST", "MobEffects.JUMP"), ("MobEffects.HASTE", "MobEffects.DIG_SPEED"),
-         ("MobEffects.MINING_FATIGUE", "MobEffects.DIG_SLOWDOWN"), ("LilyPadBlock", "WaterlilyBlock")]
+NAMES = [("getUnitVec3i", "getNormal"),
+         ("LilyPadBlock", "WaterlilyBlock")]
 
 BSI = PACKAGE + ".utils.BlockStateInterface"
 # Level.getBlockState loads a missing chunk on the spot: every block read goes through BlockStateInterface (getChunkNow).
@@ -51,14 +60,13 @@ READS = [("ctx.world().getFluidState(ctx.playerFeet())", BSI + ".get(ctx, ctx.pl
          ("= world.getBlockState(", "= " + BSI + ".ready(world, ")]
 RAW_READ = re.compile(r"(world\(\)|level\(\)|\bworld|\blevel)\s*\.\s*(getBlockState|getFluidState|getChunk|getChunkAt|getBlockEntity)\(")
 
-SELECTED = "getInventory().getSelectedSlot()"
 # Changes of one file: (old, new, how many times it is there). "…" in old stands for whatever is between its two ends.
 FILES = {
     "pathing/path/PathExecutor.java": [
         # Each tick upstream measured the distance to every step of the path: only a body off its present step can be off the path.
         ("= closestPathPos(path);", "= movement.getValidPositions().contains(whereAmI) ? new Pair<>(0.0, whereAmI) : closestPathPos(path);", 1),
         # What is to be broken and placed was worked out twice a tick for twenty steps, for a client to draw: a bot draws
-        # nothing, and only these steps are asked about (sprint jumps look further: widen this if sprintJumping is ever turned on).
+        # nothing, and only these steps are asked about.
         ("        for (int i = pathPosition - 10; …Recalculating break and place took …}*/\n",
          """        for (int i = pathPosition; i < Math.min(pathPosition + 3, path.movements().size()); i++) {
             Movement m = (Movement) path.movements().get(i);
@@ -69,8 +77,57 @@ FILES = {
 """, 1),
         ("    private boolean recalcBP = true;…toWalkInto = new HashSet<>();\n", "", 1),
         ("    public Set<BlockPos> toBreak() {…(toWalkInto);\n    }\n\n", "", 1),
+        # SprintJump is not taken.
+        ("    private SprintJump flight;\n", "", 1),
+        ("        if (flight != null && fly()) {…}\n", "", 1),
+        ("return canCancel && flight == null;", "return canCancel;", 1),
+        ("        if (Baritone.settings().sprintJumping.value…            return true;\n        }\n\n", "", 1),
+        ("    /**\n     * @return true if we're still in the air and this tick…setInputForceState(Input.JUMP, takeoff);\n    }\n\n", "", 1),
+        # Jumping under a low ceiling is not taken: the headHitters setting is off.
+        ("            if (Baritone.settings().headHitters.value) {…}\n", "", 1),
+        ("    /**\n     * Sprint jump into a low ceiling…    private Pair<Vec3, BlockPos> overrideFall(", "    private Pair<Vec3, BlockPos> overrideFall(", 1),
+        # MovementParkour is not taken.
+        (" || next instanceof MovementParkour)", ")", 1),
+        ("                        boolean couldPlaceInstead =…react fast enough\n", "", 1),
+        ("sameFlatDirection && !couldPlaceInstead", "sameFlatDirection", 1),
+        # The callers of SplicedPath, which is not taken.
+        ("    public PathExecutor trySplice(…        return this;\n    }\n\n", "", 1),
     ],
+    # MovementParkour is not taken.
+    "pathing/movement/Moves.java": [("    },\n\n    PARKOUR_NORTH(…Direction.WEST, result);\n        }\n    };", "    };", 1)],
+    "pathing/movement/CalculationContext.java": [
+        ("    public final boolean allowParkour;\n    public final boolean allowParkourPlace;\n", "", 1),
+        ("    public final boolean allowParkourAscend;\n", "", 1),
+        ("        this.allowParkour = …;\n        this.allowParkourPlace = …;\n", "", 1),
+        ("        this.allowParkourAscend = …;\n", "", 1),
+        # A server has no cache of explored terrain.
+        ("import " + PACKAGE + ".cache.WorldData;\n", "", 1),
+        ("    public final WorldData worldData;\n", "", 1),
+        ("                (WorldData) baritone.getPlayerContext().worldData(),\n", "", 1),
+        ("Level world, WorldData worldData, ", "Level world, ", 1),
+        ("        this.worldData = worldData;\n", "", 1),
+        # Nor is ToolSet, or what a broken block costs: a bot breaks nothing.
+        ("import " + PACKAGE + ".utils.ToolSet;\n", "", 1),
+        ("    public final ToolSet toolSet;\n", "", 1),
+        ("                new ToolSet(baritone.getPlayerContext().player()),\n", "", 1),
+        ("BlockStateInterface bsi, ToolSet toolSet, boolean", "BlockStateInterface bsi, boolean", 1),
+        ("        this.toolSet = toolSet;\n", "", 1),
+        ("    public final boolean allowBreak;\n    public final List<Block> allowBreakAnyway;\n", "", 1),
+        ("        this.allowBreak = …;\n        this.allowBreakAnyway = …;\n", "", 1),
+        ("    public final double breakBlockAdditionalCost;\n", "", 1),
+        ("        this.breakBlockAdditionalCost = …;\n", "", 1),
+        ("    public double breakCostMultiplierAt(…        return 1;\n    }\n\n", "", 1)],
+    "pathing/movement/Movement.java": [
+        ("            ctx.getSelectedBlock().ifPresent(pos -> MovementHelper.switchToBestToolFor(…));\n", "", 1),
+        ("                MovementHelper.switchToBestToolFor(…));\n", "", 1)],
     "pathing/movement/MovementHelper.java": [
+        # A bot breaks nothing: a block is passed through as it is, or not at all.
+        ("import " + PACKAGE + ".utils.ToolSet;\n", "", 1),
+        ("    static boolean avoidBreaking(CalculationContext context…    static boolean canWalkThrough(IPlayerContext ctx, BetterBlockPos pos) {",
+         "    static boolean canWalkThrough(IPlayerContext ctx, BetterBlockPos pos) {", 1),
+        ("BlockState state, boolean includeFalling) {\n        Block block = state.getBlock();…so don't check fallings above\n",
+         "BlockState state, boolean includeFalling) {\n        return canWalkThrough(context, x, y, z, state) ? 0 : COST_INF;\n", 1),
+        ("    /**\n     * AutoTool for a specific block\n…ts.getBestSlot(…        }\n    }\n\n", "", 1),
         # Fluids: 26.4 has one object for a fluid where 1.21.1 to 26.3 have a source and a flowing one.
         ("return f == Fluids.WATER || f == Fluids.FLOWING_WATER;", "//? if >=26.4 {\n        /*return f == Fluids.WATER;\n        *///?} else\n        return f.isSame(Fluids.WATER);", 1),
         ("return f == Fluids.LAVA || f == Fluids.FLOWING_LAVA;", "//? if >=26.4 {\n        /*return f == Fluids.LAVA;\n        *///?} else\n        return f.isSame(Fluids.LAVA);", 1),
@@ -155,14 +212,14 @@ FILES = {
     "pathing/movement/movements/MovementDescend.java": [
         ("            if (MovementHelper.isBottomSlab(ontoBlock)) {", "            if (BlockStateInterface.low(ontoBlock)) {", 1),
     ],
-    # Which tool to spend when breaking: the tags came after 1.21.1, and breaking is off.
-    "utils/ToolSet.java": [("player." + SELECTED, "ua.zentix.almighty.platform.Mc.selectedSlot(player.getInventory())", 1)],
     "pathing/calc/AbstractNodeCostSearch.java": [
         # Cancelled by the server thread, perhaps before it began.
         ("protected boolean cancelRequested;", "protected volatile boolean cancelRequested;", 1),
         ("        cancelRequested = false;\n", "", 1),
         ("            Helper.HELPER.logDirect(\"Pathing exception: \" + e);\n            e.printStackTrace();\n",
          "            Helper.LOG.warn(\"Path search failed\", e);\n", 1)],
+    "utils/pathing/Favoring.java": [
+        ("        for (Avoidance avoid : Avoidance.create(ctx)) {\n            avoid.applySpherical(favorings);\n        }\n", "", 1)],
     "utils/BlockStateInterfaceAccessWrapper.java": [
         ("    public int getMinY() {\n        return bsi.world.getMinY();",
          "    //? if >=26.1 {\n    /*public int getMinY() {\n    *///?} else {\n    public int getMinBuildHeight() {\n    //?}\n"
@@ -210,8 +267,6 @@ def convert(rel: str, s: str) -> str:
             raise SystemExit(f"{rel}: expected {times} of {old!r}, found {found}")
         s = pattern.sub(lambda _: new, s)
     s = SELECT.sub(r"ua.zentix.almighty.platform.Mc.selectSlot(ctx.player().getInventory(), \1);", s)
-    if rel == "utils/ToolSet.java":
-        s = re.sub(r"materialTagsPriorityList = List\.of\(.*?\);", "materialTagsPriorityList = List.of();", s, count=1, flags=re.S)
     for new, old in NAMES:
         s = everywhere(s, new, old)
     if RAW_READ.search(s):

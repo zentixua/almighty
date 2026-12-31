@@ -92,7 +92,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
 
     /** TTL of a rule made below owner: at most the owner's default, 7 days ([defaults] rule_ttl_days_below_owner). */
     static long ttlMaxMs() {
-        return ua.zentix.almighty.policy.Policy.Defaults.live().ruleTtlMs();
+        return ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.RULE_TTL_DAYS_BELOW_OWNER) * 24 * 3_600_000;
     }
 
     /** A rule the owner made (the console, scripts, an owner's request): no TTL unless asked. */
@@ -176,7 +176,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         int priority = a.integer("priority", 0, -MAX_PRIORITY, MAX_PRIORITY);
         // Below owner a rule holds the tick no longer than a script may: 20 x budget_ms within 50 ms.
         double budget = a.number("budget_ms", 5, 0.1, 1000);
-        if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.Policy.Defaults.live().ruleBudgetMsBelowOwner());
+        if (!owner) budget = Math.min(budget, ua.zentix.almighty.policy.PolicyNumbers.liveDecimal(ua.zentix.almighty.policy.PolicyNumbers.Key.RULE_BUDGET_MS_BELOW_OWNER));
         String file = a.string("file", null);
         Keep keep = file != null ? Keep.RUN : Keep.of(a.raw());
         if (keep == Keep.SERVER && name == null) throw RpcException.badRequest("name: a rule kept for the server needs one, to be found and removed on any map");

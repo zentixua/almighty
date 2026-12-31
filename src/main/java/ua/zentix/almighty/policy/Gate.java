@@ -549,8 +549,7 @@ public final class Gate implements Dispatch.Check {
     private RpcException refused(Caller caller, String method, JsonObject params, Rights r, Node node, boolean decided) throws RpcException {
         if (r.drop().contains(node.kind())) {
             // Structural (a kept secret): no ask, no grant reaches it while this mind lives.
-            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "): the opener of mind "
-                    + caller.mind() + " dropped it; nobody can give it back to this mind (its opener may open another mind without the drop)")
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + node.description() + "). " + DROPPED)
                     .detail("node", node.key());
         }
         // Above the requester's rights, or unasked above the agent's floor (the agent's own elevation):
@@ -709,6 +708,9 @@ public final class Gate implements Dispatch.Check {
         if (caller.agent() == null) return;
         Rights r = rights(caller, params);
         if (holds(r, node, null)) return;
+        if (r.dropped().contains(node.kind())) {
+            throw new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + "). " + DROPPED).detail("node", node.key());
+        }
         RpcException e = new RpcException(403, "policy", "Not allowed: " + node.key() + " (" + why + ")"
                 + (caller.mind() == null || Confirmations.running() != null ? "" : "; " + authority.because(caller, params, one -> holds(one, node, null))));
         e.detail("node", node.key());

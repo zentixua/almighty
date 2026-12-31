@@ -116,6 +116,8 @@ public final class Box {
     private boolean running, closed;
     private JsonElement result;
     private long wakeAt = Long.MAX_VALUE, held, heldAt = System.nanoTime(), rested, turnAt, emitSecond;
+    /** Since when the game works on what the program asked last. */
+    private long asked;
     /** The arguments of the {@link What#CALL} that waits, read as it came; or why they could not be. */
     private List<Object> args;
     private RuntimeException refused;
@@ -431,11 +433,14 @@ public final class Box {
                     if (p == null) throw new IllegalArgumentException("no part " + a.text);
                     if (refused != null) throw refused;
                     Box before = active;
+                    long beforeAsked = asked;
                     active = this;
+                    asked = System.nanoTime();
                     try {
                         o.add("v", encode(p.call(a.op, args), 0));
                     } finally {
                         active = before;
+                        asked = beforeAsked;
                     }
                 }
                 default -> throw new IllegalArgumentException("unexpected " + a.what);
@@ -478,10 +483,13 @@ public final class Box {
     /** {@link BoxFunction#call}. */
     private Object callback(long id, Object... args) {
         if (Thread.currentThread() != game) throw new IllegalStateException("call it on the client thread, or use send");
-        if (ended != null) return null;
-        if (deep >= MAX_CALLS_DEEP) throw new IllegalStateException("functions of the program nested over " + MAX_CALLS_DEEP + " deep");
         boolean own = serving > 0;
         long from = System.nanoTime();
+        // What the program asked for may ask its function for ever: the end of the program is then the end of that call too.
+        if (own && ended == null && from - asked >= HOLD_NS) stop("timeout: the game was busy with one call of the program's for over " + HOLD_NS / 1_000_000 + " ms");
+        if (ended != null && own) throw new IllegalStateException("the program has ended");
+        if (ended != null) return null;
+        if (deep >= MAX_CALLS_DEEP) throw new IllegalStateException("functions of the program nested over " + MAX_CALLS_DEEP + " deep");
         if (deep == 0) held = Math.max(0, held - (from - heldAt) / HOLD_SHARE);
         deep++;
         serving++;

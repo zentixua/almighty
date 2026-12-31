@@ -38,7 +38,7 @@ beforeEach(() => { for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CL
 
 /** A host whose one mind, `alex`, runs without a box on the bridge's toolset, with `answer` as its model. */
 async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Record<string, string> = {},
-  cfg: Partial<Config> = {}, powers: string[] = [], { claude = query, boxes }: { claude?: QueryFn; boxes?: (model: FakeModel) => Boxes } = {}) {
+  cfg: Partial<Config> = {}, powers: string[] = [], { claude = query, boxes, now = Date.now }: { claude?: QueryFn; boxes?: (model: FakeModel) => Boxes; now?: () => number } = {}) {
   const model = await new FakeModel(answer).start();
   const dir = tempDir('gm-engine-');
   const home = path.join(dir, 'home');
@@ -50,7 +50,7 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
   const store = new Store(path.join(dir, 'state'));
   const start = (store: Store) => {
     const host = new Host({ ...defaults(), url: bridge.url, state_dir: store.dir, poll_wait_s: 1, plugin_dir: PLUGIN, ...cfg }, new Bridge(bridge.url, 'host-token'), claude, store,
-      Date.now, boxes?.(model));
+      now, boxes?.(model));
     const loop = host.run();
     return { host, stop: async () => { await host.shutdown(); bridge.wake(); await loop.catch(() => {}); await store.close(); } };
   };
@@ -693,6 +693,116 @@ test('a subagent is reached by its name after a restart of the host', async () =
   await acked('d2');
   await waitFor(() => model.requests.some(r => !said(r).includes('delivery d1') && said(r).includes('AFTER-RESTART')), 'the helper by name', SLOW);
 });
+
+/** A mind whose fork is at work: `fork` answers for it after its first call, `then` for the mind once it is woken again. */
+const forked = (fork: () => Answer, then: (r: ModelRequest) => Answer | undefined) => (r: ModelRequest): Answer | undefined => {
+  if (said(r).includes('Your directive: Build it.')) return results(r).length > 1 ? fork() : { tools: [{ name: 'mcp__almighty__say', input: { text: 'plan' } }], delay: 1000 };
+  if (!results(r).length) return { tools: [{ name: 'Agent', input: { description: 'a tower', prompt: 'Build it.', subagent_type: 'fork' } }] };
+  return then(r);
+};
+
+test('a restart of the host ends a fork: its mind is told, and the fork goes on from where it was', async () => {
+  let restarted = false;
+  const { model, bridge, acked, restart } = await setup(forked(() => (restarted ? { text: 'built' } : { text: 'half', delay: 20_000 }),
+    r => (/has been started again/.test(said(r)) && results(r).length === 1
+      ? { tools: [{ name: 'SendMessage', input: { to: /agentId: (\w+)/.exec(results(r)[0])![1], summary: 's', message: 'GO-ON' } }] } : { text: 'on it' })));
+  bridge.push(line('d1', 'a tower of birch'));
+  await acked('d1');
+  await waitFor(() => model.holding('Your directive: Build it.').length === 2, 'the fork at work', SLOW);
+  restarted = true;
+  await restart();
+  await waitFor(() => model.holding('GO-ON').some(r => said(r).includes('Your directive: Build it.') && results(r).length > 1), 'the fork again', SLOW);
+  // Claude Code itself says what is left of the fork: the host's note must not say otherwise.
+  const woken = said(model.requests.find(r => /has been started again/.test(said(r)))!);
+  assert.match(woken, /its transcript is saved, so its progress is not lost/);
+  assert.match(woken, /Stopped with it, unfinished: a tower;/);
+});
+
+test('a restart in the middle of a line, with a fork at work: the line comes again first, then the note, and the line is answered once', async () => {
+  const { model, bridge, acked, restart } = await setup(forked(() => ({ text: 'half', delay: 20_000 }),
+    r => (said(r).includes('delivery d2') && !/has been started again/.test(said(r)) ? { text: 'cut', delay: 20_000 } : { text: 'on it' })));
+  bridge.push(line('d1', 'a tower of birch'));
+  await acked('d1');
+  bridge.push(line('d2', 'and a moat'));
+  await waitFor(() => model.holding('delivery d2').length === 1, 'the line read', SLOW);
+  const n = model.requests.length;
+  bridge.redeliver = [{ ...line('d2', 'and a moat'), redelivered: true }];
+  await restart();
+  await acked('d2');
+  await waitFor(() => model.requests.slice(n).some(r => /has been started again/.test(said(r))), 'the note', SLOW);
+  assert.match(said(model.requests[n]), /delivery d2 · redelivered/);
+  assert.match(said(model.requests[n]), /its transcript is saved/, 'Claude Code says at once what is left of the fork');
+  assert.equal(bridge.of('host.ack').filter(a => a.delivery === 'd2').length, 1);
+});
+
+for (const when of ['during the line that comes again', 'while the note is on its way', 'during the note\'s turn'])
+  test(`after a restart a stop ${when} leaves nothing of the stopped work running`, async () => {
+    let restarted = false;
+    const half = { text: 'half', delay: 20_000 };
+    const { model, bridge, acked, restart } = await setup(r => {
+      if (/Your directive: Build (it|again)\./.test(said(r))) return half;
+      if (said(r).includes('stop s1')) return { text: 'stopped' };
+      if (/has been started again/.test(said(r))) return { tools: [{ name: 'Agent', input: { description: 'again', prompt: 'Build again.', subagent_type: 'fork' } }], delay: 1500 };
+      if (said(r).includes('delivery d2')) return { text: 'moat', delay: restarted ? 3000 : 20_000 };
+      return results(r).length ? { text: 'on it' } : { tools: [{ name: 'Agent', input: { description: 'a tower', prompt: 'Build it.', subagent_type: 'fork' } }] };
+    });
+    bridge.push(line('d1', 'a tower of birch'));
+    await acked('d1');
+    await waitFor(() => model.holding('Your directive: Build it.').length, 'the fork at work', SLOW);
+    if (when.includes('line')) {
+      bridge.push(line('d2', 'and a moat'));
+      await waitFor(() => model.holding('delivery d2').length, 'the line read', SLOW);
+      bridge.redeliver = [{ ...line('d2', 'and a moat'), redelivered: true }];
+    }
+    restarted = true;
+    const n = model.requests.length;
+    const host = await restart();
+    if (when.includes('on its way')) await waitFor(() => host.minds.get('alex')?.outstanding.size, 'handed over', SLOW);
+    else await waitFor(() => model.requests.length > n, 'the turn', SLOW);
+    bridge.push({ kind: 'stop', mind: 'alex', stop: 's1', by: 'Alex', time: 0, text: 'Turned off: 1 job.' });
+    await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped', SLOW);
+    await new Promise(r => setTimeout(r, 2500));
+    assert.deepEqual(host.minds.get('alex')!.tasks, []);
+    assert.equal(model.holding('Your directive: Build again.').length, 0);
+    assert.equal(host.minds.get('alex')!.hasDue, false);
+  });
+
+test('a fork the hourly budget stopped stays stopped once the budget is free', async () => {
+  let ahead = 0;
+  const { model, bridge, host, acked } = await setup(r => {
+    if (said(r).includes('delivery d2')) return { text: 'dear', usage: { output_tokens: 90_000 } };
+    return forked(() => ({ text: 'half', delay: 20_000 }), () => ({ text: 'on it' }))(r);
+  }, {}, { budget_usd_per_hour: 0.5 }, [], { boxes: unwalled({ ANTHROPIC_API_KEY: 'k-1' }), now: () => Date.now() + ahead });
+  bridge.push(line('d1', 'a tower of birch'));
+  await acked('d1');
+  await waitFor(() => model.holding('Your directive: Build it.').length === 2, 'the fork at work', SLOW);
+  bridge.push(line('d2', 'and?'));
+  await acked('d2');
+  await waitFor(() => bridge.of('host.limit').some(l => l.reason === 'budget'), 'the budget', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'rest', SLOW);
+  const n = model.requests.length;
+  ahead = 3_700_000;
+  await new Promise(r => setTimeout(r, 3000));
+  assert.equal(model.requests.length, n);
+  assert.equal(host.minds.get('alex')!.held.length, 0, 'and nothing waits');
+});
+
+for (const how of ['the provider answers again', 'the host is restarted'])
+  test(`work the provider refused in a fork, and in the turn the fork's end woke, goes on once ${how}`, async () => {
+    let refuse = false;
+    const { model, bridge, dir, acked, restart } = await setup(r => (refuse ? { status: 429, headers: { 'retry-after': '3600' } }
+      : forked(() => ({ text: 'built' }), () => ({ text: 'on it' }))(r)), {}, { model_limit_pause_s: how === 'the host is restarted' ? 3600 : 3 });
+    bridge.push(line('d1', 'a tower of birch'));
+    await acked('d1');
+    refuse = true;
+    await waitFor(() => log(dir).some(e => e.kind === 'result' && e.is_error), 'the refused turn\'s end', SLOW);
+    refuse = false;
+    const n = model.requests.length;
+    if (how === 'the host is restarted') await restart();
+    await waitFor(() => model.requests.length > n, 'the next turn, with no new line', SLOW);
+    assert.match(said(model.requests[n]), how === 'the host is restarted' ? /has been started again/ : /Your last turn failed at the model provider/);
+    assert.match(said(model.requests[n]), /terminated early due to an API error/, 'and what became of the fork is there');
+  });
 
 test('a line and a note read in the middle of a turn say who wrote them, word for word', async () => {
   const { model, bridge, acked } = await setup(r => (results(r).length ? { text: 'ok' } : { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] }));

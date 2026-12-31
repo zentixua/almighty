@@ -61,13 +61,20 @@ const slip = c.createOscillator(); slip.connect(c.destination); slip.start(c.cur
 check('a time that is no number', attempt(() => slip.stop(NaN) ?? 'taken') === null); slip.stop();
 // More files than are kept, and the first of them again.
 const base64 = (bytes) => { const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'; let s = ''; for (let i = 0; i + 2 < bytes.length; i += 3) { const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]; s += L[n >> 18] + L[n >> 12 & 63] + L[n >> 6 & 63] + L[n & 63]; } return s; };
-const short = base64(await wav(8000, 0.05, sine(300)).bytes()), clips = Array.from({ length: 300 }, (_, i) => new Audio('data:audio/wav;n=' + i + ';base64,' + short)), asked = performance.now();
-await Promise.all(clips.map((x) => loaded(x)));
+const short = base64(await wav(8000, 0.05, sine(300)).bytes()), clips = [], ready = [];
+await turn();
+const asked = performance.now();
+for (let i = 0; i < 300; i++) {
+  clips.push(new Audio('data:audio/wav;n=' + i + ';base64,' + short)); ready.push(loaded(clips[i]));
+  if (i % 50 === 49) await turn(); // each a small piece of work, all of them a turn too long for a slow machine
+}
+await Promise.all(ready);
 check('three hundred are read in a few frames', performance.now() - asked < 3000, performance.now() - asked);
 same('the first of many plays again', await clips[0].play().then(() => 'it plays', (e) => e.message), 'it plays');
 // A burst of noise for each shot: what the game holds of them has an end, and the last one is there.
 let shot;
-for (let i = 0; i < 100; i++) { const n = c.createBuffer(1, 2000, 44100); n.getChannelData(0)[0] = 1; shot = c.createBufferSource(); shot.buffer = n; shot.connect(c.destination); shot.start(); }
+await turn();
+for (let i = 0; i < 100; i++) { const n = c.createBuffer(1, 2000, 44100); n.getChannelData(0)[0] = 1; shot = c.createBufferSource(); shot.buffer = n; shot.connect(c.destination); shot.start(); if (i % 20 === 19 && i < 99) await turn(); }
 same('the last shot ends', await new Promise((ok) => { shot.onended = () => ok('ended'); setTimeout(() => ok('never'), 2000); }), 'ended');
 await wait(400);
 await c.close();

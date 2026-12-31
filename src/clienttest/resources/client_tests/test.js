@@ -15,4 +15,5 @@ const verdict = () => ({ passed, failed, skipped, ...(remembered === undefined ?
 const attempt = (f) => { try { return f(); } catch (e) { return null; } };
 const NEO = attempt(() => game('net.neoforged.neoforge.common.NeoForge')) !== null;
 const mc = game.mc;
+const turn = () => new Promise((ok) => setTimeout(ok, 0));
 const NEO21 = NEO && attempt(() => game('net.minecraft.client.input.KeyEvent')) === null;

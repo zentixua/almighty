@@ -18,7 +18,8 @@ the host of a raid), and a game everyone joins gets a mind that owns it.
 A mind's rights are those of whoever opened it, never more than the person it serves may do. Everything it makes
 (rules, jobs, bots, areas, forced chunks, buttons, other minds) joins its scope, so one stop or undo covers a whole game
 ([Games and scopes](games.md)). Nothing is lost when the host restarts: the server hands every line not yet answered
-back to it.
+back to it, and a mind that was in the middle of something learns what happened and goes on with it, as it does after
+the model provider's usage limit.
 
 A conversation belongs to its map. On a new map the list of minds starts empty, and each player's companion opens again
 at their first line: it does not remember the talk itself, but it knows the player from the game master's [memory and

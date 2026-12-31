@@ -193,13 +193,15 @@ public class ImageDrawer {
     public static void drawComplexBackground(PoseStack poseStack, float x, float y, float width, float height, Background.Layer layer, Element requester) {
         if (layer == null) return;
         String path = layer.imagePath;
+        GradientTile tile = path != null && path.startsWith(ua.zentix.almighty.web.resource.RoundGradient.ADDRESS) ? resolveGradientTile(layer, width, height) : null;
+        if (tile != null) path = ua.zentix.almighty.web.resource.RoundGradient.sized(path, tile.width(), tile.height());
         ReadyTexture readyTexture = requestReadyTexture(path, poseStack, x, y, width, height, requester);
         if (readyTexture == null) return;
         int tw = readyTexture.width();
         int th = readyTexture.height();
         TextureKey loc = readyTexture.location();
 
-        float[] renderSize = resolveRenderSize(layer.size, width, height, tw, th);
+        float[] renderSize = tile != null ? new float[]{tile.width(), tile.height()} : resolveRenderSize(layer.size, width, height, tw, th);
         float renderW = renderSize[0];
         float renderH = renderSize[1];
         if (renderW <= 0 || renderH <= 0) return;

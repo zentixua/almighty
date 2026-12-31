@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 import ua.zentix.almighty.web.parser.Color;
 
 final class CanvasFilterSupport {
-    private static final Pattern FILTER_PATTERN = Pattern.compile("([a-zA-Z-]+)\\(([^)]*)\\)");
+    private static final Pattern FILTER_PATTERN = Pattern.compile("([a-zA-Z-]+)\\(((?:[^()]|\\([^()]*\\))*)\\)");
 
     static boolean hasFilter(String filter) {
         return filter != null && !filter.isBlank() && !"none".equalsIgnoreCase(filter.trim());
@@ -399,7 +399,7 @@ final class CanvasFilterSupport {
             return new DropShadowSpec(0, 0, 0, 0x80000000);
         }
         String trimmed = value.trim();
-        Matcher matcher = Pattern.compile("(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|[a-zA-Z]+)").matcher(trimmed);
+        Matcher matcher = Pattern.compile("(rgba?\\([^)]*\\)|#[0-9a-fA-F]{3,8}|(?<![\\w.])[a-zA-Z]+)").matcher(trimmed);
         String color = "rgba(0,0,0,0.5)";
         if (matcher.find()) {
             color = matcher.group(1);

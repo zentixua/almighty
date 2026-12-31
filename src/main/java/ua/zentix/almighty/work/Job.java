@@ -230,6 +230,11 @@ public abstract class Job {
      */
     protected void payload(JsonObject out) {}
 
+    /** What it answered is told no more, only how it ended. */
+    protected final void withoutPayload() {
+        if (done.isDone()) done.obtrudeValue(describe());
+    }
+
     /** The right a call other than its starter's needs to be answered its {@link #payload}; null: anyone's may. */
     public ua.zentix.almighty.policy.Node payloadNeeds() {
         return null;

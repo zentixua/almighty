@@ -67,6 +67,15 @@ class ConditionTest {
         assertFalse(holds("{\"all\":[{\"tags\":{\"contains\":\"a\"}},{\"tags\":{\"contains\":\"c\"}}]}"));
     }
 
+    /** Saved data has yes and no as 1 and 0. */
+    @Test
+    void yesAndNoAreAskedOfSavedData() throws Exception {
+        JsonElement mob = json("{\"data\":{\"NoAI\":1,\"Baby\":0,\"Color\":14},\"open\":true}");
+        assertTrue(Condition.parse(json("{\"data.NoAI\":true,\"data.Baby\":false,\"open\":true,\"data.Color\":{\"ne\":true}}"), "where").holds(mob));
+        assertFalse(Condition.parse(json("{\"data.Baby\":true}"), "where").holds(mob));
+        assertFalse(Condition.parse(json("{\"open\":false}"), "where").holds(mob));
+    }
+
     @Test
     void whatCannotHoldAsWrittenIsRefusedWithItsPlace() {
         for (String bad : new String[] {"{\"a\":{\"like\":1}}", "{\"a\":{}}", "{\"a\":{\"in\":\"x\"}}", "{\"a\":{\"in\":[]}}", "{\"a\":{\"lt\":\"5\"}}", "{\"a\":{\"gte\":null}}",

@@ -23,7 +23,7 @@ the main thread under a per-tick time budget, with a monitor that aborts a compu
   MCP endpoint and chat buttons route it, with its argument checks; a `ToolError` is a 400 `CallError` with the tool's
   text; game 07.12b: 106 failed calls of scripts written with the tools' names). Tool names win where a tool and a
   method share one (`status`, `bot`, `job`, `file`, ...); a name that is no tool stays a bridge method (`players`,
-  `players`, `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
+  `changes`, `audit`, `pending`), and one that is neither is a 404 listing the tools. The call goes through `Dispatch.invoke` as the
   `script` call's caller (the gate, deny list, pause and audit on every call; a refusal throws `CallError` with
   `status`, `code`, `details`, its text ending with who can allow it), for the person the script was asked for (`for`, #745:
   without it an owner's script wrote files at the unasked floor; the person is on the calls' `Caller.acts`, not a ticket in their

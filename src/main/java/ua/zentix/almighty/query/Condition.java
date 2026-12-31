@@ -237,9 +237,18 @@ public final class Condition {
         return v.isJsonPrimitive() && x.isJsonPrimitive() && v.getAsString().contains(x.getAsString());
     }
 
-    /** Numbers by value, other plain values by their text ({@code true} and {@code "true"}), the rest as JSON. */
+    /** Yes and no as saved data has them: 1 and 0. */
+    private static JsonElement saved(JsonElement e) {
+        return e instanceof JsonPrimitive p && p.isBoolean() ? new JsonPrimitive(p.getAsBoolean() ? 1 : 0) : e;
+    }
+
+    /** Numbers by value, other plain values by their text ({@code true} and {@code "true"}), yes and no as 1 and 0 beside a number, the rest as JSON. */
     private static boolean same(JsonElement a, JsonElement b) {
         if (a == null) return b == null || b.isJsonNull();
+        if (number(a) || number(b)) {
+            a = saved(a);
+            b = saved(b);
+        }
         if (number(a) && number(b)) return a.getAsDouble() == b.getAsDouble();
         if (a.isJsonPrimitive() && b.isJsonPrimitive()) return a.getAsString().equals(b.getAsString());
         return a.equals(b);

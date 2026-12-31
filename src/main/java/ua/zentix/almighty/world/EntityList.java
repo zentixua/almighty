@@ -1,7 +1,9 @@
 package ua.zentix.almighty.world;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
@@ -64,11 +66,51 @@ public final class EntityList extends Job {
             } else if (args.has("radius")) {
                 throw RpcException.badRequest("radius goes with center");
             }
-            Condition where = Condition.parse(args.raw().get("where"), "where");
+            Condition where = Condition.parse(types(args.raw().get("where"), "where"), "where");
             EntityFields.check(where.paths(), "where");
             List<String> fields = args.has("fields") ? List.copyOf(new LinkedHashSet<>(args.strings("fields"))) : null;
             if (fields != null) EntityFields.check(fields, "fields");
             return new Asked(centre, box, args.string("type", null), where, fields, args.integer("limit", 50, 0, MAX_ENTITIES));
+        }
+
+        /** {@code where}'s conditions on {@code type} with whole ids, as the argument {@code type} takes them; an unknown one is refused there too. */
+        private static JsonElement types(JsonElement where, String at) throws RpcException {
+            if (where instanceof JsonArray a) {
+                JsonArray out = new JsonArray();
+                for (JsonElement e : a) out.add(types(e, at));
+                return out;
+            }
+            if (!(where instanceof JsonObject o)) return where;
+            JsonObject out = new JsonObject();
+            for (var e : o.entrySet()) {
+                JsonElement v = e.getValue();
+                if (Set.of("all", "any", "not").contains(e.getKey())) v = types(v, at + "." + e.getKey());
+                else if (e.getKey().equals("type")) {
+                    if (v instanceof JsonObject ops) {
+                        JsonObject of = new JsonObject();
+                        for (var op : ops.entrySet()) of.add(op.getKey(), Set.of("eq", "ne", "in").contains(op.getKey()) ? whole(op.getValue()) : op.getValue());
+                        v = of;
+                    } else v = whole(v);
+                }
+                out.add(e.getKey(), v);
+            }
+            return out;
+        }
+
+        private static JsonElement whole(JsonElement type) throws RpcException {
+            if (type instanceof JsonArray a) {
+                JsonArray out = new JsonArray();
+                for (JsonElement e : a) out.add(whole(e));
+                return out;
+            }
+            if (!(type instanceof JsonPrimitive p) || !p.isString()) return type;
+            String text = p.getAsString();
+            if (text.startsWith("#")) throw RpcException.badRequest("where.type: a tag goes in the argument type");
+            if (ship(text)) return new JsonPrimitive(Ship.TYPE);
+            Predicate<EntityType<?>> named = EntityList.type(text);
+            List<String> ids = BuiltInRegistries.ENTITY_TYPE.stream().filter(named).map(t -> EntityType.getKey(t).toString()).toList();
+            if (ids.size() > 1 && !ids.contains("minecraft:" + text)) throw RpcException.badRequest("where.type: " + text + " is any of " + String.join(", ", ids) + ": name one whole");
+            return new JsonPrimitive(ids.size() == 1 ? ids.get(0) : "minecraft:" + text);
         }
 
         /** Whether it asks for what entities save, which names other players. */
@@ -97,6 +139,7 @@ public final class EntityList extends Job {
     private int next, total = -1;
     private final JsonArray list = new JsonArray();
     private JsonObject result;
+    private long kept;
 
     /**
      * {@code dimension}: the one to look in; null: all, where no place is named. {@code players}: whether whoever asks
@@ -149,10 +192,15 @@ public final class EntityList extends Job {
         return any::contains;
     }
 
-    /** Whether it is little enough to read at once. */
+    /** Whether players are among what was asked for and are left out: whoever acts by the answer alone must not take it for "nobody there". */
+    public boolean leavesPlayersOut() {
+        return leavesPlayersOut;
+    }
+
+    /** Whether it is little enough to read at once: without a condition nothing is read of those not shown. */
     public boolean small() {
         long show = Math.min(asked.limit(), there.size());
-        return there.size() * (long) (EntityFields.data(tested) ? DATA_READS : 1) + show * (EntityFields.data(shown) ? DATA_READS : 1) <= AT_ONCE;
+        return (asked.where().isEmpty() ? 0 : there.size() * (long) (EntityFields.data(tested) ? DATA_READS : 1)) + show * (EntityFields.data(shown) ? DATA_READS : 1) <= AT_ONCE;
     }
 
     /** All of it, now. */
@@ -227,9 +275,23 @@ public final class EntityList extends Job {
         return ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS;
     }
 
+    /** The answer stays with the job, in about as many pixels of a picture as it takes of the heap. */
+    @Override
+    public long retained() {
+        return kept;
+    }
+
+    @Override
+    public void dropRetained() {
+        if (kept == 0) return;
+        kept = 0;
+        withoutPayload();
+    }
+
     @Override
     protected void payload(JsonObject out) {
         for (var e : result.entrySet()) out.add(e.getKey(), e.getValue());
+        kept = list.size() * (EntityFields.data(shown) ? 10_000L : 500L);
         result = null;
     }
 }

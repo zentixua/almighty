@@ -192,6 +192,8 @@ public final class Api {
                     // Somebody else's result only with the right it was read by; how far it got is anyone's to see.
                     .thenCompose(result -> gm.onMain(() -> job.payloadNeeds() == null
                             || ua.zentix.almighty.policy.Gate.own(a.caller(), job.agent(), job.requester(), job.scope())
+                            // Another mind of the same opener may have had the right taken from it.
+                            && java.util.Objects.equals(ua.zentix.almighty.scope.ScopePaths.mind(job.scope()), a.caller().mind())
                             || gm.gate().lacking(a.caller(), a.raw(), job.payloadNeeds()).isEmpty() ? result : job.describe()))
                     .thenApplyAsync(result -> ApiDetail.job(job instanceof View view ? view.attach(result.getAsJsonObject()) : result, detail)));
         });

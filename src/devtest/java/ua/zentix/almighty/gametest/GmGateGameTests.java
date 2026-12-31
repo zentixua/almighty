@@ -197,12 +197,17 @@ public final class GmGateGameTests {
             run.accept(String.format(Locale.ROOT, "summon minecraft:sheep %d %d %d {Color:3b,NoAI:1b,Tags:[\"ef_sheep\"]}", at.getX() + 3, at.getY(), at.getZ()));
             r = entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"any\":[{\"data.Color\":14},{\"max_health\":{\"gt\":900}}]},\"fields\":[\"data.Color\",\"data.NoAI\"]");
             check(r.get("total").getAsInt() == 1 && r.getAsJsonArray("nearest").get(0).getAsJsonObject().get("data.Color").getAsInt() == 14, "the red sheep alone: " + r);
-            r = entities(gm, at, 8, ",\"type\":\"#minecraft:skeletons\"");
-            check(r.get("total").getAsInt() == 0, "a tag of types: " + r);
+            run.accept(String.format(Locale.ROOT, "summon minecraft:skeleton %d %d %d {NoAI:1b,Invulnerable:1b,Tags:[\"ef_bones\"]}", at.getX() + 2, at.getY(), at.getZ() + 1));
+            // Yes and no as they are said, a type as the argument takes it, a tag of types.
+            check(entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"data.NoAI\":true}").get("total").getAsInt() == 2, "both have no AI");
+            check(entities(gm, at, 8, ",\"type\":\"sheep\",\"where\":{\"data.NoAI\":false}").get("total").getAsInt() == 0, "none has one");
+            check(entities(gm, at, 8, ",\"where\":{\"any\":[{\"type\":\"sheep\"},{\"type\":{\"in\":[\"minecraft:pig\"]}}]}").get("total").getAsInt() == 4, "types in a condition, short or whole");
+            JsonObject tagged = entities(gm, at, 8, ",\"type\":\"#minecraft:skeletons\"");
+            check(tagged.get("total").getAsInt() == 1 && tagged.toString().contains("ef_bones"), "a tag of types: " + tagged);
             // No place: everywhere, each with where it is.
             JsonObject all = gm.dispatch().invoke(GM, "entities", params("{\"where\":{\"name\":\"ef-walker\"}}")).join().getAsJsonObject();
             check(all.get("total").getAsInt() == 1 && all.getAsJsonArray("found").get(0).getAsJsonObject().has("dimension"), "without a place: " + all);
-            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"fields\":[\"colour\"]", ",\"fields\":[\"data.\"]")) {
+            for (String slip : List.of(",\"type\":\"zombi\"", ",\"type\":\"#minecraft:nothing\"", ",\"where\":{\"hp\":3}", ",\"where\":{\"type\":\"zombi\"}", ",\"where\":{\"not\":{\"type\":\"#minecraft:undead\"}}", ",\"fields\":[\"colour\"]", ",\"fields\":[\"data.\"]")) {
                 try {
                     entities(gm, at, 8, slip);
                     throw new GameTestAssertException("a slip was taken as a question: " + slip);
@@ -213,6 +218,7 @@ public final class GmGateGameTests {
             }
         } finally {
             run.accept("kill @e[type=sheep,tag=ef_sheep]");
+            run.accept("kill @e[tag=ef_bones]");
             run.accept("team remove ef_red");
             for (ServerPlayer p : List.of(rider, walker, other)) server.getPlayerList().remove(p);
         }
@@ -241,6 +247,20 @@ public final class GmGateGameTests {
             check(r.get("total").getAsInt() == 2 && !r.toString().contains("ep-rider") && !r.toString().contains(rider.getUUID().toString()), "no player in it: " + r);
             check(r.has("players_left_out"), "and it says so: " + r);
             check(entities(gm, at.offset(0, 40, 0), 6, "").has("players_left_out"), "said where nobody is too");
+            // A rule goes by the answer alone: "nobody there" would be a lie to it. Of what cannot be a player it is told.
+            JsonObject near = params("{\"center\":[%d,%d,%d],\"radius\":6}", at.getX(), at.getY(), at.getZ()), pigs = near.deepCopy(), byWhere = near.deepCopy();
+            pigs.addProperty("type", "pig");
+            byWhere.add("where", params("{\"type\":\"minecraft:player\"}"));
+            check(gm.dispatch().invoke(GM.standing("ep"), "entities", pigs).join().getAsJsonObject().get("total").getAsInt() == 2, "a rule counts pigs");
+            for (JsonObject asked : List.of(near, byWhere)) {
+                try {
+                    gm.dispatch().invoke(GM.standing("ep"), "entities", asked).join();
+                    throw new GameTestAssertException("a rule was told nobody is there: " + asked);
+                } catch (RpcException | java.util.concurrent.CompletionException e) {
+                    RpcException why = e instanceof RpcException x ? x : (RpcException) e.getCause();
+                    check(why.status() == 403 && why.getMessage().contains("name a type"), "refused with the way out: " + why.getMessage());
+                }
+            }
             // Players themselves, and what an entity saves: a leash's holder, whom a wolf is angry at.
             for (String asked : List.of(",\"type\":\"player\"", ",\"type\":\"pig\",\"fields\":[\"data.leash\"]", ",\"type\":\"pig\",\"where\":{\"not\":{\"data.leash\":{\"exists\":true}}}")) {
                 try {
@@ -255,6 +275,28 @@ public final class GmGateGameTests {
             server.getPlayerList().remove(rider);
         }
         h.succeed();
+    }
+
+    /** Who stands is still, whatever pulls at them; who falls is not; and a mob a player rides goes as the player steers. */
+    @GameTest(template = "floor", batch = "gm_gate_entities_speed", timeoutTicks = 200, skyAccess = true)
+    public static void whoStandsIsStill(GameTestHelper h) {
+        GmServer gm = gm(h);
+        BlockPos at = h.absolutePos(new BlockPos(5, 2, 5));
+        h.spawn(Gt.ARMOR_STAND, new BlockPos(5, 2, 5)).addTag("es_still");
+        h.runAfterDelay(20, () -> {
+            h.spawn(Gt.ARMOR_STAND, new BlockPos(5, 60, 5)).addTag("es_falls");
+            h.runAfterDelay(8, () -> {
+                try {
+                    JsonObject still = entities(gm, at, 80, ",\"type\":\"armor_stand\",\"where\":{\"speed\":0},\"fields\":[\"tags\",\"velocity\"]");
+                    JsonObject moves = entities(gm, at, 80, ",\"type\":\"armor_stand\",\"where\":{\"speed\":{\"gt\":3}},\"fields\":[\"tags\",\"velocity\"]");
+                    check(still.get("total").getAsInt() == 1 && still.toString().contains("es_still"), "who stands: " + still);
+                    check(moves.get("total").getAsInt() == 1 && moves.toString().contains("es_falls"), "who falls: " + moves);
+                } catch (Exception e) {
+                    throw new GameTestAssertException(String.valueOf(e));
+                }
+                h.succeed();
+            });
+        });
     }
 
     /** Many with much to read are read in portions, and the call waits for them. */
@@ -277,7 +319,8 @@ public final class GmGateGameTests {
             if (looks.isEmpty()) {
                 try {
                     gm.policies().set(Policy.parse("preset = \"public\""));
-                    for (Caller who : List.of(GM, other)) looks.add(gm.dispatch().invoke(who, "job", params("{\"id\":%d}", asked.join().getAsJsonObject().get("id").getAsLong())));
+                    gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("sibling", "agent:gm", null, null, null, List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+                    for (Caller who : List.of(GM, other, GM.withMind("sibling"))) looks.add(gm.dispatch().invoke(who, "job", params("{\"id\":%d}", asked.join().getAsJsonObject().get("id").getAsLong())));
                 } catch (Policy.Invalid | RpcException e) {
                     throw new IllegalStateException(e);
                 }
@@ -286,6 +329,7 @@ public final class GmGateGameTests {
             gm.policies().set(before);
             check(looks.get(0).join().toString().contains("nearest"), "who asked reads it again: " + looks.get(0).join());
             check(!looks.get(1).join().toString().contains("nearest") && looks.get(1).join().getAsJsonObject().get("total").getAsInt() == 40, "another agent reads only counts: " + looks.get(1).join());
+            check(!looks.get(2).join().toString().contains("nearest"), "nor a mind the right may have been taken from: " + looks.get(2).join());
             JsonObject r = asked.join().getAsJsonObject();
             check(r.has("state") && r.get("total").getAsInt() == 40 && r.getAsJsonArray("nearest").size() == 3, "half of them, three shown: " + r);
             // Anybody may look at the jobs: how many, never which.

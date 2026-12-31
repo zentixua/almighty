@@ -165,8 +165,16 @@ final class EntityFields {
         };
     }
 
+    /**
+     * Blocks a second. What nobody steers went as far as the last tick moved it: vanilla's own movement of it is what is left for the
+     * next one, gravity's pull on whoever stands included. Where nothing ticks, nothing moves.
+     */
     private static Vec3 movement(Entity e) {
-        return e.getKnownMovement().scale(20);
+        if (e instanceof ServerPlayer && e.getVehicle() != null && e.getVehicle().getControllingPassenger() != e) return movement(e.getVehicle());
+        if (e instanceof ServerPlayer || e.getControllingPassenger() instanceof ServerPlayer) return e.getKnownMovement().scale(20);
+        ServerLevel level = (ServerLevel) e.level();
+        if (!level.isPositionEntityTicking(e.blockPosition()) || level.tickRateManager().isEntityFrozen(e)) return Vec3.ZERO;
+        return e.position().subtract(e.xo, e.yo, e.zo).scale(20);
     }
 
     /** Enough of another entity to know it and to ask for it. */

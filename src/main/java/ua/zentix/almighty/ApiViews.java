@@ -113,6 +113,10 @@ final class ApiViews {
             // No place and no dimension: everywhere.
             ServerLevel in = asked.box() == null && !a.has("dimension") ? null : Dims.level(gm.server(), a);
             EntityList list = new EntityList(gm.server(), asked, in, players, a.caller().requester(), gm.bots()::isBotName);
+            // A rule goes by the answer alone, with nobody to read that some were left out: it would clear a place people stand in.
+            if (a.caller().standing() && list.leavesPlayersOut()) {
+                gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_PLAYERS, "players among what a rule asks for; name a type without them, such as #minecraft:undead");
+            }
             if (list.small()) return CompletableFuture.<JsonElement>completedFuture(list.now());
             gm.jobs().admit();
             return gm.await(gm.jobs().submit(list), wait);

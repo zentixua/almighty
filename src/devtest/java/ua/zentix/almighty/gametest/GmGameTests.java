@@ -842,6 +842,17 @@ public final class GmGameTests {
     }
 
     /** Like GameTestHelper.makeMockServerPlayerInLevel (marked for removal in vanilla): a joined player with an embedded channel. */
+    /** A bot program's results by the place of each step; a wait, an {@code if} and a loop have none ({@code {}}). */
+    static JsonArray steps(JsonObject answer) {
+        JsonArray out = new JsonArray();
+        for (JsonElement e : answer.getAsJsonArray("results")) {
+            int at = e.getAsJsonObject().get("step").getAsInt();
+            while (out.size() < at) out.add(new JsonObject());
+            out.add(e);
+        }
+        return out;
+    }
+
     static ServerPlayer player(GameTestHelper h, String name, UUID id) {
         return player(h, name, id, null);
     }

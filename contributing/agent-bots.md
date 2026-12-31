@@ -11,6 +11,13 @@ rule-driven autopilot controls must use this. The bot executes a rule's step on 
 after releasing expired keys: a rule running every tick needs `ticks` at least 2, or the key releases and presses
 again (a new click for `attack`/`use`).
 
+- Programs (`Program`): a `flow/` program (`if`, `repeat`, `wait`) whose leaves are `Steps`, read anew from their JSON each
+  time they are done, since a step keeps its own progress. Its conditions see `Bot.fields` (what `state` answers, without
+  mail and programs), `ticks`, `last` and results kept with `as`; `{name.field}` in a step is filled from kept results
+  only, with letters, digits and `_ : . -`, so nobody's words become a command. `Steps.Target` is a point, a name or
+  UUID, or `nearest` with a condition on `Eye.fields`; `Steps.Nobody` (nobody matches) is told in the step's result and does
+  not end the program, unlike `Failed`. At most 256 steps and 64 begun in a tick, one round of a loop per tick. What a loop
+  holds is let go when it is over (`Run.Host.left`). A paused scope lifts the keys and presses them again (`Controls.rest`).
 - Clicks (`Aim`, #689): a crosshair always lands on something, so a step with `at` turns the bot, reads the crosshair
   (`Controls.pick`) and presses only when it is on the named block, face or entity; otherwise `ignored` says why. The
   measured causes of misses: look angles are floats through the sine table, up to about 0.001 of a block off, so a ray

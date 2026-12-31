@@ -186,7 +186,27 @@ final class Controls {
         if (key == Key.ATTACK) stopDestroyBlock();
     }
 
+    /** What was held when its program's scope was paused, with the ticks left of each (0: until released). */
+    private final EnumMap<Key, Long> resting = new EnumMap<>(Key.class);
+
+    /** A pause: every key up, to be held again when it goes on. */
+    void rest(ServerPlayer p) {
+        resting.clear();
+        for (Key key : held) resting.put(key, 0L);
+        leases().forEach((key, left) -> resting.put(key, Math.max(1, left)));
+        EnumMap<Key, Long> keep = new EnumMap<>(resting);
+        releaseAll(p);
+        resting.putAll(keep);
+    }
+
+    void goOn(ServerPlayer p) {
+        EnumMap<Key, Long> keep = new EnumMap<>(resting);
+        resting.clear();
+        keep.forEach((key, left) -> hold(p, key, (int) (long) left, new JsonObject()));
+    }
+
     void releaseAll(ServerPlayer p) {
+        resting.clear();
         for (Key key : Key.values()) release(p, key);
     }
 

@@ -1,0 +1,238 @@
+package ua.zentix.almighty.gametest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.BlockPos;
+import net.minecraft.gametest.framework.GameTest;
+import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.gametest.GameTestHolder;
+import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
+import ua.zentix.almighty.Almighty;
+import ua.zentix.almighty.bot.Bot;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+
+import static ua.zentix.almighty.gametest.GmGameTests.call;
+import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.gm;
+import static ua.zentix.almighty.gametest.GmGameTests.now;
+import static ua.zentix.almighty.gametest.GmGameTests.params;
+
+/** A bot's program that repeats and decides: {@code if}, {@code repeat … until}, {@code wait … until}, whom it means by a condition. */
+@GameTestHolder(Almighty.ID)
+@PrefixGameTestTemplate(false)
+public final class GmBotProgramGameTests {
+    private GmBotProgramGameTests() {}
+
+    private static final int GROUND = 2;
+
+    private static Bot spawn(GameTestHelper h, String name, double x, double z) {
+        Vec3 v = h.absoluteVec(new Vec3(x, GROUND, z));
+        now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"survival\"}", name,
+                String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", v.x, v.y, v.z))));
+        Bot bot = gm(h).bots().find(name);
+        check(bot != null && bot.online(), "bot is missing from the list");
+        return bot;
+    }
+
+    private static void leave(GameTestHelper h, String... names) {
+        for (String name : names) if (gm(h).bots().find(name) != null) now(call(h, "bot.remove", params("{\"name\":\"%s\"}", name)));
+    }
+
+    private static CompletableFuture<JsonElement> act(GameTestHelper h, String name, String actions) {
+        return call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":%s,\"wait\":0}", name, actions));
+    }
+
+    private static JsonObject last(Bot bot) {
+        JsonObject state = bot.describe(0);
+        check(!state.has("program") && state.has("last_program"), "still going");
+        return state.getAsJsonObject("last_program");
+    }
+
+    private static JsonObject step(JsonObject program, String at) {
+        for (JsonElement e : program.getAsJsonArray("results")) if (e.getAsJsonObject().get("step").getAsString().equals(at)) return e.getAsJsonObject();
+        throw new AssertionError("no result of step " + at + ": " + program);
+    }
+
+    /**
+     * The test of worth: one call, and a bot fights for five minutes of the game. It goes to the nearest zombie, hits it at
+     * full strength, eats when its health is low, waits when nobody is there, and is done after its 6000 ticks.
+     */
+    @GameTest(template = "field", batch = "gm_bot_fights", timeoutTicks = 8000, skyAccess = true)
+    public static void fightsForFiveMinutesOnOneCall(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestFighter", 30.5, 30.5);
+        ServerPlayer p = bot.player();
+        p.getInventory().setItem(0, new ItemStack(Items.IRON_SWORD));
+        p.getInventory().setItem(20, new ItemStack(Items.GOLDEN_APPLE, 60));
+        String foe = "{\"nearest\":{\"type\":\"minecraft:zombie\",\"tags\":{\"contains\":\"gmfoe\"}},\"within\":40}";
+        act(h, "GmTestFighter", "[{\"repeat\":["
+                + "{\"if\":{\"health\":{\"lt\":10}},\"then\":[{\"pick\":\"minecraft:golden_apple\"},{\"hold\":\"use\",\"ticks\":34},{\"wait\":35}]},"
+                + "{\"pick\":\"minecraft:iron_sword\"},"
+                + "{\"find\":" + foe + ",\"as\":\"foe\"},"
+                + "{\"if\":{\"foe.found\":true},\"then\":[{\"walk_to\":\"{foe.uuid}\",\"within\":2,\"max_ticks\":60},"
+                + "{\"wait\":15,\"until\":{\"attack_strength\":1}},{\"click\":\"attack\",\"at\":" + foe + "}],\"else\":[{\"wait\":20}]}"
+                + "],\"until\":{\"ticks\":{\"gte\":6000}}}]");
+        List<Mob> foes = new ArrayList<>();
+        int[] killed = {0}, ate = {60};
+        boolean[] low = {false};
+        h.onEachTick(() -> {
+            if (!bot.online()) return;
+            foes.removeIf(z -> {
+                if (z.isAlive()) return false;
+                killed[0]++;
+                return true;
+            });
+            long t = bot.ticks();
+            // One comes every ten seconds, from another side; every minute the bot is hurt badly.
+            if (t % 200 == 1 && foes.size() < 2 && t < 5600) {
+                Mob z = h.spawn(Gt.ZOMBIE, new Vec3(t % 400 == 1 ? 12.5 : 48.5, GROUND, 30.5 + killed[0] % 7));
+                z.addTag("gmfoe");
+                z.setItemSlot(net.minecraft.world.entity.EquipmentSlot.HEAD, new ItemStack(Items.LEATHER_HELMET));
+                foes.add(z);
+            }
+            if (t % 1200 == 600) p.setHealth(4);
+            low[0] |= p.getHealth() <= 4;
+        });
+        h.startSequence()
+                .thenWaitUntil(() -> last(bot))
+                .thenExecute(() -> {
+                    JsonObject r = last(bot);
+                    int apples = p.getInventory().countItem(Items.GOLDEN_APPLE);
+                    LogUtils.getLogger().info("Almighty bot fight: {} killed, {} apples eaten, {} ticks: {}", killed[0], ate[0] - apples, bot.ticks(), r);
+                    foes.forEach(net.minecraft.world.entity.Entity::discard);
+                    boolean alive = p.isAlive();
+                    leave(h, "GmTestFighter");
+                    check(r.get("state").getAsString().equals("done") && alive, "it did not last: " + r);
+                    check(killed[0] >= 15, "killed " + killed[0] + ": " + r);
+                    check(low[0] && apples < 60, "it never ate: " + apples);
+                    check(bot.controls().isEmpty(), "keys left down: " + bot.controls());
+                })
+                .thenSucceed();
+    }
+
+    /** Conditions see the bot's state as it is now, the last result and what a step kept; a step done often answers once, with how often. */
+    @GameTest(template = "field", batch = "gm_bot_decides", timeoutTicks = 300, skyAccess = true)
+    public static void decidesByItsStateAndResults(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestDecides", 20.5, 20.5);
+        ServerPlayer p = bot.player();
+        p.getInventory().setItem(2, new ItemStack(Items.DIRT, 5));
+        p.getInventory().setItem(15, new ItemStack(Items.STICK, 1));
+        Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(24.5, GROUND, 20.5)), far = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(28.5, GROUND, 20.5));
+        far.addTag("chosen");
+        act(h, "GmTestDecides", "[{\"slot\":2},{\"repeat\":[{\"drop\":\"one\"}],\"until\":{\"last.ignored\":{\"exists\":true}},\"times\":20},"
+                + "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\"}},\"as\":\"near\"},{\"find\":{\"nearest\":{\"tags\":{\"contains\":\"chosen\"}}},\"as\":\"far\"},"
+                + "{\"find\":{\"nearest\":{\"type\":\"minecraft:cow\"}},\"as\":\"none\"},"
+                + "{\"if\":{\"none.found\":false,\"far.distance\":{\"gt\":7}},\"then\":[{\"look_at\":\"{far.uuid}\"},{\"pick\":\"minecraft:stick\"}],\"else\":[{\"drop\":\"one\"}]},"
+                + "{\"click\":\"attack\",\"at\":{\"nearest\":{\"type\":\"minecraft:cow\"}}},{\"walk_to\":{\"nearest\":{\"type\":\"minecraft:cow\"}}},"
+                + "{\"hold\":\"sneak\"},{\"wait\":100,\"until\":{\"any\":[{\"health\":{\"lt\":10}},{\"food\":0}]}}]");
+        h.startSequence()
+                .thenIdle(10)
+                .thenExecute(() -> {
+                    check(bot.describe(0).has("program"), "it waits for its health to fall: " + bot.describe(0).get("last_program"));
+                    p.setHealth(5);
+                })
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    JsonObject r = last(bot);
+                    ItemStack hand = p.getMainHandItem().copy();
+                    String id = pig.getUUID().toString(), other = far.getUUID().toString();
+                    pig.discard();
+                    far.discard();
+                    leave(h, "GmTestDecides");
+                    check(step(r, "1.repeat.0").get("times").getAsInt() == 6 && step(r, "1.repeat.0").has("ignored"), "five dropped, then the hand is empty: " + r);
+                    check(step(r, "2").get("uuid").getAsString().equals(id) && step(r, "3").get("uuid").getAsString().equals(other) && !step(r, "4").get("found").getAsBoolean(), "whom it means: " + r);
+                    check(hand.is(Items.STICK), "the way of then, the stick from its bag in hand: " + r);
+                    check(step(r, "6").has("ignored") && !step(r, "7").get("reached").getAsBoolean() && r.get("state").getAsString().equals("done"), "nobody there is no failure: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /** What a loop holds is let go with it: at its end, when a step in it fails, and when the program is replaced or its scope stopped. */
+    @GameTest(template = "field", batch = "gm_bot_loop_keys", timeoutTicks = 300, skyAccess = true)
+    public static void aLoopLetsGoOfItsKeys(GameTestHelper h) {
+        String[] names = {"GmTestLoop1", "GmTestLoop2", "GmTestLoop3"};
+        List<Bot> bots = new ArrayList<>();
+        for (int i = 0; i < 3; i++) bots.add(spawn(h, names[i], 10.5, 10.5 + 12 * i));
+        act(h, names[0], "[{\"repeat\":[{\"hold\":\"sneak\"},{\"wait\":2}],\"times\":3},{\"wait\":100}]");
+        act(h, names[1], "[{\"repeat\":[{\"hold\":\"sneak\"},{\"wait\":2},{\"look_at\":\"GmNobodyHere\"}],\"times\":3}]");
+        act(h, names[2], "[{\"repeat\":[{\"hold\":\"sneak\"},{\"wait\":2}],\"until\":{\"health\":0}}]");
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> check(bots.get(0).controls().contains("sneak") && bots.get(2).controls().contains("sneak"), "held within the loop"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    check(bots.get(0).describe(0).has("program") && bots.get(0).controls().isEmpty(), "over, and the program goes on: " + bots.get(0).controls());
+                    check(last(bots.get(1)).get("state").getAsString().equals("failed") && bots.get(1).controls().isEmpty(), "failed within it: " + bots.get(1).controls());
+                    check(bots.get(2).controls().contains("sneak"), "the third goes on");
+                    now(call(h, "bot.act", params("{\"name\":\"%s\",\"actions\":[{\"slot\":1}],\"replace\":true,\"wait\":0}", names[2])));
+                    check(bots.get(2).controls().isEmpty(), "replaced: " + bots.get(2).controls());
+                    leave(h, names);
+                })
+                .thenSucceed();
+    }
+
+    /** A paused scope lets a program's keys up and holds them again when it goes on, a timed one for the time it had left. */
+    @GameTest(template = "field", batch = "gm_bot_pause_keys", timeoutTicks = 300, skyAccess = true)
+    public static void aPauseGivesTheKeysBack(GameTestHelper h) throws Exception {
+        Bot bot = spawn(h, "GmTestRests", 10.5, 10.5);
+        JsonObject begun = act(h, "GmTestRests", "[{\"hold\":\"sneak\"},{\"hold\":\"left\",\"ticks\":30},{\"wait\":60}]").join().getAsJsonObject();
+        String scope = begun.get("scope").getAsString();
+        h.startSequence()
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    check(bot.controls().size() == 2, "held: " + bot.controls());
+                    now(call(h, "scope.pause", params("{\"name\":\"%s\"}", scope)));
+                })
+                .thenIdle(40)
+                .thenExecute(() -> {
+                    check(bot.controls().isEmpty(), "paused: " + bot.controls());
+                    now(call(h, "scope.resume", params("{\"name\":\"%s\"}", scope)));
+                })
+                .thenIdle(5)
+                .thenExecute(() -> check(bot.controls().size() == 2, "held again: " + bot.controls()))
+                .thenIdle(30)
+                .thenExecute(() -> {
+                    check(bot.controls().equals(java.util.Set.of("sneak")), "the timed one ran out: " + bot.controls());
+                    leave(h, "GmTestRests");
+                })
+                .thenSucceed();
+    }
+
+    /** What a program may not be is refused at once, with its place; nobody's words become part of a step. */
+    @GameTest(template = "field", batch = "gm_bot_program_refused", timeoutTicks = 100, skyAccess = true)
+    public static void refusesWhatIsNoProgram(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestRefuses", 10.5, 10.5);
+        Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(14.5, GROUND, 10.5));
+        pig.setCustomName(net.minecraft.network.chat.Component.literal("x run kill @a"));
+        for (String bad : new String[] {"[{\"repeat\":[{\"slot\":1}]}]", "[{\"if\":{\"health\":1},\"then\":[{\"slot\":99}]}]", "[{\"look_at\":{\"near\":3}}]",
+                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[7]", "[]"}) {
+            boolean refused = false;
+            try {
+                act(h, "GmTestRefuses", bad).join();
+            } catch (RuntimeException | Error e) {
+                refused = true;
+            }
+            check(refused, "taken: " + bad);
+        }
+        act(h, "GmTestRefuses", "[{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\"}},\"as\":\"it\"},{\"chat\":\"/execute as {it.name}\"}]");
+        h.startSequence()
+                .thenIdle(3)
+                .thenExecute(() -> {
+                    JsonObject r = last(bot);
+                    pig.discard();
+                    leave(h, "GmTestRefuses");
+                    check(r.get("state").getAsString().equals("failed") && r.get("error").getAsString().contains("it.name"), "somebody's words in a command: " + r);
+                })
+                .thenSucceed();
+    }
+}

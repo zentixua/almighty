@@ -18,6 +18,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.query.Condition;
 import ua.zentix.almighty.world.Observe;
 import ua.zentix.almighty.world.Rays;
 
@@ -161,6 +163,32 @@ public final class Eye {
         long more = found.stream().skip(MAX_ENTITIES).filter(e -> !(e instanceof ServerPlayer)).count();
         if (more > 0) seen.addProperty("entities_more", more);
         return out;
+    }
+
+    /** An entity as a bot's conditions see it: what an eye tells of it, and where from the bot; {@code sight}: whether it is in sight (rays). */
+    static JsonObject fields(ServerPlayer p, Entity e, boolean sight) {
+        JsonObject o = entity(e);
+        o.addProperty("distance", Observe.round(e.distanceTo(p), 1));
+        if (e.getTeam() != null) o.addProperty("team", e.getTeam().getName());
+        JsonArray tags = new JsonArray();
+        Mc.tags(e).forEach(tags::add);
+        if (!tags.isEmpty()) o.add("tags", tags);
+        if (e instanceof ServerPlayer other) {
+            o.addProperty("gamemode", other.gameMode.getGameModeForPlayer().getName());
+            if (other instanceof BotPlayer) o.addProperty("bot", true);
+        }
+        if (sight) o.addProperty("visible", visible(Mc.level(p), p.getEyePosition(), e.getBoundingBox()));
+        return o;
+    }
+
+    /** The nearest living thing or object {@code which} holds for, but the bot and what it rides; null: none. */
+    static Entity nearest(ServerPlayer p, Condition which, int within) {
+        List<Entity> found = new ArrayList<>(Mc.level(p).getEntities(p, p.getBoundingBox().inflate(within), e -> e.isAlive() && !e.isSpectator()
+                && e.getRootVehicle() != p.getRootVehicle() && e.distanceToSqr(p) <= (double) within * within));
+        found.sort(Comparator.comparingDouble(e -> e.distanceToSqr(p)));
+        boolean sight = which.paths().contains("visible");
+        for (Entity e : found) if (which.holds(fields(p, e, sight))) return e;
+        return null;
     }
 
     /** Whether part of the entity box is visible: center, top, bottom; at least one unobstructed. */

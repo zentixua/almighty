@@ -73,7 +73,7 @@ public final class GmBotHandsGameTests {
         if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
         JsonObject r = f.join().getAsJsonObject();
         check(r.get("state").getAsString().equals("done"), "program: " + r);
-        return r.getAsJsonArray("results");
+        return GmGameTests.steps(r);
     }
 
     private static String vec(Vec3 v) {
@@ -464,7 +464,7 @@ public final class GmBotHandsGameTests {
     /** One step's result, or its error for a step that failed. */
     private static JsonObject step(CompletableFuture<JsonElement> f) {
         if (f == null || !f.isDone()) throw new GameTestAssertException("bot program is still running");
-        return f.join().getAsJsonObject().getAsJsonArray("results").get(0).getAsJsonObject();
+        return GmGameTests.steps(f.join().getAsJsonObject()).get(0).getAsJsonObject();
     }
 
     /**
@@ -663,7 +663,7 @@ public final class GmBotHandsGameTests {
                 .thenWaitUntil(() -> check(calls.getLast().isDone(), "still cloning"))
                 .thenExecute(() -> {
                     String block = offWorld.get(0).join().toString();
-                    JsonArray cloned = calls.getLast().join().getAsJsonObject().getAsJsonArray("results");
+                    JsonArray cloned = GmGameTests.steps(calls.getLast().join().getAsJsonObject());
                     int dirt = carried(bot.player(), Items.DIRT);
                     gm.policies().set(before);
                     leave(h, "GmTestPickR");

@@ -57,8 +57,8 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     private void named(Bot bot, ServerPlayer p, JsonObject out) {
         ItemStack stack = parsed(p);
         if (!p.isCreative()) {
-            throw new Steps.Failed("only a bot in creative takes an item by name, this one is in " + p.gameMode.getGameModeForPlayer().getName()
-                    + ": use {\"slot\"} or {\"menu\"} for what it carries, or {\"pick\": \"block\"}");
+            carried(bot, p, stack, out);
+            return;
         }
         if (count > stack.getMaxStackSize()) throw new Steps.Failed("count: at most " + stack.getMaxStackSize() + " of this item in one slot");
         stack.setCount(count);
@@ -69,6 +69,28 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
         }
         if (refused(bot, p, stack, out)) return;
         create(bot, p, stack, Inventory.isHotbarSlot(has) ? has : p.getInventory().getSuitableHotbarSlot(), out);
+    }
+
+    /** Outside creative: what it carries comes to hand, as the inventory's number keys bring it. The item alone counts unless its data is named. */
+    private void carried(Bot bot, ServerPlayer p, ItemStack wanted, JsonObject out) {
+        boolean exact = item.contains("[");
+        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
+            ItemStack has = p.getInventory().getItem(i);
+            if (has.isEmpty() || !(exact ? ItemStack.isSameItemSameComponents(has, wanted) : has.is(wanted.getItem()))) continue;
+            if (Inventory.isHotbarSlot(i)) {
+                select(bot, p, i, out);
+                return;
+            }
+            List<ItemStack> before = slots(p);
+            ItemStack comes = has.copy();
+            int slot = p.getInventory().getSuitableHotbarSlot();
+            bot.send(new ServerboundSetCarriedItemPacket(slot));
+            // The inventory menu numbers the main inventory as the inventory does.
+            Steps.click(bot, p.inventoryMenu, i, slot, net.minecraft.world.inventory.ClickType.SWAP);
+            done(p, comes, before, out);
+            return;
+        }
+        throw new Steps.Failed("the bot carries no " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wanted.getItem()) + ", and only creative makes one");
     }
 
     private ItemStack parsed(ServerPlayer p) {

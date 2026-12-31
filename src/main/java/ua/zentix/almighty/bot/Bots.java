@@ -10,6 +10,7 @@ import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.flow.Flow;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
@@ -178,7 +179,7 @@ public final class Bots {
      * as a {@code bot_done} event.
      */
     public CompletableFuture<JsonElement> act(String name, JsonArray actions, boolean replace, int waitSeconds, JsonObject params) throws RpcException {
-        List<Steps.Step> steps = Steps.parse(actions);
+        Flow<Program.Leaf> steps = Program.parse(actions);
         Caller caller = Dispatch.current();
         return gm.onMain(() -> drivable(get(name), caller, params).start(steps, replace)).thenCompose(program -> {
             CompletableFuture<JsonElement> out = new CompletableFuture<>();

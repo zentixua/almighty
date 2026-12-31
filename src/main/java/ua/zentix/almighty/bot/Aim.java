@@ -66,7 +66,14 @@ final class Aim {
      * thrown or shot that way, and no block or entity is touched.
      */
     static boolean at(ServerPlayer p, Steps.Target target, Click click, JsonObject out) {
-        String why = target.entity() != null ? entity(p, target.find(p)) : block(p, target.point(), target.block(), click);
+        String why;
+        try {
+            why = target.point() == null ? entity(p, target.find(p)) : block(p, target.point(), target.block(), click);
+        } catch (Steps.Nobody nobody) {
+            // Not a throw into the air: it was meant for somebody.
+            out.addProperty("ignored", nobody.getMessage());
+            return false;
+        }
         if (why == null) return true;
         boolean nothing = click == Click.USE && Controls.pick(p).getType() == HitResult.Type.MISS;
         out.addProperty(nothing ? "missed" : "ignored", why);

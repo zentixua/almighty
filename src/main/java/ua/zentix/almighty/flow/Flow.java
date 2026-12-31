@@ -68,15 +68,22 @@ public final class Flow<L> {
 
     /** {@code given}: a list of steps, or one alone. */
     public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves) throws RpcException {
-        return new Flow<>(new Parser<>(leaves).list(given, at, 0));
+        return parse(given, at, leaves, MAX_STEPS);
+    }
+
+    /** {@code most}: how many steps in all, where its host bounds what a tick of them may cost. */
+    public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves, int most) throws RpcException {
+        return new Flow<>(new Parser<>(leaves, most).list(given, at, 0));
     }
 
     private static final class Parser<L> {
         private final Leaves<L> leaves;
-        private int left = MAX_STEPS;
+        private final int most;
+        private int left;
 
-        Parser(Leaves<L> leaves) {
+        Parser(Leaves<L> leaves, int most) {
             this.leaves = leaves;
+            this.most = left = most;
         }
 
         List<Step<L>> list(JsonElement given, String at, int depth) throws RpcException {
@@ -95,7 +102,7 @@ public final class Flow<L> {
         }
 
         private Step<L> step(JsonElement e, String at, int depth) throws RpcException {
-            if (--left < 0) throw RpcException.badRequest(at + ": more than " + MAX_STEPS + " steps");
+            if (--left < 0) throw RpcException.badRequest(at + ": more than " + most + " steps");
             if (!(e instanceof JsonObject o)) return new Do<>(leaves.parse(e, at), null);
             if (o.has("if")) {
                 only(o, at, "if", "then", "else");
@@ -106,11 +113,11 @@ public final class Flow<L> {
                 only(o, at, "repeat", "until", "times");
                 if (!o.has("until") && !o.has("times")) throw RpcException.badRequest(at + ": repeat needs until (a condition, asked after each round), times, or both");
                 return new Repeat<>(list(o.get("repeat"), at + ".repeat", depth + 1), o.has("until") ? condition(o, "until", at) : null,
-                        o.has("times") ? whole(o, "times", at, MAX_TIMES) : 0);
+                        o.has("times") ? whole(o, "times", at, 1, MAX_TIMES) : 0);
             }
             if (o.has("wait")) {
                 only(o, at, "wait", "until");
-                return new Wait<>(whole(o, "wait", at, MAX_WAIT), o.has("until") ? condition(o, "until", at) : null);
+                return new Wait<>(whole(o, "wait", at, 0, MAX_WAIT), o.has("until") ? condition(o, "until", at) : null);
             }
             if (!o.has("as")) return new Do<>(leaves.parse(o, at), null);
             JsonObject leaf = new JsonObject();
@@ -127,12 +134,12 @@ public final class Flow<L> {
             return c;
         }
 
-        private static int whole(JsonObject o, String key, String at, int max) throws RpcException {
+        private static int whole(JsonObject o, String key, String at, int min, int max) throws RpcException {
             if (o.get(key) instanceof JsonPrimitive p && p.isNumber()) {
                 double d = p.getAsDouble();
-                if (d >= 1 && d <= max && d == Math.rint(d)) return (int) d;
+                if (d >= min && d <= max && d == Math.rint(d)) return (int) d;
             }
-            throw RpcException.badRequest(at + "." + key + ": a whole number from 1 to " + max + (key.equals("wait") ? " (ticks)" : ""));
+            throw RpcException.badRequest(at + "." + key + ": a whole number from " + min + " to " + max + (key.equals("wait") ? " (ticks)" : ""));
         }
 
         private static void only(JsonObject o, String at, String... keys) throws RpcException {
@@ -145,7 +152,8 @@ public final class Flow<L> {
         each(steps, to);
     }
 
-    private static <L> void each(List<Step<L>> steps, Consumer<Step<L>> to) {
+    /** The same of some of its steps. */
+    public static <L> void each(List<Step<L>> steps, Consumer<Step<L>> to) {
         for (Step<L> s : steps) {
             to.accept(s);
             switch (s) {

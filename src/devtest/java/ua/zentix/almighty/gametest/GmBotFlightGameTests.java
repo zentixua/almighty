@@ -417,6 +417,6 @@ public final class GmBotFlightGameTests {
         if (!f.isDone()) throw new GameTestAssertException("still flying");
         JsonObject r = f.join().getAsJsonObject();
         check(r.get("state").getAsString().equals("done"), "program: " + r);
-        return r.getAsJsonArray("results");
+        return GmGameTests.steps(r);
     }
 }

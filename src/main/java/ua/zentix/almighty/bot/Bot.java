@@ -45,6 +45,7 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.feed.Inbox;
+import ua.zentix.almighty.flow.Flow;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.platform.Reflect;
@@ -207,7 +208,7 @@ public final class Bot {
             throw RpcException.badRequest("act: steps " + e.getMessage());
         }
         if (!(given instanceof JsonArray array)) throw RpcException.badRequest("act: expected a list of steps");
-        List<Steps.Step> parsed = Steps.parse(array);
+        Flow<Program.Leaf> parsed = Program.parse(array);
         driven();
         return start(parsed, replace).id;
     }
@@ -223,6 +224,11 @@ public final class Bot {
         if (set == null) DRIVEN.remove();
         else DRIVEN.set(set);
         return previous;
+    }
+
+    /** The keys it holds down now, by name. */
+    public Set<String> controls() {
+        return controls.held().stream().map(Controls.Key::id).collect(java.util.stream.Collectors.toSet());
     }
 
     /** The agent whose call gave this bot its last program ({@code internal} for scripts and rules). */
@@ -242,7 +248,7 @@ public final class Bot {
      * Submit a program (parsed steps). Not named {@code act}: Groovy ignores access restrictions and would select
      * this method from a script's {@code act(list, true)}, passing a list of maps instead of steps.
      */
-    Program start(List<Steps.Step> steps, boolean replace) {
+    Program start(Flow<Program.Leaf> steps, boolean replace) {
         Caller caller = Dispatch.current();
         String by = caller.name();
         // Paused (including a rule started inside a paused agent's call): no new program for the bot.
@@ -251,7 +257,7 @@ public final class Bot {
         // Replace takes back only what this same request's player (or the agent unasked) started; another player's program
         // goes on and the new one waits its turn.
         if (replace) cancel(p -> Objects.equals(caller.requester(), p.requester), "replaced by a new program");
-        Program program = new Program(++programIds, steps, caller.requester(), by, bots.scopeHere());
+        Program program = new Program(++programIds, this, steps, caller.requester(), by, bots.scopeHere());
         programs.add(program);
         return program;
     }
@@ -275,7 +281,7 @@ public final class Bot {
 
     private void end(Program program, String why, List<String> ids) {
         ids.add(name + "#" + program.id);
-        program.cancel(this, why);
+        program.cancel(why);
         finished(program);
     }
 
@@ -384,13 +390,14 @@ public final class Bot {
             }
             // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
             if (bots.scopePaused(current.scope)) {
-                if (!holding) controls.releaseAll(player());
+                if (!holding) controls.rest(player());
                 holding = true;
                 return;
             }
+            if (holding) controls.goOn(player());
             holding = false;
             Program program = current;
-            if (!program.tick(this)) return;
+            if (!program.tick()) return;
             // A step may trigger a rule that calls act(..., true) on this same bot: the removed program has already ended.
             if (current != program) continue;
             finished(program);
@@ -683,20 +690,39 @@ public final class Bot {
         return describe(after, id -> true);
     }
 
+    /** What the conditions of its program see of it: its state without programs, mail and what is written for a reader. */
+    JsonObject fields() {
+        JsonObject o = body();
+        o.remove("inventory_slots");
+        return o;
+    }
+
+    private JsonObject body() {
+        ServerPlayer p = player();
+        JsonObject o = Observe.details(Mc.server(p), p, true);
+        o.add("keys", keys());
+        o.addProperty("on_ground", p.onGround());
+        if (p.isInWater()) o.addProperty("in_water", true);
+        if (p.isOnFire()) o.addProperty("on_fire", true);
+        if (p.isUsingItem()) o.addProperty("using_item", true);
+        // The client's own bar under the crosshair: 1 is a full blow.
+        o.addProperty("attack_strength", Observe.round(p.getAttackStrengthScale(0), 2));
+        JsonObject vehicle = vehicles.describe(p);
+        if (vehicle != null) o.add("vehicle", vehicle);
+        o.add("menu", menu(p.containerMenu));
+        return o;
+    }
+
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
     public JsonObject describe(long after, Predicate<UUID> heard) {
-        JsonObject o = Observe.details(Mc.server(player()), player(), true);
+        JsonObject o = body();
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
         o.addProperty("auto_respawn", autoRespawn);
-        o.add("keys", keys());
         JsonObject leases = new JsonObject();
         controls.leases().forEach((k, left) -> leases.addProperty(k.id(), left));
         if (!leases.isEmpty()) o.add("keys_ticks_left", leases);
         if (teleportPending) o.addProperty("loading", "waiting for the chunks at its position to load; stands still until they are ready");
-        JsonObject vehicle = vehicles.describe(player());
-        if (vehicle != null) o.add("vehicle", vehicle);
-        o.add("menu", menu(player().containerMenu));
         if (current != null) o.add("program", current.describe());
         if (last != null) o.add("last_program", last.describe());
         o.addProperty("programs_queued", programs.size());

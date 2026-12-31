@@ -17,3 +17,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.

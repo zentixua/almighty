@@ -130,7 +130,7 @@ public final class GmBotWalkGameTests {
 
     private static JsonArray results(CompletableFuture<JsonElement> f, Bot bot) {
         if (!f.isDone()) throw new GameTestAssertException("still walking, at " + (bot.online() ? bot.player().position() : "left"));
-        return f.join().getAsJsonObject().getAsJsonArray("results");
+        return GmGameTests.steps(f.join().getAsJsonObject());
     }
 
     private static JsonObject last(JsonArray results) {

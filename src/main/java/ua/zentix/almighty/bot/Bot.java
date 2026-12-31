@@ -295,11 +295,12 @@ public final class Bot {
     }
 
     /**
-     * The mind the bot acts for, or null: what it may not do, its bot may not. Whose program runs or ran last, since a key it
-     * left held goes on after it; whose bot this is before any.
+     * The mind the bot acts for, or null: what it may not do, its bot may not. Whose program runs (or is next), else ran last,
+     * since a key it left held goes on after it; whose bot this is before any.
      */
     String mind() {
-        return ua.zentix.almighty.scope.ScopePaths.mind(driven ? driver : scope);
+        Program p = current != null ? current : programs.peek();
+        return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
     }
 
     /** The agent whose call gave the running (or next) program. */

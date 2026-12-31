@@ -112,6 +112,32 @@ class KeptRulesTest {
         return java.util.Arrays.stream(states(r).split(" ")).sorted().collect(java.util.stream.Collectors.joining(" "));
     }
 
+    /** Docs: "It is kept over a restart"; the mark of a rule that is off does not ask whether it rests. */
+    @Test
+    void aRuleAtRestStaysSo(@TempDir Path tmp) throws Exception {
+        Path server = tmp.resolve("config"), one = tmp.resolve("one");
+        Rules first = on(server, one);
+        add(first, "here", "true");
+        first.pause("here", true, c -> true);
+        assertEquals("here:paused", states(first));
+        first.stop();
+        Rules next = on(server, one);
+        assertEquals("here:paused", states(next));
+        next.ordered().getFirst().turnOff("test");
+        next.pause("here", false, c -> true);
+        next.stop();
+        Rules after = on(server, one);
+        try {
+            assertEquals("here:off", states(after));
+            RuleSpec was = after.given("here", c -> true);
+            after.change(was, RuleSpec.changed(was, new Args(json("{\"on\":\"player/{p}\",\"claim\":true,\"name\":\"here\",\"limit\":4,\"then\":[{\"deliver\":\"mind/here\"}]}")), true, 0, false, false));
+            assertEquals("here:on", states(after), "mended");
+            assertThrows(RpcException.class, () -> after.change(was, was), "changed meanwhile");
+        } finally {
+            after.stop();
+        }
+    }
+
     /** What can never come true is refused as the rule is made; a saved one goes on as it was. */
     @Test
     void whatNeverFiresIsRefused() throws Exception {

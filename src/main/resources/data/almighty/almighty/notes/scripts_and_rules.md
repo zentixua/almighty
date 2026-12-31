@@ -136,7 +136,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - `every` (ticks between fires), `limit` (fires, then removed), `name` (replaces the rule with that name), `budget_ms`,
   `persist` (how long it is kept, below). `rule {action: "list"}` shows your rules and every claiming rule.
 - `rule {action: "set", name, limit: 5, when: null}` changes only these fields; the rest, its count and lifetime stay, a program
-  under way ends. `paused: true` alone lets it rest with its programs, `paused: false` lets it go on.
+  under way ends. Only for the player and mind it was made for; else make a rule anew. `paused: true` alone lets it rest with its programs, `paused: false` lets it go on.
 - `persist`: `true` (the default) keeps a rule across restarts of this world; a new map starts without it. `"server"`
   keeps it on every map; it needs a `name` and `almighty.rules.server`, the owner's by default. `false`: until the
   server restarts. The answer's `kept` says which it is: promise no more than that, and below the owner no more than

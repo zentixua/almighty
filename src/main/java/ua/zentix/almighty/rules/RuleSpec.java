@@ -79,14 +79,6 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return of(p, creator, expires);
     }
 
-    /** The same rule until then, whatever its {@code ttl_hours} would say from now on. */
-    public RuleSpec until(long expires) {
-        JsonObject p = params.deepCopy();
-        p.remove("expires");
-        if (expires > 0) p.addProperty("expires", expires);
-        return of(p, creator, expires);
-    }
-
     /** Whether it runs or asks as a command does. */
     public boolean commands() {
         return decl.commands() || trigger instanceof Trigger.Becomes;
@@ -143,6 +135,11 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
     }
 
+    /** The same rule in another scope of its creator's. */
+    public RuleSpec of(Declarative.Creator creator) {
+        return of(params, creator, expires);
+    }
+
     /** The same rule of another creator. */
     RuleSpec of(JsonObject params, Declarative.Creator creator, long expires) {
         return new RuleSpec(params, trigger, name, every, limit, priority, budgetMs, keep, claim, decl, creator, expires, file);
@@ -156,8 +153,27 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         return parse(a, creator, owner, now, false);
     }
 
+    /** {@code from} with some fields given anew ({@code a}: the whole of it). It lives no longer than it did, {@code lives}: its time was given anew too; {@code on}: so was what it reacts to. */
+    public static RuleSpec changed(RuleSpec from, Args a, boolean owner, long now, boolean on, boolean lives) throws RpcException {
+        // The cap may be lower than when it was made, and nobody gave it a time now.
+        if (!lives) a.raw().remove("ttl_hours");
+        RuleSpec to = parse(a, from.creator(), owner, now, false, !on);
+        if (lives) return to;
+        long expires = to.expires() == 0 ? from.expires() : from.expires() == 0 ? to.expires() : Math.min(from.expires(), to.expires());
+        JsonObject p = to.params().deepCopy();
+        if (from.params().has("ttl_hours")) p.add("ttl_hours", from.params().get("ttl_hours"));
+        p.remove("expires");
+        if (expires > 0) p.addProperty("expires", expires);
+        return to.of(p, to.creator(), expires);
+    }
+
     /** {@code saved}: from a file of rules, so a time that has passed is one it missed. */
     static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved) throws RpcException {
+        return parse(a, creator, owner, now, saved, saved);
+    }
+
+    /** {@code kept}: {@code on} was given long ago, so its time may have passed. */
+    private static RuleSpec parse(Args a, Declarative.Creator creator, boolean owner, long now, boolean saved, boolean kept) throws RpcException {
         JsonObject params = new JsonObject();
         for (String key : List.of("on", "script", "name", "every", "limit", "priority", "budget_ms", "persist", "when", "then", "ttl_hours",
                 "claim", "missed", "file", "files", "paused")) {
@@ -166,7 +182,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         Trigger trigger = Trigger.parse(a.string("on"), a.string("missed", null), now,
                 n -> ua.zentix.almighty.platform.Platform.get().events().resolve(n));
         params.addProperty("on", Trigger.text(trigger, a.string("on")));
-        if (!saved && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
+        if (!kept && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) < now - Schedule.GRACE_MS) {
             throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is in the past");
         }
         // One rule lever: a script is an action of the declarative rule ({"script": code} in then); the

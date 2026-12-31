@@ -546,6 +546,8 @@ final class Rule {
     /** Whether its {@code ttl_hours} are over: then it ends, whether or not an event came. */
     boolean expired(long now) {
         if (spec.expires() <= 0 || now < spec.expires()) return false;
+        // At rest its programs would never come to their end.
+        if (spec.paused()) stopGoing();
         ranOut("expired (made for " + spec.creator().describe() + "; ttl_hours)");
         return true;
     }

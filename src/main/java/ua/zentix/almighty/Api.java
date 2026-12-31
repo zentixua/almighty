@@ -384,25 +384,24 @@ public final class Api {
     }
 
     private static CompletableFuture<JsonElement> addRule(GmServer gm, Args a, RuleSpec from) throws RpcException {
-        return addRule(gm, a, from, true);
+        return addRule(gm, a, from, true, true);
     }
 
-    /** A new rule, or {@code from} with what the call changed ({@code a} holds the whole of it); {@code lives}: its time counts from now. */
-    private static CompletableFuture<JsonElement> addRule(GmServer gm, Args a, RuleSpec from, boolean lives) throws RpcException {
+    /** A new rule, or {@code from} with what the call changed ({@code a} holds the whole of it); {@code lives}, {@code on}: its {@code ttl_hours}, its {@code on} are among that. */
+    private static CompletableFuture<JsonElement> addRule(GmServer gm, Args a, RuleSpec from, boolean lives, boolean on) throws RpcException {
         // Bound to its creator: the requester, or the agent unasked; the owner's rules have no TTL.
         // An admin's one-call approval is never turned into a standing rule bound to that admin.
         ua.zentix.almighty.policy.Confirmations.Pending approving = ua.zentix.almighty.policy.Confirmations.running();
         if (approving != null && approving.kind == ua.zentix.almighty.policy.Confirmations.Kind.ADMIN && a.caller().agent() != null) {
             throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
         }
-        // A change leaves whom it acts for and the scope it is in.
+        // A change leaves the scope it is in; whom it acts for is who makes the change (setRule).
         ua.zentix.almighty.rules.Declarative.Creator creator = from != null ? from.creator() : creator(gm, a);
-        if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER && (from == null || from.keep() != RuleSpec.Keep.SERVER)) creator = keptForServer(gm, a, creator);
+        if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER) creator = keptForServer(gm, a, creator);
         boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
         // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
         a.raw().remove("file");
-        RuleSpec parsed = RuleSpec.parse(a, creator, owner, System.currentTimeMillis());
-        RuleSpec spec = from == null || lives ? parsed : parsed.until(from.expires());
+        RuleSpec spec = from == null ? RuleSpec.parse(a, creator, owner, System.currentTimeMillis()) : RuleSpec.changed(from.of(creator), a, owner, System.currentTimeMillis(), on, lives);
         try {
             mayAdd(gm, a, creator, owner, spec);
         } catch (RpcException | RuntimeException e) {
@@ -455,20 +454,35 @@ public final class Api {
             // Whoever may remove it may let it rest.
             return gm.onMain(() -> gm.rules().pause(name, on, c -> admin || sameCreator(c, me, a.caller().mind())));
         }
-        return gm.onMain(() -> gm.rules().given(name, c -> me.agent() == null ? c.agent() == null : sameCreator(c, me, a.caller().mind()))).thenCompose(from -> {
-            JsonObject whole = from.params().deepCopy();
-            for (String k : java.util.List.of("creator", "expires", "file")) whole.remove(k);
-            for (String k : changed) {
-                if (given.get(k).isJsonNull()) whole.remove(k);
-                else whole.add(k, given.get(k));
-            }
-            for (String k : java.util.List.of("for", "scope")) if (given.has(k)) whole.add(k, given.get(k));
-            try {
-                return addRule(gm, new Args(whole, a.caller()), from, given.has("ttl_hours"));
-            } catch (RpcException e) {
-                return CompletableFuture.failedFuture(e);
-            }
-        });
+        // The changed rule acts with its creator's rights, so only a call with the very same makes it: this person through this agent and this
+        // mind. A mind that made it for one person and serves another now is not that. A rule kept for the server is of no mind
+        // (keptForServer refuses a mind held to less).
+        RuleSpec from;
+        try {
+            from = gm.onMain(() -> {
+                RuleSpec now = gm.rules().given(name, c -> true);
+                ua.zentix.almighty.rules.Declarative.Creator c = now.creator();
+                boolean same = java.util.Objects.equals(c.agent(), me.agent()) && java.util.Objects.equals(c.player(), me.player())
+                        && (now.keep() == RuleSpec.Keep.SERVER || java.util.Objects.equals(c.mind(), me.mind()));
+                if (!same) {
+                    throw new RpcException(403, "policy", "Rule " + name + " was made for " + c.describe() + ", and this call is for " + me.describe()
+                            + ": only the first changes it. Whoever may remove it may let it rest (paused alone)");
+                }
+                return now;
+            // Off the server thread from here: its scripts are compiled anew.
+            }).join();
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof RpcException refused) throw refused;
+            throw e;
+        }
+        JsonObject whole = from.params().deepCopy();
+        for (String k : java.util.List.of("creator", "expires", "file")) whole.remove(k);
+        for (String k : changed) {
+            if (given.get(k).isJsonNull()) whole.remove(k);
+            else whole.add(k, given.get(k));
+        }
+        for (String k : java.util.List.of("for", "scope")) if (given.has(k)) whole.add(k, given.get(k));
+        return addRule(gm, new Args(whole, a.caller()), from, given.has("ttl_hours"), given.has("on"));
     }
 
     /** What a new rule needs beside {@code rules}: refuses it where its creator lacks a right its actions use. */

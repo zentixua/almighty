@@ -225,7 +225,7 @@ public final class GmProgramGameTests {
             check(errors(gm, "pg-owner-table", after).getFirst().contains("policy.toml"), "the owner's tables: " + errors(gm, "pg-owner-table", after));
             check(errors(gm, "pg-owner-yes", after).getFirst().contains("consent"), "consent: " + errors(gm, "pg-owner-yes", after));
             check(errors(gm, "pg-ann-mind", after).getFirst().contains("opens and changes no minds") && !gm.minds().isLive("pg-paid"), "minds: " + errors(gm, "pg-ann-mind", after));
-            check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
+            check(errors(gm, "pg-ann-rule", after).getFirst().contains("makes and changes no rules"), "rules: " + errors(gm, "pg-ann-rule", after));
             end.run();
         });
     }
@@ -710,6 +710,75 @@ public final class GmProgramGameTests {
         }).thenSucceed();
     }
 
+    private static void refused(Runnable call, String why) {
+        try {
+            call.run();
+        } catch (RuntimeException | AssertionError e) {
+            check(String.valueOf(e.getMessage()).contains(why), why + ": " + e.getMessage());
+            return;
+        }
+        throw new GameTestAssertException("not refused: " + why);
+    }
+
+    /** A changed rule acts with its creator's rights: only the very same person, agent and mind change it, though whoever may remove it may let it rest. */
+    @GameTest(template = "floor", batch = "gm_program_set_rights")
+    public static void nobodyChangesARuleIntoAnothersRights(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        UUID owner = UUID.randomUUID();
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner + "\"]\n[agents.gm]\nfloor = \"builder\""));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        try {
+            for (Declarative.Creator c : List.of(new Declarative.Creator("gm", owner, "pg-owner", "agent:gm"), new Declarative.Creator("gm", null, null, "mind:pg-other"),
+                    new Declarative.Creator("other", null, null, "agent:other"), new Declarative.Creator("gm", null, null, "agent:gm"))) {
+                boolean own = c.player() == null && c.mind() == null && c.agent().equals("gm");
+                gm.rules().add(RuleSpec.parse(new Args(params("{\"on\":\"game/pg_whose\",\"name\":\"pg-whose\",\"persist\":false,\"then\":[{\"say\":[{\"to\":\"mind/x\",\"text\":\"x\"}]}]}")), c, false, System.currentTimeMillis()));
+                String was = described(gm, "pg-whose").get("then").toString();
+                Runnable change = () -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"limit\":2}");
+                if (own) change.run();
+                else refused(change, "only the first changes it");
+                refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-whose\",\"then\":[{\"script\":\"1\"}]}"), own ? "" : "only the first changes it");
+                check(described(gm, "pg-whose").get("then").toString().equals(was) && described(gm, "pg-whose").has("limit") == own, c + ": " + described(gm, "pg-whose"));
+                remove(gm, "pg-whose");
+            }
+        } finally {
+            remove(gm, "pg-whose");
+            gm.policies().set(before);
+        }
+        h.succeed();
+    }
+
+    /** An undo of a pause leaves the program under way, and a rule that is gone stays gone; one of a change counts on and keeps its next time. */
+    @GameTest(template = "floor", batch = "gm_program_set_undo", timeoutTicks = 100)
+    public static void anUndoneChangeIsTheRuleAsItWas(GameTestHelper h) {
+        GmServer gm = gm(h);
+        add(gm, "pg-back", "game/pg_back", "\"then\":[{\"wait\":60}," + say("pg-back", "x") + "]");
+        add(gm, "pg-clock", "clock:every 1h", "\"then\":[" + say("pg-back", "x") + "]");
+        event(gm, "pg_back", "{}");
+        h.startSequence().thenExecuteAfter(3, () -> {
+            String next = described(gm, "pg-clock").get("next").getAsString();
+            java.util.function.LongSupplier last = () -> gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            call(gm, "rule.set", "{\"name\":\"pg-back\",\"paused\":true}");
+            long pause = last.getAsLong();
+            call(gm, "undo", "{\"change\":" + pause + "}");
+            check(described(gm, "pg-back").get("state").getAsString().equals("on") && described(gm, "pg-back").has("running"), "its program goes on: " + described(gm, "pg-back"));
+            long undone = last.getAsLong();
+            call(gm, "undo", "{\"change\":" + undone + "}");
+            check(described(gm, "pg-back").get("state").getAsString().equals("paused") && described(gm, "pg-back").has("running"), "and the undo of it: " + described(gm, "pg-back"));
+            call(gm, "rule.set", "{\"name\":\"pg-clock\",\"then\":[" + say("pg-back", "y") + "]}");
+            long change = last.getAsLong();
+            check(described(gm, "pg-clock").get("next").getAsString().equals(next), "its time stays: " + described(gm, "pg-clock"));
+            call(gm, "undo", "{\"change\":" + change + "}");
+            check(described(gm, "pg-clock").get("next").getAsString().equals(next) && described(gm, "pg-clock").toString().contains("\"x\""), "as it was: " + described(gm, "pg-clock"));
+            call(gm, "rule.set", "{\"name\":\"pg-clock\",\"paused\":true}");
+            long gone = last.getAsLong();
+            remove(gm, "pg-clock");
+            call(gm, "undo", "{\"change\":" + gone + "}");
+            check(described(gm, "pg-clock") == null, "gone stays gone: " + described(gm, "pg-clock"));
+            remove(gm, "pg-back");
+        }).thenSucceed();
+    }
+
     /** One field changed leaves the rest of the rule, its count and its time; one at rest keeps its program where it is; an undo brings back what it was. */
     @GameTest(template = "floor", batch = "gm_program_set", timeoutTicks = 200)
     public static void oneFieldOfARuleIsChanged(GameTestHelper h) {
@@ -745,15 +814,8 @@ public final class GmProgramGameTests {
                 throw new GameTestAssertException("changed: " + no[0]);
             }
             check(described(gm, "pg-set").has("when"), "a refused change changes nothing");
-            // Another's rule is theirs to change; the console's is no agent's.
-            try {
-                callAs(gm, GM, "rule.set", "{\"name\":\"pg-set\",\"limit\":9}");
-                throw new IllegalStateException("changed by another");
-            } catch (IllegalStateException e) {
-                throw new GameTestAssertException(e.getMessage());
-            } catch (Exception | AssertionError e) {
-                check(String.valueOf(e.getMessage()).contains("only they change it"), "whose: " + e.getMessage());
-            }
+            refused(() -> callAs(gm, GM, "rule.set", "{\"name\":\"pg-set\",\"limit\":9}"), "only the first changes it");
+            refused(() -> call(gm, "rule.set", "{\"name\":\"pg-set\",\"limit\":1}"), "it has fired 1 times");
             remove(gm, "pg-set");
         }).thenSucceed();
     }

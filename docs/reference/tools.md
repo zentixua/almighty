@@ -106,7 +106,7 @@ Make the server itself react, while you are busy or gone. It acts with your righ
 | `budget_ms` | number | add: average computing time per tick (default 5, at most 2.5 below owner) |
 | `persist` | boolean/string | one of `true`, `false`, `server`; default `true`; add: how long it is kept: true with this world (restarts too, a new map starts without it), "server" on every map (almighty.rules.server, the owner's by default; needs a name; acts for the person, not for this mind), false until the server restarts; the answer's kept says it |
 | `ttl_hours` | number | add: lifetime in hours (below owner at most 168) |
-| `paused` | boolean | set: true lets it rest with its programs, false lets it go on |
+| `paused` | boolean | add, set: true lets it rest with its programs, false lets it go on |
 | `query` | string | types: part of an event name; list: part of a rule name |
 | `detail` | boolean | list: each rule with its script text (without it, script bodies show as true) |
 

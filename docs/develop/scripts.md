@@ -329,6 +329,7 @@ list among them that can be shortened is.
 | `budget_ms` | 5 | Average computing time per tick the rule may take (0.1 to 1000; below the owner at most 2.5) |
 | `persist` | `true` | How long the rule is kept: `true` with this world, `"server"` on every map (needs a `name` and `almighty.rules.server`), `false` until the server restarts. The answer's `kept` says it in words |
 | `files` | none | `{name: path}`, up to 8 files the rule reads at each fire ([Files a rule reads](#files-a-rule-reads)) |
+| `paused` | `false` | The rule rests until `rule.set` says `paused: false` ([Changing a rule](#changing-a-rule)) |
 | `ttl_hours` | none for the owner | Lifetime; below the owner at most 7 days, and that by default |
 
 The two limits below the owner are `rule_budget_ms_below_owner` and `rule_ttl_days_below_owner` under `[defaults]` in
@@ -401,13 +402,19 @@ Its return value is ignored.
 ```
 
 `rule.set` changes the fields given and leaves the rest; `null` takes a field away. How often it has fired, its
-lifetime and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. A program under
-way ends, and a rule that had turned itself off is on. Only whoever the rule was made for changes it; it is checked as
-a new one is.
+lifetime and, unless `on` changes, its next time and for whom a `becomes:` was so stay as they were. `limit` counts
+the fires so far, so give more than those. A program under way ends, and a rule that had turned itself off is on. It
+is checked as a new rule is.
+
+The changed rule acts with the rights of whom it was made for, so only the same call changes it: the same player
+through the same agent and mind. A mind that made it for one player and now serves another cannot. Anybody else who
+may, makes a rule of their own.
 
 `paused: true` alone lets the rule rest, with its programs where they are; `paused: false` lets it go on. It is kept
-over a restart. Times that come meanwhile count as missed (`missed`). Whoever may remove a rule may pause it. An
-`undo` of the change brings back what it was.
+over a restart, and `rule.add` takes it too. Times that come meanwhile count as missed (`missed`), and a rule whose
+lifetime ends at rest is over. Whoever may remove a rule may pause it.
+
+An `undo` of either brings back what the rule was, counting on, unless it was changed again or is gone.
 
 ### When a rule turns itself off
 

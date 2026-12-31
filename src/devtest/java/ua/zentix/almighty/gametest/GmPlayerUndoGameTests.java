@@ -363,7 +363,12 @@ public final class GmPlayerUndoGameTests {
                     JsonObject r = undo(gm, id);
                     check(r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), of + "still to undo: " + r);
                     if (spent) ann = player(h, "pupayer", annId);
-                    else ben = player(h, "pupayee", benId);
+                    else {
+                        ben = player(h, "pupayee", benId);
+                        // As he left: on 26.x a stand-in player comes without what was saved of him.
+                        if (items) ben.getInventory().setItem(0, new ItemStack(Items.DIAMOND, 10));
+                        else ben.setExperienceLevels(10);
+                    }
                     int had = held(ann, items) + held(ben, items);
                     check(had == (spent ? 0 : 10), of + "nothing moved in the first: " + had + " " + r);
                     r = undo(gm, id);

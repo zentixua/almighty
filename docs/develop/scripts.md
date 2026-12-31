@@ -142,6 +142,8 @@ the tick, with its creator's rights as they are when it fires.
 | `clock:every 180s` (`s`, `m`, `h`, `d`) | Repeatedly |
 | `clock:cron 0 20 * * SAT Europe/Warsaw` | A 5-field cron schedule; the zone defaults to the server's |
 | `tick:<n>` | Every n ticks |
+| `becomes:if entity @s[scores={wins=3..}]` | The world comes to be as the question says ([What becomes so](#what-becomes-so)) |
+| `time:13000`, `time:day`, `noon`, `night`, `midnight` | The world's time of day passes that tick, by itself, by sleep or by a command that moves it on; the event has `day` |
 
 Beside a [login mod](../admin/permissions.md#login-mods), an event with a player who has not logged in reaches no
 rule, a script's neither; only a plain `cancel` still holds. A rule on `PlayerLoggedInEvent` runs once they have
@@ -165,6 +167,24 @@ player's answer to a resource pack (`state`: `loaded`, `declined` or `failed`).
 A rule on a stream fires in the tick after the event; it never hears its own output. For clocks, `missed` says what to
 do with times that fell while the server was down or the rule paused or held: `skip`, `once` or `all` (up to 100); the
 default is `once` for `at` and `skip` otherwise.
+
+### What becomes so
+
+`becomes:` followed by conditions of the game's `execute` ([Asking the world](#asking-the-world)) fires each time they
+turn true: a score, health (an objective of the criterion `health`), a tag, a team, an item in hand, a place, a block.
+
+```json
+{"method": "rule.add", "params": {"name": "goal", "on": "becomes:if entity @s[x=10,y=64,z=10,dx=5,dy=3,dz=5]",
+  "then": [{"say": [{"to": "to/@all", "text": "{player} is in the goal"}]}]}}
+```
+
+- With `@s` it is asked of every player online, and the event is about the one for whom it turned true: `player`,
+  `uuid`, `x`, `y`, `z`, `dimension`. Without, it is asked once, at the world's spawn.
+- It is asked every tick. Between two ticks it may turn true and false again unseen; its time counts toward `budget_ms`.
+- A new rule fires at once for what is so already, and so does a player who joins; a rule read back after a restart does
+  not.
+- What nobody can tell now, such as a place that is not loaded, is said once as `rule.error` and leaves it as it was.
+- It takes the rights a question before a `cancel` takes; below the owner, `@s` needs `others.observe`.
 
 ### `when`
 
@@ -262,12 +282,15 @@ numbers. All of its conditions have to hold; it answers yes or no and hands on n
 
 - It stands only where a `cancel` may: on a loader event, before the first `wait`, `call` or `repeat`. After them, a
   `call` and an `if` on its answer say the same, with the data.
-- Where there is nothing to look at (a block without contents, nobody near), `if` is no and `unless` is yes.
-- An answer nobody has (a place that is not loaded, an objective that does not exist, a field that fits no command) is
+- Where there is nothing to look at (a block without contents, nobody near), `if` is no and `unless` is yes
+  (in a chain the game itself drops both).
+- An answer nobody has (a place that is not loaded, an objective that does not exist, a field that is missing or fits no
+  command) is
   not "no": it is an error of the rule, and a rule that has a `cancel` then cancels. Such errors never turn a rule off.
 - A search of entities needs an end, such as `distance=..32`, and all of that box has to be loaded. Players and names
-  are found wherever they are. `function` and `predicate`, also in a selector, are refused: the first has no bound on its time, and
-  the second may look at a place that is not loaded. The time counts toward `budget_ms`.
+  are found wherever they are; ask for a player by name, not by UUID. `function` and `predicate`, also in a selector,
+  are refused: the first has no bound on its time, and the second may look at a place that is not loaded. The time
+  counts toward `budget_ms`.
 - Below the owner it is decided as a command of the creator's (`almighty.command`), whether they are online or not.
   Whatever looks for entities, `@s` and names among them, takes the right to look at other players (`others.observe`),
   whoever is there. A rule whose creator lost a right is held and stops nobody.

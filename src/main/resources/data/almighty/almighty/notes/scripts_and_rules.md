@@ -70,7 +70,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   `PlayerBlockBreakEvents.BEFORE`; or `tick`), found with `rule {action: "types", query}`; a time - `clock:at +5m`,
   `clock:at 2026-12-12T20:00 Europe/Warsaw`, `clock:every 180s`, `clock:cron 0 20 * * SAT Europe/Warsaw` - with
   `missed: skip|once|all` for times that fell while the server was down or the rule waited (default: once for `at`, skip otherwise); or
-  `tick:<n>` (every n ticks). A rule on a stream fires in the tick after the event.
+  `tick:<n>` (every n ticks); `becomes:if entity @s[scores={wins=3..}]`, conditions of `execute if` asked every tick, which fires
+  when they turn true (with `@s` for each player, who is `{player}`: a score, a tag, a place by `x,y,z,dx,dy,dz`, health by an
+  objective of that criterion); `time:night` or `time:13000` (the world's time of day passes it). A rule on a stream fires in the tick after the event.
 - `when`: conditions on the event's fields, all of which must hold: `{"path": value}` or `{"path": {"gte": 0, "lt": 60}}`
   (`ne`, `lt`, `lte`, `gt`, `gte`, `in` a list, `contains`, `exists` true or false), dotted paths (`entity.name`, `pos.1`),
   and `"all": [...]`, `"any": [...]`, `"not": {...}` of such conditions; on a person's line also `from` and `text`.

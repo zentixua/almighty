@@ -118,7 +118,7 @@ thread with `server`, `state` and `ScriptApi` as `gm`, under its per-fire budget
 stream's `start`, with `down_since`); a loader event class (`Trigger.Bus`, through `GameEvents`, `priority` mapped to
 the bus's five bands by `Rules.busPriority`); a clock (`Trigger.Clock`: `clock:at +5m` kept as the absolute time,
 `clock:at <ISO> <zone>`, `clock:every <n>s|m|h|d`, `clock:cron <5 fields> <zone>`, zone default the server's); or
-`tick:<n>`. Stream rules hear events through `Streams.listen`: appended on any thread, queued (`MAX_PENDING` per
+`tick:<n>`; a question that turns true (`Trigger.Becomes`, `Rule.look`: `Asks` once a tick, of each player for `@s`; read back, what is so already is no news); the world's time of day (`Trigger.DayTime`). Stream rules hear events through `Streams.listen`: appended on any thread, queued (`MAX_PENDING` per
 tick, beyond it logged and dropped) and fired in the next server tick in `seq` order (`Rules.tick`); a rule never
 hears its own output. Clocks run in the same tick: `Schedule.due` counts the times due since the rule's next fire
 time; one under a minute late is on time, older ones are missed and fire as `missed` says (`skip`, `once`, `all` up

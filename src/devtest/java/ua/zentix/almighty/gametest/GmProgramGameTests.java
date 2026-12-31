@@ -410,8 +410,13 @@ public final class GmProgramGameTests {
                 check(!breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 0, "unless is yes: " + nothing + ": " + described(gm, "pg-asks"));
             }
             // Larger than an int counts: refused, not walked.
-            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""));
+            add(gm, "pg-asks", Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ 90000000 323 ~2399 ~ -60 ~ all", "\"cancel\""));
             check(breaks.getAsBoolean() && described(gm, "pg-asks").get("errors").getAsInt() == 1, "too large: " + described(gm, "pg-asks"));
+            // Fields stand for what a question takes anywhere, however many there are.
+            for (String fields : new String[] {"if entity @e[type={player.type},x={pos.0},y={pos.1},z={pos.2},distance=..5]", "if block {pos.0} {pos.1} {pos.2} {state}",
+                    "if block ~ ~ ~ piston[facing={player.name}]", "if items entity @s weapon.{player.name} *", "if entity @a[gamemode={player.name}]"}) {
+                add(gm, "pg-asks", Gt.BREAK_EVENT, asks(fields, "\"cancel\""));
+            }
             // What cannot be judged is no "no", first in a chain or last, asked with if or unless.
             for (String unknown : new String[] {"if block 20000000 0 20000000 stone if score state pg_duel matches 1", "if score state pg_duel matches 1 unless block 20000000 0 20000000 stone",
                     "unless score state pg_gone matches 1", "if blocks ~ ~ ~ ~20 ~ ~ 900000 0 900000 all", "if entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]", "unless entity @e[type=marker,x=900000,y=0,z=900000,distance=..3]",
@@ -452,6 +457,9 @@ public final class GmProgramGameTests {
                 {Gt.BREAK_EVENT, asks("if score {player.name} pg_duel match 1", "\"cancel\""), "whatever its fields are"},
                 {Gt.BREAK_EVENT, asks("if predicate x:y if score {player.name} pg_duel matches 1", "\"cancel\""), "not asked within"},
                 {Gt.BREAK_EVENT, asks("if entity @e[type=pig] unless score {player.name} pg_duel matches 1", "\"cancel\""), "give it an end"},
+                {Gt.BREAK_EVENT, asks("if block {pos.0} {pos.1} {pos.2} stone if skore {player.name} pg_duel matches 1", "\"cancel\""), "whatever its fields are"},
+                {Gt.BREAK_EVENT, asks("if blocks ~ -60 ~ ~2399 323 ~2399 ~ -60 ~ all", "\"cancel\""), "32768"},
+                {Gt.BREAK_EVENT, asks("if entity @s[\\\"predicate\\\"=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if score {playr.name} pg_duel matches 1", "\"cancel\""), "has no field playr"},
                 {Gt.BREAK_EVENT, asks("if entity @s[tag=a,predicate=x:y]", "\"cancel\""), "no predicate"},
                 {Gt.BREAK_EVENT, asks("if wind blows", "\"cancel\""), "wind"},
@@ -550,6 +558,83 @@ public final class GmProgramGameTests {
             }
             gm.policies().set(before);
             players.remove(other);
+        }
+        h.succeed();
+    }
+
+    /** A rule on what the world comes to be: once each time it turns true, of each player for {@code @s}, and not anew after a restart. */
+    @GameTest(template = "floor", batch = "gm_program_becomes")
+    public static void aRuleHearsWhatBecomesSo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var level = h.getLevel();
+        var board = level.getServer().getScoreboard();
+        java.util.List<String> said = new java.util.ArrayList<>();
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("almighty-becomes");
+        java.util.function.Supplier<ua.zentix.almighty.rules.Rules> start = () -> {
+            var rules = new ua.zentix.almighty.rules.Rules(level.getServer(), ua.zentix.almighty.platform.Platform.get().events(), new Streams(), new java.util.HashMap<>(), dir.resolve("rules.json"));
+            rules.guard((ua.zentix.almighty.rules.Guard) java.lang.reflect.Proxy.newProxyInstance(GmProgramGameTests.class.getClassLoader(), new Class<?>[] {ua.zentix.almighty.rules.Guard.class}, (self, m, args) -> {
+                if (m.getName().equals("say")) {
+                    said.add(((com.google.gson.JsonArray) args[2]).get(0).getAsJsonObject().get("text").getAsString());
+                    return null;
+                }
+                try {
+                    return m.invoke(gm.ruleActions(), args);
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    throw e.getCause();
+                }
+            }), System::currentTimeMillis);
+            rules.load();
+            return rules;
+        };
+        var one = GmGameTests.player(h, "pgBecOne", new UUID(9, 1));
+        var two = GmGameTests.player(h, "pgBecTwo", new UUID(9, 2));
+        var wins = board.addObjective("pg_wins", net.minecraft.world.scores.criteria.ObjectiveCriteria.DUMMY, net.minecraft.network.chat.Component.literal("w"),
+                net.minecraft.world.scores.criteria.ObjectiveCriteria.RenderType.INTEGER, false, null);
+        long time = ua.zentix.almighty.platform.Mc.dayTime(level.getServer().overworld());
+        var rules = start.get();
+        try {
+            BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+            for (var p : List.of(one, two)) p.teleportTo(at.getX() + 0.5, at.getY() + 20, at.getZ() + 0.5);
+            String box = "x=" + at.getX() + ",y=" + at.getY() + ",z=" + at.getZ() + ",dx=1,dy=1,dz=1";
+            for (String[] r : new String[][] {{"won", "becomes:if entity @s[scores={pg_wins=3..}]", "{player} won"}, {"door", "becomes:if entity @s[" + box + "]", "{player} came"},
+                    {"team", "becomes:if score red pg_wins matches 1..", "red"}, {"unknown", "becomes:if score red pg_none matches 1..", "never"}, {"night", "time:night", "night of {day}"}}) {
+                rules.add(RuleSpec.parse(new Args(params("{\"on\":\"" + r[1] + "\",\"name\":\"" + r[0] + "\",\"budget_ms\":1000,\"then\":[{\"say\":[{\"to\":\"out/x\",\"text\":\"" + r[2] + "\"}]}]}"))));
+            }
+            rules.tick();
+            check(said.isEmpty(), "nothing is so: " + said);
+            board.getOrCreatePlayerScore(one, wins).set(5);
+            two.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            for (int i = 0; i < 3; i++) rules.tick();
+            check(said.equals(List.of("pgBecTwo came", "pgBecOne won")) || said.equals(List.of("pgBecOne won", "pgBecTwo came")), "once each: " + said);
+            said.clear();
+            two.teleportTo(at.getX() + 0.5, at.getY() + 20, at.getZ() + 0.5);
+            rules.tick();
+            two.teleportTo(at.getX() + 0.5, at.getY(), at.getZ() + 0.5);
+            board.getOrCreatePlayerScore(net.minecraft.world.scores.ScoreHolder.forNameOnly("red"), wins).set(1);
+            rules.tick();
+            check(said.size() == 2 && said.contains("pgBecTwo came") && said.contains("red"), "again, and of nobody: " + said);
+            said.clear();
+            GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"time set 12999\"]}")));
+            rules.tick();
+            GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"time add 10\"]}")));
+            rules.tick();
+            rules.tick();
+            check(said.equals(List.of("night of 0")), "the night falls once: " + said);
+            check(rules.describe().toString().contains("\"name\":\"unknown\"") && !rules.describe().toString().contains("\"state\":\"off\""), "what nobody knows is waited for: " + rules.describe());
+            said.clear();
+            rules.stop();
+            rules = start.get();
+            for (int i = 0; i < 3; i++) rules.tick();
+            check(said.isEmpty(), "so already, as before the restart: " + said);
+            board.getOrCreatePlayerScore(two, wins).set(3);
+            rules.tick();
+            check(said.equals(List.of("pgBecTwo won")), "goes on: " + said);
+        } finally {
+            rules.stop();
+            board.removeObjective(wins);
+            GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"time set " + time + "\"]}")));
+            for (var p : List.of(one, two)) level.getServer().getPlayerList().remove(p);
+            org.apache.commons.io.FileUtils.deleteQuietly(dir.toFile());
         }
         h.succeed();
     }

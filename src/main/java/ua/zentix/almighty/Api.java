@@ -130,9 +130,9 @@ public final class Api {
         m.put("map", a -> {
             // Player markers show where players are: observe.players, else bots only.
             boolean players = seesPlayers(gm, a, "players on a map");
-            return ApiViews.view(gm, a, () -> ApiViews.map(server, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
+            return ApiViews.view(gm, a, () -> ApiViews.map(gm, a).players(players ? p -> true : p -> gm.bots().of(p) != null));
         });
-        m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(Dims.level(server, a), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("look")))));
+        m.put("look", a -> ApiViews.view(gm, a, () -> new LookView(ApiViews.used(gm, a, a.ints("from", 3)[0], a.ints("from", 3)[2], a.ints("to", 3)[0], a.ints("to", 3)[2]), a.ints("from", 3), a.ints("to", 3), LookView.Look.parse(a.string("direction")))));
         ApiHistory history = new ApiHistory(gm);
         m.put("history", history::history);
         m.put("build", a -> ApiBuild.build(gm, a));
@@ -568,16 +568,20 @@ public final class Api {
         });
     }
 
+    /** The methods whose {@code code} may come from a file ({@link #scriptFile}). */
+    public static final java.util.Set<String> SCRIPTS = java.util.Set.of("script", "client.run");
+
     /**
      * A {@code script {path}} call with the file's text as its {@code code}, read as the caller ({@code file} read, its
      * readers and drops) before any check: the deny list, a question to a person and the run all see this one text, and
      * {@code path} and {@code version} stay in the call for the audit. The caller names the {@code version} it knows, as
      * {@code base} of a file write: a text somebody changed since is not its code and does not run. An allowed question runs again with the text asked about.
+     * The same for code run once on a client ({@code client.run}).
      */
-    public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, JsonObject p) throws RpcException {
+    public static JsonObject scriptFile(GmServer gm, ua.zentix.almighty.bridge.Caller caller, String method, JsonObject p) throws RpcException {
         var again = ua.zentix.almighty.policy.Confirmations.running();
-        if (p.has("code") && again != null && again.method.equals("script")) return p;
-        if (p.has("code") || p.has("name")) throw RpcException.badRequest("script: exactly one of code, path or name");
+        if (p.has("code") && again != null && again.method.equals(method)) return p;
+        if (p.has("code") || p.has("name")) throw RpcException.badRequest(method + ": exactly one of code" + (method.equals("script") ? ", path or name" : " or path"));
         JsonObject read = new JsonObject();
         read.addProperty("action", "read");
         read.add("path", p.get("path"));

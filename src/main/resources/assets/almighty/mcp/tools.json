@@ -74,7 +74,7 @@
       "minimum": 1,
       "description": "Blocks around center"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "[x, y, z]: one corner of a box (instead of center and radius)",
       "items": {
@@ -83,7 +83,7 @@
       "minItems": 3,
       "maxItems": 3
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "[x, y, z]: the opposite corner",
       "items": {
@@ -163,6 +163,13 @@
      "override": {
       "type": "boolean",
       "description": "Only for the owner's own work: edit blocks in a box another request holds"
+     },
+     "wait": {
+      "type": "integer",
+      "default": 20,
+      "minimum": 0,
+      "maximum": 50,
+      "description": "lines: seconds to wait for a long function, 20 at most; then its job comes back and goes on"
      },
      "dimension": {
       "type": "string",
@@ -247,11 +254,16 @@
         "to"
        ]
       }
+     },
+     "pass": {
+      "type": "array",
+      "description": "Delivery ids (d7) of lines you were handed that were for somebody else: nobody hears anything of them. Only lines that came via conversation or alone; one that called you is owed an answer. Alone, without deliveries, or beside them",
+      "items": {
+       "type": "string"
+      },
+      "minItems": 1
      }
-    },
-    "required": [
-     "deliveries"
-    ]
+    }
    }
   },
   {
@@ -263,13 +275,13 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', start: [0, 0], end: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (undo {change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {\"code\": \"(1..5).each { gm.command(\\\"summon minecraft:firework_rocket ${it * 2} 80 0\\\"); gm.sleep(500) }\"}.",
+   "description": "Run Groovy on its own thread, never the server's: the world keeps ticking however long it runs. Use it for what one call cannot express: loops over many calls, reading many places and deciding, work that waits between steps. It reaches the world only through your own tools, as you, each checked against your rights, run within the server's per-tick budget and journaled: gm.call('<tool>', [arguments]) calls a tool with the arguments you would give it, e.g. gm.call('area', [action: 'prepare', from: [0, 0], to: [64, 64]]) or gm.call('status', [player: 'Alex']), and returns its result as plain data (a refusal or a wrong argument throws an error with status, code and the tool's text, which you may catch; a tool's name always means the tool); gm.command('time set day') runs commands; gm.emit(data) writes an emit event; gm.sleep(ms) waits. Variables: gm, args. Values are plain data (maps, lists, strings, numbers). Game objects (players, levels, a mod's state) only inside gm.sync { server -> ... } or gm.sync { server, g -> g.player('Alex').health } (g: player, level, bot, ship, commandAs; a mod's own levers in its note): the owner's code only, run on the server thread and interrupted past sync_ms of computing, its value returned as data; elsewhere a game class is refused before the script runs. With on, code (or the file at path) is JavaScript for one player's client. The last expression comes back as value, println as output; an error gives ok=false with the line. Past wait seconds you get the running job (id, calls, output so far): a note tells you when it ends, job {id} shows it meanwhile, job {id, cancel: true} stops it. Undo: everything its calls did is one change (undo {change}); what a gm.sync block changes directly is not recorded, so its undo is partial and says so. Never hand a closure or script object to the game (listeners, scheduled tasks): to react to events add a rule. Example: {\"code\": \"(1..5).each { gm.command(\\\"summon minecraft:firework_rocket ${it * 2} 80 0\\\"); gm.sleep(500) }\"}.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "on": {
       "type": "string",
-      "description": "Run code once as JavaScript on this player's client instead of Groovy on the server, alone with code: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/<name> program has (see file); one that goes on is such a program. Not undoable. Example: {\"on\": \"Alex\", \"code\": \"return new Date().getHours()\"}"
+      "description": "Run code once as JavaScript on this player's client instead of Groovy on the server, with code or path and version, args and wait: answers {value} (what it returns) or {error} (also when they have no client part). What comes back is that client's word, not a fact. It has what a client/<name> program has (see file); one that goes on is such a program. Not undoable. Example: {\"on\": \"Alex\", \"code\": \"return new Date().getHours()\"}"
      },
      "code": {
       "type": "string",
@@ -277,7 +289,7 @@
      },
      "path": {
       "type": "string",
-      "description": "Run the Groovy in this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
+      "description": "Run the text of this file of the file tree instead of code, read as you: write a script once, then run it with other args without sending it again. Needs version"
      },
      "version": {
       "type": "string",
@@ -296,7 +308,7 @@
       "default": 30,
       "minimum": 0,
       "maximum": 50,
-      "description": "Seconds to wait for the result; past it the running job comes back (it goes on); with on: until the code is done, 35 at most"
+      "description": "Seconds to wait for the result; past it the running job comes back (it goes on); with on: 35 at most, and an answer that comes later is lost"
      },
      "timeout_s": {
       "type": "integer",
@@ -485,7 +497,7 @@
     "idempotentHint": true,
     "openWorldHint": true
    },
-   "description": "Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): contents adds what containers and signs in it hold; with compares it with another place or a saved one and lists only the differences; find counts some blocks in a large box and says where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false: then the map is heights and top blocks as numbers. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {\"kind\": \"map\", \"center\": [0, 0], \"size\": 128}; {\"kind\": \"blocks\", \"start\": [10, 64, 10], \"end\": [20, 70, 20]}; {\"kind\": \"eye\", \"who\": \"Alex\"}; {\"kind\": \"history\", \"start\": [10, 60, 10], \"end\": [20, 75, 20], \"since\": 86400}.",
+   "description": "Look at the world. kind map: top-down like a vanilla map, north up. look: a box from one side, nearer brighter. blocks: a box as text in the layer format build takes (palette, layers bottom to top, rows north to south, characters west to east; '.' air, '?' not loaded): contents adds what containers and signs in it hold; with compares it with another place or a saved one and lists only the differences; find counts some blocks in a large box and says where. eye: through a player's, bot's or entity's eyes, or a free camera: where it looks, light, what is aimed at, entities with angles and visibility, a bot's sounds. history: who placed, broke, took or put what in a box since a time, from the server's logging mod (block and container changes by players, explosions, commands; your own builds are in own_changes, not in its entries); without such a mod it says which one the owner can add. Everyone may ask about themself (by) and about a box inside their own claim, others' doings are for admins. Use it to check a place before you say it is built, fixed or empty, and to find a place you were told about. map, look and eye return a picture unless image=false: then the map is heights and top blocks as numbers. Only loaded chunks are drawn (grey checkerboard or '?' elsewhere): prepare distant places with area first. A view not done within wait seconds returns its job; continue with job. Examples: {\"kind\": \"map\", \"center\": [0, 0], \"size\": 128}; {\"kind\": \"blocks\", \"from\": [10, 64, 10], \"to\": [20, 70, 20]}; {\"kind\": \"eye\", \"who\": \"Alex\"}; {\"kind\": \"history\", \"from\": [10, 60, 10], \"to\": [20, 75, 20], \"since\": 86400}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -513,14 +525,14 @@
       "maximum": 1024,
       "description": "map: width in blocks"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "map: corner [x, z]; look, blocks and history: corner [x, y, z] (blocks as text: up to 64 per axis, 32768 in all; a larger box is counted by block)",
       "items": {
        "type": "integer"
       }
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "map: corner [x, z]; look, blocks and history: corner [x, y, z]",
       "items": {
@@ -561,7 +573,7 @@
      },
      "with": {
       "type": "object",
-      "description": "blocks: compare with {start: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end)"
+      "description": "blocks: compare with {from: its lowest corner, dimension}, or with {template, rotation, mirror} as build lays it at start, with the right to build (leave out end)"
      },
      "dimension": {
       "type": "string",
@@ -636,7 +648,7 @@
      },
      "page": {
       "type": "string",
-      "description": "history: the next of the answer before, with the same start, end, dimension and by and no since"
+      "description": "history: the next of the answer before, with the same from, to, dimension and by and no since"
      }
     },
     "required": [
@@ -673,7 +685,7 @@
      },
      "undo_history": {
       "type": "object",
-      "description": "{\"start\": [x,y,z], \"end\": [x,y,z], \"since\": seconds back, \"until\": seconds back (now by default), \"by\": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is"
+      "description": "{\"from\": [x,y,z], \"to\": [x,y,z], \"since\": seconds back, \"until\": seconds back (now by default), \"by\": a player's name or a cause (@tnt)}: roll back what the logging mod recorded there, what changed since staying as it is"
      },
      "override": {
       "type": "boolean",
@@ -702,7 +714,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box start..end [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {\"action\": \"prepare\", \"start\": [2000, -500], \"end\": [2100, -400], \"wait\": 30}.",
+   "description": "Hold chunks loaded for you, without ticking them: the way to reach a place no player is near (loading chunks from a script stalls the server; teleporting someone there is not needed). Use it before you map, read, count or build far away. To keep a far place running (a farm, sculk, redstone), send forceload add as its own command line instead: the server loads the chunks first, then forces them. prepare loads the box from..to [x, z] in the background and holds it for ttl_seconds; wait until ready if you need it now. Preparing is harmless and invisible, so do it while a plan is still being discussed: the start is then instant. release frees it (its id); list shows the areas and builds you hold. Example: {\"action\": \"prepare\", \"from\": [2000, -500], \"to\": [2100, -400], \"wait\": 30}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -715,7 +727,7 @@
       ],
       "default": "list"
      },
-     "start": {
+     "from": {
       "type": "array",
       "description": "prepare: corner [x, z]",
       "items": {
@@ -724,7 +736,7 @@
       "minItems": 2,
       "maxItems": 2
      },
-     "end": {
+     "to": {
       "type": "array",
       "description": "prepare: opposite corner [x, z]",
       "items": {
@@ -738,7 +750,7 @@
       "default": 300,
       "minimum": 0,
       "maximum": 3600,
-      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile"
+      "description": "prepare: how long to hold the chunks (up to an hour); 0 holds them until you release them, stop their scope or the server restarts, counting against the chunks the server holds for you meanwhile. One unused for 5 minutes may give way to work that finds too few chunks left: a note tells you"
      },
      "wait": {
       "type": "integer",

@@ -17,13 +17,16 @@ a stream, a game event, a time or ticks, without you.
 
 ## A script's variables
 `gm`: `gm.call('<tool>', [arguments])` calls one of your tools with the arguments you would give it, as you (checked
-against your rights, run within the server's tick budget, journaled): `gm.call('area', [action: 'prepare', start:
-[0, 0], end: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
+against your rights, run within the server's tick budget, journaled): `gm.call('area', [action: 'prepare', from:
+[0, 0], to: [64, 64]])`, `gm.call('rule', [action: 'list'])`, `gm.call('status', [player: 'Alex'])`. It
 returns the result as plain data; a refusal or a wrong argument throws an error with `status`, `code` and the tool's
-text, which you may catch. A tool's name always means the tool, with the tool's arguments; a name that is no tool is a
-server method by its own name (`gm.call('changes')`). `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
+text, which you may catch: one for a parameter names what you gave and what it takes. A tool's name always means the tool; a name
+that is no tool is a server method by its own name (`gm.call('changes')`), its parameters called as the tools'. `gm.command('...')` runs commands, `gm.emit(data)` writes an `emit` event on `game/emit`,
 `gm.sleep(ms)` waits. `args`; an approved script also `requester`. Values are maps, lists, strings and numbers; what
-you give a call arrives whole. The last value comes back as JSON, shortened for reading (texts past 4000 characters
+you give a call arrives whole. JSON: `new JsonSlurper().parseText(text)`
+gives maps and lists, `JsonOutput.toJson(value)` and `JsonOutput.prettyPrint(json)` write it (letters past ASCII as `\u....`; as they are:
+`new JsonGenerator.Options().disableUnicodeEscaping().build().toJson(value)`); in rules and `gm.sync` too. A state kept between
+runs is such a file. The last value comes back as JSON, shortened for reading (texts past 4000 characters
 and lists past 1000 items end with a count of the rest); `println` goes to `output`. Past `wait` seconds (default 30) you get the running job:
 a note tells you when it ends, `job {id}` shows its calls and output so far, `job {id, cancel: true}` stops it,
 `timeout_s` stops it by itself.
@@ -33,7 +36,7 @@ Another file's code: `def f = gm.call('file', [action: 'read', path: 'skills/x/l
 Game objects (players, levels, a mod's state) only inside `gm.sync { server -> ... }` or `gm.sync { server, g -> ... }`,
 where `g` has `player(name)`, `level('minecraft:the_nether')`, `bot(name).act(steps)`, `ship(name)`, `commandAs(entity,
 '...')`, `fields(event)`, and a mod's own levers (its note): the owner's code only, run on the server thread and
-interrupted past `sync_ms` (default 50) of computing, its value returned as data. A game class named outside it is refused before the script runs.
+interrupted past `sync_ms` (default 50) of computing (what it does for the first time does not count), its value returned as data. A game class named outside it is refused before the script runs.
 Common classes are imported (BlockPos, Blocks, Items, ServerPlayer, Vec3, AABB, Component, BuiltInRegistries...).
 
 Undo: everything a script's calls did is one change (`undo {change}`); what a `gm.sync` block changes directly is not
@@ -58,8 +61,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
 - "Java cannot list the methods of X": X names a client-only class. What it inherits, its interfaces' methods and its
   public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - Never exit the JVM: `gm.command('stop')` stops the server with its countdown.
-- A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only in loops, never
-  in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
+- A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they repeat
+  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
   change journal (`undo {change}` reverts them): block writes, container edits, what they did to online
   players (items, place, game mode, effects, tags, experience, health, food), entities spawned, global settings (time, weather,
   game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.

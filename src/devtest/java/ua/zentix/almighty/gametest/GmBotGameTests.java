@@ -1348,7 +1348,7 @@ public final class GmBotGameTests {
         Pig pig = h.spawn(Gt.PIG, new Vec3(19.5, GROUND, 10.5));
         pig.setNoAi(true);
         spawn(h, "GmTestWatcher", 10.5, 10.5, ",\"gamemode\":\"creative\"");
-        JsonObject quick = now(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
+        JsonObject quick = now(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"image\":false}"))).getAsJsonObject();
         check(quick.getAsJsonObject("aim_far").get("block").getAsString().equals("minecraft:gold_block"), "far crosshair target: " + quick.get("aim_far"));
         boolean zombieSeen = false, pigHidden = false;
         for (JsonElement e : quick.getAsJsonArray("entities")) {
@@ -1365,7 +1365,7 @@ public final class GmBotGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face) == 15,
                         "sky light in front of the wall: " + h.getLevel().getBrightness(net.minecraft.world.level.LightLayer.SKY, face)))
-                .thenExecute(() -> shot.set(call(h, "see", params("{\"name\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
+                .thenExecute(() -> shot.set(call(h, "see", params("{\"who\":\"GmTestWatcher\",\"width\":64,\"height\":36}"))))
                 .thenWaitUntil(() -> eyeEnded(h))
                 .thenExecute(() -> {
                     JsonObject r = settled(shot.get());

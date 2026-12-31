@@ -219,7 +219,7 @@ public final class GmScriptGameTests {
 
     /**
      * 07.12b A, the script tool description: {@code gm.call} takes a tool's name and the tool's arguments, routed as the
-     * MCP endpoint routes them ({@code area} prepare with {@code start}/{@code end} reaches {@code area.prepare} with
+     * MCP endpoint routes them ({@code area} prepare with {@code from}/{@code to} reaches {@code area.prepare} with
      * {@code from}/{@code to}; {@code status} with {@code player} answers that player); a wrong argument throws the
      * tool's own text; a name that is neither a tool nor a method throws a 404 naming the tools; a method no tool
      * reaches ({@code players}) still answers.
@@ -234,7 +234,7 @@ public final class GmScriptGameTests {
         args.addProperty("z", p.getZ());
         var main = script(h, """
                 def r = [:]
-                def area = gm.call('area', [action: 'prepare', start: [args.x, args.z], end: [args.x, args.z]])
+                def area = gm.call('area', [action: 'prepare', from: [args.x, args.z], to: [args.x, args.z]])
                 r.area = area.id != null
                 gm.call('area', [action: 'release', id: area.id])
                 r.pos = gm.call('status', [player: 'gt-tooler']).pos
@@ -251,7 +251,7 @@ public final class GmScriptGameTests {
             if (players.getPlayer(tooler.getUUID()) != null) players.remove(tooler);
             check(r.get("ok").getAsBoolean(), "script: " + r);
             JsonObject v = r.getAsJsonObject("value");
-            check(v.get("area").getAsBoolean(), "area prepare with start/end: " + v);
+            check(v.get("area").getAsBoolean(), "area prepare with from/to: " + v);
             check(v.get("pos").isJsonArray() && v.getAsJsonArray("pos").size() == 3, "status with player answers that player's position: " + v);
             JsonObject bad = v.getAsJsonObject("bad");
             check(bad.get("status").getAsInt() == 400 && bad.get("message").getAsString().contains("nonsense"), "the tool's own text: " + bad);

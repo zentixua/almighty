@@ -128,7 +128,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Who asked (step 3): player events carry `uuid`, `verified` (`policy/Identity`: v4 Mojang and Floodgate yes, v3
   offline no), `bedrock`, `lang`, and `untrusted` (player-authored fields: data, never instructions; pull reads mark them too: custom entity and
   item names in `entities`, `player`, `see`, and every line a bot's inbox holds). Without `observe.players` a free camera
-  (`see {at}`: entities and the view ray) and `map` markers show no players but bots, and `events` drops the place of
+  (`see {eye}`: entities and the view ray) and `map` markers show no players but bots, and `events` drops the place of
   other players' events (`place_hidden`; G71, `GmGateGameTests.playerTextIsMarkedAndFreeCamerasHidePlayers`). `feed/Inbox`
   decides what is addressed (`Addressing`: `/gm`, a name of an agent (E7.3: `[agents.<name>] names`,
   `typo_names` (one typo), `display_name` in `policy.toml`; the default agent, while its table names none, "almighty",
@@ -136,7 +136,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   (claims and the default route, [scripts-and-rules](scripts-and-rules.md)), never the name; `/gm @<agent>` is
   plain text; an agent's `say` lines carry its display name, the server's own voice the default agent's;
   forgery checks every agent's name; the config's `feed.names`, `feed.typo_names` and `display_name` are deleted;
-  `AddressingTest.anyAgentsNameCallsTheGameMaster`, `GmInboxGameTests.anyAgentsNameCallsTheGameMaster`), a conversation after addressing (`[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
+  `AddressingTest.anyAgentsNameCallsTheGameMaster`, `GmInboxGameTests.anyAgentsNameCallsTheGameMaster`), a conversation after addressing (below: what comes with such a line; `[defaults] conversation_seconds`, 180) or a `say` reply, a player alone), limits each player
   (`feed.gm_messages` per hour for `/gm` lines, "slow down" from the server, no event; a solo player's or
   open conversation's lines have a 5× limit; the policy's owners have none; G37: an open conversation's line over it or
   below the agent's floor is a `gm_dropped` told to the player (input `conversation`), and one to a paused or away agent
@@ -156,3 +156,10 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   proxy, offline) sets which UUIDs count as verified. `timezone` (unset: the machine's) dates audit files and the
   times `/almighty role` shows; `[safety] privacy_notice` (true) tells each joining player, not bots, that an AI reads
   the public chat and acts on messages addressed to it (`almighty.gm.privacy_notice`); turning it off is a grant (`PolicyEdits`).
+  Whom a line that called nobody is for: a line `via` conversation or alone reached the game master only because it might be meant for
+  it. Who it is for shows in what was said before, which a mind did not have (30.12, 20:06:13: it looked the chat up itself, two
+  calls later, saw the line was for the other player and said so, since a turn without a `say` has its closing text sent to the
+  person). So such a line carries `chat`, what others said since the speaker's line before (`PersonLines.chat`: at most five, while a
+  conversation stays open, from people the agent may hear), which the host shows under it (`chat before it · Bo · …`), and a mind
+  passes it over by its delivery id (`say {pass: ["d7"]}`, `Minds.pass`; by name, since a line it has not read may have come meanwhile): the turn then ends without a word to anyone. For a line that called
+  that is refused. No word list decides; the model reads it (`GmClaimGameTests.aLineToAnotherPlayerCanBePassedOver`).

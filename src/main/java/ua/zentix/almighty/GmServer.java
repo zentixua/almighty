@@ -174,6 +174,15 @@ public final class GmServer {
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
         jobs.bounds(GmConfig.JOBS_PER_SCOPE.get(), GmConfig.JOBS_PER_AGENT.get());
         this.areas = new Areas(GmConfig.maxChunks());
+        areas.gaveWay(l -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("area", l.id());
+            if (l.scope() != null) d.addProperty("scope", l.scope());
+            d.addProperty("state", "released");
+            d.addProperty("reason", "nobody had used it for " + l.idle() / 1200 + " minutes and other work needed its chunks; prepare it again before you use the place");
+            d.addProperty("unasked", true);
+            streams.append("system", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("area.released", d));
+        });
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
                 worldAlmighty.resolve("rules.json"),
                 configDir.resolve("rules.json"));
@@ -267,6 +276,7 @@ public final class GmServer {
         this.dispatch = new Dispatch(Api.methods(this),
                 new ua.zentix.almighty.policy.CallChecks(policies, callRate, streams, minds, effectDecisions, pause, scopes, gate).inOrder(),
                 Methods::readOnly);
+        dispatch.takes(Methods::takes);
         decisions.dispatch(dispatch);
         decisions.owners(() -> policies.current().owners());
         rules.guard(ruleActions, System::currentTimeMillis);

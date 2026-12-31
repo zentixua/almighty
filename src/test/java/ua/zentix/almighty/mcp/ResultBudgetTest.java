@@ -139,8 +139,8 @@ class ResultBudgetTest {
     /** Each way to the rest that a cut names is a call the tools accept. */
     @Test
     void everyWayToTheRestIsACall() throws Exception {
-        String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"start\": [0, 0, 0], \"end\": [1, 1, 1]}"},
-                {"view", "{\"kind\": \"history\", \"start\": [0, 0, 0], \"end\": [1, 1, 1], \"since\": 60}"},
+        String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"from\": [0, 0, 0], \"to\": [1, 1, 1]}"},
+                {"view", "{\"kind\": \"history\", \"from\": [0, 0, 0], \"to\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
                 {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"}, {"file", "{\"action\": \"read\", \"path\": \"client/shop\"}"},
                 {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},

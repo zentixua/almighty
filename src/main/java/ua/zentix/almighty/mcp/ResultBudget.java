@@ -46,7 +46,7 @@ public final class ResultBudget {
     /** How to read what a cut left out, by bridge method; others get {@link #NARROW}. */
     static final Map<String, String> REST = Map.ofEntries(
             Map.entry("events", "read on with events {after: next} (next is the last event shown)"),
-            Map.entry("blocks", "read a smaller box (start, end)"),
+            Map.entry("blocks", "read a smaller box (from, to)"),
             Map.entry("history", "ask for a smaller box or a shorter time (next would skip what was cut)"),
             Map.entry("entities", "narrow it: type, a smaller radius or box, or limit"),
             Map.entry("client", "in a script gm.call('file', [action: 'read', path: 'client/<name>']) reads it whole"),

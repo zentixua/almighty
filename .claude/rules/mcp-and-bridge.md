@@ -24,8 +24,8 @@ server thread (`GmServer.onMain` or a job). Details: [bridge-and-mcp.md](../../c
   legacy `initialize` (Codex CLI 0.172: 2025-06-18; Claude Code channels need it) and modern 2026-07-28 (Claude
   Code 2.1.332 probes `server/discover` first and stays modern). Modern headers must match the body (400, -32020);
   unknown versions 400, -32022. `McpProtocolTest` replays requests recorded from both clients
-  (`src/test/resources/mcp/`); re-record with a new client release. Tool argument checks live in `Tools.route`
-  (the bridge would ignore unknown parameters); tool errors are `isError` results, not protocol errors.
+  (`src/test/resources/mcp/`); re-record with a new client release. Tool argument checks live in `Tools.route`, a method's in
+  its row of `policy/Methods` (a new parameter goes there and into `docs/develop/methods.md`, by the same name as the tool's); tool errors are `isError` results, not protocol errors.
   Instructions: the base's core (`Base.core()`), then the notes; its first 250 characters say what the server is, that its tools are the way to the game and that rights come only from
   the server (Codex lists a deferred server by those; Claude Code's tool search starts from them), notes one line
   each, under 3,000 characters (Claude Code cuts at 4,096). No shipped text withholds an action by its kind

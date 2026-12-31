@@ -202,6 +202,13 @@ public final class Dispatch {
         this.as = a;
     }
 
+    /** The parameters a method takes; null: not known, so none is refused as unknown. */
+    private volatile java.util.function.Function<String, List<String>> takes = m -> null;
+
+    public void takes(java.util.function.Function<String, List<String>> t) {
+        this.takes = t;
+    }
+
     /** A check on every call before it runs; throws to refuse. */
     @FunctionalInterface
     public interface Check {
@@ -240,7 +247,7 @@ public final class Dispatch {
     static JsonObject heard(String method, JsonObject params) {
         if (params == null) return null;
         // A script read from a file: its path and version say which text ran, and the file's history keeps it.
-        java.util.Set<String> hidden = method.equals("script") && params.has("path") ? java.util.Set.of("code") : UNHEARD.get(method);
+        java.util.Set<String> hidden = ua.zentix.almighty.Api.SCRIPTS.contains(method) && params.has("path") ? java.util.Set.of("code") : UNHEARD.get(method);
         if (hidden == null || hidden.stream().noneMatch(params::has)) return params;
         JsonObject out = params.deepCopy();
         for (String k : hidden) {
@@ -431,7 +438,7 @@ public final class Dispatch {
 
     /** The checked method; one that first has to wait for something ({@link Waits}) starts over once it is there, its checks included. */
     private CompletableFuture<JsonElement> call(Method method, Caller caller, String name, JsonObject params, int waits) throws RpcException {
-        return method.call(new Args(params, caller)).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
+        return method.call(new Args(params, caller, name, takes.apply(name))).exceptionallyCompose(e -> !(cause(e) instanceof Waits w) ? CompletableFuture.failedFuture(e)
                 : waits == 0 ? CompletableFuture.failedFuture(RpcException.unavailable(w.getMessage()))
                 : w.until().thenComposeAsync(v -> {
                     try {
@@ -454,6 +461,9 @@ public final class Dispatch {
             throw RpcException.notFound("No method " + name + "; methods: " + String.join(", ", new TreeSet<>(methods.keySet())));
         }
         JsonObject p = params == null ? new JsonObject() : params;
+        List<String> known = takes.apply(name);
+        // Before the gate: nobody is asked to allow a call that would then be refused for its form.
+        if (known != null) Args.check(name, p, known);
         check(caller, name, p, false);
         return call(method, caller, name, p, WAITS);
     }

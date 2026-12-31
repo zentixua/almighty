@@ -615,7 +615,7 @@ public final class GmClientGameTests {
             check(!done(tool(gm, mind, "events", events)).toString().contains("zebra"), "the stream");
             check(!gm.ruleActions().reads(maker, event, false), "a rule of its");
             check(done(tool(gm, GM, "file", "{'action':'read','path':'client/secret'}")).has("code"), "the agent still reads it");
-        } catch (RpcException e) {
+        } catch (RpcException | Policy.Invalid e) {
             throw new GameTestAssertException(e.toString());
         } finally {
             gm.minds().close("cd-judge", "test");

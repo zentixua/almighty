@@ -160,11 +160,8 @@ public final class GmSableGameTests {
                     if (ship.get().box().getSize() == 0) throw new GameTestAssertException("ship has no bounds yet");
                 })
                 .thenExecute(() -> {
-                    JsonArray listed = GmGameTests.call(h, "entities", GmGameTests.params("{\"type\":\"ship\",\"where\":{\"name\":\"GmTestShip\"},"
-                            + "\"fields\":[\"type\",\"uuid\",\"orientation\",\"velocity\",\"angular_velocity\",\"plot\"]}")).join().getAsJsonObject().getAsJsonArray("found");
+                    JsonArray listed = GmGameTests.call(h, "ships", GmGameTests.params("{\"name\":\"GmTestShip\"}")).join().getAsJsonArray();
                     check(listed.size() == 1, "ships by name: " + listed);
-                    check(GmGameTests.call(h, "entities", GmGameTests.params("{\"center\":[" + barrel.getX() + "," + barrel.getY() + "," + barrel.getZ() + "],\"radius\":8}")).join()
-                            .toString().contains("GmTestShip"), "and among everything near its place");
                     JsonObject d = listed.get(0).getAsJsonObject();
                     check(d.get("uuid").getAsString().equals(ship.get().uuid().toString()) && d.has("orientation") && d.has("velocity")
                             && d.has("angular_velocity") && d.getAsJsonObject("plot").has("from"), "ship description: " + d);

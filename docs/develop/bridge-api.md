@@ -37,7 +37,7 @@ adapter.
 
 | Parameter | Effect |
 |---|---|
-| `?profile=compact` | 5 short tools for small local models (`status`, `events`, `view`, `act`, `file`); `full` is the default |
+| `?profile=compact` | 6 short tools for small local models (`status`, `events`, `view`, `act`, `job`, `file`); `full` is the default |
 | `?images=false` | Views come back as text only, without pictures |
 
 An agent's defaults for them are `profile` and `images` under `[agents.<name>]` in `policy.toml`

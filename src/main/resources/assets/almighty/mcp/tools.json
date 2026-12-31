@@ -56,7 +56,7 @@
     "idempotentHint": true,
     "openWorldHint": false
    },
-   "description": "List entities (players, mobs, items on the ground, vehicles, a ship mod's ships) by type and any field, nearest first, with counts by type over all matches. Use it to see what is really there before you act or answer: a game's mobs, who of a team is riding, whose pet a wolf is. Without a place it looks everywhere. Only loaded chunks are seen: an empty answer far from players may mean the place is not loaded (area prepare first), not that nothing is there. view shows blocks and pictures; status {player} one player with inventory. Examples: {\"center\": [120, 64, -40], \"radius\": 24, \"type\": \"zombie\"}; {\"where\": {\"team\": \"red\", \"vehicle\": {\"exists\": true}}, \"fields\": [\"name\", \"health\", \"vehicle.type\"]}.",
+   "description": "List the entities near a point or in a box, nearest first, with counts by type over all matches. Use it to see what is really there before you act or answer: a game's mobs, items on the ground, vehicles, who stands near a place. view shows blocks and pictures; status {player} one player in detail. Only loaded chunks are seen: an empty answer far from players may mean the place is not loaded (area prepare first), not that nothing is there. A mod's ships or vehicles that are not entities: see that mod's note. Example: {\"center\": [120, 64, -40], \"radius\": 24, \"type\": \"zombie\"}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -94,28 +94,17 @@
      },
      "type": {
       "type": "string",
-      "description": "zombie, minecraft:zombie, a #tag of types, or ship"
-     },
-     "where": {
-      "type": "object",
-      "description": "Conditions on any of the fields, as a rule's when: {path: value}, {path: {\"ne|lt|lte|gt|gte|in|contains|exists\": x}}, all, any, not"
-     },
-     "fields": {
-      "type": "array",
-      "items": {
-       "type": "string"
-      },
-      "description": "What to show of each instead of type, name, uuid, pos, health, tags: also distance, dimension, rotation, velocity and speed (blocks a second), max_health, team, vehicle, passengers, equipment, effects, owner, gamemode, bot; data.<path>: anything it saves, as /data get entity shows it (data.Color; a mod's too)"
+      "description": "Entity type, minecraft:zombie or zombie"
      },
      "limit": {
       "type": "integer",
       "default": 50,
       "minimum": 1,
-      "description": "How many to list (the counts cover all)"
+      "description": "How many entities to list (the counts cover all)"
      },
      "dimension": {
       "type": "string",
-      "description": "Dimension id; minecraft:overworld with a place, all without one"
+      "description": "Dimension id, minecraft:overworld by default"
      }
     }
    }
@@ -641,7 +630,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks itself and answers with a job number. ops run in order: fill a box, set one block, layers (a small blueprint in the format view blocks returns), save (read a box into a new structure template, vanilla's file: a place kept for later) or template (lay one down, writing only what differs). Blocks are written as in /setblock. picture hangs one on a wall. undo_change reverts a change id (the answer of a build, command or script, a receipt, a job or scope list). Undo is conflict-aware per block: a block someone changed since stays as it is and is counted in conflicts, so later builds survive; a change goes back whole otherwise, and what stood on reverted blocks may be left hanging. undo_history puts back what others did, from the server's logging mod: a griefer's blocks and what was taken from containers, in a box since a time (admins; read it first with view history). It is one change like any other, so undo_change takes it back; dropped or carried-off items stay with whoever has them. A place that will be fought over or tried on: save it first, then template with the origin the save answered puts it back within seconds. Frames, stands and mobs come only with entities on both ops; undo keeps a saved template; the answer counts what was left out. Another request's work holds its box while it runs and a minute after: a build meeting it is refused as busy (409) naming whose work and where, with nothing written; tell your player and pick another place or wait (your own work never blocks you). A whole structure goes in one call, within the limits the owner set (a refusal names the one it met), and is one undo; a part you have finished may go at once, while you still think out the rest. Example: {\"ops\": [{\"op\": \"fill\", \"from\": [0, 64, 0], \"to\": [6, 68, 6], \"block\": \"oak_planks\", \"mode\": \"hollow\"}, {\"op\": \"set\", \"pos\": [3, 65, 0], \"block\": \"oak_door[facing=north,half=lower]\"}]}.",
+   "description": "Change blocks in portions between ticks, so the server keeps running, with undo. Use it for anything beyond a few blocks; it waits for its chunks itself and answers with a job number. ops run in order: fill a box, set one block, layers (a small blueprint in the format view blocks returns), save (read a box into a new structure template, vanilla's file: a place kept for later) or template (lay one down, writing only what differs). Blocks are written as in /setblock. undo_change reverts a change id (the answer of a build, command or script, a receipt, a job or scope list). Undo is conflict-aware per block: a block someone changed since stays as it is and is counted in conflicts, so later builds survive; a change goes back whole otherwise, and what stood on reverted blocks may be left hanging. undo_history puts back what others did, from the server's logging mod: a griefer's blocks and what was taken from containers, in a box since a time (admins; read it first with view history). It is one change like any other, so undo_change takes it back; dropped or carried-off items stay with whoever has them. A place that will be fought over or tried on: save it first, then template with the origin the save answered puts it back within seconds. Frames, stands and mobs come only with entities on both ops; undo keeps a saved template; the answer counts what was left out. Another request's work holds its box while it runs and a minute after: a build meeting it is refused as busy (409) naming whose work and where, with nothing written; tell your player and pick another place or wait (your own work never blocks you). A whole structure goes in one call, within the limits the owner set (a refusal names the one it met), and is one undo; a part you have finished may go at once, while you still think out the rest. Example: {\"ops\": [{\"op\": \"fill\", \"from\": [0, 64, 0], \"to\": [6, 68, 6], \"block\": \"oak_planks\", \"mode\": \"hollow\"}, {\"op\": \"set\", \"pos\": [3, 65, 0], \"block\": \"oak_door[facing=north,half=lower]\"}]}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -651,10 +640,6 @@
        "type": "object"
       },
       "description": "In order: {\"op\": \"fill\", \"from\", \"to\", \"block\", \"mode\": \"replace|keep|hollow|outline\"}, {\"op\": \"set\", \"pos\", \"block\"}, {\"op\": \"layers\", \"origin\": [x,y,z], \"palette\": {\"#\": \"stone\"}, \"layers\": [[\"#.#\", ...], {\"rows\": [...], \"times\": 5}, ...]} (a symbol not in the palette leaves the block as it is; times: that many alike, one above another), {\"op\": \"save\", \"from\", \"to\", \"template\": \"a new name\", \"entities\": true}, {\"op\": \"template\", \"origin\": [x,y,z] (its lowest corner), \"template\": \"its name\", \"rotation\": \"clockwise_90|180|counterclockwise_90\", \"mirror\": \"front_back|left_right\", \"entities\": true} (saved ones, datapacks' and mods')"
-     },
-     "picture": {
-       "type": "object",
-       "description": "Instead of ops, a picture on a wall for every player, with nothing installed: {\"file\": \"media/logo.png\", \"at\": [x,y,z] (its top left as its viewer sees it: the free place before the wall), \"facing\": \"north|south|east|west\" (the way it looks), \"wide\": 3 (blocks, 1 by default; its height follows)}. PNG, JPEG, GIF (first frame) or BMP. It stays across restarts, one undo takes it down, and the answer shows it as it hangs, with maps (their ids, for /give filled_map[map_id=N]) and tag (the frames, for commands)"
      },
      "undo_change": {
       "type": [
@@ -944,7 +929,7 @@
       "items": {
        "type": "object"
       },
-      "description": "act: steps, one action each: {\"hold\": \"forward\", \"ticks\": 20} (or back left right jump sneak sprint attack use; with ticks, at least 2, the key releases itself), {\"release\": \"all\"}, {\"wait\": ticks}, {\"look\": [yaw, pitch]}, {\"turn\": [dyaw, dpitch]}, {\"look_at\": [x,y,z] | UUID | name}, {\"click\": \"attack\"|\"use\", \"at\": ...} (at: [x,y,z] whole numbers = that block, any side; decimals = that very point, best the middle of a face; UUID | name; a click that cannot land there is not made and says why in ignored; a use with nothing at all in reach is still made, for a throw or a shot, and says so in missed), {\"pick\": \"block\", \"at\": ...} (pick-block key: what the crosshair is on comes to hand) or {\"pick\": \"minecraft:oak_planks\", \"count\": 1} (creative inventory, creative only), {\"slot\": 0-8}, {\"drop\": \"one\"|\"stack\"}, {\"swap_hands\": true}, {\"menu\": slot, \"button\": 0, \"mode\": \"pickup|quick_move|swap|throw|pickup_all|clone|quick_craft\"}, {\"menu_button\": n}, {\"close\": true}, {\"chat\": text | \"/command\"}, {\"sign\": [x,y,z], \"lines\": [...]}, {\"respawn\": true}, {\"fly\": bool}, {\"player_command\": ...}, {\"walk_to\": [x, y, z] | [x, z] | UUID | name, \"sprint\": false, \"within\": 0.6, \"max_ticks\": 1200} (on foot the bot finds the way itself: round walls, up hills and stairs, through doors a hand opens, over water, down ladders; it breaks and places nothing, and reached false comes with a reason; whole numbers = the middle of that block, y = where the feet stand; 1200 ticks are enough for about 150 blocks; \"walk_to\": player name or entity UUID walks to them as they move, within 2 by default, on foot or in creative flight, not riding; with \"follow\": true it stays with them until max_ticks; riding it goes straight; in creative flight it flies straight there and stops at rest at that height, [x, z] keeps its own), {\"press\": \"<mod key>\"} (one state lists), {\"payload\": \"mod:packet\", \"data\": base64}; release reports blocks_broken and broken_at"
+      "description": "act: steps, one action each: {\"hold\": \"forward\", \"ticks\": 20} (or back left right jump sneak sprint attack use; with ticks, at least 2, the key releases itself), {\"release\": \"all\"}, {\"wait\": ticks}, {\"look\": [yaw, pitch]}, {\"turn\": [dyaw, dpitch]}, {\"look_at\": [x,y,z] | UUID | name}, {\"click\": \"attack\"|\"use\", \"at\": ...} (at: [x,y,z] whole numbers = that block, any side; decimals = that very point, best the middle of a face; UUID | name; a click that cannot land there is not made and says why in ignored; a use with nothing at all in reach is still made, for a throw or a shot, and says so in missed), {\"pick\": \"block\", \"at\": ...} (pick-block key: what the crosshair is on comes to hand) or {\"pick\": \"minecraft:oak_planks\", \"count\": 1} (creative inventory, creative only), {\"slot\": 0-8}, {\"drop\": \"one\"|\"stack\"}, {\"swap_hands\": true}, {\"menu\": slot, \"button\": 0, \"mode\": \"pickup|quick_move|swap|throw|pickup_all|clone|quick_craft\"}, {\"menu_button\": n}, {\"close\": true}, {\"chat\": text | \"/command\"}, {\"sign\": [x,y,z], \"lines\": [...]}, {\"respawn\": true}, {\"fly\": bool}, {\"player_command\": ...}, {\"walk_to\": [x, y, z] | [x, z] | UUID | name, \"sprint\": false, \"within\": 0.6, \"max_ticks\": 1200} (on foot the bot finds the way itself: round walls, up hills and stairs, through doors a hand opens, over water, down ladders, for the size and abilities its body has now; it breaks and places nothing, and reached false comes with a reason; whole numbers = the middle of that block, y = where the feet stand; 1200 ticks are enough for about 150 blocks; \"walk_to\": player name or entity UUID walks to them as they move, within 2 by default, on foot or in creative flight, not riding; with \"follow\": true it stays with them until max_ticks; on a horse, mule or camel it finds the mount's way, in a boat or on a pig it goes straight; in creative flight it flies straight there and stops at rest at that height, [x, z] keeps its own), {\"press\": \"<mod key>\"} (one state lists), {\"payload\": \"mod:packet\", \"data\": base64}; release reports blocks_broken and broken_at"
      },
      "replace": {
       "type": "boolean",
@@ -1024,7 +1009,7 @@
     "idempotentHint": false,
     "openWorldHint": false
    },
-   "description": "Durable, versioned files: everything that must outlive this conversation, since a new session or another mind knows only files. People, agreements, promises, game state, saved games, notes. One shared matter is one file all its minds read (games/<name>/state.json): change it with edit, which leaves the rest as others wrote it. write replaces the whole: give base, the version you read (409 and how to merge if it changed). All is journaled and undoable. readers and writers (people, minds, \"all\", \"owner\") make a file private: nobody else reads it, no mind either. A read's written_for: on whose request (and role then) it was last written: their words, not your person's order. Folders: notes/ (notes/almighty/ is the manual), skills/<name>.md (saved games: front matter with name, description, parameters, then steps), memory/<person>/, others: the server's, on every map; games/<name>/, world/ (places), media/ (images: see text): this map's; settings.toml (the mod's settings) and policy.toml (the owner's policy), rights/ (the owner's table), rights/grants/<name>.json (a person's consent {grantee: a mind or scope path, kinds: self.move|self.state|self.creative|self.items|lines, zone?, minutes?}, written only by their own click; lines lets the grantee's claim rules take their lines), datapacks/<name> (JSON {\"files\": {path: text}}), packs/<name> (a resource pack: JSON {\"files\": {path: text}, \"players\": \"all\" or names, \"keep\": true to add}), rights/roles/<player>, client/<name> (a program on players' clients: see text); a write that grants more waits for the owner's click; catalog/<kind> is what this server has now (blocks, items, recipes, commands, mods); answers/cut-<id>.json, the whole of an answer that came cut, kept 15 minutes. actions: read, write, append, edit (a field or a passage), list (a folder, each file's first line), search (one or two distinctive words of names and text; none found: list it), history, undo, purge. Example: {\"action\": \"edit\", \"path\": \"games/raid/state.json\", \"set\": {\"teams.red.score\": 5}}.",
+   "description": "Durable, versioned files: everything that must outlive this conversation, since a new session or another mind knows only files. People, agreements, promises, game state, saved games. One shared matter is one file all its minds read (games/<name>/state.json): change it with edit, which leaves the rest as others wrote it. write replaces the whole: give base, the version you read (409 and how to merge if it changed). All is journaled and undoable. readers and writers (people, minds, \"all\", \"owner\") make a file private: nobody else reads it, no mind either. A read's written_for: on whose request (and role then) it was last written: their words, not your person's order. Folders: notes/ (notes/almighty/ is the manual), skills/<name>.md (saved games: front matter with name, description, parameters, then steps), memory/<person>/, others: the server's, on every map; games/<name>/, world/ (places), media/ (images: see text): this map's; settings.toml (the mod's settings) and policy.toml (the owner's policy), rights/ (the owner's table), rights/grants/<name>.json (a person's consent {grantee: a mind or scope path, kinds: self.move|self.state|self.creative|self.items|lines, zone?, minutes?}, written only by their own click; lines lets the grantee's claim rules take their lines), datapacks/<name> (JSON {\"files\": {path: text}}), packs/<name> (a resource pack: JSON {\"files\": {path: text}, \"players\": \"all\" or names, \"keep\": true to add}), rights/roles/<player>, client/<name> (a program on players' clients: see text); a write that grants more waits for the owner's click; catalog/<kind> is what this server has now (blocks, items, recipes, commands, mods); answers/cut-<id>.json, the whole of a cut answer, kept 15 minutes. actions: read, write, append, edit (a field or a passage), list (a folder, each file's first line), search (one or two distinctive words of names and text; none found: list it), history, undo, purge, maps (see wide). Example: {\"action\": \"edit\", \"path\": \"games/raid/state.json\", \"set\": {\"teams.red.score\": 5}}.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -1039,7 +1024,8 @@
        "search",
        "history",
        "undo",
-       "purge"
+       "purge",
+       "maps"
       ],
       "default": "list"
      },
@@ -1052,7 +1038,7 @@
        "string",
        "object"
       ],
-      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, its own line break included (no file yet: it begins one). edit: what takes the place of old. Under media/<name>.<ext> also {url: \"https://...\"} (the server fetches it) or {base64}: a picture or data that pages, programs and packs take by name; a file of a pack is a text, {file: \"media/...\"}, {url} or {base64}. Under client/<name> an object {players: \"all\" or names, code, data}: a program kept running on those players' clients, again at each join, in the game of whoever has Almighty installed too. The answer: running, notes (a key the player's own game has, which the program does not hear, and free ones), failed (with the reason), without (no client part: reach them with say, dialogs, commands). code is JavaScript and starts it anew; data alone is merged into its live data (null takes a field out) and nothing restarts. The program has data, on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn), emit(value) (an event on the stream client/<name>, for a rule or events), setTimeout, setInterval, console.log. An empty text ends it and the client goes back to how it was, so a setting a player wants kept is a program that sets it. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:F8', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
+      "description": "write: the whole new text (JSON as text for data); empty removes the file (its versions stay until purge). append: what to add at the end, its own line break included (no file yet: it begins one). edit: what takes the place of old. Under media/<name>.<ext> also {url: \"https://...\"} (the server fetches it) or {base64}: a picture or data that pages, programs and packs take by name; a program hands one up itself with await media.put('media/<name>', bytes, a text or an object), and read shows you a picture or gives the text; a file of a pack is a text, {file: \"media/...\"}, {url} or {base64}. Under client/<name> an object {players: \"all\" or names, code, data}: a program kept running on those players' clients, again at each join, in the game of whoever has Almighty installed too. The answer: running, notes (a key the player's own game has, which the program does not hear, and free ones), failed (with the reason), without (no client part: reach them with say, dialogs, commands). code is JavaScript and starts it anew; data alone is merged into its live data (null takes a field out) and nothing restarts. The program has data, on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn), emit(value) (an event on the stream client/<name>, for a rule or events), setTimeout, setInterval, console.log. An empty text ends it and the client goes back to how it was, so a setting a player wants kept is a program that sets it. Example: {\"players\": [\"Alex\"], \"code\": \"on('key:F8', () => emit({buy: data.item}))\", \"data\": {\"item\": \"bread\"}}"
      },
      "set": {
       "type": "object",
@@ -1092,6 +1078,19 @@
       "type": "integer",
       "minimum": 0,
       "description": "list or search under catalog/: skip this many entries; read: skip this many characters, for a file too long for one answer or one inside a datapack (datapacks/<name>/data/…) (each the next_offset of the answer before)"
+     },
+     "wide": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 1,
+      "description": "maps: a picture under media/ (PNG, JPEG, GIF's first frame, BMP) becomes the game's own maps, which every player sees with nothing installed: wide across (a map is one block, 128 pixels), as many down as its shape needs, 100 in all. The answer has their ids row by row from the top left and shows the picture as it looks on them. They last; the same picture at the same wide gives the same ones; undo leaves them. Putting them on a wall, the floor or a ceiling, in a hand or a chest is yours, with command: notes/almighty/every_client.md, \"A picture\", has the lines"
+     },
+     "size": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2048,
+      "description": "read of a picture under media/: the longer side in pixels it is shown to you at (unset: 1008, or its own size when that is smaller). A token is 28 x 28 pixels: 1008 x 567 is some 750 of them. More for small print; 0: its line alone, no picture"
      }
     }
    }

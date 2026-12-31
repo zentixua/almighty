@@ -32,7 +32,7 @@ server thread (`GmServer.onMain` or a job). Details: [bridge-and-mcp.md](../../c
   (`NotesTest.noShippedTextWithholdsByKind`); tool annotations match `Methods.readOnly` (`ToolsTest.annotationsMatchReadOnly`). Results: a plain summary line (`mcp/Brief`) before compact JSON within the method's budget (`mcp/ResultBudget`: a
   cut keeps the shape and names the call for the rest; never pretty-print); `status`/`job` concise unless `detail`; a 202
   `pending` is an ordinary result; refusals carry their fields. No `structuredContent`: Codex then shows the model
-  only that and drops text and images. `?profile=compact` (5 tools: status, events, view, act, file), `?images=false` per URL; `[agents.<name>] profile, images` in `policy.toml` are
+  only that and drops text and images. `?profile=compact` (6 tools: status, events, view, act, job, file), `?images=false` per URL; `[agents.<name>] profile, images` in `policy.toml` are
   that agent's defaults (the URL overrides them); `allow_from` (IP addresses or CIDR ranges, `policy/AddressRange`) is
   where its token is accepted (`Bridge.authenticate`: 403 `not_allowed_from`, counted as a failed attempt).
 - The bridge grants operator level 4 and, with scripts (`scripts.enabled`, default true), arbitrary code in the

@@ -66,7 +66,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   script, a stuck thread is abandoned and keeps its slot), what scripts read of classes that name missing ones
   (`ScriptMetaClassesTest`), writes to the running world's region files (`LiveRegionsTest`).
 - Eye view GameTest: `GmViewGameTests` (a map on a frame drawn as its picture, invisible frames too, oriented as
-  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box).
+  vanilla draws it and turned by the frame's rotation; a frame with another item keeps its box; a picture's
+  maps placed on all six sides as the note `every_client` tells, read back square by square).
 - Bot and vision GameTest: `GmBotGameTests`: sprinting, mining and building, chest, chat and whisper (14 messages
   without a spam kick), death and respawn (same class), Nether, vehicles (horse gallops and jumps; boat reaches
   client speed 0.3993 per tick after 60 ticks and turns; Immersive Aircraft biplane: throttle, takeoff roll, brake,
@@ -94,6 +95,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   and a goal 2000 blocks off with 1, 4 and 8 bots. Each walk checks that the bot is unhurt and that no chunk was
   loaded inside the engine or a bot's tick (`ChunkLoads`; its positive control is in `farGoalLoadsNothing`).
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
+- Bot body GameTest: `GmBotBodyGameTests` (#986): bodies of other sizes each through the gap they fit, one that grows on the way,
+  steps, jumps and falls beyond a player's, very fast and very slow ones, the same course for five sizes, random rubble that is crossed or
+  refused but never walked on the spot, a horse, a bot that something holds, and one that cannot walk at all.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to

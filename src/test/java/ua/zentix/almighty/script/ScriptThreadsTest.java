@@ -45,21 +45,21 @@ class ScriptThreadsTest {
     }
 
     /**
-     * Game 07.12 (E): a method the script's {@code gm} lacks ({@code gm.player('Alex')}, a rule's) answers with the form a
-     * script may use, {@code gm.call('player')}, or with the tools there are, not a bare {@code MissingMethodException}.
+     * Game 07.12 (E): a method the script's {@code gm} lacks ({@code gm.ships()}, a rule's) answers with the form a
+     * script may use, {@code gm.call('ships')}, not a bare {@code MissingMethodException}.
      */
     @Test
     void aMissingMethodNamesTheCallForm() throws Exception {
         ScriptCalls calls = new ScriptCalls(null, Caller.INTERNAL, null, () -> false, 50, e -> { });
-        ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("player", new Object[0]));
-        assertTrue(e.getMessage().contains("gm.call('player')") && e.getMessage().contains("gm.sync"), e.getMessage());
+        ScriptCalls.CallError e = org.junit.jupiter.api.Assertions.assertThrows(ScriptCalls.CallError.class, () -> calls.methodMissing("ships", new Object[0]));
+        assertTrue(e.getMessage().contains("gm.call('ships')") && e.getMessage().contains("gm.sync"), e.getMessage());
         try (Scripts.Compiled code = Scripts.compile("test", "gm.ships().collect { it.name() }", 50, true)) {
             Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
-            assertTrue(r.message() != null && r.message().contains("entities") && !r.message().contains("gm.call('ships')"), "no such tool: those there are, through Groovy's dispatch: " + r.message());
+            assertTrue(r.message() != null && r.message().contains("gm.call('ships')"), "through Groovy's dispatch: " + r.message());
         }
-        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('status', player: 'Alex')", 50, true)) {
+        try (Scripts.Compiled code = Scripts.compile("test", "gm.call('ships', name: 'Drone')", 50, true)) {
             Scripts.Result r = Scripts.run(code, Map.of("gm", calls), 0, new Scripts.Output());
-            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[player: 'Alex']"),
+            assertTrue(r.message() != null && r.message().contains("gm.call takes") && r.message().contains("[name: 'Drone']"),
                     "a method gm has, with arguments that fit none of its forms, names its forms: " + r.message());
         }
     }

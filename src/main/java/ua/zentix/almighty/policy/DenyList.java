@@ -163,10 +163,6 @@ public final class DenyList {
                 if (r == null) r = unsafe(p.get("to"));
                 if (r != null) return r.build();
             }
-            case "picture" -> {
-                UnsafeRegions.Region r = unsafe(p.get("at"));
-                if (r != null) return r.build();
-            }
             case "bot.spawn" -> {
                 UnsafeRegions.Region r = unsafe(p.get("pos"));
                 if (r != null) return r.bot();

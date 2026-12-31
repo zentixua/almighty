@@ -242,13 +242,12 @@ public final class EffectTable {
     /**
      * How the journal records a command (undo reverts only what the GM's own operations recorded, at the operation,
      * {@code audit/CommandRecord}): {@code NOTHING} for reads and chat; {@code BOX} copies the box its entry names before
-     * and after it runs; {@code AT} tags the entities new where it spawns them; {@code PLAYERS} diffs the
-     * players it targets, slots and state ({@code audit/PlayerSnapshot}); {@code SETTINGS} reads the shared
-     * setting it changes before and after ({@code world/Globals}); {@code PARTIAL}: undo
+     * and after it runs; {@code AT} tags the entities new where it spawns them; {@code ITEMS} diffs the slots of the
+     * players it targets; {@code SETTINGS} reads the shared setting it changes before and after ({@code world/Globals}); {@code PARTIAL}: undo
      * does not bring it back (its table says none or partial), so its change is partial; {@code UNRECORDED}: the table
      * says journal yet names no way to record it (a mod's entry without a box), so its change is partial too.
      */
-    public enum Recorded { NOTHING, BOX, AT, PLAYERS, SETTINGS, PARTIAL, UNRECORDED }
+    public enum Recorded { NOTHING, BOX, AT, ITEMS, SETTINGS, PARTIAL, UNRECORDED }
 
     /** Kinds whose commands change nothing undo could bring back: reads, looks and chat ({@link Kinds.Trait#READS}). */
     public static boolean readLike(String kind) {
@@ -272,7 +271,7 @@ public final class EffectTable {
         if (e.box() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.BOX;
         if (e.at() != null) return here == Undoable.NONE ? Recorded.PARTIAL : Recorded.AT;
         for (Target t : List.of(Target.SELF, Target.OTHERS)) {
-            if (Kinds.is(e.kind(t), Kinds.Trait.PLAYERS) && undoable(m, t, e.kind(t)) != Undoable.NONE) return Recorded.PLAYERS;
+            if (Kinds.is(e.kind(t), Kinds.Trait.ITEMS) && undoable(m, t, e.kind(t)) == Undoable.JOURNAL) return Recorded.ITEMS;
         }
         if (weakest != Undoable.JOURNAL) return Recorded.PARTIAL;
         return settings ? Recorded.SETTINGS : Recorded.UNRECORDED;

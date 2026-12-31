@@ -90,6 +90,8 @@ public final class GmServer {
     /** Whole answers of calls whose answer went out cut. */
     private final ua.zentix.almighty.mcp.Answers answers = new ua.zentix.almighty.mcp.Answers(System::currentTimeMillis);
     private ua.zentix.almighty.documents.Media media;
+    /** The maps made of pictures, given again for the same picture. */
+    private final ua.zentix.almighty.view.PictureMaps pictureMaps;
     /** People's consent to minds and games ({@code rights/grants/} of the file tree), read live by the gate. */
     private volatile ua.zentix.almighty.policy.Grants grants;
     private final Inbox inbox;
@@ -181,6 +183,7 @@ public final class GmServer {
         // GameTest keeps the tree in memory, as the audit: a failed run never leaves a scope paused for the next.
         this.scopes = new ua.zentix.almighty.scope.Scopes(gametest ? null : worldAlmighty.resolve("scopes.json"), System::currentTimeMillis);
         jobs.scopes(scopes::here, scopes::ticks);
+        this.pictureMaps = new ua.zentix.almighty.view.PictureMaps(gametest ? null : worldAlmighty.resolve("maps.json"));
         // A person's work scope is named for them (for-<name>); the profile cache is safe off the server thread.
         scopes.names(id -> ua.zentix.almighty.platform.Mc.cachedName(server, id));
         rules.scopes(scopes::paused, scopes::ticks);
@@ -537,6 +540,7 @@ public final class GmServer {
         streams.stop();
         minds.close();
         scopes.close();
+        pictureMaps.close();
         areas.releaseAll();
     }
 
@@ -576,6 +580,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.documents.Media media() {
         return media;
+    }
+
+    public ua.zentix.almighty.view.PictureMaps pictureMaps() {
+        return pictureMaps;
     }
 
     public ua.zentix.almighty.policy.Grants grants() {

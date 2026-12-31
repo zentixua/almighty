@@ -24,12 +24,12 @@ import java.util.Set;
  * would name {@code from}/{@code to} instead of {@code start}/{@code end} and silently ignore extra parameters).
  * The 15 tools of the surface: nine world tools and the six mechanisms. Methods no tool reaches stay
  * on {@code /rpc} for the owner's CLI ({@code changes}, {@code undo {change}}, {@code audit}, {@code players},
- * {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
+ * {@code ships}, {@code pending}); a few levers live under {@code file} paths ({@link #fileLever}).
  */
 public final class Tools {
     static final String RESOURCE = "/assets/almighty/mcp/tools.json";
     /** The compact profile for small-context local models: the rest through files (the manual, skills). */
-    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "file");
+    public static final List<String> COMPACT = List.of("status", "events", "view", "act", "job", "file");
 
     /**
      * The tools whose results may pass the 50,000 characters over which Claude Code saves a result to a file and shows
@@ -228,10 +228,10 @@ public final class Tools {
                 yield call("status", "detail", a.get("detail"));
             }
             case "entities" -> {
-                a.allow("center", "radius", "start", "end", "type", "where", "fields", "limit", "dimension");
+                a.allow("center", "radius", "start", "end", "type", "limit", "dimension");
                 a.points(3, "center", "start", "end");
                 yield call("entities", "center", a.get("center"), "radius", a.get("radius"), "from", a.get("start"),
-                        "to", a.get("end"), "type", a.get("type"), "where", a.get("where"), "fields", a.get("fields"), "limit", a.get("limit"), "dimension", a.get("dimension"));
+                        "to", a.get("end"), "type", a.get("type"), "limit", a.get("limit"), "dimension", a.get("dimension"));
             }
             case "command" -> {
                 a.allow("commands", "lines", "args", "pos", "dimension", "override");
@@ -271,10 +271,10 @@ public final class Tools {
             }
             case "view" -> view(a);
             case "build" -> {
-                a.allow("ops", "picture", "undo_change", "undo_history", "override", "dimension", "wait");
-                int given = (a.has("ops") ? 1 : 0) + (a.has("picture") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
+                a.allow("ops", "undo_change", "undo_history", "override", "dimension", "wait");
+                int given = (a.has("ops") ? 1 : 0) + (a.has("undo_change") ? 1 : 0) + (a.has("undo_history") ? 1 : 0);
                 if (given != 1) {
-                    throw new ToolError("build: exactly one of ops (build), picture (hang one), undo_change (change id to revert)"
+                    throw new ToolError("build: exactly one of ops (build), undo_change (change id to revert)"
                             + " or undo_history (what the server's logging mod recorded)");
                 }
                 if (a.has("undo_change")) {
@@ -295,14 +295,6 @@ public final class Tools {
                     for (String k : List.of("since", "until", "by")) if (h.has(k)) rows.add(k, h.get(k));
                     if (a.has("dimension")) rows.add("dimension", a.get("dimension"));
                     yield call("undo", "history", rows, "wait", a.get("wait"), "override", a.get("override"));
-                }
-                if (a.has("picture")) {
-                    a.only("build picture", "override", "wait");
-                    if (!(a.get("picture") instanceof JsonObject h)) throw new ToolError("build picture: {file, at, facing, wide}");
-                    for (String k : h.keySet()) if (!PICTURE.contains(k)) throw new ToolError("build picture: takes file, at, facing and wide, not " + k);
-                    for (String k : List.of("file", "at", "facing")) if (!h.has(k)) throw new ToolError("build picture: needs file, at and facing");
-                    yield call("picture", "picture", h.get("file"), "at", h.get("at"), "facing", h.get("facing"), "wide", h.get("wide"),
-                            "dimension", a.get("dimension"));
                 }
                 yield call("build", "ops", a.get("ops"), "dimension", a.get("dimension"), "wait", a.get("wait"), "override", a.get("override"));
             }
@@ -331,6 +323,7 @@ public final class Tools {
                 if (!action.equals("list") && !action.equals("search")) a.need("path");
                 if (action.equals("write") || action.equals("append")) a.need("text");
                 if (action.equals("search")) a.need("query");
+                if (action.equals("maps")) yield call("picture", "picture", a.get("path"), "wide", a.get("wide"));
                 Call lever = fileLever(action, a);
                 if (lever != null) yield lever;
                 JsonObject p = new JsonObject();
@@ -377,9 +370,9 @@ public final class Tools {
 
     /** The tools of several actions: each action, in the order a refusal names them, with the arguments it alone takes. */
     private static final Map<String, List<String>>
-            FILE = actions("read path offset", "write path text base readers writers subject", "append path text base readers writers subject",
+            FILE = actions("read path offset size", "write path text base readers writers subject", "append path text base readers writers subject",
                     "edit path set old text base readers writers subject",
-                    "list path offset", "search path query offset", "history path", "undo path", "purge path"),
+                    "list path offset", "search path query offset", "history path", "undo path", "purge path", "maps path wide"),
             RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
                     "list query detail", "types query"),
             AREA = actions("prepare start end dimension ttl_seconds wait", "release id", "list"),
@@ -524,8 +517,6 @@ public final class Tools {
         return a.pass("mind." + action, MIND.get(action));
     }
 
-    private static final List<String> PICTURE = List.of("file", "at", "facing", "wide");
-
     /** The {@code file} paths that are levers of their own method, not files of the tree. */
     static final String PACKS = "packs/", ROLES = "rights/roles/", LIFTS = "rights/lifts/", CLIENT = "client/";
 
@@ -607,7 +598,7 @@ public final class Tools {
     private static Call client(String action, A a, String path) throws ToolError {
         String name = path.length() > CLIENT.length() ? path.substring(CLIENT.length()) : "";
         if (List.of("append", "edit", "search").contains(action)) throw new ToolError("file: a program is written with write (data alone is merged into its live data), not " + action);
-        a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset");
+        a.only("file " + CLIENT, "base", "readers", "writers", "subject", "offset", "size");
         JsonObject p = new JsonObject();
         if (name.isEmpty()) {
             if (!action.equals("list")) throw new ToolError("file: " + CLIENT + "<name>, one name");

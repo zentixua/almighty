@@ -181,6 +181,51 @@ public final class GmTemplateGameTests {
                 .thenSucceed();
     }
 
+    /** A template mirrored and turned stands as vanilla's own {@code /place template} lays it down, its lowest corner at the origin. */
+    @GameTest(template = "floor", batch = "gm_template_turned", timeoutTicks = 30_000, skyAccess = true)
+    public static void aTemplateIsTurnedAsVanillaTurnsIt(GameTestHelper h) {
+        load(h);
+        String name = name("turned"), p = "{\"op\":\"set\",\"pos\":%s,\"block\":\"%s\"}";
+        BlockPos lo = new BlockPos(6, 2, 6);
+        List<String> room = new ArrayList<>();
+        java.util.Map.of(lo, "oak_stairs[facing=east]", lo.offset(1, 0, 0), "chest[facing=north]", lo.offset(2, 0, 0), "stone", lo.offset(0, 0, 1), "oak_door[facing=south,half=lower]",
+                lo.offset(0, 1, 1), "oak_door[facing=south,half=upper]", lo.offset(1, 0, 1), "rail[shape=north_south]").forEach((at, block) ->
+                room.add(String.format(p, json(h.absolutePos(at)), block)));
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(build(h, Caller.INTERNAL, String.join(",", room)));
+        var seq = h.startSequence()
+                .thenWaitUntil(() -> done(f.get()))
+                .thenExecute(() -> f.set(build(h, Caller.INTERNAL, save(h, lo, lo.offset(2, 1, 1), name))))
+                .thenWaitUntil(() -> done(f.get()));
+        BlockPos ours = new BlockPos(1, 2, 1), theirs = new BlockPos(11, 2, 11);
+        for (var way : List.of(List.of("clockwise_90", "none"), List.of("180", "front_back"), List.of("counterclockwise_90", "left_right"), List.of("none", "none"))) {
+            seq = seq.thenExecute(() -> {
+                String laid = template(h, ours, name);
+                f.set(build(h, Caller.INTERNAL, laid.substring(0, laid.length() - 1) + ",\"rotation\":\"" + way.get(0) + "\",\"mirror\":\"" + way.get(1) + "\"}"));
+            }).thenWaitUntil(() -> done(f.get())).thenExecute(() -> {
+                var server = h.getLevel().getServer();
+                var settings = new net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings()
+                        .setRotation(java.util.Arrays.stream(net.minecraft.world.level.block.Rotation.values()).filter(r -> r.getSerializedName().equals(way.get(0))).findFirst().orElseThrow())
+                        .setMirror(java.util.Arrays.stream(net.minecraft.world.level.block.Mirror.values()).filter(m -> m.getSerializedName().equals(way.get(1))).findFirst().orElseThrow());
+                var box = Mc.templates(server).get(ResourceLocation.parse(name)).orElseThrow().getBoundingBox(settings, BlockPos.ZERO);
+                BlockPos at = h.absolutePos(theirs).offset(-box.minX(), 0, -box.minZ());
+                server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withLevel(h.getLevel()).withSuppressedOutput(),
+                        String.format(Locale.ROOT, "place template %s %d %d %d %s %s", name, at.getX(), at.getY(), at.getZ(), way.get(0), way.get(1)));
+                BlockPos far = new BlockPos(3, 1, 3);
+                check(states(h, ours, ours.offset(far)).equals(states(h, theirs, theirs.offset(far))) && !h.getBlockState(theirs.above()).equals(h.getBlockState(theirs.below())),
+                        way + ": " + states(h, ours, ours.offset(far)) + " but vanilla " + states(h, theirs, theirs.offset(far)));
+                check(states(h, ours, ours.offset(far)).stream().filter(b -> !b.isAir()).count() == 6, "all of it: " + states(h, ours, ours.offset(far)));
+                for (BlockPos corner : List.of(ours, theirs)) for (BlockPos b : BlockPos.betweenClosed(corner, corner.offset(far))) {
+                    if (h.getBlockState(b).getBlock() == Blocks.CHEST) Gt.blockEntity(h, b.immutable(), ChestBlockEntity.class).clearContent();
+                    h.setBlock(b.immutable(), Blocks.AIR);
+                }
+            });
+        }
+        seq.thenExecute(() -> {
+            check(refusal(build(h, Caller.INTERNAL, template(h, ours, name).replace("}", ",\"rotation\":\"left\"}"))).status() == 400, "a rotation vanilla has no name for");
+            delete(h, name);
+        }).thenSucceed();
+    }
+
     /** #856: a saved box's entities are counted in the portion that ends it, not with every other box's in one tick at the end. */
     @GameTest(template = "floor", batch = "gm_template_entities", timeoutTicks = 30_000, skyAccess = true)
     public static void eachSavedBoxIsCountedAsItEnds(GameTestHelper h) {

@@ -10,6 +10,8 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Mirror;
+import net.minecraft.world.level.block.Rotation;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import ua.zentix.almighty.bridge.RpcException;
@@ -117,6 +119,11 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
         }
     }
 
+    private static <T> T named(String what, String name, T[] all, java.util.function.Function<T, String> names) throws RpcException {
+        for (T t : all) if (names.apply(t).equals(name)) return t;
+        throw RpcException.badRequest(what + ": " + String.join(", ", java.util.Arrays.stream(all).map(names).toList()) + ", not \"" + name + "\"");
+    }
+
     private static ResourceLocation id(String name) throws RpcException {
         ResourceLocation id = ResourceLocation.tryParse(name);
         if (id == null) throw RpcException.badRequest("template: a name of a-z, 0-9, _, -, . and /, not \"" + name + "\"");
@@ -125,11 +132,14 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
 
     /**
      * A structure template by its id, from wherever vanilla finds it (saved in the world, a datapack, a mod). Where the
-     * caller may not write block data, each block comes without it, marked ({@link Cell#dataLeft}).
+     * caller may not write block data, each block comes without it, marked ({@link Cell#dataLeft}). Mirrored and turned by
+     * vanilla's own rules (stairs, doors and signs with it), then moved so that its lowest corner is where it was.
      */
     @Override
-    public BuildPlan.Cells<Cell> template(String name) throws RpcException {
+    public BuildPlan.Cells<Cell> template(String name, String rotation, String mirror) throws RpcException {
         ResourceLocation id = id(name);
+        Rotation turn = named("rotation", rotation, Rotation.values(), Rotation::getSerializedName);
+        Mirror flip = named("mirror", mirror, Mirror.values(), Mirror::getSerializedName);
         StructureTemplate t = Mc.templates(level.getServer()).get(id).orElseThrow(() ->
                 RpcException.notFound("No structure template " + id + " in the world, a datapack or a mod (op save makes one, in a call before this)"));
         StructureTemplateAccess in = (StructureTemplateAccess) t;
@@ -142,6 +152,14 @@ public final class CellReader implements BuildPlan.Resolver<Cell> {
                 if (at < 0 || at >= Math.min(size[i], BuildPlan.Cells.MAX_SIDE)) throw RpcException.badRequest("template " + id + " has blocks outside its size");
             }
         }
+        // Where the corners of its box go: the lowest of them is the new origin.
+        BlockPos one = StructureTemplate.transform(BlockPos.ZERO, flip, turn, BlockPos.ZERO);
+        BlockPos other = StructureTemplate.transform(new BlockPos(size[0] - 1, 0, size[2] - 1), flip, turn, BlockPos.ZERO);
+        BlockPos low = new BlockPos(Math.min(one.getX(), other.getX()), 0, Math.min(one.getZ(), other.getZ()));
+        infos.replaceAll(b -> new StructureTemplate.StructureBlockInfo(StructureTemplate.transform(b.pos(), flip, turn, BlockPos.ZERO).subtract(low),
+                b.state().mirror(flip).rotate(turn), b.nbt()));
+        size[0] = Math.abs(one.getX() - other.getX()) + 1;
+        size[2] = Math.abs(one.getZ() - other.getZ()) + 1;
         infos.sort(java.util.Comparator.comparingLong(b -> BuildPlan.Cells.at(b.pos().getX(), b.pos().getY(), b.pos().getZ())));
         long[] positions = new long[infos.size()];
         List<Cell> out = new ArrayList<>(positions.length);

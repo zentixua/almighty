@@ -36,8 +36,21 @@ game.like = (o, v) => call('like', o, v);                        // v as a Java 
 game.as = (type, fn) => call('as', type, fn);                    // a function as an object of that interface, or of what that array holds
 game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
 game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
-game.bytes = (o, ...at) => call('bytes', o, ...at);                // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
-game.paint = (o, bytes, ...at) => call('paint', o, bytes, ...at); // RGBA bytes into an image, or a part of it; its texture shows them after upload()
+const Bytes = Uint8Array, viewed = (v) => v instanceof ArrayBuffer ? new Bytes(v) : new Bytes(v.buffer, v.byteOffset, v.byteLength);
+const taken = (r) => {                                            // a large one comes piece by piece: in one go its text would not fit into the program's memory
+  if (r instanceof Bytes) return r;
+  const all = new Bytes(r[1]);
+  for (let i = 0; i < all.length;) { const p = call('piece', r[0], i); all.set(p, i); i += p.length; }
+  return all;
+};
+game.bytes = (o, ...at) => taken(call('bytes', o, ...at));       // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
+game.png = (image, side = 1008) => taken(call('png', image, side)); // an image as a PNG file, its longer side at most that many pixels
+game.paint = (o, bytes, ...at) => {                              // RGBA bytes into an image, or a part of it; its texture shows them after upload()
+  const [x, y, w, h] = call('part', o, ...at), b = ArrayBuffer.isView(bytes) || bytes instanceof ArrayBuffer ? viewed(bytes) : [];
+  if (b.length !== 4 * w * h) throw new RangeError(`paint takes ${4 * w * h} bytes for ${w} x ${h} pixels: red, green, blue, alpha of each`);
+  const rows = Math.max(1, Math.floor((1 << 20) / (4 * w)));
+  for (let i = 0; i < h; i += rows) { const n = Math.min(rows, h - i); call('paint', o, b.subarray(4 * w * i, 4 * w * (i + n)), x, y + i, w, n); }
+};
 game.close = (image) => { call('close', image); };                // gives back the memory of an image your call made: do it with every screenshot
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 const maybe = (f) => { try { return f(); } catch { return null; } };

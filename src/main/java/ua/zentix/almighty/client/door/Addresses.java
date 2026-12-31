@@ -8,6 +8,7 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -40,8 +41,15 @@ final class Addresses {
 
     /** Of the raw classes: "owner.name(descriptor)" of what only asks, to the calls into the game it makes meanwhile. */
     private static final Map<String, List<String>> ASKS = new ConcurrentHashMap<>();
+    /** "name(descriptor)" to the raw classes that have such a method: an object answers by its own, where its parent only asks. */
+    private static final Map<String, Set<String>> HAVE = new ConcurrentHashMap<>();
+    /** Every class to its parent and its interfaces. */
+    private static final Map<String, List<String>> ABOVE = new ConcurrentHashMap<>();
 
     static void note(ClassNode node) {
+        List<String> above = new ArrayList<>(node.interfaces);
+        if (node.superName != null) above.add(node.superName);
+        ABOVE.put(node.name, List.copyOf(above));
         boolean raw = false;
         for (MethodNode m : node.methods) {
             if ((m.access & Opcodes.ACC_NATIVE) != 0) raw = true;
@@ -62,7 +70,10 @@ final class Addresses {
         }
         if (!raw) return;
         RAW.add(node.name);
-        for (MethodNode m : node.methods) if (quiet(m)) ASKS.put(node.name + "." + m.name + m.desc, calls(m));
+        for (MethodNode m : node.methods) {
+            if (quiet(m)) ASKS.put(node.name + "." + m.name + m.desc, calls(m));
+            HAVE.computeIfAbsent(m.name + m.desc, k -> ConcurrentHashMap.newKeySet()).add(node.name);
+        }
         NEAR.add(node.name);
         for (MethodNode m : node.methods) if (takesLong(m.desc) && !m.name.startsWith("<")) RAW_METHODS.add(m.name + m.desc);
     }
@@ -107,7 +118,7 @@ final class Addresses {
         return List.copyOf(to);
     }
 
-    /** Is the method of a raw class a mere question: it and all it calls of the game write nothing and touch no memory? */
+    /** Is the method of a raw class a mere question: it and all it calls of the game, by whichever class below as well, write nothing and touch no memory? */
     static boolean asks(String owner, String name, String descriptor) {
         Deque<String> next = new ArrayDeque<>(List.of(owner + "." + name + descriptor));
         Set<String> been = new HashSet<>();
@@ -117,8 +128,20 @@ final class Addresses {
             List<String> to = ASKS.get(m);
             if (to == null || been.size() > FAR) return false;
             next.addAll(to);
+            int dot = m.indexOf('.');
+            for (String c : HAVE.getOrDefault(m.substring(dot + 1), Set.of())) if (below(c, m.substring(0, dot))) next.add(c + m.substring(dot));
         }
         return true;
+    }
+
+    private static boolean below(String owner, String top) {
+        Deque<String> next = new ArrayDeque<>(ABOVE.getOrDefault(owner, List.of()));
+        while (!next.isEmpty()) {
+            String c = next.poll();
+            if (c.equals(top)) return true;
+            next.addAll(ABOVE.getOrDefault(c, List.of()));
+        }
+        return false;
     }
 
     static boolean raw(String owner) {

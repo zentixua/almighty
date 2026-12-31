@@ -1,6 +1,7 @@
 package ua.zentix.almighty.client.door;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import ua.zentix.almighty.view.Png;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -8,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.lang.reflect.Array;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -18,8 +20,27 @@ import java.util.List;
 final class Bytes {
     private Bytes() {}
 
-    /** As much as a program could hold beside itself. */
+    /** As much as a program could hold beside itself: a full HD frame is 8 MB. */
     private static final int MOST = 12 << 20;
+
+    /** What crosses into the box in one go: as text on its way it takes several times that of the program's memory. */
+    private static final int PIECE = 1 << 20;
+
+    /** The bytes, or where they are too many for one go the array that {@link #piece} is taken from, and its length. */
+    static Object whole(byte[] all, Values values) {
+        return all.length <= PIECE ? all : List.of(values.handle(all), all.length);
+    }
+
+    static byte[] piece(Object all, int from) {
+        byte[] a = (byte[]) all;
+        return Arrays.copyOfRange(a, from, Math.min(a.length, from + PIECE));
+    }
+
+    /** The part of an image a program means, checked: x, y, width, height. */
+    static List<Integer> within(Object o, int[] at) {
+        if (!(o instanceof NativeImage image)) throw new IllegalArgumentException("paint takes an image, not " + o.getClass().getName());
+        return Arrays.stream(part(image, at)).boxed().toList();
+    }
 
     /** The part of an image: x, y, width, height; null for all of it. */
     static int[] box(List<Object> args, int from) {
@@ -31,7 +52,11 @@ final class Bytes {
     }
 
     static byte[] of(Object o, int[] at) {
-        if (o instanceof NativeImage image) return pixels(image, at);
+        if (o instanceof NativeImage image) {
+            synchronized (image) { // its close() takes the same lock (Rewriter): a screenshot is given back by the thread that saved it
+                return pixels(image, at);
+            }
+        }
         if (at != null) throw new IllegalArgumentException("only an image has parts");
         if (o instanceof InputStream in) {
             try (in) {
@@ -77,7 +102,10 @@ final class Bytes {
         Object to = Array.newInstance(as.getComponentType(), b.length / size);
         switch (to) {
             case short[] a -> from.asShortBuffer().get(a);
-            case char[] a -> from.asCharBuffer().get(a);
+            case char[] a -> {
+                from.asCharBuffer().get(a);
+                Words.add(new String(a)); // letters, however they come
+            }
             case int[] a -> from.asIntBuffer().get(a);
             case long[] a -> from.asLongBuffer().get(a);
             case float[] a -> from.asFloatBuffer().get(a);
@@ -115,7 +143,36 @@ final class Bytes {
         int[] in = part(image, at);
         if (!(bytes instanceof byte[] b) || b.length != 4 * in[2] * in[3]) throw new IllegalArgumentException("paint takes " + 4 * in[2] * in[3] + " bytes for " + in[2] + " x " + in[3] + " pixels: red, green, blue, alpha of each");
         ByteBuffer from = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
-        for (int y = 0; y < in[3]; y++) for (int x = 0; x < in[2]; x++) set(image, in[0] + x, in[1] + y, from.getInt());
+        synchronized (image) {
+            for (int y = 0; y < in[3]; y++) for (int x = 0; x < in[2]; x++) set(image, in[0] + x, in[1] + y, from.getInt());
+        }
+    }
+
+    /** An image as a PNG file, its longer side at most {@code side}, each pixel the mean of what it covers; without its transparency. */
+    static byte[] png(Object o, int side) {
+        if (!(o instanceof NativeImage image)) throw new IllegalArgumentException("png takes an image, not " + o.getClass().getName());
+        if (side < 1) throw new IllegalArgumentException("the longer side is at least 1 pixel");
+        synchronized (image) {
+            int[] in = part(image, null);
+            int w = in[2], h = in[3], longer = Math.max(w, h);
+            double k = Math.min(1, (double) side / longer);
+            Png to = new Png(Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k)));
+            for (int y = 0; y < to.height(); y++) {
+                int y0 = (int) ((long) y * h / to.height()), y1 = Math.max(y0 + 1, (int) ((long) (y + 1) * h / to.height()));
+                for (int x = 0; x < to.width(); x++) {
+                    int x0 = (int) ((long) x * w / to.width()), x1 = Math.max(x0 + 1, (int) ((long) (x + 1) * w / to.width()));
+                    long red = 0, green = 0, blue = 0, n = (long) (x1 - x0) * (y1 - y0);
+                    for (int b = y0; b < y1; b++) for (int a = x0; a < x1; a++) {
+                        int p = get(image, a, b);
+                        red += p & 255;
+                        green += p >> 8 & 255;
+                        blue += p >> 16 & 255;
+                    }
+                    to.set(x, y, (int) (red / n) << 16 | (int) (green / n) << 8 | (int) (blue / n));
+                }
+            }
+            return to.encode();
+        }
     }
 
     // The lowest byte red. Each checks its place and whether the image still has its memory.

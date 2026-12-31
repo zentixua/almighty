@@ -189,7 +189,12 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         RuleSpec to = parse(a, from.creator(), owner, now, false, !on);
         if (lives) return to;
         long expires = to.expires() == 0 ? from.expires() : from.expires() == 0 ? to.expires() : Math.min(from.expires(), to.expires());
-        firesInTime(to.trigger(), now, expires, to.params());
+        try {
+            firesInTime(to.trigger(), now, expires, to.params());
+        } catch (RpcException e) {
+            to.close();
+            throw e;
+        }
         JsonObject p = to.params().deepCopy();
         if (from.params().has("ttl_hours")) p.add("ttl_hours", from.params().get("ttl_hours"));
         p.remove("expires");

@@ -445,7 +445,6 @@ public final class Api {
         });
     }
 
-    /** The fields {@code rule.set} may change: those of a rule but its name. */
     /** What a change may give anew: all {@code rule.set} takes but the name. */
     private static final java.util.List<String> RULE_FIELDS = ua.zentix.almighty.policy.Methods.takes("rule.set").stream().filter(k -> !k.equals("name")).toList();
 

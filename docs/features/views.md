@@ -35,11 +35,11 @@ the block text). For a place where no player is, the game master loads it in the
 | [`almighty.observe.players`](../reference/permission-nodes.md) | admin | Another player's eyes, and where other players are: their markers on a map, players seen from a free camera or through a player's own eyes; everyone's history |
 | [`almighty.area`](../reference/permission-nodes.md) | builder | Load a distant place to look at it |
 
-Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a player's
-own eyes see and of a list of creatures, as riders and owners too, and the answer says so; choosing creatures by who rides
-or owns them, or by their team, needs it. What the game or a mod saves about a creature may name
-players, so asking for that needs it too. A rule is refused such a list instead, unless it names a type that no player is:
-it goes by the answer alone and would take it for "nobody is here".
+Without `almighty.observe.players`, a map marks only bots, and other players are left out of what a camera or a
+player's own eyes see and of a list of creatures, as riders and owners too, and the answer says so; choosing creatures
+by who rides or owns them, or by their team, needs it. What the game or a mod saves about a creature may name players,
+so asking for that needs it too. A rule is refused such a list instead, unless it names a type that no player is and
+asks for no riders, owners or teams: it goes by the answer alone and would take it for "nobody is here".
 
 ## How to use it
 

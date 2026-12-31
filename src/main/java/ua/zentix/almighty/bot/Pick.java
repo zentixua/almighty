@@ -90,7 +90,8 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
             done(p, comes, before, out);
             return;
         }
-        throw new Steps.Failed("the bot carries no " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wanted.getItem()) + ", and only creative makes one");
+        // It ran out, which ends no fight.
+        out.addProperty("ignored", "the bot carries no " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(wanted.getItem()) + ", and only creative makes one");
     }
 
     private ItemStack parsed(ServerPlayer p) {
@@ -110,7 +111,7 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
 
     /** The pick-block key on the crosshair's block or entity. */
     private void world(Bot bot, ServerPlayer p, JsonObject out) {
-        if (at != null && !Aim.at(p, at, Aim.Click.PICK, out)) return;
+        if (at != null && !Aim.at(bot, p, at, Aim.Click.PICK, out)) return;
         HitResult hit = Controls.pick(p);
         Controls.describe(p, hit, out);
         if (hit.getType() == HitResult.Type.MISS) return;

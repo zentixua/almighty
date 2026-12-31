@@ -58,7 +58,7 @@ final class WalkTo implements Steps.Walking {
             if (order.whom() != null && order.whom().nearest() != null) {
                 // Whoever is nearest as it sets out: another one coming nearer on the way does not turn it round.
                 try {
-                    order = new Order(null, Steps.Target.entity(order.whom().find(p).getUUID().toString()), order.follow(), order.sprint(), order.within(), order.maxTicks());
+                    order = new Order(null, Steps.Target.entity(order.whom().find(bot, p).getUUID().toString()), order.follow(), order.sprint(), order.within(), order.maxTicks());
                 } catch (Steps.Nobody nobody) {
                     return end(p, out, nobody.getMessage(), Double.NaN, 0);
                 }

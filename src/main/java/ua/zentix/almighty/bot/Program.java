@@ -32,6 +32,8 @@ final class Program implements Run.Host<Program.Leaf> {
     static final int MAX_STEPS = 256;
     /** Steps begun in one tick. */
     static final int MAX_INSTANT = 64;
+    /** Creatures looked at in one tick before the next step waits for another: about 2 microseconds each. */
+    static final int MAX_LOOKED = 512;
     /** A kept value put into a step's text: nobody's words can become a command or a selector by it. */
     private static final Pattern FIELD = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_]*)((?:\\.[A-Za-z0-9_]+)*)}");
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_:.\\-]{1,64}");
@@ -41,7 +43,7 @@ final class Program implements Run.Host<Program.Leaf> {
 
     /** Reads and checks the steps (no world access: the bridge thread). */
     static Flow<Leaf> parse(JsonArray steps) throws RpcException {
-        return Flow.parse(steps, "actions", (step, at) -> {
+        Flow<Leaf> flow = Flow.parse(steps, "actions", (step, at) -> {
             if (!(step instanceof JsonObject o)) throw RpcException.badRequest(at + ": expected an object, for example {\"hold\": \"forward\"}");
             try {
                 Steps.step(new Args(o));
@@ -50,6 +52,12 @@ final class Program implements Run.Host<Program.Leaf> {
             }
             return new Leaf(o, at.substring("actions.".length()));
         }, MAX_STEPS);
+        for (String name : flow.kept()) {
+            if (name.equals("ticks") || name.equals("last") || Bot.LIGHT.contains(name) || Bot.HEAVY.contains(name)) {
+                throw RpcException.badRequest("as: " + name + " is the bot's own field: another name");
+            }
+        }
+        return flow;
     }
 
     final long id;
@@ -66,7 +74,13 @@ final class Program implements Run.Host<Program.Leaf> {
     private Leaf now;
     private boolean walking;
     private int begun;
-    private long began;
+    /** Its own ticks: a pause of its scope does not count. */
+    private long ticks;
+    /** Whether its conditions ask for more than what is at hand ({@link Bot#LIGHT}), and whether it loops. */
+    private final boolean all, loops;
+    /** The bot's fields, worked out anew after each step and each tick. */
+    private JsonObject seen;
+    private JsonObject under = new JsonObject();
     private String state = "queued", error;
     /** The call already returned without waiting: completion emits {@code bot_done} to the feed. */
     volatile boolean detached;
@@ -88,6 +102,11 @@ final class Program implements Run.Host<Program.Leaf> {
         run = new Run<>(flow, this);
         names = flow.kept();
         steps = flow.leaves().size();
+        all = flow.conditions().stream().flatMap(c -> c.paths().stream()).map(p -> p.split("\\.")[0])
+                .anyMatch(p -> Bot.HEAVY.contains(p));
+        boolean[] any = {false};
+        flow.each(s -> any[0] |= s instanceof Flow.Repeat<Leaf>);
+        loops = any[0];
     }
 
     CompletableFuture<JsonObject> done() {
@@ -100,12 +119,17 @@ final class Program implements Run.Host<Program.Leaf> {
         if (state.equals("queued")) {
             // What was refused before it is none of its steps'.
             bot.takeRefusal();
-            began = bot.ticks();
+        } else {
+            ticks++;
         }
         state = "running";
         begun = 0;
+        bot.looked = 0;
+        seen = null;
         // Its keys would do nothing while its level loads; a way somewhere counts on.
-        if (bot.loading() && !walking) return false;
+        if (bot.loading() && now != null && !walking) return false;
+        // A loop outlives its bot's death: on once it is back, unless nothing brings it back.
+        if (loops && bot.autoRespawn && bot.player().isDeadOrDying() && !walking) return false;
         try {
             boolean over = run.tick();
             // Removed mid-step (a rule triggered by this step replaced the programs).
@@ -113,9 +137,8 @@ final class Program implements Run.Host<Program.Leaf> {
             if (!over) return false;
         } catch (Steps.Failed | RpcException e) {
             if (state.equals("cancelled")) return true;
-            JsonObject out = new JsonObject();
-            out.addProperty("error", e.getMessage());
-            result(now, out);
+            under.addProperty("error", e.getMessage());
+            result(now, under);
             error = "step " + now.at() + ": " + e.getMessage();
             state = "failed";
             return true;
@@ -131,8 +154,9 @@ final class Program implements Run.Host<Program.Leaf> {
 
     @Override
     public JsonObject fields() {
-        JsonObject o = bot.fields();
-        o.addProperty("ticks", bot.ticks() - began);
+        if (seen == null) seen = bot.fields(all);
+        JsonObject o = seen;
+        o.addProperty("ticks", ticks);
         o.add("last", last);
         for (var e : kept.entrySet()) o.add(e.getKey(), e.getValue());
         return o;
@@ -146,17 +170,19 @@ final class Program implements Run.Host<Program.Leaf> {
     @Override
     public Run.Doing start(Leaf leaf) throws RpcException {
         now = leaf;
+        under = new JsonObject();
         Steps.Step step = Steps.step(new Args(filled(leaf.given()).getAsJsonObject()));
-        JsonObject out = new JsonObject();
+        JsonObject out = under;
         return new Run.Doing() {
-            private boolean under;
+            private boolean going;
 
             @Override
             public boolean ended() {
-                if (!under && ++begun > MAX_INSTANT) return false;
-                under = true;
+                if (!going && (bot.looked > MAX_LOOKED || ++begun > MAX_INSTANT)) return false;
+                going = true;
                 walking = step instanceof Steps.Walking;
                 if (bot.loading() && !walking) return false;
+                seen = null;
                 if (!step.tick(bot, bot.player(), out)) return false;
                 walking = false;
                 // An act the rights refused while this step ran (its own, a held key's, an arrow's): it names the act, as in the inbox.
@@ -257,7 +283,7 @@ final class Program implements Run.Host<Program.Leaf> {
         o.addProperty("program", id);
         o.addProperty("state", state);
         if (scope != null) o.addProperty("scope", scope);
-        o.addProperty("steps_done", results.size());
+        o.addProperty("steps_done", results.size() - (state.equals("failed") ? 1 : 0));
         o.addProperty("steps", steps);
         if (error != null) o.addProperty("error", error);
         JsonArray list = new JsonArray();

@@ -199,10 +199,13 @@ final class Controls {
         resting.putAll(keep);
     }
 
-    void goOn(ServerPlayer p) {
+    /** {@code still}: whether the program they are for is still the bot's (a click of one may end it). */
+    void goOn(ServerPlayer p, java.util.function.BooleanSupplier still) {
         EnumMap<Key, Long> keep = new EnumMap<>(resting);
         resting.clear();
-        keep.forEach((key, left) -> hold(p, key, (int) (long) left, new JsonObject()));
+        keep.forEach((key, left) -> {
+            if (still.getAsBoolean()) hold(p, key, (int) (long) left, new JsonObject());
+        });
     }
 
     void releaseAll(ServerPlayer p) {

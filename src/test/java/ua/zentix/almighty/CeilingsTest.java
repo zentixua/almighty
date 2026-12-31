@@ -74,6 +74,8 @@ class CeilingsTest {
             Map.entry("bot/Bot.MAX_LORE", OUTPUT + " (lore lines of one item in a menu a bot has open)"),
             Map.entry("bot/BotSink.MAX_QUEUED", HEAP + " (packets queued for one bot)"),
             Map.entry("bot/Eye.MAX_ENTITIES", OUTPUT + " (entities a bot's look lists)"),
+            Map.entry("bot/Eye.MAX_SIGHT", TICK + " (creatures one search casts rays for)"),
+            Map.entry("bot/Program.MAX_LOOKED", TICK + " (creatures looked at in one tick; the next step waits)"),
             Map.entry("bot/Program.MAX_INSTANT", TICK + " (instant bot steps in one tick)"),
             Map.entry("bot/Program.MAX_STEPS", INPUT + " (steps in one bot program)"),
             Map.entry("bot/Steps.MAX_BYTES", GAME + " (a packet string)"),

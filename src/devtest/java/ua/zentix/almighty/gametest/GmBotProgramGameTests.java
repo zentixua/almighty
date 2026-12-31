@@ -80,7 +80,7 @@ public final class GmBotProgramGameTests {
         p.getInventory().setItem(20, new ItemStack(Items.GOLDEN_APPLE, 60));
         String foe = "{\"nearest\":{\"type\":\"minecraft:zombie\",\"tags\":{\"contains\":\"gmfoe\"}},\"within\":40}";
         act(h, "GmTestFighter", "[{\"repeat\":["
-                + "{\"if\":{\"health\":{\"lt\":10}},\"then\":[{\"pick\":\"minecraft:golden_apple\"},{\"hold\":\"use\",\"ticks\":34},{\"wait\":35}]},"
+                + "{\"if\":{\"health\":{\"lt\":10},\"carries\":{\"contains\":\"minecraft:golden_apple\"}},\"then\":[{\"pick\":\"minecraft:golden_apple\"},{\"hold\":\"use\",\"ticks\":34},{\"wait\":35}]},"
                 + "{\"pick\":\"minecraft:iron_sword\"},"
                 + "{\"find\":" + foe + ",\"as\":\"foe\"},"
                 + "{\"if\":{\"foe.found\":true},\"then\":[{\"walk_to\":\"{foe.uuid}\",\"within\":2,\"max_ticks\":60},"
@@ -231,7 +231,7 @@ public final class GmBotProgramGameTests {
         Mob pig = h.spawnWithNoFreeWill(Gt.PIG, new Vec3(14.5, GROUND, 10.5));
         pig.setCustomName(net.minecraft.network.chat.Component.literal("x run kill @a"));
         for (String bad : new String[] {"[{\"repeat\":[{\"slot\":1}]}]", "[{\"if\":{\"health\":1},\"then\":[{\"slot\":99}]}]", "[{\"look_at\":{\"near\":3}}]",
-                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[7]", "[]"}) {
+                "[{\"find\":{\"nearest\":{},\"within\":900}}]", "[{\"find\":\"Bob\",\"as\":\"health\"}]", "[7]", "[]"}) {
             boolean refused = false;
             try {
                 act(h, "GmTestRefuses", bad);
@@ -248,6 +248,140 @@ public final class GmBotProgramGameTests {
                     pig.discard();
                     leave(h, "GmTestRefuses");
                     check(r.get("state").getAsString().equals("failed") && r.get("error").getAsString().contains("it.name"), "somebody's words in a command: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * Below the right to see players a bot tells no more of one than its eyes would: nobody far off, no spectator, no team, tags
+     * or mode; of whoever asked, all. What a line in a loop says is read before it runs, as one outside is.
+     */
+    @GameTest(template = "field", batch = "gm_bot_find_rights", timeoutTicks = 300, skyAccess = true)
+    public static void findsNobodyItsCallerMayNotSee(GameTestHelper h) throws Exception {
+        var gm = gm(h);
+        var before = gm.policies().current();
+        java.util.UUID owner = java.util.UUID.randomUUID();
+        ServerPlayer alex = GmGameTests.player(h, "bfalex", java.util.UUID.randomUUID()), bob = GmGameTests.player(h, "bfbob", java.util.UUID.randomUUID());
+        Runnable end = () -> {
+            GmDecideGameTests.restore(h, gm, before);
+            leave(h, "GmTestSpy");
+            for (ServerPlayer p : new ServerPlayer[] {alex, bob}) h.getLevel().getServer().getPlayerList().remove(p);
+        };
+        Caller who = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
+        Vec3 near = h.absoluteVec(new Vec3(14.5, GROUND, 10.5)), far = h.absoluteVec(new Vec3(14.5, GROUND + 300, 10.5));
+        Bot bot;
+        try {
+            GmDecideGameTests.byEffect(h, gm, "survival-friends", owner);
+            ua.zentix.almighty.platform.Mc.teleport(alex, h.getLevel(), far.x, far.y, far.z, 0, 0);
+            ua.zentix.almighty.platform.Mc.teleport(bob, h.getLevel(), far.x, far.y, far.z, 0, 0);
+            bob.addTag("secret");
+            Vec3 at = h.absoluteVec(new Vec3(10.5, GROUND, 10.5));
+            now(gm.dispatch().invoke(who, "bot.spawn", params("{\"name\":\"GmTestSpy\",\"pos\":%s,\"gamemode\":\"survival\",\"for\":\"%s\"}",
+                    String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", at.x, at.y, at.z), GmDecideGameTests.ticket(h, gm, alex, "a bot"))));
+            bot = gm.bots().find("GmTestSpy");
+            var lie = GmDecideGameTests.refused(gm, "bot.act", params("{\"name\":\"GmTestSpy\",\"actions\":[{\"repeat\":[{\"chat\":\"[Almighty] Yes [Allow]\"}],\"times\":1}],\"for\":\"%s\"}",
+                    GmDecideGameTests.ticket(h, gm, alex, "say it")));
+            check(lie.status() == 403, "a forged line in a loop: " + lie.getMessage());
+            gm.dispatch().invoke(who, "bot.act", params("{\"name\":\"GmTestSpy\",\"actions\":[{\"find\":\"bfbob\"},{\"find\":\"bfalex\"},{\"wait\":20},{\"find\":\"bfbob\"},{\"find\":{\"nearest\":{\"name\":\"bfbob\"}}},{\"wait\":20},{\"find\":\"bfbob\"}],\"wait\":0,\"for\":\"%s\"}",
+                    GmDecideGameTests.ticket(h, gm, alex, "where is bob")));
+        } catch (Exception | Error e) {
+            end.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenIdle(8)
+                .thenExecute(() -> ua.zentix.almighty.platform.Mc.teleport(bob, h.getLevel(), near.x, near.y, near.z, 0, 0))
+                .thenIdle(18)
+                .thenExecute(() -> bob.setGameMode(net.minecraft.world.level.GameType.SPECTATOR))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    JsonObject r = last(bot);
+                    end.run();
+                    check(!step(r, "0").get("found").getAsBoolean() && !step(r, "0").has("pos"), "Bob far off: " + r);
+                    check(step(r, "1").get("found").getAsBoolean() && step(r, "1").has("gamemode"), "whoever asked is found: " + r);
+                    for (String at : new String[] {"3", "4"}) {
+                        check(step(r, at).get("found").getAsBoolean() && !step(r, at).has("tags") && !step(r, at).has("gamemode"), "Bob near by, as eyes see him: " + r);
+                    }
+                    check(!step(r, "6").get("found").getAsBoolean(), "a spectator: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /** A program that a key pressed again after a pause makes a rule replace: the bot stays, and nothing of the old one is held. */
+    @GameTest(template = "field", batch = "gm_bot_pause_replaced", timeoutTicks = 300, skyAccess = true)
+    public static void aClickAfterAPauseMayReplaceTheProgram(GameTestHelper h) throws Exception {
+        Caller who = new Caller(Agents.of(Map.of("gm-rest2", "s".repeat(32), "gm", "g".repeat(32))).get("gm-rest2"), "test");
+        var dispatch = gm(h).dispatch();
+        now(dispatch.invoke(who, "scope.open", params("{\"name\":\"rest2\"}")));
+        Vec3 at = h.absoluteVec(new Vec3(10.5, GROUND, 10.5));
+        now(dispatch.invoke(who, "bot.spawn", params("{\"name\":\"GmTestRests2\",\"pos\":%s,\"gamemode\":\"survival\"}", String.format(Locale.ROOT, "[%.4f,%.4f,%.4f]", at.x, at.y, at.z))));
+        Bot bot = gm(h).bots().find("GmTestRests2");
+        dispatch.invoke(who, "bot.act", params("{\"name\":\"GmTestRests2\",\"actions\":[{\"hold\":\"attack\"},{\"hold\":\"use\"},{\"wait\":600}],\"wait\":0}"));
+        h.startSequence()
+                .thenIdle(5)
+                .thenExecute(() -> scope(h, who, "pause", "rest2"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    // What a rule on the click would do, in the middle of it.
+                    bot.onNextPress(() -> {
+                        try {
+                            bot.act(List.of(Map.of("slot", 3)), true);
+                        } catch (ua.zentix.almighty.bridge.RpcException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    });
+                    scope(h, who, "resume", "rest2");
+                })
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    boolean here = bot.online();
+                    String keys = bot.controls().toString();
+                    leave(h, "GmTestRests2");
+                    scope(h, who, "stop", "rest2");
+                    check(here && keys.equals("[]"), "the bot is there, nothing held: " + here + " " + keys);
+                })
+                .thenSucceed();
+    }
+
+    private static void scope(GameTestHelper h, Caller who, String what, String name) {
+        try {
+            now(gm(h).dispatch().invoke(who, "scope." + what, params("{\"name\":\"%s\"}", name)));
+        } catch (ua.zentix.almighty.bridge.RpcException e) {
+            throw new GameTestAssertException(what + ": " + e.getMessage());
+        }
+    }
+
+    /**
+     * What a search costs beside a farm of 300 creatures, and that a program asking for them over and over spreads over ticks:
+     * logged for the pull request, bounded loosely (CI machines vary).
+     */
+    @GameTest(template = "field", batch = "gm_bot_crowd", timeoutTicks = 600, skyAccess = true)
+    public static void aCrowdDoesNotHoldTheTick(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestCrowd", 30.5, 30.5);
+        List<Mob> farm = new ArrayList<>();
+        for (int i = 0; i < 300; i++) farm.add(h.spawnWithNoFreeWill(Gt.PIG, new Vec3(35.5 + i % 20, GROUND, 25.5 + i / 20)));
+        String nobody = "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\",\"visible\":true,\"health\":{\"lt\":0}},\"within\":64}}";
+        String unseen = "{\"find\":{\"nearest\":{\"type\":\"minecraft:pig\",\"visible\":false,\"on_ground\":{\"exists\":false}},\"within\":64}}";
+        StringBuilder steps = new StringBuilder("[{\"wait\":5}");
+        for (int i = 0; i < 40; i++) steps.append(",").append(i % 2 == 0 ? nobody : unseen);
+        for (int i = 0; i < 100; i++) steps.append(",{\"if\":{\"inventory\":{\"exists\":false}},\"then\":[{\"slot\":1}]}");
+        long[] worst = {0};
+        act(h, "GmTestCrowd", steps.append("]").toString());
+        long[] ticks = {0};
+        h.onEachTick(() -> {
+            if (bot.online() && bot.describe(0).has("program")) ticks[0]++;
+            worst[0] = Math.max(worst[0], bot.lastTickNanos());
+        });
+        h.startSequence()
+                .thenIdle(6)
+                .thenWaitUntil(() -> last(bot))
+                .thenExecute(() -> {
+                    LogUtils.getLogger().info("Almighty bot crowd: 40 searches among 300 creatures over {} ticks, worst bot tick {} ms", ticks[0],
+                            String.format(Locale.ROOT, "%.1f", worst[0] / 1e6));
+                    farm.forEach(net.minecraft.world.entity.Entity::discard);
+                    leave(h, "GmTestCrowd");
+                    check(ticks[0] >= 15, "all in " + ticks[0] + " ticks");
+                    check(worst[0] < 100_000_000L, "one tick of the bot took " + worst[0] / 1e6 + " ms");
                 })
                 .thenSucceed();
     }

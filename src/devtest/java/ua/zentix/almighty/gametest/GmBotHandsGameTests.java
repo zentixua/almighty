@@ -563,7 +563,7 @@ public final class GmBotHandsGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> f.forEach(GmBotHandsGameTests::step))
                 .thenExecute(() -> {
-                    check(step(f.get(0)).has("error") && step(f.get(1)).has("error") && bot.player().getInventory().isEmpty(), "a free item: " + step(f.get(0)) + step(f.get(1)));
+                    check(step(f.get(0)).has("error") && step(f.get(1)).has("ignored") && bot.player().getInventory().isEmpty(), "a free item: " + step(f.get(0)) + step(f.get(1)));
                     bot.player().getInventory().setItem(20, new ItemStack(Items.BRICKS, 7));
                     f.add(act(h, "GmTestPickS", block));
                     f.add(act(h, "GmTestPickS", "[{\"slot\":5}]"));

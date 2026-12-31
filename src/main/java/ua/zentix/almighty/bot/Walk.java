@@ -101,7 +101,7 @@ final class Walk implements Steps.Walking {
             if (p.isPassenger()) return end(bot, p, out, "the bot goes to someone on foot or flying, not riding");
             if (p.getAbilities().flying) return end(bot, p, out, "the bot took off on the way");
             try {
-                target = order.whom().find(p);
+                target = order.whom().find(bot, p);
             } catch (Steps.Failed gone) {
                 // The place they are in may not be loaded yet.
                 if (bot.loading() && ++ticks <= order.maxTicks()) return false;

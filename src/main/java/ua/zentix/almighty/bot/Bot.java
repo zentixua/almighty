@@ -102,6 +102,8 @@ public final class Bot {
     /** A drag begun with the middle button, which in creative puts a full new stack in every slot it adds. */
     boolean cloneDrag;
     boolean autoRespawn;
+    /** Creatures its program looked at in this tick ({@link Eye#nearest}). */
+    int looked;
 
     private final ArrayDeque<Program> programs = new ArrayDeque<>();
     private Program current, last;
@@ -305,6 +307,29 @@ public final class Bot {
 
     /** Bot tick at server tick end; false means the bot left (kicked, error, shutdown). */
     boolean tick() {
+        long began = System.nanoTime();
+        try {
+            return ticked();
+        } finally {
+            lastTickNanos = System.nanoTime() - began;
+        }
+    }
+
+    private long lastTickNanos;
+
+    /** How long its last tick took (GameTest). */
+    public long lastTickNanos() {
+        return lastTickNanos;
+    }
+
+    private Runnable nextPress;
+
+    /** GameTest: run at the next key pressed again after a pause, as a rule on its click would be. */
+    public void onNextPress(Runnable r) {
+        nextPress = r;
+    }
+
+    private boolean ticked() {
         if (!channel.isOpen()) return false;
         ticks++;
         try {
@@ -394,9 +419,20 @@ public final class Bot {
                 holding = true;
                 return;
             }
-            if (holding) controls.goOn(player());
-            holding = false;
             Program program = current;
+            if (holding) {
+                // Its keys would do nothing until its level is there.
+                if (loading()) return;
+                holding = false;
+                // A pressed button clicks, and a rule on that may give the bot another program.
+                controls.goOn(player(), () -> {
+                    Runnable r = nextPress;
+                    nextPress = null;
+                    if (r != null) r.run();
+                    return current == program;
+                });
+                if (current != program) continue;
+            }
             if (!program.tick()) return;
             // A step may trigger a rule that calls act(..., true) on this same bot: the removed program has already ended.
             if (current != program) continue;
@@ -690,16 +726,54 @@ public final class Bot {
         return describe(after, id -> true);
     }
 
-    /** What the conditions of its program see of it: its state without programs, mail and what is written for a reader. */
-    JsonObject fields() {
-        JsonObject o = body();
-        o.remove("inventory_slots");
+    /** What {@link #describe} adds to a player's own details, and what of those is at hand without a look round or the whole bag. */
+    static final Set<String> LIGHT = Set.of("health", "food", "gamemode", "dimension", "pos", "yaw", "pitch", "dead", "xp_level", "carries",
+            "keys", "on_ground", "in_water", "on_fire", "using_item", "attack_strength", "vehicle");
+    static final Set<String> HEAVY = Set.of("name", "uuid", "op_level", "ping_ms", "selected_slot", "inventory", "effects", "respawn", "looking_at", "menu");
+
+    /**
+     * What the conditions of its program see of it: its state without programs, mail and what is written for a reader.
+     * {@code all}: they ask for more than {@link #LIGHT}, and the whole of it is worked out.
+     */
+    JsonObject fields(boolean all) {
+        ServerPlayer p = player();
+        JsonObject o;
+        if (all) {
+            o = body();
+            o.remove("inventory_slots");
+        } else {
+            o = new JsonObject();
+            o.addProperty("health", Observe.round(p.getHealth(), 1));
+            o.addProperty("food", p.getFoodData().getFoodLevel());
+            o.addProperty("gamemode", p.gameMode.getGameModeForPlayer().getName());
+            o.addProperty("dimension", Mc.id(p.level().dimension()).toString());
+            o.add("pos", Observe.vec(p.position()));
+            o.addProperty("yaw", Observe.round(p.getYRot(), 1));
+            o.addProperty("pitch", Observe.round(p.getXRot(), 1));
+            if (p.isDeadOrDying()) o.addProperty("dead", true);
+            o.addProperty("xp_level", p.experienceLevel);
+            now(p, o);
+        }
+        Set<String> has = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < p.getInventory().getContainerSize(); i++) {
+            ItemStack stack = p.getInventory().getItem(i);
+            if (!stack.isEmpty()) has.add(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        }
+        JsonArray carries = new JsonArray();
+        has.forEach(carries::add);
+        o.add("carries", carries);
         return o;
     }
 
     private JsonObject body() {
         ServerPlayer p = player();
         JsonObject o = Observe.details(Mc.server(p), p, true);
+        now(p, o);
+        o.add("menu", menu(p.containerMenu));
+        return o;
+    }
+
+    private void now(ServerPlayer p, JsonObject o) {
         o.add("keys", keys());
         o.addProperty("on_ground", p.onGround());
         if (p.isInWater()) o.addProperty("in_water", true);
@@ -709,8 +783,11 @@ public final class Bot {
         o.addProperty("attack_strength", Observe.round(p.getAttackStrengthScale(0), 2));
         JsonObject vehicle = vehicles.describe(p);
         if (vehicle != null) o.add("vehicle", vehicle);
-        o.add("menu", menu(p.containerMenu));
-        return o;
+    }
+
+    /** Whether the running program's caller may know where other players are (a rule's and the console's program: the owner's). */
+    boolean seesPlayers() {
+        return bots.seesPlayers(agent(), requester());
     }
 
     /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */

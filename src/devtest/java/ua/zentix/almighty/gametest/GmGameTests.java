@@ -841,7 +841,6 @@ public final class GmGameTests {
                 .thenSucceed();
     }
 
-    /** Like GameTestHelper.makeMockServerPlayerInLevel (marked for removal in vanilla): a joined player with an embedded channel. */
     /** A bot program's results by the place of each step; a wait, an {@code if} and a loop have none ({@code {}}). */
     static JsonArray steps(JsonObject answer) {
         JsonArray out = new JsonArray();
@@ -853,6 +852,7 @@ public final class GmGameTests {
         return out;
     }
 
+    /** Like GameTestHelper.makeMockServerPlayerInLevel (marked for removal in vanilla): a joined player with an embedded channel. */
     static ServerPlayer player(GameTestHelper h, String name, UUID id) {
         return player(h, name, id, null);
     }

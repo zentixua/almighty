@@ -1,7 +1,6 @@
 package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmConfig;
@@ -555,9 +554,7 @@ public final class Gate implements Dispatch.Check {
      * decided ({@code EffectDecisions.decide}), a bot's own slash command when its step runs ({@code EffectDecisions.botCommand}).
      */
     private static void noForgery(JsonObject params) throws RpcException {
-        if (!(params.get("actions") instanceof JsonArray actions)) return;
-        for (JsonElement a : actions) {
-            if (!(a instanceof JsonObject act)) continue;
+        for (JsonObject act : ua.zentix.almighty.flow.Flow.objects(params.get("actions"))) {
             List<String> texts = new ArrayList<>();
             if (act.get("chat") instanceof JsonPrimitive chat) texts.add(chat.getAsString());
             if (act.has("sign")) {

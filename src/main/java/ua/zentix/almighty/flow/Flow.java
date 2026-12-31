@@ -192,6 +192,24 @@ public final class Flow<L> {
         return List.copyOf(out);
     }
 
+    /**
+     * Every object anywhere in steps as they were given, for a look at them before they are read (a right they need, a text
+     * they carry): whatever nests them, a word of the program's or one still to come, so nothing inside passes unseen.
+     */
+    public static List<JsonObject> objects(JsonElement given) {
+        List<JsonObject> out = new ArrayList<>();
+        java.util.ArrayDeque<JsonElement> left = new java.util.ArrayDeque<>();
+        if (given != null) left.add(given);
+        for (JsonElement e; (e = left.poll()) != null; ) {
+            if (e instanceof JsonArray a) a.forEach(left::add);
+            if (e instanceof JsonObject o) {
+                out.add(o);
+                for (var x : o.entrySet()) left.add(x.getValue());
+            }
+        }
+        return out;
+    }
+
     /** Its leaves, in the order they are written. */
     public List<L> leaves() {
         List<L> out = new ArrayList<>();

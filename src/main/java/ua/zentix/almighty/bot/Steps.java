@@ -240,13 +240,13 @@ final class Steps {
             return new Target(null, null, who, null, 0);
         }
 
-        Vec3 resolve(ServerPlayer p) {
-            return point != null ? point : find(p).getBoundingBox().getCenter();
+        Vec3 resolve(Bot bot, ServerPlayer p) {
+            return point != null ? point : find(bot, p).getBoundingBox().getCenter();
         }
 
-        Entity find(ServerPlayer p) {
+        Entity find(Bot bot, ServerPlayer p) {
             if (nearest != null) {
-                Entity near = Eye.nearest(p, nearest, within);
+                Entity near = Eye.nearest(bot, p, nearest, within);
                 if (near == null) throw new Nobody("nobody it asks for is within " + within + " blocks");
                 return near;
             }
@@ -277,13 +277,14 @@ final class Steps {
             Entity e;
             try {
                 if (target.point() != null) throw new Failed("find: a player, an entity's UUID or {\"nearest\": condition}");
-                e = target.find(p);
+                e = target.find(bot, p);
+                if (!Eye.tells(bot, p, e)) throw new Nobody("out of its sight");
             } catch (Nobody nobody) {
                 out.addProperty("found", false);
                 return true;
             }
             out.addProperty("found", true);
-            JsonObject fields = Eye.fields(p, e, true);
+            JsonObject fields = Eye.fields(bot, p, e, true);
             for (String k : fields.keySet()) out.add(k, fields.get(k));
             return true;
         }
@@ -472,7 +473,7 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "look_at");
             try {
-                lookAt(p, target.resolve(p));
+                lookAt(p, target.resolve(bot, p));
             } catch (Nobody nobody) {
                 return ignored(out, nobody.getMessage());
             }
@@ -487,7 +488,7 @@ final class Steps {
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", attack ? "click_attack" : "click_use");
             if (p.isDeadOrDying()) throw new Failed("the bot is dead: respawn first");
-            if (at != null && !Aim.at(p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
+            if (at != null && !Aim.at(bot, p, at, attack ? Aim.Click.ATTACK : Aim.Click.USE, out)) return true;
             JsonObject r = attack ? bot.controls.click(p) : bot.controls.use(p);
             for (String k : r.keySet()) out.add(k, r.get(k));
             return true;

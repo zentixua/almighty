@@ -504,8 +504,17 @@ public final class GmScriptGameTests {
             check(answer.getAsJsonArray("types").size() == 3 && answer.get("matched").getAsInt() > 3, "how many there are is said: " + answer);
             var events = ua.zentix.almighty.platform.Platform.get().events();
             for (String part : new String[] {"Player$", "player.", "Break"}) check(events.matched(part) == events.search(part, 5_000).size(), part + ": counted as found");
-            // A client's events are not here: each says so in its row, and the others are still told.
-            check(events.matched("ScreenEvent") == events.search("ScreenEvent", 5_000).size(), "a client's events do not end the search");
+            // An event the loader refuses on a server says so in its row, and the others are still told; a rule on it is refused by name.
+            var screens = events.search("ScreenEvent", 5_000);
+            check(events.matched("ScreenEvent") == screens.size(), "a client's events do not end the search");
+            //? if neoforge && <26.1 {
+            check(screens.stream().anyMatch(e -> "ScreenEvent.Opening".equals(e.get("event")) && "failed to load".equals(e.get("error"))), "says so in its row: " + screens);
+            JsonObject opening = new JsonObject();
+            opening.addProperty("on", "ScreenEvent.Opening");
+            opening.addProperty("code", "return");
+            String why = rejected(h, "rule.add", opening);
+            check(why.contains("failed to load"), "a rule on it: " + why);
+            //?}
             boolean found = false;
             for (JsonElement e : types) {
                 JsonObject t = e.getAsJsonObject();

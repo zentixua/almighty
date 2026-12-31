@@ -122,7 +122,7 @@ final class EventTypes {
         try {
             type = Class.forName(className, false, EventTypes.class.getClassLoader());
         } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
-            // On a dedicated server the loader refuses a client's event with a plain RuntimeException.
+            // On a dedicated server 1.21.1's loader refuses a client's event with a plain RuntimeException.
             throw RpcException.notFound("Event class " + className + " failed to load: " + e);
         }
         if (!Event.class.isAssignableFrom(type)) throw RpcException.badRequest(className + " is not an event");

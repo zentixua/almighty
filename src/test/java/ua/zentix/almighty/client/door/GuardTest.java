@@ -541,6 +541,7 @@ final class GuardTest {
         assertEquals("native", Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "(JIZ)Lio/netty/buffer/ByteBuf;"));
         assertNull(Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "([B)Lio/netty/buffer/ByteBuf;"));
         assertEquals("clipboard", Exits.kind("org/lwjgl/glfw/GLFW", "glfwGetClipboardString", "(J)Ljava/lang/String;"));
+        assertEquals("clipboard", Exits.kind("org/lwjgl/sdl/SDLClipboard", "SDL_GetClipboardText", "()Ljava/lang/String;"));
         for (String inert : new String[]{"java/util/ArrayList", "java/lang/Math", "java/lang/String", "com/google/gson/JsonObject", "org/joml/Matrix4f", "it/unimi/dsi/fastutil/ints/IntList"}) {
             assertNull(Exits.kind(inert, "size", "()I"), inert);
         }

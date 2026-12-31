@@ -136,6 +136,7 @@ final class Exits {
         if (owner.startsWith("[")) return null;
         if (!inert(owner)) {
             return NET.matcher(owner).matches() ? "network" : PROCESS.matcher(owner).matches() ? "process"
+                    : owner.equals("org/lwjgl/sdl/SDLClipboard") ? "clipboard" // the game's own from 26.3 on
                     : owner.startsWith("com/sun/jna/") || owner.startsWith("org/lwjgl/") ? "native" : "closed";
         }
         if (NAMES.matcher(call).matches()) return null;

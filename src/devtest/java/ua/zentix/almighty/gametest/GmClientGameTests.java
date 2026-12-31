@@ -593,6 +593,7 @@ public final class GmClientGameTests {
     public static void aDroppedProgramIsHiddenWithItsStream(GameTestHelper h) {
         GmServer gm = gm(h);
         Caller mind = GM.withMind("cd-judge");
+        Policy before = gm.policies().current();
         try (Wires w = new Wires(h)) {
             gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("cd-judge", "agent:gm", null, null, null, List.of(), java.util.Set.of(), "A test mind.",
                     null, null, 0, 0, false, 60, null));
@@ -614,10 +615,13 @@ public final class GmClientGameTests {
             check(!done(tool(gm, mind, "file", "{'action':'list','path':'client/'}")).toString().contains("secret"), "the list");
             check(!done(tool(gm, mind, "events", events)).toString().contains("zebra"), "the stream");
             check(!gm.ruleActions().reads(maker, event, false), "a rule of its");
+            gm.policies().set(before);
+            Nodes.refresh(h.getLevel().getServer());
             check(done(tool(gm, GM, "file", "{'action':'read','path':'client/secret'}")).has("code"), "the agent still reads it");
         } catch (RpcException | Policy.Invalid e) {
             throw new GameTestAssertException(e.toString());
         } finally {
+            gm.policies().set(before);
             gm.minds().close("cd-judge", "test");
         }
         h.succeed();

@@ -99,6 +99,31 @@ public final class GmCapsGameTests {
         h.succeed();
     }
 
+    /** The area's cap counts what the earlier commands of the same call bring (a template's mobs are such a call). */
+    @GameTest(template = "floor", batch = "gm_caps_area")
+    public static void oneCallsMobsAddUpInTheirArea(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        ServerPlayer alex = player(h, "cap-area", UUID.randomUUID());
+        BlockPos at = h.absolutePos(new BlockPos(4, 2, 4));
+        Path file = install(gm);
+        Files.writeString(file, PROFILE.replace("live_mobs = 3", "live_mobs = 100\nlive_mobs_area = 2"));
+        String pig = String.format(Locale.ROOT, "summon minecraft:pig %d %d %d", at.getX(), at.getY(), at.getZ());
+        try {
+            GmDecideGameTests.byEffect(h, gm, "caps-test", UUID.randomUUID());
+            String t = GmDecideGameTests.ticket(h, gm, alex, "pigs");
+            RpcException over = GmDecideGameTests.refused(gm, "command", GmDecideGameTests.commands(t, pig, pig, pig));
+            check(over.status() == 429 && over.getMessage().contains("in this area"), "the area's cap: " + over.getMessage());
+            check(GmDecideGameTests.allOk(GmDecideGameTests.run(gm, GmDecideGameTests.commands(t, pig, pig))), "two fit");
+        } finally {
+            discard(h, new AABB(at).inflate(16));
+            Files.deleteIfExists(file);
+            GmDecideGameTests.restore(h, gm, before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        }
+        h.succeed();
+    }
+
     @GameTest(template = "floor", batch = "gm_caps_explosives")
     public static void explosivesSummedOverWindow(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);

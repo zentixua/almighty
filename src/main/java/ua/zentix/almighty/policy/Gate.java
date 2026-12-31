@@ -142,6 +142,11 @@ public final class Gate implements Dispatch.Check {
         return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
     }
 
+    /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
+    public boolean allows(String agent, UUID player, String kind) {
+        return table().allows(subject(agent, player), kind, null, now());
+    }
+
     /**
      * Whether the agent's ceiling allows {@code node}, read from the compiled table (#590): the node's default, the
      * owner's grants to roles and the agent's own {@code grant}/{@code deny} rows, as a call is decided; never only the

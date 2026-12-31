@@ -41,6 +41,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
   looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
 - **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
+  away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
@@ -53,6 +55,10 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
   from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
   items show their given names and lore.
+- Undo gives a player back more than their items: where they were, their game mode, effects, experience, health, food and
+  ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
+  effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
+  changing their mode still does.
 - A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.

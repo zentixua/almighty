@@ -63,3 +63,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ender chest, each unless it changed since. Of experience, health and food only the change's own part goes. A helpful
   effect or levels for another player, which an undo now takes back whole, no longer ask the owner first; moving them or
   changing their mode still does.
+- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line out of
+  `almighty-common.toml` and did not say which.

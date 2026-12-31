@@ -10,7 +10,9 @@ import java.lang.reflect.Array;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * What the game keeps in bulk (the pixels of an image, an array of numbers, a stream) as bytes, and back. Always a copy, and every place in it is
@@ -26,14 +28,36 @@ final class Bytes {
     /** What crosses into the box in one go: as text on its way it takes several times that of the program's memory. */
     private static final int PIECE = 1 << 20;
 
-    /** The bytes, or where they are too many for one go the array that {@link #piece} is taken from, and its length. */
-    static Object whole(byte[] all, Values values) {
-        return all.length <= PIECE ? all : List.of(values.handle(all), all.length);
-    }
+    /** Those of one program that wait to be fetched piece by piece. Let go with the last piece: no handle holds them, for a handle lives long. */
+    static final class Waiting {
+        /** A function of the program's that reads between two pieces needs a second one; a reading broken off is pushed out. */
+        private static final int READINGS = 4;
+        private final Map<Integer, byte[]> all = new LinkedHashMap<>();
+        private int last;
 
-    static byte[] piece(Object all, int from) {
-        byte[] a = (byte[]) all;
-        return Arrays.copyOfRange(a, from, Math.min(a.length, from + PIECE));
+        /** The bytes, or where they are too many for one go their number for {@link #piece} and their length. */
+        Object whole(byte[] b) {
+            if (b.length <= PIECE) return b;
+            if (all.size() >= READINGS) all.remove(all.keySet().iterator().next());
+            all.put(++last, b);
+            return List.of(last, b.length);
+        }
+
+        byte[] piece(int number, int from) {
+            byte[] b = all.get(number);
+            if (b == null) throw new IllegalStateException("too many readings at once");
+            if (from < 0 || from >= b.length) throw new IllegalArgumentException("past the end");
+            if (b.length - from <= PIECE) all.remove(number);
+            return Arrays.copyOfRange(b, from, Math.min(b.length, from + PIECE));
+        }
+
+        int size() {
+            return all.size();
+        }
+
+        void clear() {
+            all.clear();
+        }
     }
 
     /** The part of an image a program means, checked: x, y, width, height. */
@@ -123,11 +147,16 @@ final class Bytes {
     }
 
     private static int[] part(NativeImage image, int[] at) {
+        int[] in = inside(image, at);
+        enough(4L * in[2] * in[3]);
+        return in;
+    }
+
+    private static int[] inside(NativeImage image, int[] at) {
         if (image.format() != NativeImage.Format.RGBA) throw new IllegalArgumentException("an image of " + image.format() + ", not of colours");
         int w = image.getWidth(), h = image.getHeight();
         int[] in = at == null ? new int[]{0, 0, w, h} : at;
         if (in[0] < 0 || in[1] < 0 || in[2] < 1 || in[3] < 1 || in[2] > w - in[0] || in[3] > h - in[1]) throw new IllegalArgumentException("outside the image, which is " + w + " x " + h);
-        enough(4L * in[2] * in[3]);
         return in;
     }
 
@@ -152,11 +181,13 @@ final class Bytes {
     static byte[] png(Object o, int side) {
         if (!(o instanceof NativeImage image)) throw new IllegalArgumentException("png takes an image, not " + o.getClass().getName());
         if (side < 1) throw new IllegalArgumentException("the longer side is at least 1 pixel");
+        int[] in = inside(image, null);
+        int w = in[2], h = in[3], longer = Math.max(w, h);
+        double k = Math.min(1, (double) side / longer);
+        int wide = Math.max(1, (int) Math.round(w * k)), high = Math.max(1, (int) Math.round(h * k));
+        if (3L * wide * high > MOST) throw new IllegalArgumentException("a picture of " + wide + " x " + high + " is too large: ask for a shorter side");
+        Png to = new Png(wide, high);
         synchronized (image) {
-            int[] in = part(image, null);
-            int w = in[2], h = in[3], longer = Math.max(w, h);
-            double k = Math.min(1, (double) side / longer);
-            Png to = new Png(Math.max(1, (int) Math.round(w * k)), Math.max(1, (int) Math.round(h * k)));
             for (int y = 0; y < to.height(); y++) {
                 int y0 = (int) ((long) y * h / to.height()), y1 = Math.max(y0 + 1, (int) ((long) (y + 1) * h / to.height()));
                 for (int x = 0; x < to.width(); x++) {
@@ -171,8 +202,8 @@ final class Bytes {
                     to.set(x, y, (int) (red / n) << 16 | (int) (green / n) << 8 | (int) (blue / n));
                 }
             }
-            return to.encode();
         }
+        return to.encode();
     }
 
     // The lowest byte red. Each checks its place and whether the image still has its memory.

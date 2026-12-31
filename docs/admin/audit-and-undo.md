@@ -8,7 +8,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   the blocks its builds and block commands (`fill`, `setblock`, `clone`, block data and loot) write, with what was
   there before, recorded on disk so a change can be undone even after a crash. An undo puts back only positions that
   still hold what the change put there; anything changed since stays. A change also records the items it gave online
-  players or took from them (their inventory slots) and the mobs and other entities it summoned, tagged
+  players or took from them (every slot: the inventory, the ender chest, the cursor and the crafting grid, and a gift
+  that fell beside a player with no room) and the mobs and other entities it summoned, tagged
   `almighty.c<change>`: an undo takes a gift back (only the gift's own count, if more of the item came since), gives
   taken items back and removes the summoned entities that are loaded, except those a player changed since
   ([Undo](../features/building.md#undo)). Nothing else about a player is undone: a teleported player stays where they
@@ -34,10 +35,10 @@ See what the game master did and for whom, undo it, and stop it at once.
   anyone to pick up (where they break another player's blocks, below the owner they need the owner's yes first). A
   game master's bot acts as a player does: what it mines, builds or takes out of a chest is not in the change journal
   and no undo takes it back (hitting another player, lighting explosives, setting fire or pouring a fluid needs the
-  owner's yes first, as above). Dropped items, the ender chest and players who died in the call are not recorded. An
-  attached block (a door half, a torch) that a build, an undo or a recorded block command breaks drops no item only
-  where undo puts it back; anywhere else (a lantern someone hung under a ceiling an undo removes) it drops as usual,
-  so nothing is lost and nothing is doubled.
+  owner's yes first, as above). Items that `loot spawn` or a broken block dropped and players who died in the call are
+  not recorded. An attached block (a door half, a torch) that a build, an undo or a recorded block command breaks drops
+  no item only where undo puts it back; anywhere else (a lantern someone hung under a ceiling an undo removes) it drops
+  as usual, so nothing is lost and nothing is doubled.
 - **Receipts.** After a request with an effect, the player who asked gets a line in chat, such as
   `[Almighty] Done for you: “snow over your base” [Undo]` (what ran is on hover). Clicking `[Undo]` answers
   "Undoing it. Blocks changed since then stay as they are."; a second click says the change is already undone.
@@ -60,8 +61,8 @@ See what the game master did and for whom, undo it, and stop it at once.
   such as `12.30`), newest first, and says at the end what stayed because it changed since and what it could not reach.
 - `/almighty cancel <job | all>` ends a job, or every job, now.
 - On Minecraft 26.4.1 the game offers `pause`, `resume`, `stop`, `cancel` and `undo since` on Tab to every player. Only
-  operators of level 4, the console and verified owners can run them; for anyone else, and inside a datapack function, they
-  are an unknown command.
+  operators of level 4, the console and verified owners can run them; for anyone else, and inside a datapack function,
+  they are an unknown command.
 
 Every command: [Commands](../reference/commands.md#for-operators-of-level-4-and-the-console).
 

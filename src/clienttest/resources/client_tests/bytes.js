@@ -49,6 +49,10 @@ works('a full HD image', () => {
 });
 refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
 hd.close();
+const wide = attempt(() => new D(2560, 1440, true)) ?? new D(() => 'wide', 2560, 1440, true);
+works('a PNG of a frame larger than its bytes may be', () => check('is small', game.png(wide.getPixels()).length < 1e6));
+refused('its bytes at once', () => game.bytes(wide.getPixels()), /take a part/);
+wide.close();
 const icon = mc.getResourceManager().getResource(id('minecraft:textures/item/apple.png')).get().open();
 same('a pack\'s file', [...game.bytes(icon).slice(1, 4)], [80, 78, 71]);
 refused('an object without bytes', () => game.bytes(mc), no);

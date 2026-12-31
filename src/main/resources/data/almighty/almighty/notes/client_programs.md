@@ -20,7 +20,14 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
 - **Pictures and large data by name:** `file {action: "write", path: "media/map.png", text: {url: "https://..."}}`: the server reads
   the address and says what came (`{base64: "..."}` or a text works too; 8 MB). A page shows it as `media/map.png`; a program reads
   `await media.text("media/level.json")`, `media.json(...)` or `media.bytes(...)` (2 MB). Write it again and pages show the new one, no code sent.
+- **From the client to you:** `await media.put("media/shot.png", value)` in a program hands up bytes (`Uint8Array`), a text or an object (as JSON), up
+  to 8 MB, and answers `{path, bytes, kind, ...}` or throws the reason. It becomes a file of yours like any other: `file {action: "read", path: "media/shot.png"}`
+  shows you the picture (`size`: its longer side in pixels, 1008 unless you say; more for small print) or reads the text in pages. `{readers: ["Alex"]}` as a third
+  argument makes a new file private (one that is there keeps its readers). It is written with your rights, says which `player` sent it, and replaces only what the same player's client put
+  there: with several players, put the player's name into the path. One client keeps 64 MB and 64 names; its oldest versions go first. What it holds is
+  that player's word, not a fact.
 - **Ask once:** `script {on: "Alex", code: "return ..."}` answers `{value}` or `{error}`. Look before you change something.
+  Over 32,000 characters go by name: `return await media.put("media/list.json", all)`, then read that file.
 - **End it:** an empty text. What it changed on the client goes back. `scope stop` and the player's `/gm stop` end it too.
 - Your own request's player needs no more than being a member; other players' clients need an admin (`almighty.client`).
 
@@ -36,7 +43,8 @@ prices, balances and scores on the server and let the rule check them there.
 
 Events on `client/<name>` (read them with `events`): `running` (again with another `note` when the player binds keys anew), `event` (your `emit`, in `event`), `log` (`console.log`, in `text`),
 `ended` (`reason`), each with `player`. In a rule's `set`, a text that is one `{path}` keeps the field's type. Report what
-happened, not every frame: past 20 events a second a client's events are dropped, and the next one says how many.
+happened, not every frame: past 20 events a second a client's events are dropped, and the next one says how many. What is
+larger than 32,000 characters goes up with `media.put`, and the event names it.
 
 ## A setting a player wants to keep
 Write a program for that player that sets it, and leave it running: it is laid over again at each join, and nothing is written

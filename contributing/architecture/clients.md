@@ -70,7 +70,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   host made of them is refused to the unheld game too. A place is known with its port: a host looked up or gone to before opens none of its other ports. A datagram is refused only to a place a program's word names, and never to one the socket has heard from: a voice mod reaches players at home.
 - **Memory**: a method that passes a `long` on to a class that works on raw addresses is closed (`Addresses`, read from
   the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
-  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a class below puts in its place; its fields are read-only,
+  call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
   and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
 - **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
   of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it
@@ -119,6 +119,20 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **On its way** (`clients/MediaParts`, `client/program/MediaFiles`): the client asks for a file part by part (`media.get`, 256 KB each), the next once it has
   the last, so the server keeps nothing of a transfer and a slow line has one part ahead. Eight parts a tick for all
   clients (a question for a hash alone carries no bytes and does not count), 16 MB at once and 2 MB a second for one; a client that runs no program gets none.
+- **The other way** (`media.put`; `client/program/MediaPuts`, `clients/MediaPuts`): the client offers a file (`media.put`), the server asks for part after
+  part (`media.want`, 128 KB, one a tick) and says what it wrote (`media.done`). A part nobody asked for is dropped unread (`ui/Incoming`), so what comes
+  is the server's choice: 8 files at once, one of a client, the others wait; a silent or too slow one loses its place. The whole is written by the call an agent
+  makes, `Dispatch.invoke("file")` as the program's maker, with a `Caller` whose calls count for the client and not against the maker (`CallChecks.rate`): rights, pause, journal and undo are that call's. Bytes go
+  into it by a ticket (`Media.arrived`), so nobody else can say that a client sent them. What one program on one client hands up within a minute is one
+  change (`RuleChanges`), so a flood does not push others' changes out of the journal.
+- **What a client may put**: the text says `player` and `program`; one that is there is replaced only by the same player's client
+  (`Media.over`), so a hostile client reaches no file of the game master's or of another player's. One client has 64 MB, 64 names and 256 contents,
+  all of them 256 MB of the 512 and 1024 contents: the oldest earlier ones go first, with their copies for the journal's undo (`Media.trim`). At most one a second, 20 at once.
+- **Measured** on a real client (1.21.1, 1 MB of noise, a line throttled to its upload rate, 20 ms each way): 1.8 s at 20 Mbit/s, 2.3 s at 10, 3.0 s at 5, 5.6 s
+  at 2, 9.7 s at 1; a program's event sent meanwhile came at most 0.11, 0.17, 0.25, 0.6 and 1.1 s late, for one part is ahead of it and never more.
+  8 MB on one machine: 11 s, the longest frame as without it.
+- **Shown to a model** (`Media.shown`, `documents/Shown`): `file read` of a picture gives `png_base64`, which MCP hands on as an image, its longer side 1008 pixels
+  or `size`; read by ImageIO, so no WebP (`not_shown` says so). A text comes as itself, in pages, its line in `file`. On the server thread: the line alone.
 - **A file with readers** goes to a client only if the player and the maker of every program and one-time run on it now may each read it
   (`Clients.listeners`, `FileTree.serves`): any of those programs could tell its maker. The client drops such a file whenever a program starts and asks anew
   (`MediaFiles.joined`). A page already open goes on showing its picture. Who would not get a file is told only that some file changed.
@@ -153,7 +167,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   result holds at most 32K characters and 64 levels; one client passes 20 events a second (a burst of 60), and the next
   event says how many were `dropped`. What a client says is its player's words (`untrusted`).
   Before any message is read it is counted (`ui/Incoming`): 128K characters a second and as many at once for one client's
-  events, and as much for all the rest, so a talkative program silences neither voice nor states and answers. Past that a message is dropped
+  events, and as much for all the rest (parts of files that were asked for apart), so a talkative program silences neither voice nor states and answers. Past that a message is dropped
   unread and whole, and dropped events are in the next one's `dropped` (`GmClientGameTests.aFloodCostsNextToNothing`).
 - **The stream `client/<name>`**: `running` (with `page`: its place, size, what of it is visible), `page` (that again, when it changed after), `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that

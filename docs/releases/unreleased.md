@@ -32,6 +32,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
   still at work: the chest stays as it is and counts as changed since.
+- An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
+  chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
+  stayed, and nothing said so.
+- An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
+  (name tags, collision, a colour, a style): it stays and is named among what was kept.
 - **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
   (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
   no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
@@ -58,3 +63,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A program on a player's client can read and paint pictures of the running game: the frame the player sees, textures
   and other large data, up to 12 MB at once (`game.bytes`, `game.paint`; `game.png` makes a picture file). It may use
   32 MB of memory, twice as much as before. Files and other programs of the computer stay out of its reach.
+- Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
+  takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
+  way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
+  some seconds, the game master is told so and why (#986).
+- A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
+  table. They are files of the game master like any other, with a history and undo
+  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
+- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
+  there in pages.

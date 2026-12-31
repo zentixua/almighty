@@ -147,7 +147,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 |---|---|---|
 | `work.ms_per_tick` | `3.0` | Time per server tick that builds, undos and pictures get however busy the server is, in ms (0.5 to 20) |
 | `work.build_max_blocks` | `2000000` | Most block positions in one build, and logged rows in one rollback |
-| `work.max_chunks` | `1500` | Most chunks the game master keeps loaded at once |
+| `work.max_chunks` | `0` | Most chunks the game master keeps loaded at once; `0`: as many as half the server's heap holds |
 | `journal.max_days` | `30` | Days a change stays undoable |
 | `journal.max_mb` | `256` | Megabytes of changes kept on disk; past it the oldest go first |
 | `consistency.hold_seconds` | `60` | How long finished block work keeps its place from other requests (0: off) |

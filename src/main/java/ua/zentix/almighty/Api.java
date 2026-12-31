@@ -197,6 +197,7 @@ public final class Api {
             return gm.onMain(() -> {
                 Job job = gm.jobs().get(id);
                 if (job == null) throw RpcException.notFound("No job #" + id);
+                gm.gate().requireEnds(a.caller(), "cancel", a.raw(), job.scope());
                 gm.gate().requireOwn(a.caller(), a.raw(), job.agent(), job.requester(), job.scope(), "job #" + id);
                 if (!gm.jobs().cancel(id)) throw RpcException.conflict("Job #" + id + " has already finished: " + job.state().id());
                 return job.describe();
@@ -236,6 +237,7 @@ public final class Api {
                 // Only areas made with area.prepare: a build's or a bot's lease ends with them, and
                 // releasing it under them would fail the build midway. Another agent's area needs undo.any.
                 if (lease.agent() == null) throw RpcException.conflict("#" + id + " is held by " + lease.ownerName() + ": it ends with it (cancel the job)");
+                gm.gate().requireEnds(a.caller(), "area.release", a.raw(), lease.scope());
                 if (!lease.agent().equals(a.caller().name())) {
                     gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.UNDO_ANY, "area #" + id + " prepared by " + lease.agent());
                 }
@@ -278,6 +280,7 @@ public final class Api {
             String name = a.string("name");
             return gm.onMain(() -> {
                 Bot bot = gm.bots().get(name);
+                gm.gate().requireEnds(a.caller(), "bot.remove", a.raw(), bot.scope);
                 gm.gate().requireOwn(a.caller(), a.raw(), bot.spawner, bot.spawnedFor, bot.scope, "bot " + bot.name());
                 gm.bots().remove(bot, "removed by the game master");
                 JsonObject out = new JsonObject();
@@ -327,7 +330,10 @@ public final class Api {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
             boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
-            return gm.onMain(() -> gm.rules().remove(a, c -> admin || sameCreator(c, me, a.caller().mind())));
+            return gm.onMain(() -> gm.rules().remove(a, c -> {
+                gm.gate().requireEnds(a.caller(), "rule.remove", a.raw(), c.scope());
+                return admin || sameCreator(c, me, a.caller().mind());
+            }));
         });
         m.put("rules", a -> {
             // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.

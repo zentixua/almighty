@@ -171,7 +171,7 @@ public final class GmServer {
         this.scriptWorkers = new ua.zentix.almighty.script.ScriptWorkers(GmConfig.SCRIPTS_THREADS::get,
                 d -> streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("script_abandoned", d)));
         jobs.bounds(GmConfig.JOBS_PER_WORKER.get(), GmConfig.JOBS_PER_AGENT.get());
-        this.areas = new Areas(GmConfig.MAX_CHUNKS.get());
+        this.areas = new Areas(GmConfig.maxChunks());
         this.rules = new Rules(server, ua.zentix.almighty.platform.Platform.get().events(), streams, state,
                 worldAlmighty.resolve("rules.json"),
                 configDir.resolve("rules.json"));

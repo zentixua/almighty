@@ -91,7 +91,10 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
-                case "bytes" -> Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1));
+                case "bytes" -> Bytes.whole(Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1)), values);
+                case "png" -> Bytes.whole(Bytes.png(Values.thing(args.get(0)), ((Number) args.get(1)).intValue()), values);
+                case "piece" -> Bytes.piece(Values.thing(args.get(0)), ((Number) args.get(1)).intValue());
+                case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));
                 case "paint" -> {
                     Bytes.paint(Values.thing(args.get(0)), args.get(1), Bytes.box(args, 2));
                     yield null;

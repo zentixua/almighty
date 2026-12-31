@@ -498,15 +498,19 @@ public final class Guard {
         return held() ? "" : token;
     }
 
-    /** 1.21.1, before the bound texture is copied into an image: as large as the image, or the copy would end elsewhere. Whoever asks. */
+    /**
+     * 1.21.1, before the bound texture is copied into an image: it fits, and lies row by row from the start, whatever was set before (the copy
+     * sets neither the rows' length nor what is skipped). Whoever asks: a program may have changed either, and the game copies later.
+     */
     public static void whole(int width, int height, int level) {
         //? if <26.1 {
         int w = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4096), h = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4097);
-        if (w != width || h != height) throw new IllegalArgumentException("a texture of " + w + " x " + h + " does not fit an image of " + width + " x " + height);
+        if ((long) w * h > (long) width * height) throw new IllegalArgumentException("a texture of " + w + " x " + h + " does not fit an image of " + width + " x " + height);
+        for (int skipped = 3330; skipped <= 3332; skipped++) com.mojang.blaze3d.platform.GlStateManager._pixelStore(skipped, 0); // GL_PACK_ROW_LENGTH, _SKIP_ROWS, _SKIP_PIXELS
         //?}
     }
 
-    /** 1.21.1, before a part of an image goes into a texture: it lies in the image. */
+    /** 1.21.1 and 26.1, before a part of an image goes into a texture: it lies in the image. */
     public static void part(int width, int height, int x, int y, int w, int h) {
         if (x < 0 || y < 0 || w < 0 || h < 0 || w > width - x || h > height - y) throw new IllegalArgumentException("a part outside the image, which is " + width + " x " + height);
     }

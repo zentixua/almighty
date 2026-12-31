@@ -49,7 +49,7 @@ import java.util.function.Function;
  * the game's time ({@link #HOLD_NS}). Knows nothing of Minecraft: tested without it.
  */
 public final class Box {
-    /** 64 KiB each: 32 MiB, the engine and the program together: room for one full HD frame (8 MB) beside its text on the way in (11 MB). Taken as it is needed. */
+    /** 64 KiB each: 32 MiB, the engine and the program together: room for a full HD frame (8 MB) and a copy of it. Taken as it is needed. */
     static final int PAGES = 512;
     /** Longest computing of one turn: from what woke the program to its asking for more. Its waits for answers do not count. */
     static final long TURN_MS = 2000;

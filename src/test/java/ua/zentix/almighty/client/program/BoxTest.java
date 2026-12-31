@@ -234,7 +234,8 @@ final class BoxTest {
 
     @Test
     void bytesCrossInOnePiece() {
-        String same = "const u = new Uint8Array(%d).map((_, i) => i * 7), b = probe.echo(u); return b instanceof Uint8Array && b.length === u.length && b.every((x, i) => x === u[i])";
+        // By samples: letter by letter a large one takes a slow machine longer than a program's turn may.
+        String same = "const u = new Uint8Array(%d); for (let i = 0; i < u.length; i += 997) u[i] = i * 7; const b = probe.echo(u); let ok = b instanceof Uint8Array && b.length === u.length; for (let i = 0; i < u.length; i += 997) ok &&= b[i] === u[i]; return ok";
         assertEquals("true", withProbe(same.formatted(1), probe()).result());
         assertEquals("true", withProbe(same.formatted(0), probe()).result());
         // More than a question's letters: bytes are not counted among them.

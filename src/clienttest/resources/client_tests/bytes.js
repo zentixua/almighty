@@ -13,6 +13,9 @@ for (const at of [[-1, 0, 1, 1], [0, -1, 1, 1], [w, 0, 1, 1], [0, h, 1, 1], [0, 
   refused('a part outside: ' + at, () => game.bytes(shot, ...at), no);
   refused('painting outside: ' + at, () => game.paint(shot, new Uint8Array(4), ...at), no);
 }
+const png = game.png(shot, 64), size = new DataView(png.buffer);
+same('a PNG of it', [png[0], png[1], png[2], png[3], Math.max(size.getUint32(16), size.getUint32(20))], [137, 80, 78, 71, Math.min(64, Math.max(w, h))]);
+refused('of no size', () => game.png(shot, 0), /at least/);
 refused('too few bytes', () => game.paint(shot, new Uint8Array(4), 0, 0, 2, 1), no);
 // A class over raw memory may be asked and nothing else.
 for (const f of ['width', 'height']) refused('its ' + f + ' changed', () => { shot[f] = 1e6; }, no);
@@ -22,6 +25,7 @@ const sheet = attempt(() => mc.getModelManager().getAtlas(id('minecraft:textures
 refused('an image of the game\'s given back', () => game.close(sheet.getSprite(id('minecraft:block/stone')).contents().originalImage), /your own/);
 game.close(shot);
 refused('one given back read', () => game.bytes(shot, 0, 0, 1, 1), /not allocated/);
+refused('a PNG of one given back', () => game.png(shot), /not allocated/);
 refused('one given back painted', () => game.paint(shot, new Uint8Array(4), 0, 0, 1, 1), /not allocated/);
 works('and closed twice', () => game.close(shot));
 check('the window answers', mc.getWindow().getGuiScaledWidth() > 0 && mc.getWindow().getWidth() > 0);
@@ -31,14 +35,41 @@ if (NEO21) refused('the window written', () => { mc.getWindow().width = 5; }, no
 const list = game('it.unimi.dsi.fastutil.ints.IntArrayList').wrap(new Int32Array([1, -2, 70000]));
 same('an int[] of the program\'s', list.getInt(2), 70000);
 same('and back', [...new Int32Array(game.bytes(list.toIntArray()).buffer)], [1, -2, 70000]);
+// A full HD frame crosses whole, both ways, beside a copy of it.
+const D = game('net.minecraft.client.renderer.texture.DynamicTexture'), hd = attempt(() => new D(1920, 1080, true)) ?? new D(() => 'hd', 1920, 1080, true);
+works('a full HD image', () => {
+  const pixels = game.bytes(hd.getPixels());
+  check('all of it', pixels.length === 1920 * 1080 * 4);
+  for (let i = 0; i < pixels.length; i += 4099) pixels[i] = i;
+  game.paint(hd.getPixels(), pixels);
+  const back = game.bytes(hd.getPixels());
+  let wrong = 0;
+  for (let i = 0; i < pixels.length; i += 4099) if (back[i] !== pixels[i]) wrong++;
+  same('painted whole and read back', wrong, 0);
+});
+refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
+hd.close();
 const icon = mc.getResourceManager().getResource(id('minecraft:textures/item/apple.png')).get().open();
 same('a pack\'s file', [...game.bytes(icon).slice(1, 4)], [80, 78, 71]);
 refused('an object without bytes', () => game.bytes(mc), no);
 refused('a text too long to pass whole', () => game('org.apache.commons.lang3.StringUtils').repeat('ab', 600000), /in parts/);
 if (NEO21) {
   const t = mc.getMainRenderTarget(), was = t.width;
-  t.width = was + 1;
+  t.width = was - 1;
   refused('a frame of another size than its texture', () => S.takeScreenshot(t), /does not fit/);
   t.width = was;
   works('and of its own', () => game.close(S.takeScreenshot(t)));
+  // How rows are laid out in memory is a setting of the card's that anyone may leave behind.
+  const R = game(B + 'systems.RenderSystem'), GL = game(B + 'platform.GlStateManager');
+  const row = (s) => { const r = [...game.bytes(s, 0, 0, 64, 1)]; game.close(s); return r; };
+  const plain = row(S.takeScreenshot(t));
+  R.pixelStore(3331, 1); R.pixelStore(3332, 1); R.pixelStore(3330, t.width + 1);
+  same('a frame lies in its image whatever was set before', row(S.takeScreenshot(t)), plain);
+  same('and nothing of it stays', [3330, 3331, 3332].map((n) => GL._getInteger(n)), [0, 0, 0]);
+}
+if (!NEO21) {
+  const E = attempt(() => game(B + 'systems.RenderSystem').getDevice().createCommandEncoder());
+  const image = sheet.getSprite(id('minecraft:block/stone')).contents().originalImage;
+  for (const at of [[2 ** 31 - 1, 0, 1, 1], [0, 2 ** 31 - 1, 1, 1], [-1, 0, 1, 1]]) if (attempt(() => E.backend) && attempt(() => sheet.getTexture()))
+    refused('a part of an image outside it on its way to the card: ' + at, () => E.writeToTexture(sheet.getTexture(), image, 0, 0, 0, 0, at[2], at[3], at[0], at[1]), /outside|closed|not large enough|other values|USAGE/);
 }

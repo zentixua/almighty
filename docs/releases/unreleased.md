@@ -44,6 +44,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
   looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
 - **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
+- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
+  away again.
 - **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
   how to read the rest without repeating it.
 - **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that

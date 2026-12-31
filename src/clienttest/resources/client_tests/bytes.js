@@ -40,6 +40,8 @@ const list = game('it.unimi.dsi.fastutil.ints.IntArrayList').wrap(new Int32Array
 same('an int[] of the program\'s', list.getInt(2), 70000);
 same('and back', [...new Int32Array(game.bytes(list.toIntArray()).buffer)], [1, -2, 70000]);
 // As much as a full HD frame crosses whole, and into an image and back beside a copy of it.
+// Between two heavy parts it comes back, as any program should: one turn has 2 s of computing.
+await turn();
 const many = game.bytes(game('it.unimi.dsi.fastutil.ints.IntArrays').forceCapacity(list.toIntArray(), 1920 * 1080, 3));
 same('8 MB of numbers', [many.length, ...new Int32Array(many.buffer, 0, 4)], [1920 * 1080 * 4, 1, -2, 70000, 0]);
 const D = attempt(() => game('net.minecraft.client.renderer.texture.DynamicTexture')); // 26.4 has none
@@ -47,15 +49,19 @@ const image = (w, h) => attempt(() => new D(w, h, true)) ?? new D(() => 'test', 
 if (!D) skipped.push('large images of one\'s own');
 else {
   const hd = image(1920, 1080), wide = image(2560, 1440);
-  works('a full HD image', () => {
-    const pixels = game.bytes(hd.getPixels());
+  await turn();
+  await (async () => { // a function of its own, so that two frames are let go of after it
+    const pixels = works('a full HD image', () => game.bytes(hd.getPixels()));
     for (let i = 0; i < pixels.length; i += 4099) pixels[i] = i;
-    game.paint(hd.getPixels(), pixels);
-    const back = game.bytes(hd.getPixels());
+    await turn();
+    works('painted whole', () => game.paint(hd.getPixels(), pixels));
+    await turn();
+    const back = works('and read back', () => game.bytes(hd.getPixels()));
     let wrong = 0;
     for (let i = 0; i < pixels.length; i += 4099) if (back[i] !== pixels[i]) wrong++;
-    same('painted whole and read back', wrong, 0);
-  });
+    same('every byte is there', wrong, 0);
+  })();
+  await turn();
   refused('a frame a row too long', () => game.paint(hd.getPixels(), new Uint8Array(1920 * 1081 * 4), 0, 0, 1920, 1081), no);
   const large = game.png(wide.getPixels());
   check('a PNG of a frame larger than its bytes may be', (await large).length < 1e6);

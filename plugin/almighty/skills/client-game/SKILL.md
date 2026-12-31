@@ -34,6 +34,7 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
 - **Pictures and other bulk data** as `Uint8Array`: `game.bytes(image)` (RGBA by rows; `game.bytes(image, x, y, width, height)` a part), of an array of numbers or a
   stream too; `game.paint(image, bytes[, x, y, width, height])` writes; `await game.png(image[, side])` is a PNG file without
   transparency, its longer side at most `side` pixels (1008). A typed array fits where Java takes an array of the same kind (a `Float32Array` for a `float[]`).
+  A full HD frame costs a program up to half a second of computing each way, more on a slow machine, and a turn of over 2 s ends it: `await` a timer between two, or read a part.
   `const shot = await game.shot()` is the last frame, on every version; `game.close(shot)` after use.
   An own texture: `const T = new (game('net.minecraft.client.renderer.texture.DynamicTexture'))(16, 16, true)` on 1.21.1, `game.paint(T.getPixels(), bytes)`, `T.upload()`.
 - **See what the player sees**: `script {on: "Name", code}` with the lines below, then `file {action: "read", path: "media/shot.png"}` shows you the picture.

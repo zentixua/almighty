@@ -371,7 +371,7 @@ public final class GmGameTests {
                     check(r.get("changed").getAsLong() == 1024, "changed count is not 1024: " + r);
                     id.set(r.get("change").getAsLong());
                     // Offered by the change, which outlives the job.
-                    check(r.get("undo").getAsString().equals("undo {change: " + id.get() + "}"), "how to undo it: " + r);
+                    check(r.get("undo").getAsString().equals("build {undo_change: " + id.get() + "}"), "how to undo it: " + r);
                     for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++) h.assertBlockPresent(Blocks.STONE, x, y, z);
                     AABB box = new AABB(net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(15, 1, 15))), net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(32, 7, 32))));
                     check(h.getLevel().getEntitiesOfClass(ItemEntity.class, box).isEmpty(), "chest dropped items");

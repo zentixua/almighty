@@ -288,10 +288,10 @@ public final class GmBotGameTests {
                 .thenExecute(() -> {
                     JsonObject r = mine.join().getAsJsonObject();
                     h.assertBlockPresent(Blocks.AIR, stone);
-                    check(r.getAsJsonArray("results").get(3).getAsJsonObject().get("blocks_broken").getAsInt() == 1, "broken: " + r);
+                    check(GmGameTests.steps(r).get(3).getAsJsonObject().get("blocks_broken").getAsInt() == 1, "broken: " + r);
                     // The release names the block actually broken (the aim can move while attack is held).
                     BlockPos abs = h.absolutePos(stone);
-                    check(r.getAsJsonArray("results").get(3).getAsJsonObject().getAsJsonArray("broken_at").get(0).toString()
+                    check(GmGameTests.steps(r).get(3).getAsJsonObject().getAsJsonArray("broken_at").get(0).toString()
                             .equals("[" + abs.getX() + "," + abs.getY() + "," + abs.getZ() + "]"), "broken_at: " + r);
                     check(bot.player().getMainHandItem().getDamageValue() == 1, "pickaxe did not wear: " + bot.player().getMainHandItem());
                     bot.player().setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.DIRT, 4));
@@ -299,7 +299,7 @@ public final class GmBotGameTests {
                 })
                 .thenWaitUntil(() -> finished(place.get()))
                 .thenExecute(() -> {
-                    JsonObject click = place.get().join().getAsJsonObject().getAsJsonArray("results").get(1).getAsJsonObject();
+                    JsonObject click = GmGameTests.steps(place.get().join().getAsJsonObject()).get(1).getAsJsonObject();
                     h.assertBlockPresent(Blocks.DIRT, dirt);
                     check(click.get("result").getAsString().equals("consume") || click.get("result").getAsString().equals("success"), "click: " + click);
                     check(bot.player().getMainHandItem().getCount() == 3, "dirt in hand: " + bot.player().getMainHandItem());
@@ -1085,7 +1085,7 @@ public final class GmBotGameTests {
                 .thenExecute(() -> out.set(act(h, "GmTestPilot", "[{\"press\":\"key.immersive_aircraft.dismount\"}]")))
                 .thenWaitUntil(() -> finished(out.get()))
                 .thenExecute(() -> {
-                    JsonObject r = out.get().join().getAsJsonObject().getAsJsonArray("results").get(0).getAsJsonObject();
+                    JsonObject r = GmGameTests.steps(out.get().join().getAsJsonObject()).get(0).getAsJsonObject();
                     check(r.get("result").getAsString().equals("dismounted") && !bot.player().isPassenger(), "dismount: " + r + ", in plane " + bot.player().isPassenger());
                     leave(h, "GmTestPilot");
                 })
@@ -1110,7 +1110,7 @@ public final class GmBotGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> finished(twice))
                 .thenExecute(() -> {
-                    JsonArray results = twice.join().getAsJsonObject().getAsJsonArray("results");
+                    JsonArray results = GmGameTests.steps(twice.join().getAsJsonObject());
                     check(results.get(0).getAsJsonObject().get("result").getAsString().startsWith("in the air")
                             && results.get(1).getAsJsonObject().get("result").getAsString().equals("dismounted") && !bot.player().isPassenger(),
                             "two airborne presses: " + results + ", in plane " + bot.player().isPassenger());
@@ -1120,7 +1120,7 @@ public final class GmBotGameTests {
                 })
                 .thenWaitUntil(() -> finished(once.get()))
                 .thenExecute(() -> {
-                    JsonObject r = once.get().join().getAsJsonObject().getAsJsonArray("results").get(0).getAsJsonObject();
+                    JsonObject r = GmGameTests.steps(once.get().join().getAsJsonObject()).get(0).getAsJsonObject();
                     check(r.get("result").getAsString().startsWith("in the air") && bot.player().getVehicle() == second.get(),
                             "first press in another plane: " + r + ", in plane " + (bot.player().getVehicle() == second.get()));
                     leave(h, "GmTestJumper");

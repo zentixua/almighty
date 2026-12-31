@@ -7,27 +7,21 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 
 - You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
   of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
+- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
+  stream that does not exist is refused by name instead of being empty.
 - An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
   game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
 - A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
   quick and cheap.
-- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
-  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
-  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
-  and no longer reads as "none here".
 - Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
   owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
   after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
-- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
-  whatever a mod adds, not only blocks, items and creatures. So it can look such names up instead of guessing.
 - A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
   `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
   refused instead of never holding in silence.
 - A rule can decide, repeat and wait, and use any tool of the game master: `if`, `repeat … until`, `wait`, `call`.
   What took a script, such as a raid in waves, a door that closes again or an answer that decides what comes next, is
   one rule now, within the rights of whoever it was made for.
-- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
-  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
 - In a rule only the command that names a player the server does not know yet waits for the name; the steps after it go
   on at once.
 - A rule's `limit` counts over restarts, and a firing skipped because its player is away, before it did anything, does
@@ -36,6 +30,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   by which it can be removed.
 - A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
   (`alter`).
+- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
+  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
+  reading as "nobody is there".
 - `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
   list that names no speech models.
 - Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
@@ -77,3 +74,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
 - The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
   there in pages.
+- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
+  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
+  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
+- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.

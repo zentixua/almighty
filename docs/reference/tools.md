@@ -93,7 +93,7 @@ Make the server itself react, while you are busy or gone. It acts with your righ
 |---|---|---|
 | `action` | string | one of `add`, `remove`, `list`, `types`; default `"list"` |
 | `name` | string | add: replaces a rule of the same name; remove: the rule to remove |
-| `on` | string | add: stream, event class, clock:... or tick:\<n> |
+| `on` | string | add: stream, event class, clock:.., time:.., becomes:if .. or tick:\<n> |
 | `when` | object | add: conditions on the event's fields |
 | `then` | array | add: the steps, in order |
 | `files` | object | add: {name: path} of your files it reads at each firing, as you: when and then use {files.\<name>} (a text) or {files.\<name>.\<path>} (a field of a .json) |

@@ -395,41 +395,58 @@ public final class RuleActions implements Guard {
         return at != null ? at : new GameEvents.Place(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
     }
 
-    /** {@code at} at the level the creator may ask at; refused when they may not. */
+    /** {@code at} at the level the creator may ask {@code conditions} at; refused when they may not ask that anywhere. */
     private net.minecraft.commands.CommandSourceStack asker(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
-        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
-        if (role == Role.OWNER) return at;
-        int level = gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others));
-        // Zones and claims by the places it names; one that finds entities is asked where it stands.
+        Role role = askerRole(c);
+        return role == Role.OWNER ? at : Mc.withLevel(at, gm.effectDecisions().decideQuestion(c, role, at, conditions.stream().anyMatch(Asks.One::others)));
+    }
+
+    private Role askerRole(Declarative.Creator c) {
+        return c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+    }
+
+    /** Refused where the creator may not ask: zones and claims by the places a condition names; one that finds entities is asked where it stands. */
+    private void asksHere(Declarative.Creator c, net.minecraft.commands.CommandSourceStack at, java.util.List<Asks.One> conditions) throws RpcException {
+        Role role = askerRole(c);
+        if (role == Role.OWNER) return;
         for (Asks.One one : conditions) gm.effectDecisions().places().rule(c, role, at, one.others() ? "execute if dimension minecraft:overworld" : one.text());
-        return Mc.withLevel(at, level);
     }
 
     /** As the event's player ({@code @s}) at its place, decided as a command of the creator's. */
     @Override
     public boolean ask(Declarative.Creator c, Object e, String question) throws RpcException {
         GameEvents.Place at = where(e, null);
-        return ask(c, asking(at.level(), at.pos()), ua.zentix.almighty.platform.Platform.get().events().player(e), question);
-    }
-
-    @Override
-    public boolean ask(Declarative.Creator c, net.minecraft.server.level.ServerPlayer who, String question) throws RpcException {
-        var world = gm.server().overworld();
-        var source = asking(world, Mc.spawnPos(world));
-        // Exactly where they stand: a box of half a block tells.
-        if (who != null) source = source.withLevel((net.minecraft.server.level.ServerLevel) who.level()).withPosition(who.position());
-        return ask(c, source, who, question);
-    }
-
-    @Override
-    public boolean ofEach(String question) throws RpcException {
-        return Asks.conditions(asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld())), question).stream().anyMatch(Asks.One::self);
-    }
-
-    private boolean ask(Declarative.Creator c, net.minecraft.commands.CommandSourceStack source, net.minecraft.world.entity.player.Player who, String question) throws RpcException {
+        var source = asking(at.level(), at.pos());
         java.util.List<Asks.One> conditions = Asks.conditions(source, question);
         var asker = asker(c, source, conditions);
-        return Asks.hold(asker, who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), conditions);
+        asksHere(c, asker, conditions);
+        net.minecraft.world.entity.player.Player who = ua.zentix.almighty.platform.Platform.get().events().player(e);
+        return Asks.hold(who == null ? asker : asker.withEntity(who).withRotation(who.getRotationVector()), Asks.ready(asker, conditions));
+    }
+
+    @Override
+    public Asker asker(Declarative.Creator c, String question) throws RpcException {
+        var world = gm.server().overworld();
+        var source = asking(world, Mc.spawnPos(world));
+        java.util.List<Asks.One> conditions = Asks.conditions(source, question);
+        var asker = asker(c, source, conditions);
+        java.util.List<Asks.Ready> ready = Asks.ready(asker, conditions);
+        boolean each = conditions.stream().anyMatch(Asks.One::self);
+        return new Asker() {
+            @Override
+            public boolean ofEach() {
+                return each;
+            }
+
+            @Override
+            public boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException {
+                // Exactly where they stand: a box of half a block tells.
+                var at = who == null ? asker : asker.withLevel((net.minecraft.server.level.ServerLevel) who.level()).withPosition(who.position())
+                        .withEntity(who).withRotation(who.getRotationVector());
+                asksHere(c, at, conditions);
+                return Asks.hold(at, ready);
+            }
+        };
     }
 
     private net.minecraft.commands.CommandSourceStack asking(net.minecraft.server.level.ServerLevel level, net.minecraft.core.BlockPos at) {
@@ -440,11 +457,17 @@ public final class RuleActions implements Guard {
     /** What a new rule asks is read as it is made, so a slip or a right its creator lacks is said then; again as it is asked, with its fields filled. What to tell of one that could not be read whole, else null. */
     public String mayAsk(RuleSpec spec) throws RpcException {
         var source = asking(gm.server().overworld(), Mc.spawnPos(gm.server().overworld()));
-        if (spec.trigger() instanceof Trigger.Becomes b) asker(spec.creator(), source, Asks.conditions(source, b.question()));
+        if (spec.trigger() instanceof Trigger.Becomes b) {
+            // Of each player it is asked where they stand, not at the spawn.
+            java.util.List<Asks.One> conditions = Asks.conditions(source, b.question());
+            asker(spec.creator(), source, conditions);
+            if (conditions.stream().noneMatch(Asks.One::self)) asksHere(spec.creator(), source, conditions);
+        }
         String note = null;
         for (Declarative.Action a : spec.decl().then().questions()) {
             Asks.Shape shape = Declarative.hasFields(a.text()) ? Asks.shape(source, a.text()) : new Asks.Shape(Asks.conditions(source, a.text()), null);
             asker(spec.creator(), source, shape.conditions());
+            asksHere(spec.creator(), source, shape.conditions());
             if (shape.note() != null) note = shape.note();
         }
         return note;

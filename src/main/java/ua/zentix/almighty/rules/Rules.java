@@ -325,7 +325,7 @@ public final class Rules {
             admit(spec, old, savedBefore, may);
             // What the server turned off stays off when it is read back unchanged; somebody who makes it anew turns it on.
             if (loading) rule.off = offState(spec).off(rule.label(), spec);
-            rule.resumed = loading;
+            if (loading) rule.so.addAll(offState(spec).so(rule.label(), spec));
             if (rule.off == null) rule.listen();
         } catch (RpcException e) {
             spec.close();
@@ -479,6 +479,7 @@ public final class Rules {
             if (spec.has("expires") && spec.get("expires").getAsLong() <= now) return "it has expired";
             add(RuleSpec.saved(spec.deepCopy(), now));
             Rule back = byName(name);
+            if (back != null) back.unsaid = true;
             if (back != null && off != null) back.backOff(off);
             // It goes on counting towards its limit, as it would have.
             if (back != null && back.spec.limit() > 0) {

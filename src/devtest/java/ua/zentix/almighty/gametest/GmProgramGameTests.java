@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -571,6 +572,7 @@ public final class GmProgramGameTests {
         var level = h.getLevel();
         var board = level.getServer().getScoreboard();
         java.util.List<String> said = new java.util.ArrayList<>();
+        java.util.Set<UUID> forbidden = new java.util.HashSet<>();
         java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("almighty-becomes");
         java.util.function.Supplier<ua.zentix.almighty.rules.Rules> start = () -> {
             var rules = new ua.zentix.almighty.rules.Rules(level.getServer(), ua.zentix.almighty.platform.Platform.get().events(), new Streams(), new java.util.HashMap<>(), dir.resolve("rules.json"));
@@ -580,7 +582,20 @@ public final class GmProgramGameTests {
                     return null;
                 }
                 try {
-                    return m.invoke(gm.ruleActions(), args);
+                    Object did = m.invoke(gm.ruleActions(), args);
+                    if (!(did instanceof ua.zentix.almighty.rules.Guard.Asker a)) return did;
+                    return new ua.zentix.almighty.rules.Guard.Asker() {
+                        @Override
+                        public boolean ofEach() {
+                            return a.ofEach();
+                        }
+
+                        @Override
+                        public boolean is(ServerPlayer who) throws RpcException {
+                            if (who != null && forbidden.contains(who.getUUID())) throw new RpcException(403, "policy", "a zone");
+                            return a.is(who);
+                        }
+                    };
                 } catch (java.lang.reflect.InvocationTargetException e) {
                     throw e.getCause();
                 }
@@ -622,15 +637,49 @@ public final class GmProgramGameTests {
             rules.tick();
             rules.tick();
             check(said.equals(List.of("night of 0")), "the night falls once: " + said);
+            said.clear();
+            for (String set : new String[] {"time set 126000", "time set 13000"}) {
+                GmGameTests.now(gm.dispatch().invoke(Caller.INTERNAL, "command", params("{\"commands\":[\"" + set + "\"]}")));
+                rules.tick();
+            }
+            check(said.size() == 2 && said.getLast().equals("night of 0"), "days pass, and a time set falls too: " + said);
             check(rules.describe().toString().contains("\"name\":\"unknown\"") && !rules.describe().toString().contains("\"state\":\"off\""), "what nobody knows is waited for: " + rules.describe());
             said.clear();
             rules.stop();
             rules = start.get();
             for (int i = 0; i < 3; i++) rules.tick();
             check(said.isEmpty(), "so already, as before the restart: " + said);
+            // Coming back is no news either: who won once is not paid at each login.
+            level.getServer().getPlayerList().remove(one);
+            rules.tick();
+            one = GmGameTests.player(h, "pgBecOne", new UUID(9, 1));
+            rules.tick();
+            check(said.isEmpty(), "back again: " + said);
+            // Where its creator may not ask it is not so: from there into the goal is news.
+            forbidden.add(two.getUUID());
+            rules.tick();
+            forbidden.clear();
+            rules.tick();
+            check(said.equals(List.of("pgBecTwo came")), "out of a zone: " + said);
+            said.clear();
             board.getOrCreatePlayerScore(two, wins).set(3);
             rules.tick();
             check(said.equals(List.of("pgBecTwo won")), "goes on: " + said);
+            said.clear();
+            // Two at once: a limit of one takes one, and every lets the second wait its turn.
+            for (String more : new String[] {"\"limit\":1", "\"every\":1000000"}) {
+                boolean every = more.contains("every");
+                rules.add(RuleSpec.parse(new Args(params("{\"on\":\"becomes:if entity @s[scores={pg_wins=3..}]\",\"name\":\"first\",\"budget_ms\":1000," + (every ? "\"every\":72000" : more)
+                        + ",\"then\":[{\"say\":[{\"to\":\"out/x\",\"text\":\"{player} first\"}]}]}"))));
+                for (int i = 0; i < 3; i++) rules.tick();
+                check(said.size() == 1, more + ": " + said);
+                check(rules.describe().toString().contains("\"name\":\"first\"") == every, "over at its limit: " + rules.describe());
+                said.clear();
+            }
+            var asker = gm.ruleActions().asker(Declarative.Creator.OWNER, "if entity @s[scores={pg_wins=3..}]");
+            long t = System.nanoTime();
+            for (int i = 0; i < 10_000; i++) asker.is(one);
+            com.mojang.logging.LogUtils.getLogger().info("MEASURE a hundred players: {} us", (System.nanoTime() - t) / 100_000);
         } finally {
             rules.stop();
             board.removeObjective(wins);

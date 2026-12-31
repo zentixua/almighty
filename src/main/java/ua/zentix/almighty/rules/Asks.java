@@ -256,17 +256,31 @@ public final class Asks {
         return s.includesEntities() && s.usesSelector() && !s.isSelfSelector();
     }
 
+    /** A condition read, to be asked of any source. */
+    record Ready(One one, ParseResults<CommandSourceStack> parsed, com.mojang.brigadier.context.CommandContext<CommandSourceStack> last) {}
+
     /**
-     * Whether all of {@code conditions} hold for {@code source}. They are read with {@code reader}, the same without its player: a
-     * permission plugin answers for that player whether they may use execute, and it is not they who ask. Server thread.
+     * {@code conditions} read with {@code reader}, a source without a player: a permission plugin answers for a player whether they
+     * may use execute, and it is not they who ask.
      */
-    static boolean hold(CommandSourceStack reader, CommandSourceStack source, List<One> conditions) throws RpcException {
+    static List<Ready> ready(CommandSourceStack reader, List<One> conditions) throws RpcException {
+        List<Ready> out = new ArrayList<>();
         for (One one : conditions) {
-            ParseResults<CommandSourceStack> p = CommandTree.of(source.getServer()).parse(one.text(), reader);
+            ParseResults<CommandSourceStack> p = CommandTree.of(reader.getServer()).parse(one.text(), reader);
             whole(p, one.asked());
             var context = p.getContext().build(one.text());
             for (var c = context; c != null; c = c.getChild()) context = c;
-            context = context.copyFor(source);
+            out.add(new Ready(one, p, context));
+        }
+        return out;
+    }
+
+    /** Whether all of {@code conditions} hold for {@code source}. Server thread. */
+    static boolean hold(CommandSourceStack source, List<Ready> conditions) throws RpcException {
+        for (Ready ready : conditions) {
+            One one = ready.one();
+            var p = ready.parsed();
+            var context = ready.last().copyFor(source);
             if (!one.kind().equals("loaded")) loaded(source, p, one);
             try {
                 if (context.getCommand().run(context) <= 0) return false;

@@ -332,7 +332,7 @@
      },
      "on": {
       "type": "string",
-      "description": "add: stream, event class, clock:... or tick:<n>"
+      "description": "add: stream, event class, clock:.., time:.., becomes:if .. or tick:<n>"
      },
      "when": {
       "type": "object",

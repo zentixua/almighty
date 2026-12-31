@@ -67,15 +67,25 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
      * The world comes to be as {@code question} says ({@link Asks}), asked each tick; one with {@code @s} is asked of each player,
      * and is about the one for whom it turned true.
      */
-    record Becomes(String question) implements Trigger {}
+    record Becomes(String question) implements Trigger {
+        /** Whether it is asked of each player, as its text tells (the parse decides, {@link Asks.One#self}). */
+        boolean says() {
+            return question.contains("@s");
+        }
+    }
 
     /** The world's time of day passes {@code at} (ticks, 0 to 23,999), by itself, by sleep or by a command that moves it on. */
     record DayTime(int at) implements Trigger {
         static final int DAY = 24_000;
 
-        /** Whether the time went past it on the way from {@code last} to {@code now} (ticks since the world began). */
+        /**
+         * Whether the time went past it on the way from {@code last} to {@code now} (ticks since the world began). A smaller number is
+         * no way back: {@code /time set night} on a later day counts anew from the first, and the night falls all the same.
+         */
         boolean passed(long last, long now) {
-            return Math.floorDiv(now - at, DAY) > Math.floorDiv(last - at, DAY);
+            if (now >= last) return Math.floorDiv(now - at, DAY) > Math.floorDiv(last - at, DAY);
+            long gone = Math.floorMod(now - last, DAY), until = Math.floorMod(at - last, DAY);
+            return until > 0 && until <= gone;
         }
     }
 
@@ -93,7 +103,9 @@ public sealed interface Trigger permits Trigger.Bus, Trigger.Stream, Trigger.Clo
      * looked up through {@code events} (only when {@code on} is none of the other forms).
      */
     static Trigger parse(String on, String missed, long now, Events events) throws RpcException {
-        if (on == null || on.isBlank() || on.length() > 256) throw RpcException.badRequest("on: a stream, an event class, clock:... or tick:<n>");
+        if (on == null || on.isBlank() || on.length() > (on.startsWith("becomes:") ? 1100 : 256)) {
+            throw RpcException.badRequest("on: a stream, an event class, clock:..., time:<ticks>, tick:<n> or becomes:if … (at most 256 characters, becomes: 1000)");
+        }
         String s = on.strip();
         String lower = s.toLowerCase(Locale.ROOT);
         if (missed != null && !lower.startsWith("clock:")) throw RpcException.badRequest("missed: only for on: clock:...");

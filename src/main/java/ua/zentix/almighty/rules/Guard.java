@@ -55,14 +55,18 @@ public interface Guard {
         throw RpcException.unavailable("no world here");
     }
 
-    /** The same of {@code who} where they stand, or, null, of nobody at the world's spawn. */
-    default boolean ask(Declarative.Creator c, net.minecraft.server.level.ServerPlayer who, String question) throws RpcException {
-        throw RpcException.unavailable("no world here");
+    /** A question read and allowed, to be asked of many. */
+    interface Asker {
+        /** Whether it says {@code @s}: it is asked of each player. */
+        boolean ofEach();
+
+        /** Whether it is so of {@code who} where they stand, or, null, of nobody at the world's spawn; refused (403) where the creator may not ask. */
+        boolean is(net.minecraft.server.level.ServerPlayer who) throws RpcException;
     }
 
-    /** Whether {@code question} says {@code @s}: it is asked of each player. */
-    default boolean ofEach(String question) throws RpcException {
-        return false;
+    /** {@code question} for the creator, this tick; refused when they may not ask it. */
+    default Asker asker(Declarative.Creator c, String question) throws RpcException {
+        throw RpcException.unavailable("no world here");
     }
 
     /**

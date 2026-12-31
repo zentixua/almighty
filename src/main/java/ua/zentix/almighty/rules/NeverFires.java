@@ -67,7 +67,7 @@ public final class NeverFires {
             }
             case Trigger.Clock c -> Set.of("type", "time", "scheduled", "missed");
             case Trigger.Ticks t -> Set.of("type", "tick");
-            case Trigger.Becomes b -> Set.of("type", "player", "uuid", "x", "y", "z", "dimension");
+            case Trigger.Becomes b -> !b.says() ? Set.of("type") : Set.of("type", "player", "uuid", "x", "y", "z", "dimension");
             case Trigger.DayTime d -> Set.of("type", "time", "day");
             // What a stream's events hold is whoever appends them's to say: see note.
             case Trigger.Stream s -> null;

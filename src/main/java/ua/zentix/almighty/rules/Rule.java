@@ -220,6 +220,7 @@ final class Rule {
         f.within = false;
         // A fire skipped because its creator is away is none.
         if (!f.away) fired++;
+        firedAway = f.away;
         if (spec.limit() > 0 && spec.persist() && rules.has(id)) rules.state(spec).fired(label(), fired);
         if (went != Go.FAILED && f.waiting == 0 && heldFor != null) unhold();
         if (went == Go.ON) going.put(about, f);
@@ -775,70 +776,112 @@ final class Rule {
         errorsInRow = Math.max(row, 1);
     }
 
-    /** For whom what it waits for is so ({@link Trigger.Becomes}; no player: {@link #NOBODY_ASKED}), whether it is asked of each player, and why it could not be told last. */
-    private final Set<UUID> so = new java.util.HashSet<>();
+    /**
+     * For whom what it waits for was so when it was last asked ({@link Trigger.Becomes}; of no player: {@link #NOBODY_ASKED}); one who
+     * left stays, so that coming back is no news. Kept over a restart as the rule is.
+     */
+    final Set<UUID> so = new java.util.HashSet<>();
     private static final UUID NOBODY_ASKED = new UUID(0, 0);
-    private Boolean ofEach;
+    /** Brought back by an undo: what is so when it is first asked of somebody was so before, too; {@code met}: of whom it was. */
+    boolean unsaid;
+    private final Set<UUID> met = new java.util.HashSet<>();
+    /** The code of what it could not tell last, and when that was said. */
     private String unsure;
-    /** Read back rather than made: what is so already is no news. */
-    boolean resumed;
+    private long unsureTick;
+    /** Held because its question was refused, not a command of it. */
+    private boolean heldAsking;
+    /** Its last fire was skipped as its creator is away. */
+    private boolean firedAway;
     /** The world's time when it was last looked at ({@link Trigger.DayTime}); -1: not yet. */
     long lastTime = -1;
 
-    /** Asks whether what it waits for is so now, and fires for whom it has become so since the last tick. */
+    /** Asks whether what it waits for is so now, and fires for whom it has become so since it was last asked. */
     void look(Trigger.Becomes b, long tick) {
         if (running || !goes()) return;
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
         List<net.minecraft.server.level.ServerPlayer> now = new ArrayList<>();
-        String why = null;
+        RpcException why = null;
+        boolean changed = false;
         try {
-            if (ofEach == null) ofEach = rules.guard.ofEach(b.question());
+            Guard.Asker asker = rules.guard.asker(spec.creator(), b.question());
             List<net.minecraft.server.level.ServerPlayer> of = new ArrayList<>();
-            if (ofEach) of.addAll(rules.server.getPlayerList().getPlayers());
+            if (asker.ofEach()) of.addAll(rules.server.getPlayerList().getPlayers());
             else of.add(null);
-            Set<UUID> here = new java.util.HashSet<>();
+            RpcException refused = null;
+            int answers = 0;
             for (var p : of) {
                 if (p != null && !ua.zentix.almighty.policy.Logins.here(p)) continue;
                 UUID who = p == null ? NOBODY_ASKED : p.getUUID();
-                here.add(who);
+                boolean is;
                 try {
-                    if (!rules.guard.ask(spec.creator(), p, b.question())) so.remove(who);
-                    else if (so.add(who) && !resumed) now.add(p);
+                    is = asker.is(p);
+                    answers++;
                 } catch (RpcException e) {
-                    // A place its creator may not ask at tells nothing; what nobody knows leaves it as it was.
-                    if (e.details() != null && e.details().has(Guard.TURNS_OFF)) throw e;
-                    if (e.status() != 403) why = e.getMessage();
+                    if (e.status() != 403) {
+                        // What nobody knows leaves it as it was.
+                        why = e;
+                        continue;
+                    }
+                    // Where its creator may not ask, it is not so for them.
+                    refused = e;
+                    is = false;
                 }
+                boolean first = unsaid && met.add(who);
+                if (!is) changed |= so.remove(who);
+                else if (first) changed |= so.add(who);
+                else if (!so.contains(who)) now.add(p);
             }
-            so.retainAll(here);
-            resumed = false;
-            if (heldFor != null) unhold();
+            if (why == null && answers == 0) why = refused;
+            if (heldFor != null && heldAsking) unhold();
         } catch (RpcException e) {
-            if (e.details() != null && e.details().has(Guard.TURNS_OFF)) hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
-            else why = e.getMessage();
+            if (e.details() != null && e.details().has(Guard.TURNS_OFF)) {
+                hold(spec.creator().describe() + " may no longer have this rule: " + e.getMessage(), true);
+                heldAsking = true;
+            } else {
+                why = e;
+            }
         } catch (RuntimeException e) {
             error(e.getMessage(), e.getClass().getSimpleName(), 0, false, tick);
         }
         if (asked) time.charge(start, false);
         asked = true;
-        // Said once, not at every tick it stays so.
-        if (why != null && !why.equals(unsure)) outage(why, tick);
-        unsure = why;
+        if (spec.creator().scope() != null) rules.spent.accept(spec.creator().scope(), start.held());
+        // Said when it begins and then once a minute, not at every tick it stays so.
+        if (why != null && (!why.code().equals(unsure) || tick - unsureTick >= 1200)) {
+            unsureTick = tick;
+            unsure = why.code();
+            outage(why.getMessage(), tick);
+        } else if (why == null && tick - unsureTick >= 1200) {
+            unsure = null;
+        }
         if (off == null) overBudget(tick);
         for (var p : now) {
-            JsonObject f = new JsonObject();
-            f.addProperty("type", "becomes");
-            if (p != null) {
-                f.addProperty("player", Mc.name(p.getGameProfile()));
-                f.addProperty("uuid", p.getUUID().toString());
-                f.addProperty("x", p.getBlockX());
-                f.addProperty("y", p.getBlockY());
-                f.addProperty("z", p.getBlockZ());
-                f.addProperty("dimension", Mc.id(p.level().dimension()).toString());
-            }
-            fire(null, f, null);
+            if (off != null || ending != null || !rules.has(id)) break;
+            UUID who = p == null ? NOBODY_ASKED : p.getUUID();
+            // Its turn comes once every allows it and an earlier program is over, if it is still so.
+            if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) break;
+            if (going.containsKey(p == null ? "" : who.toString()) || going.size() >= MAX_RUNS) continue;
+            so.add(who);
+            changed = true;
+            firedAway = false;
+            fire(null, became(p), null);
+            if (firedAway) so.remove(who);
         }
+        if (changed && (spec.persist() || spec.file() != null) && rules.has(id)) rules.offState(spec).so(label(), spec, so);
+    }
+
+    private static JsonObject became(net.minecraft.server.level.ServerPlayer p) {
+        JsonObject f = new JsonObject();
+        f.addProperty("type", "becomes");
+        if (p == null) return f;
+        f.addProperty("player", Mc.name(p.getGameProfile()));
+        f.addProperty("uuid", p.getUUID().toString());
+        f.addProperty("x", p.getBlockX());
+        f.addProperty("y", p.getBlockY());
+        f.addProperty("z", p.getBlockZ());
+        f.addProperty("dimension", Mc.id(p.level().dimension()).toString());
+        return f;
     }
 
     /** The error its owning mind was last told of, whether that was since the rule last worked, when it may hear of the next, and the wait after that one (ticks). */
@@ -920,6 +963,7 @@ final class Rule {
     /** Held: skipped until its creator's rights come back or someone adopts it; the person and the admins are told once. */
     void hold(String reason, boolean sticky) {
         heldSticky = sticky;
+        heldAsking = false;
         heldChanges = ua.zentix.almighty.policy.Policies.CHANGES.get();
         if (reason.equals(heldFor)) return;
         heldFor = reason;

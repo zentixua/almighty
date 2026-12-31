@@ -1,14 +1,12 @@
 """Shared pieces of the live measurement (README.md): the bridge as the measurer's own agent, the bot players
 (bots.js over HTTP), the mod's streams as the measurer reads them (the tap), the GM host as a child process with its
-log and control socket, the MSPT sampler, and the world resets every run starts with."""
+log, the MSPT sampler, and the world resets every run starts with."""
 import atexit
 import glob
 import json
-import tempfile
 import os
 import shutil
 import signal
-import socket
 import subprocess
 import sys
 import threading
@@ -212,19 +210,15 @@ class Sampler(threading.Thread):
 class HostProc:
     """The real GM host (mcp/gm/host, built with `npm run build`) as a child process: `node dist/src/main.js` itself,
     so a SIGKILL hits the host and nothing between. Its settings file is written into the state directory: the server's
-    bridge and host-agent token, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host), the
-    local control socket (check 2's `/compact`) and, for the load gate, `stub_claude` (stub minds, no model). A `model`
-    reaches it as Claude Code's own ANTHROPIC_MODEL (minds the mod names no model for); none: Claude Code's default.
+    bridge and host-agent token, `max_live` (ALMIGHTY_HOST_MAX_LIVE wins, as for any host) and, for the load gate,
+    `stub_claude` (stub minds, no model). A `model` reaches it as Claude Code's own ANTHROPIC_MODEL (minds the mod names no model for); none: Claude Code's default.
     LIVE_GM_CPUS pins it (taskset), apart from the server."""
 
     def __init__(self, state_dir, model=None, effort=None, max_live=None, stub_ms=0):
         self.state_dir = state_dir
         self.model = model
         self.p = None
-        # a short private directory: a Unix socket path past 107 bytes is refused (a run directory can be deeper)
-        self.socket = os.path.join(tempfile.mkdtemp(prefix="alm-ctl-"), "control.sock")
-        cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir,
-               "control_socket": self.socket}
+        cfg = {"url": bridge_url(), "token_file": token_path("gm"), "state_dir": state_dir}
         if effort:
             cfg["effort"] = effort
         if max_live is not None:
@@ -235,7 +229,9 @@ class HostProc:
         self.config = os.path.join(state_dir, "host.json")
         json.dump(cfg, open(self.config, "w"), indent=1)
 
-    def start(self):
+    def start(self, compact_at_pct=None):
+        """`compact_at_pct`: Claude Code shortens a conversation past this share of its window (its own variable) before the
+        next request, a resumed one too (engine.test.ts)."""
         main = os.path.join(HOST_DIR, "dist", "src", "main.js")
         if not os.path.exists(main):
             raise SystemExit(f"{main} missing: cd mcp/gm/host && npm ci && npm run build")
@@ -248,7 +244,11 @@ class HostProc:
         if others:
             raise RuntimeError(f"another GM host is running (pids {others}): stop it first (server.py stop does not)")
         out = open(os.path.join(self.state_dir, "host.out"), "a")
-        env = dict(os.environ, ANTHROPIC_MODEL=self.model) if self.model else None
+        env = dict(os.environ)
+        if self.model:
+            env["ANTHROPIC_MODEL"] = self.model
+        if compact_at_pct:
+            env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = str(compact_at_pct)
         self.p = subprocess.Popen(argv, cwd=HOST_DIR, env=env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         # The host never outlives its driver: an exception, the end of the script or `timeout`'s SIGTERM stops it
         # (the handler stops it at once: atexit runs only after the players' threads end).
@@ -260,14 +260,6 @@ class HostProc:
         if self.p.poll() is not None:
             raise RuntimeError(f"the host exited at start ({self.p.returncode}): {self.state_dir}/host.out")
         return self.p.pid
-
-    def compact(self, mind):
-        """Claude Code's /compact for one mind, through the host's control socket."""
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
-            s.settimeout(10)
-            s.connect(self.socket)
-            s.sendall((json.dumps({"compact": mind}) + "\n").encode())
-            return json.loads(s.makefile().readline())
 
     def kill9(self):
         """A crash of the host as the shipped systemd unit sees it: the host and its minds' processes (one process
@@ -410,6 +402,21 @@ def remove_rules(rpc, prefix):
             rpc.call("rule.remove", {"id": x["rule"]})
 
 
+def transcript_dirs(state_dir):
+    """Claude Code's transcript folders of the run's minds: a boxed mind keeps them in its own config folder
+    (minds/<mind>.<id>/claude), an unboxed one in the host user's, keyed by its working directory."""
+    minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
+    projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")
+    key = records.project_key(minds_dir)
+    return glob.glob(os.path.join(projects, key + "*")) + glob.glob(os.path.join(minds_dir, "*", "claude", "projects", key + "*"))
+
+
+def contexts(state_dir):
+    """records.contexts of the run's minds as they are now."""
+    files = [f for d in transcript_dirs(state_dir) for f in glob.glob(os.path.join(d, "*.jsonl"))]
+    return records.contexts(e for f in files for e in records.jl(f))
+
+
 def collect(run_dir, state_dir, t_start, bots, rpc):
     """What the run leaves beside the tap's events.jsonl and the host's own files: what each client showed
     (botlog.json), the mod's audit since the start (audit.jsonl: every call with effects, its mind and delivery),
@@ -429,12 +436,6 @@ def collect(run_dir, state_dir, t_start, bots, rpc):
         json.dump(rpc.call("minds", {}), open(os.path.join(run_dir, "minds.json"), "w"), ensure_ascii=False, indent=1)
     except RuntimeError as e:
         write_jsonl(os.path.join(run_dir, "steps.jsonl"), {"type": "error", "t": now_ms(), "err": str(e)[:300]})
-    # A boxed mind keeps its transcripts in its own config folder (minds/<mind>.<id>/claude); an unboxed one in the host
-    # user's, keyed by its working directory.
-    minds_dir = os.path.join(os.path.realpath(state_dir), "minds")
-    projects = os.path.join(os.environ.get("CLAUDE_CONFIG_DIR", os.path.expanduser("~/.claude")), "projects")
-    key = records.project_key(minds_dir)
     dst = os.path.join(run_dir, "transcripts")
-    found = glob.glob(os.path.join(projects, key + "*")) + glob.glob(os.path.join(minds_dir, "*", "claude", "projects", key + "*"))
-    for d in found:
+    for d in transcript_dirs(state_dir):
         shutil.copytree(d, os.path.join(dst, os.path.basename(d)), dirs_exist_ok=True)

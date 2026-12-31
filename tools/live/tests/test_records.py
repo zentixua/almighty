@@ -17,6 +17,19 @@ def to_event(seq, t, player, text, source=("mind", "companion-Alex"), address=No
                  "type": "line", "player": player, "text": text, "style": "chat", "address": address or f"to/{player}"}, **extra)
 
 
+class Contexts(unittest.TestCase):
+    def test_a_conversation_is_measured_by_its_own_requests_and_the_share_lies_just_under_the_shortest(self):
+        def request(t, read, mind="companion-a", **extra):
+            return dict({"type": "assistant", "timestamp": f"2026-01-01T00:00:0{t}Z", "cwd": f"/s/minds/{mind}.1a/work",
+                         "message": {"usage": {"input_tokens": 2, "cache_read_input_tokens": read - 2, "output_tokens": 9}}}, **extra)
+        spans = R.contexts([request(3, 45_000), request(1, 31_000), request(4, 90_000, isSidechain=True), {"type": "user"},
+                            request(2, 60_000, mind="companion-b")])
+        self.assertEqual(spans, {"companion-a": (31_000, 45_000), "companion-b": (60_000, 60_000)})
+        pct = R.compact_pct(spans.values())
+        self.assertEqual(pct, 24, "as the host's engine.test.ts tries it")
+        self.assertTrue(31_000 < pct * R.WINDOW / 100 < 45_000)
+
+
 class Files(unittest.TestCase):
     def test_a_run_clears_what_a_gm_wrote_and_no_table_of_the_owner(self):
         class Rpc:

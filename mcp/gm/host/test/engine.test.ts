@@ -21,6 +21,10 @@ import { FakeBridge, waitFor, tempDir } from './fakes.js';
 /** Claude Code starts in well under a second; a loaded CI machine gets much longer. */
 const SLOW = 30_000;
 const PLUGIN = path.resolve(import.meta.dirname, '..', '..', '..', '..', '..', 'plugin', 'almighty');
+/** What a request read whose conversation Claude Code shortens before the next one (`autoCompactWindow`, 200,000). */
+const FULL = { input_tokens: 170_000 };
+/** Claude Code asks for the summary that takes the conversation's place. */
+const summing = (r: ModelRequest) => /summary/i.test(JSON.stringify(r.messages.at(-1)));
 const line = (delivery: string, text: string): Delivery =>
   ({ kind: 'line', mind: 'alex', delivery, source: { kind: 'player', name: 'Alex' }, via: 'chat', time: 0, text });
 const note = (delivery: string, text: string): Delivery =>
@@ -66,15 +70,16 @@ async function setup(answer?: (r: ModelRequest) => Answer | undefined, env: Reco
 }
 
 test('a mind is offered the plugin\'s skills and its subagents, on the first line and after a compaction', async () => {
-  const { model, bridge, host, acked } = await setup();
+  const { model, bridge, dir, acked } = await setup(r => (summing(r) ? { text: '<summary>We said hello.</summary>' } : { text: 'ok', usage: said(r).includes('delivery d2') ? FULL : {} }));
   const offered = (r: ModelRequest) => ['available for use with the Skill tool', 'almighty:building', 'almighty:worker'].filter(t => !said(r).includes(t));
   bridge.push(line('d1', 'hello'));
   await acked('d1');
   assert.deepEqual(offered(model.requests.at(-1)!), []);
-  assert.ok(host.compact('alex'));
-  await waitFor(() => host.minds.get('alex')!.compactFloor > 0, 'Claude Code\'s /compact', SLOW);
-  bridge.push(line('d2', 'and now?'));
+  bridge.push(line('d2', 'go on'));
   await acked('d2');
+  bridge.push(line('d3', 'and now?'));
+  await acked('d3');
+  assert.deepEqual(compactions(dir), ['auto']);
   const last = model.requests.at(-1)!;
   assert.deepEqual(offered(last), []);
   assert.ok(!said(last).includes('delivery d1'), 'the conversation was compacted');
@@ -96,6 +101,8 @@ test('what a person writes reaches the model as they wrote it, and nothing else 
 });
 
 const log = (dir: string) => fs.readFileSync(path.join(dir, 'state', 'host.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+
+const compactions = (dir: string) => log(dir).filter(e => e.kind === 'compact_boundary').map(e => e.trigger);
 
 // The host acks by what Claude Code says of each message (`command_lifecycle`, not in the SDK's types yet) and knows a
 // mind at rest by `session_state_changed`. An SDK that no longer sends them fails the next three tests.
@@ -159,19 +166,71 @@ for (const [what, { callMs, first }] of Object.entries(occupations)) {
   });
 }
 
-test('a line that comes while the conversation is compacted does not cancel it, and is answered after it, once', async () => {
-  const { model, bridge, host, acked } = await setup(r => (/summary/i.test(JSON.stringify(r.messages.at(-1))) ? { text: 'a summary', delay: 3000 } : { text: 'ok' }));
+test('a long conversation is shortened by Claude Code itself, and each line, one that comes meanwhile too, is answered once', async () => {
+  let used = 150_000;
+  const { model, bridge, host, dir, acked } = await setup(r => {
+    if (summing(r)) { used = 20_000; return { text: '<summary>We said hello.</summary>', delay: 3000 }; }
+    return { text: 'ok', usage: { input_tokens: used } };
+  });
   bridge.push(line('d1', 'hello'));
   await acked('d1');
-  host.compact('alex');
-  await waitFor(() => model.requests.length === 2, 'the compaction', SLOW);
-  bridge.push(line('d2', 'are you there?'));
+  used = FULL.input_tokens;
+  bridge.push(line('d2', 'go on'));
   await acked('d2');
+  assert.deepEqual(compactions(dir), [], 'not at 150,000');
+  bridge.push(line('d3', 'and now?'));
+  await waitFor(() => model.requests.some(summing), 'the summary', SLOW);
+  bridge.push(line('d4', 'are you there?'));
+  await acked('d3');
+  await acked('d4');
   const mind = host.minds.get('alex')!;
-  assert.ok(mind.compactFloor > 0, 'compacted');
   await waitFor(() => mind.idle && !mind.busy, 'rest', SLOW);
-  assert.equal(model.holding('delivery d2').length, 1);
-  assert.equal(bridge.of('host.ack').length, 2);
+  assert.deepEqual(compactions(dir), ['auto']);
+  assert.equal(model.requests.filter(summing).length, 1);
+  assert.equal(said(model.requests.at(-1)!).split('delivery d4').length, 2, 'the line is in the conversation once');
+  assert.equal(bridge.of('host.ack').length, 4);
+});
+
+// The live measurement (tools/live, check 2) shortens a conversation this way.
+test('a host started with CLAUDE_AUTOCOMPACT_PCT_OVERRIDE shortens a short conversation once, at its next line, also when that line takes several calls', async () => {
+  let used = 45_000;
+  const { bridge, dir, acked, restart } = await setup(r => {
+    if (summing(r)) { used = 36_000; return { text: '<summary>We said hello.</summary>' }; }
+    const work = said(r).includes('delivery d4') && results(r).length < 3;
+    return { ...(work ? { tools: [{ name: 'mcp__almighty__say', input: { text: 'x' } }] } : { text: 'ok' }), usage: { input_tokens: used } };
+  });
+  for (const d of ['d1', 'd2', 'd3']) {
+    bridge.push(line(d, 'hello'));
+    await acked(d);
+  }
+  // As `compact_pct` (tools/live/records.py) chooses it for a conversation of 45,000 tokens.
+  process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = '24';
+  await restart();
+  bridge.push(line('d4', 'who are you?'));
+  await acked('d4');
+  assert.deepEqual(compactions(dir), ['auto']);
+  delete process.env.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE;
+  await restart();
+  bridge.push(line('d5', 'and now?'));
+  await acked('d5');
+  assert.deepEqual(compactions(dir), ['auto']);
+});
+
+test('a setting Claude Code passes over without a word is named, and the host\'s default holds; one that is in effect is not', async () => {
+  const dir = tempDir('gm-engine-');
+  const env = { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ANTHROPIC_API_KEY: 'fake' };
+  const read = (owner: Record<string, unknown>) => readable(query, owner, defaults().claude_code, { env });
+  for (const value of [50_000, 200_000.5, '200000', 'auto', 0]) {
+    const r = await read({ autoCompactWindow: value, model: 'haiku' });
+    assert.deepEqual(r.owner, { autoCompactWindow: 200_000, model: 'haiku' }, String(value));
+    assert.deepEqual(r.unreadable, [{ key: 'autoCompactWindow', value, instead: 200_000 }]);
+  }
+  // Read from an organization's managed settings only.
+  assert.deepEqual((await read({ lockedEffortLevel: 'high' })).unreadable.map(u => u.key), ['lockedEffortLevel']);
+  const fine = { ...defaults().claude_code, autoCompactWindow: 1_000_000, fallbackModel: [], model: 'opus', idleCompaction: false, cleanupPeriodDays: 7,
+    skillOverrides: { x: 'off' }, modelSettings: { 'claude-opus-5-6': { autoCompactWindow: 300_000 } }, modelOverrides: {}, promptCacheTtl: '1h',
+    maxEffortLevel: 'high', language: 'english', attribution: false, keyOfNextYear: 1 };
+  assert.deepEqual(await read(fine), { owner: fine, unreadable: [] });
 });
 
 test('an overloaded model: people hear at once, and Sonnet answers', async () => {
@@ -730,7 +789,12 @@ const withoutFrames = ((p: Parameters<typeof query>[0]) => {
 test('without message frames: a refused turn, a stop and a compaction still end, each line acked once', async () => {
   let refuse = true;
   let hold = 0;
-  const { bridge, host, acked } = await setup(() => (refuse ? { status: 400 } : { text: 'ok', delay: hold }), {}, {}, [], { claude: withoutFrames });
+  let used = FULL.input_tokens;
+  const { bridge, host, dir, acked } = await setup(r => {
+    if (refuse) return { status: 400 };
+    if (summing(r)) { used = 20_000; return { text: '<summary>We said hello.</summary>' }; }
+    return { text: 'ok', delay: hold, usage: { input_tokens: used } };
+  }, {}, {}, [], { claude: withoutFrames });
   bridge.push(line('d1', 'hello'));
   await waitFor(() => bridge.of('host.report').some(r => r.busy), 'the turn', SLOW);
   await waitFor(() => bridge.of('host.report').at(-1)!.busy === false, 'its end', SLOW);
@@ -738,11 +802,9 @@ test('without message frames: a refused turn, a stop and a compaction still end,
   refuse = false;
   await acked('d1');
   const mind = host.minds.get('alex')!;
-  assert.ok(host.compact('alex'));
-  await waitFor(() => mind.compactFloor > 0 && mind.idle, 'the compaction', SLOW);
   hold = 3000;
   bridge.push(line('d2', 'a long story'));
-  await waitFor(() => bridge.of('host.report').at(-1)!.busy, 'the long turn', SLOW);
+  await waitFor(() => bridge.of('host.report').at(-1)!.busy && compactions(dir).length === 1, 'the long turn, after a compaction', SLOW);
   hold = 0;
   bridge.push({ kind: 'stop', mind: 'alex', stop: 's1', by: 'Alex', time: 0, text: 'Turned off.' });
   await waitFor(() => bridge.of('host.stopped').length === 1, 'the stop is confirmed', SLOW);

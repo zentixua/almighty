@@ -210,6 +210,29 @@ def almighty_tool(call):
     return name[len("mcp__almighty__"):] if name.startswith("mcp__almighty__") else None
 
 
+def contexts(entries):
+    """{mind: (first, last)}: the tokens its conversation's first and latest model request read, from transcript entries."""
+    out = {}
+    for e in sorted((e for e in entries if e.get("type") == "assistant" and not e.get("isSidechain")),
+                    key=lambda e: iso_ms(e.get("timestamp"))):
+        u = (e.get("message") or {}).get("usage") or {}
+        n = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+        if n:
+            mind = mind_of(e.get("cwd"))
+            out[mind] = (out.get(mind, (n,))[0], n)
+    return out
+
+
+# Claude Code counts CLAUDE_AUTOCOMPACT_PCT_OVERRIDE of the host's window (autoCompactWindow) less its reserve for an answer.
+WINDOW = 200_000 - 20_000
+
+
+def compact_pct(spans):
+    """The share of the window at which every one of these conversations is compacted at its next request, and only once: just
+    under the shortest one, so that what a compaction leaves (a fresh session and a summary) stays below it."""
+    return max(1, 100 * min(last for _, last in spans) // WINDOW - 1)
+
+
 DELIVERY = re.compile(r"\[(?P<head>[^\]]*?) · delivery (?P<id>d\d+)[^\]]*\] (?P<text>.*)", re.S)
 
 

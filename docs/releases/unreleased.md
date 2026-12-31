@@ -8,6 +8,12 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A message you write while the game master works interrupts neither its work nor the shortening of a long conversation:
   it reads it when it has finished its current step, so an answer sometimes waits
   ([While it works](../features/chat.md#while-it-works)).
+- A long conversation with the game master is now shortened by Claude Code itself, at about 167,000 tokens instead of the
+  host's 120,000: less often, for the same cost in the recorded games. It can now happen in the middle of work, which
+  then ends about a minute later. The size is `autoCompactWindow` in `[claude_code]`; `compact_at_tokens` and
+  `control_socket` in `host.toml` are gone ([GM host settings](../reference/gm-host.md#claude_code)).
+- The GM host names every setting in `[claude_code]` that Claude Code does not take, also one it passes over without a
+  word, such as an `autoCompactWindow` under 100,000, and uses its own default instead.
 - The game master hands work of more than one or two quick steps to a background helper at once, instead of starting on
   it itself, so it stays free to answer you ([While it works](../features/chat.md#while-it-works)).
 - Several of the game master's minds and helpers answer you as one: each knows that the others speak to you too, where to

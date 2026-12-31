@@ -27,11 +27,6 @@ export interface Config {
   poll_wait_s: number;
   /** Seconds no new turn starts after the provider's rate limit or overload, when the provider names no reset time. */
   model_limit_pause_s: number;
-  /** The local control socket (`control.ts`, `/compact` on demand); empty: none. */
-  control_socket: string;
-  /** A mind whose context passed this many tokens (its last model request's input) is compacted after that turn
-   * (Claude Code's `/compact`, as the control socket asks); 0: only Claude Code's own, near the model's limit. */
-  compact_at_tokens: number;
   /** Test runs only (the release load gate, tools/live/gate.py): > 0 runs every mind on the stub (stub.ts), no model,
    * each turn saying one line to each person it read after this many milliseconds. 0 (the default): Claude Code. */
   stub_claude: number;
@@ -79,15 +74,14 @@ export function defaults(): Config {
     time_zone: '',
     poll_wait_s: 25,
     model_limit_pause_s: 30,
-    control_socket: '',
-    // One companion grew from 31 k to 292 k tokens in an evening; replies slowed from 7 s to 15 s.
-    compact_at_tokens: 120_000,
     stub_claude: 0,
     isolation: 'box',
     workspace: { mem_mb: 1024, disk_mb: 2048, domains: [], deny_read: [], read_only: [] },
     // A stand-in acts with the mind's rights, so the default is no weak model. Claude Code passes over the mind's own
     // model, so two families leave one for a mind on either.
-    claude_code: { fallbackModel: ['sonnet', 'opus'] },
+    // Every request reads the whole conversation again. Left alone, a boxed Claude Code lets it grow to about 967,000 tokens
+    // (a box fetches no feature flags, and the smaller window for models of a million is one).
+    claude_code: { fallbackModel: ['sonnet', 'opus'], autoCompactWindow: 200_000 },
   };
 }
 
@@ -98,7 +92,6 @@ const ENV: Record<string, keyof Config> = {
   ALMIGHTY_HOST_MAX_LIVE: 'max_live',
   ALMIGHTY_HOST_BUDGET_USD_PER_HOUR: 'budget_usd_per_hour',
   ALMIGHTY_HOST_PLUGIN_DIR: 'plugin_dir',
-  ALMIGHTY_HOST_CONTROL_SOCKET: 'control_socket',
 };
 
 export class ConfigError extends Error {}
@@ -108,7 +101,12 @@ const GONE: Record<string, string> = {
   worker: 'it is gone, the host always calls itself `host`',
   default_model: 'Claude Code\'s own default holds, or the model named in ANTHROPIC_MODEL in the host\'s environment',
   models: 'Claude Code knows the names itself; ANTHROPIC_DEFAULT_OPUS_MODEL and its like in the host\'s environment pin one',
+  compact_at_tokens: 'Claude Code shortens a long conversation itself: autoCompactWindow in [claude_code]',
+  control_socket: 'it is gone, Claude Code shortens a long conversation itself',
 };
+
+/** Variables of earlier versions, by the setting they stood for. */
+const GONE_ENV: Record<string, string> = { ALMIGHTY_HOST_CONTROL_SOCKET: 'control_socket' };
 
 /** `file:line` of a TOML key at the top of the file or in `table`: for the owner's eye alone. The parser tells no lines, so
  * where the plain `key = value` stands not exactly once, it is the file alone. */
@@ -186,6 +184,7 @@ export function loadConfig(file: string | undefined, env: NodeJS.ProcessEnv = pr
   const fromEnv: Record<string, unknown> = {};
   for (const [name, key] of Object.entries(ENV)) if (env[name]) fromEnv[key] = env[name];
   apply(cfg, fromEnv, () => 'environment', notes);
+  for (const [name, key] of Object.entries(GONE_ENV)) if (env[name]) notes.push(`environment: ${name} is not used: ${GONE[key]}`);
   cfg.url = cfg.url.replace(/\/+$/, '');
   if (cfg.time_zone) {
     try {

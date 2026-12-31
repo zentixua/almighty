@@ -55,7 +55,7 @@ names = [
 
 [[option]]
 verdict = "off"
-why = "For the whole session, the host's own `/compact` included; `client_composed` says it per message"
+why = "`client_composed` says it per message, where each message is made"
 names = [
   "verbatimPrompts",
 ]

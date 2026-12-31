@@ -24,6 +24,7 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.rules.RuleUndo;
+import ua.zentix.almighty.scope.ScopeMethods;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
@@ -122,19 +123,26 @@ public final class Undo {
         });
     }
 
-    /** Names in {@code out} what of {@code chosen} no undo takes: changes still being written, and those nobody can judge. */
+    /** Names in {@code out} what of {@code chosen} no undo takes: changes still being written, and those nobody can judge; and what kinds there are when none is of the asked one. */
     public static void unjudged(ChangeChoice.Chosen chosen, JsonObject out) {
+        if (!chosen.kinds().isEmpty()) {
+            JsonArray kinds = new JsonArray();
+            chosen.kinds().forEach(kinds::add);
+            out.add("kinds", kinds);
+        }
         for (var e : java.util.Map.of("open", chosen.open(), "undecided", chosen.undecided()).entrySet()) {
             if (e.getValue().isEmpty()) continue;
             JsonArray ids = new JsonArray();
-            e.getValue().forEach(ids::add);
+            e.getValue().stream().limit(ScopeMethods.MAX_CHOSEN).forEach(ids::add);
             out.add(e.getKey(), ids);
+            if (e.getValue().size() > ids.size()) out.addProperty(e.getKey() + "_count", e.getValue().size());
         }
     }
 
     /**
      * What {@link #undoScope} takes ({@code scope} null: of every tree): looked for on another thread, answered on the server's. The open minute
-     * changes of its rules close first, asked for a list too, so that both judge the same (the next fire opens a new one). Server thread.
+     * changes of its rules close first, asked for a list too: what a rule does after the list then stands in a change of its own (the next fire
+     * opens it), which the list's {@code between} leaves out, where one still open would take it along. Server thread.
      */
     public CompletableFuture<ChangeChoice.Chosen> ofScope(String scope, ChangeChoice select) {
         Predicate<String> in = p -> scope == null || ScopePaths.within(p, scope);

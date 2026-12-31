@@ -14,6 +14,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Game 07.12 (A): a call asked from a subagent's own scope runs there once allowed, also when the console allows it
@@ -39,5 +40,19 @@ class ConfirmationScopeTest {
             assertEquals("mind:judge/worker-ac857e89", Confirmations.run(p, d, params, console).join().getAsString(),
                     console ? "the console's approval" : "the asker's own re-run");
         }
+    }
+
+    /** "An hour back" of a call that waited for a yes is an hour before it was asked, not before it was allowed. */
+    @Test
+    void anAllowedCallCountsFromWhenItWasAsked() throws Exception {
+        Dispatch d = new Dispatch(Map.of("echo", a -> CompletableFuture.completedFuture(new JsonPrimitive(Confirmations.madeAt()))));
+        long before = System.currentTimeMillis();
+        Confirmations.Pending p = new Confirmations.Pending(Confirmations.Kind.ADMIN, WORKER, "echo", new JsonObject(), "x", null, Node.POLICY_APPROVE, null, "the agent", null, true);
+        p.decider = UUID.randomUUID();
+        long asked = System.currentTimeMillis();
+        Thread.sleep(20);
+        long ran = Confirmations.run(p, d, new JsonObject(), true).join().getAsLong();
+        assertTrue(before <= ran && ran <= asked, before + " " + ran + " " + asked);
+        assertTrue(Confirmations.madeAt() > asked, "any other call: now");
     }
 }

@@ -527,7 +527,7 @@ public final class Journal {
             this.server = server;
             players.add(delta.player());
             if (server.getPlayerList().getPlayer(delta.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
-                acted(Mc.id(Mc.level(p).dimension()).toString(), p.blockPosition());
+                stood(Mc.id(Mc.level(p).dimension()).toString(), p.blockPosition(), delta.player());
             }
             if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
                 write(server, delta);
@@ -541,6 +541,15 @@ public final class Journal {
                 since.put(delta.player(), both);
             }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** Where a player it did something to stood: apart from the rest, since not everybody may know it ({@link ChangeChoice}). */
+        void stood(String dim, BlockPos pos, UUID player) {
+            if (closed || failed) return;
+            Place p = place(dim);
+            if (!p.stood.add(new JournalFiles.Stood(dim, pos.asLong(), player))) return;
+            p.stoodIn.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
+            out.stood(dim, pos.asLong(), player);
         }
 
         /** Where something was done that its own record does not place ({@link ChangeChoice}): one record a position. */
@@ -606,7 +615,10 @@ public final class Journal {
         final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
-        /** Where it summoned and changed players: fewer than its records of these. */
+        /** Where the players it changed stood, and the chunks of that. */
+        final java.util.Set<JournalFiles.Stood> stood = new java.util.HashSet<>();
+        final java.util.SortedSet<Long> stoodIn = new java.util.TreeSet<>();
+        /** Where it summoned: fewer than its records of that. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet acted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
         /** The chunks of that and of the block entities it edited. */
         final java.util.SortedSet<Long> edits = new java.util.TreeSet<>();
@@ -949,8 +961,11 @@ public final class Journal {
         }
         JsonArray area = area(c);
         if (area != null) e.add("area", area);
-        JsonArray acted = acted(c);
+        JsonArray acted = chunks(c, p -> p.edits), stood = chunks(c, p -> p.stoodIn);
         if (acted != null) e.add("acted", acted);
+        if (stood != null) e.add("stood", stood);
+        // It says all its places: an entry without this is from before it did, or was cut by a crash.
+        e.addProperty("placed", true);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -1053,10 +1068,13 @@ public final class Journal {
         return area.isEmpty() ? null : area;
     }
 
-    /** As {@link #area}, the chunks of what is no block write: summons, players changed, block entities edited. */
-    private static JsonArray acted(Change c) {
+    /**
+     * As {@link #area}, the chunks of what is no block write: {@code acted}, summons and block entities edited, and {@code stood},
+     * where the players it changed were.
+     */
+    private static JsonArray chunks(Change c, java.util.function.Function<Place, java.util.SortedSet<Long>> of) {
         JsonArray out = new JsonArray();
-        for (Place p : c.places.values()) if (!p.edits.isEmpty()) out.add(chunks(p.dim, p.edits));
+        for (Place p : c.places.values()) if (!of.apply(p).isEmpty()) out.add(chunks(p.dim, of.apply(p)));
         return out.isEmpty() ? null : out;
     }
 
@@ -1149,6 +1167,9 @@ public final class Journal {
         return list(limit, e -> true);
     }
 
+    /** Of an entry, what is for the server's own lookups and not for agents' listings: where it wrote, where players stood, whom it named. */
+    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "named");
+
     /** The newest changes that {@code which} keeps, newest first. */
     public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {
         JsonArray out = new JsonArray();
@@ -1156,10 +1177,7 @@ public final class Journal {
             if (out.size() >= limit) break;
             if (!which.test(c)) continue;
             JsonObject e = c.deepCopy();
-            // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
-            e.remove("area");
-            e.remove("acted");
-            e.remove("named");
+            OWN.forEach(e::remove);
             out.add(e);
         }
         return out;

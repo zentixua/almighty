@@ -78,7 +78,7 @@ public final class EntityFields {
      * {@code late}: a value may be filled in when it is asked ({@code {name.field}}), and is left as it stands until then.
      */
     public static JsonElement types(JsonElement given, String at, boolean late) throws RpcException {
-        return Condition.swapped(given, at, path -> path.matches("type|vehicle\\.type|passengers\\.\\d+\\.type"), Set.of("ne", "in"), (type, here) -> whole(type, here, late));
+        return Condition.swapped(given, at, path -> path.matches("type|vehicle\\.type|passengers\\.\\d+\\.type"), Set.of("ne", "in"), (type, field, op, here) -> whole(type, here, late));
     }
 
     private static JsonElement whole(JsonElement type, String at, boolean late) throws RpcException {

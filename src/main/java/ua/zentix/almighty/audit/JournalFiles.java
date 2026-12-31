@@ -64,16 +64,16 @@ public final class JournalFiles {
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
      * left empty are absent), for the revert's container rule. {@code blockEntities}: block entities it edited
      * without writing their block, their data before; {@code globals}: the global settings it changed, in
-     * order; {@code rules}: what it did to rules, in order ({@code rules/RuleUndo}); {@code acted}: where it summoned
-     * and where the players it changed stood.
+     * order; {@code rules}: what it did to rules, in order ({@code rules/RuleUndo}); {@code acted}: where it summoned;
+     * {@code stood}: where the players it changed stood, apart, since only who may see them is told by it.
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
                           List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
-                          List<JsonObject> rules, List<At> acted) {
+                          List<JsonObject> rules, List<At> acted, List<Stood> stood) {
         /** Of a change that recorded nothing. */
         static final Records NONE = new Records(List.of(), new int[0], new long[0], new BlockState[0], new BlockState[0], new CompoundTag[0], 0,
-                List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
 
         /** Whether anything in it can be undone. */
         public boolean empty() {
@@ -178,9 +178,14 @@ public final class JournalFiles {
             at(10, dim, pos).writeNbt(before);
         }
 
-        /** Where the change did what is recorded without its place: a summon, what was done to a player (where they stood). */
+        /** Where the change summoned: the record of that names no place. */
         void acted(String dim, long pos) {
             at(12, dim, pos);
+        }
+
+        /** Where a player stood when the change did something to them. */
+        void stood(String dim, long pos, UUID player) {
+            at(13, dim, pos).writeUUID(player);
         }
 
         /** What the change's last edit of a block entity left in it. */
@@ -191,6 +196,9 @@ public final class JournalFiles {
 
     /** One position of one dimension. */
     public record At(String dim, long pos) {}
+
+    /** Where {@code player} stood. */
+    public record Stood(String dim, long pos, UUID player) {}
 
     /**
      * Read change {@code id}'s records from {@code f} ({@code states}: block state from its saved form). A record a crash cut
@@ -209,6 +217,7 @@ public final class JournalFiles {
         List<Global> globals = new ArrayList<>();
         List<JsonObject> rules = new ArrayList<>();
         List<At> acted = new ArrayList<>();
+        List<Stood> stood = new ArrayList<>();
         FriendlyByteBuf in = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(f)));
         try {
             while (in.isReadable()) {
@@ -265,6 +274,7 @@ public final class JournalFiles {
                         edits.computeIfPresent(at, (k, e) -> new Edited(k.dim(), k.pos(), e.before(), now));
                     }
                     case 12 -> acted.add(new At(dims.get(in.readVarInt()), in.readLong()));
+                    case 13 -> stood.add(new Stood(dims.get(in.readVarInt()), in.readLong(), in.readUUID()));
                     default -> throw new IOException("unknown record " + type);
                 }
             }
@@ -272,7 +282,7 @@ public final class JournalFiles {
             // The record a crash cut.
         }
         return new Records(dims, dim.toIntArray(), pos.toLongArray(), before.toArray(BlockState[]::new), after.toArray(BlockState[]::new),
-                tags.toArray(CompoundTag[]::new), pos.size(), players, entities, missing, contents, List.copyOf(edits.values()), globals, rules, acted);
+                tags.toArray(CompoundTag[]::new), pos.size(), players, entities, missing, contents, List.copyOf(edits.values()), globals, rules, acted, stood);
     }
 
     private static CompoundTag nbt(FriendlyByteBuf in) {

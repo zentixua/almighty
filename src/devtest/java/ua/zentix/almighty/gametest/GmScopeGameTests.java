@@ -432,7 +432,7 @@ public final class GmScopeGameTests {
     /**
      * "Take back what was done for Petya in the arena": of four changes the one built for him there and the one that gave something to
      * him there go back; what he had built outside, though in the arena's own chunk, and what another had there stay. The list with the
-     * same words says so before.
+     * same words says so before. Then everything there for a third, naming no scope: what is others' stays, and is said.
      */
     @GameTest(template = "floor", batch = "gm_scope_undo_choice", timeoutTicks = 20_000)
     public static void anUndoTakesWhatWasDoneForOneInOnePlace(GameTestHelper h) {
@@ -440,22 +440,24 @@ public final class GmScopeGameTests {
         Policy before = gm.policies().current();
         Caller c = new Caller(AGENTS.get("gm"), "test");
         loadNow(h, 0, 0, 8, 8);
-        ServerPlayer petya = player(h, "uc-petya", UUID.randomUUID()), olya = player(h, "uc-olya", UUID.randomUUID());
+        ServerPlayer petya = player(h, "uc-petya", UUID.randomUUID()), olya = player(h, "uc-olya", UUID.randomUUID()), ivan = player(h, "uc-ivan", UUID.randomUUID());
         BlockPos stands = h.absolutePos(new BlockPos(2, 2, 2));
         petya.teleportTo(stands.getX() + 0.5, stands.getY(), stands.getZ() + 0.5);
         BlockPos in = h.absolutePos(new BlockPos(1, 2, 1)), out = h.absolutePos(new BlockPos(6, 2, 6)), hers = h.absolutePos(new BlockPos(3, 2, 3));
         Runnable end = () -> {
             for (BlockPos at : List.of(in, out, hers)) h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
-            for (ServerPlayer p : List.of(petya, olya)) h.getLevel().getServer().getPlayerList().remove(p);
+            for (ServerPlayer p : List.of(petya, olya, ivan)) h.getLevel().getServer().getPlayerList().remove(p);
             GmDecideGameTests.restore(h, gm, before);
         };
         String build = "{\"ops\":[{\"op\":\"set\",\"pos\":%s,\"block\":\"minecraft:gold_block\"}],\"for\":\"%s\",\"wait\":0,\"scope\":\"uc\"}";
         String select = String.format(java.util.Locale.ROOT, "\"select\":{\"from\":%s,\"to\":%s,\"since\":600,\"where\":{\"any\":[{\"for\":\"uc-petya\"},{\"players\":{\"contains\":\"uc-petya\"}}]}}",
                 at(h, 0, 1, 0), at(h, 4, 5, 4));
-        AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>();
+        AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>(), rest = new AtomicReference<>();
+        String[] thirds = new String[1];
         try {
             GmDecideGameTests.byEffect(h, gm, "creative-friends", UUID.randomUUID(), "[agents.gm]\nceiling = \"admin\"");
-            for (String n : List.of("uc-petya", "uc-olya")) GmGameTests.call(h, "role", params("{\"player\":\"%s\",\"role\":\"builder\"}", n)).join();
+            for (String n : List.of("uc-petya", "uc-olya", "uc-ivan")) GmGameTests.call(h, "role", params("{\"player\":\"%s\",\"role\":\"builder\"}", n)).join();
+            thirds[0] = ticket(h, gm, ivan, "a house");
             String his = ticket(h, gm, petya, "a house"), her = ticket(h, gm, olya, "a house");
             as(gm, c, "build", build, at(h, 1, 2, 1), his);
             as(gm, c, "build", build, at(h, 6, 2, 6), his);
@@ -476,16 +478,27 @@ public final class GmScopeGameTests {
                     JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
                     List<Boolean> gold = List.of(in, out, hers).stream().map(b -> h.getLevel().getBlockState(b).is(Blocks.GOLD_BLOCK)).toList();
                     boolean apples = petya.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.APPLE));
+                    boolean right = gold.equals(List.of(false, true, true)) && !apples && said.get("count").getAsInt() == 2 && r.getAsJsonArray("reverted").size() == 2
+                            && !said.toString().contains("acted") && !said.toString().contains("stood");
+                    if (!right) end.run();
+                    check(right, "his in the arena goes, the rest stays, as said before: " + gold + ", apples " + apples + ": " + said + ", " + r);
+                    rest.set(as(gm, c, "scope.undo", "{\"select\":{\"from\":%s,\"to\":%s,\"since\":600},\"for\":\"%s\"}", at(h, 0, 1, 0), at(h, 8, 5, 8), thirds[0]));
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(rest.get().isDone(), "the rest undone"))
+                .thenExecute(() -> {
+                    List<Boolean> gold = List.of(in, out, hers).stream().map(b -> h.getLevel().getBlockState(b).is(Blocks.GOLD_BLOCK)).toList();
                     end.run();
-                    check(gold.equals(List.of(false, true, true)) && !apples, "his in the arena goes, the rest stays: " + gold + ", apples " + apples + ": " + r);
-                    check(said.get("count").getAsInt() == 2 && r.getAsJsonArray("reverted").size() == 2 && !said.toString().contains("acted"), "said before: " + said + ", " + r);
+                    JsonObject r = rest.get().join().getAsJsonObject();
+                    check(gold.equals(List.of(false, true, true)) && r.get("scope").getAsString().equals("agent:gm") && r.getAsJsonArray("reverted").isEmpty()
+                            && r.getAsJsonArray("failed").size() == 2 && r.getAsJsonArray("failed").toString().contains("made for someone else"), "theirs stays, and is said: " + gold + ": " + r);
                 })
                 .thenSucceed();
     }
 
     /**
      * "list with the same select first shows what it would take": also of a rule whose change still collects its writes, which an
-     * undo closes first. The list and the undo name the same changes: the rule's and the summon in the box, not the one beside it.
+     * undo closes first. The list and the undo given its select name the same changes: the rule's and the summon in the box, not the one beside
+     * it, nor what was made there since. The agent names no scope: its own tree.
      */
     @GameTest(template = "floor", batch = "gm_scope_undo_list", timeoutTicks = 20_000)
     public static void aListNamesWhatTheUndoTakes(GameTestHelper h) {
@@ -493,7 +506,8 @@ public final class GmScopeGameTests {
         Caller c = new Caller(AGENTS.get("gm"), "test");
         loadNow(h, 0, 0, 6, 6);
         BlockPos block = h.absolutePos(new BlockPos(2, 2, 2));
-        String select = String.format(java.util.Locale.ROOT, "{\"name\":\"ul\",\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":{\"in\":[\"rule\",\"command\"]}}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
+        BlockPos later = h.absolutePos(new BlockPos(1, 2, 3));
+        String select = String.format(java.util.Locale.ROOT, "{\"select\":{\"from\":%s,\"to\":%s,\"where\":{\"kind\":{\"in\":[\"rule\",\"command\"]}}}}", at(h, 0, 1, 0), at(h, 4, 5, 4));
         now(as(gm, c, "rule.add", "{\"on\":\"tick\",\"every\":72000,\"name\":\"ul-rule\",\"scope\":\"ul\",\"then\":[{\"command\":\"setblock %d %d %d minecraft:gold_block\"}]}",
                 block.getX(), block.getY(), block.getZ()));
         for (int i : new int[] {3, 6}) {
@@ -503,17 +517,18 @@ public final class GmScopeGameTests {
         AtomicReference<CompletableFuture<JsonElement>> list = new AtomicReference<>(), undo = new AtomicReference<>();
         h.startSequence()
                 .thenWaitUntil(() -> check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK), "the rule placed it"))
-                .thenExecute(() -> list.set(as(gm, Caller.INTERNAL, "scopes", select.replace("\"ul\"", "\"agent:gm/ul\""))))
+                .thenExecute(() -> list.set(as(gm, c, "scopes", select)))
                 .thenWaitUntil(() -> GmGameTests.inRealTime(list.get().isDone(), "listed"))
                 .thenExecute(() -> {
                     check(h.getLevel().getBlockState(block).is(Blocks.GOLD_BLOCK), "a list undoes nothing");
-                    undo.set(as(gm, Caller.INTERNAL, "scope.undo", select.replace("\"ul\"", "\"agent:gm/ul\"")));
+                    as(gm, c, "command", "{\"commands\":[\"setblock %d %d %d minecraft:gold_block\"],\"scope\":\"ul\"}", later.getX(), later.getY(), later.getZ()).join();
+                    undo.set(as(gm, c, "scope.undo", "{\"select\":" + list.get().join().getAsJsonObject().get("select") + "}"));
                 })
                 .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get().isDone(), "undone"))
                 .thenExecute(() -> {
                     JsonObject said = list.get().join().getAsJsonObject(), r = undo.get().join().getAsJsonObject();
-                    boolean gone = h.getLevel().getBlockState(block).isAir();
-                    h.getLevel().setBlockAndUpdate(block, Blocks.AIR.defaultBlockState());
+                    boolean gone = h.getLevel().getBlockState(block).isAir() && h.getLevel().getBlockState(later).is(Blocks.GOLD_BLOCK);
+                    for (BlockPos at : List.of(block, later)) h.getLevel().setBlockAndUpdate(at, Blocks.AIR.defaultBlockState());
                     List<String> stands = new java.util.ArrayList<>();
                     for (var stand : h.getLevel().getEntitiesOfClass(net.minecraft.world.entity.decoration.ArmorStand.class, new net.minecraft.world.phys.AABB(block).inflate(6))) {
                         for (int i : new int[] {3, 6}) if (stand.isAlive() && ua.zentix.almighty.platform.Mc.tags(stand).contains("ul-" + i)) stands.add("ul-" + i);
@@ -524,6 +539,63 @@ public final class GmScopeGameTests {
                     for (JsonElement e : said.getAsJsonArray("changes")) told.add(e.getAsJsonObject().get("id").getAsLong());
                     for (JsonElement e : r.getAsJsonArray("reverted")) taken.add(e.getAsLong());
                     check(gone && stands.equals(List.of("ul-6")) && told.size() == 2 && told.equals(taken) && !said.toString().contains("\"open\""), "said before: " + said + ", taken: " + r + ", stand: " + stands);
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * "or only where another player stood would, and you may not see that": a mind without observe.players gave something to a player, and no
+     * box tells it where they were, in it or not; with the right it does. Without observe.world there is no such list at all.
+     */
+    @GameTest(template = "floor", batch = "gm_scope_undo_stood", timeoutTicks = 20_000)
+    public static void aBoxNeverTellsWhereOthersStood(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Caller c = new Caller(AGENTS.get("gm"), "test"), mind = c.withMind("us-blind"), blind = c.withMind("us-dark");
+        ServerPlayer petya = player(h, "us-petya", UUID.randomUUID());
+        BlockPos stands = h.absolutePos(new BlockPos(2, 2, 2));
+        petya.teleportTo(stands.getX() + 0.5, stands.getY(), stands.getZ() + 0.5);
+        String[] boxes = {String.format(java.util.Locale.ROOT, "{\"from\":%s,\"to\":%s}", at(h, 0, 1, 0), at(h, 4, 5, 4)),
+                String.format(java.util.Locale.ROOT, "{\"from\":%s,\"to\":%s}", at(h, 5, 1, 5), at(h, 9, 5, 9)), "{\"dimension\":\"the_end\"}"};
+        List<CompletableFuture<JsonElement>> told = new java.util.ArrayList<>(), seen = new java.util.ArrayList<>();
+        AtomicReference<CompletableFuture<JsonElement>> undo = new AtomicReference<>();
+        Runnable end = () -> {
+            for (String n : List.of("us-blind", "us-dark")) gm.minds().close(n, "test");
+            h.getLevel().getServer().getPlayerList().remove(petya);
+        };
+        h.runAtTickTime(19_990, end);
+        now(as(gm, c, "mind.open", "{\"name\":\"us-blind\",\"brief\":\"You give apples.\",\"drop\":[\"observe.players\"]}"));
+        now(as(gm, c, "mind.open", "{\"name\":\"us-dark\",\"brief\":\"You give apples.\",\"drop\":[\"observe.world\"]}"));
+        as(gm, mind, "command", "{\"commands\":[\"give us-petya minecraft:apple 3\"]}").join();
+        String refused = "";
+        try {
+            as(gm, blind, "scopes", "{\"select\":" + boxes[0] + "}").join();
+        } catch (RuntimeException e) {
+            refused = e.getMessage();
+        }
+        String why = refused;
+        for (String box : boxes) {
+            told.add(as(gm, mind, "scopes", "{\"select\":" + box + "}"));
+            seen.add(as(gm, Caller.INTERNAL, "scopes", "{\"name\":\"mind:us-blind\",\"select\":" + box + "}"));
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(told.stream().allMatch(CompletableFuture::isDone) && seen.stream().allMatch(CompletableFuture::isDone), "listed"))
+                .thenExecute(() -> undo.set(as(gm, mind, "scope.undo", "{\"select\":" + boxes[0] + "}")))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(undo.get().isDone(), "answered"))
+                .thenExecute(() -> {
+                    boolean apples = petya.getInventory().hasAnyMatching(x -> x.is(net.minecraft.world.item.Items.APPLE));
+                    end.run();
+                    check(why.contains("observe.world"), "a list with a select says where: " + why);
+                    java.util.Set<String> answers = new java.util.HashSet<>();
+                    for (var f : told) {
+                        JsonObject o = f.join().getAsJsonObject();
+                        o.remove("select");
+                        answers.add(o.toString());
+                    }
+                    check(answers.size() == 1 && answers.iterator().next().contains("\"count\":0") && answers.iterator().next().contains("\"undecided\":["), "every box the same answer: " + answers);
+                    List<Integer> counts = seen.stream().map(f -> f.join().getAsJsonObject().get("count").getAsInt()).toList();
+                    check(counts.equals(List.of(1, 0, 0)), "who may see is told: " + counts);
+                    JsonObject r = undo.get().join().getAsJsonObject();
+                    check(apples && r.getAsJsonArray("changes").isEmpty() && r.getAsJsonArray("undecided").size() == 1, "nor does an undo tell: " + r);
                 })
                 .thenSucceed();
     }

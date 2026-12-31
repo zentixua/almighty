@@ -167,7 +167,7 @@ public final class PlayerSnapshot {
                 Delta d = diff(b, afterwards(b));
                 if (d == null) continue;
                 // Where they were sent from; where they are now it says itself.
-                change.acted(Mc.id(b.level.dimension()).toString(), b.stands);
+                change.stood(Mc.id(b.level.dimension()).toString(), b.stands, d.player());
                 change.player(server, d);
             } catch (RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}: {}",

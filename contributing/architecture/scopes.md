@@ -105,12 +105,17 @@ paused, stopped or undone as a whole. Package `scope/`.
   (another requester's change still needs `undo.any`: a scope never widens rights; refused ones are listed in
   `failed`). The choice is made once: both `scope undo` and `scopes {select}` ask `Undo.ofScope`, which closes the
   open minute changes of the scope's rules first, so they name the same changes (`GmScopeGameTests.aListNamesWhatTheUndoTakes`).
+  Seconds back are counted once: the list answers with its `select`, the time as `between` (`<since ms>-<until ms>`, as `history`'s page) and people
+  as UUIDs, and an undo given that takes the same however much later. The closing is part of that: what a rule does after the list is a change
+  of its own, later than `between`. A call held for somebody's yes counts from when it was asked (`Confirmations.madeAt`).
+  Where others stood decides only for a caller with `observe.players` (one's own place counts as one's own): without it a change that only
+  that could put in the box is `undecided` wherever it was, or halving a box would find them (`aBoxNeverTellsWhereOthersStood`).
   A person given by name is looked up once and compared by UUID, so two who had one name are two. A place is asked of the index first
-  (`area`, the chunks written; `acted`, the chunks of what is no block write: a block's data edited, a summon, where a player it changed stood
-  before and after), then of the records of the changes near it, read off the server thread; a change that did anything in the box goes back whole
+  (`area`, the chunks written; `acted`, the chunks of a block's data edited and of summons; `stood`, where the players it changed were before
+  and after), then of the records of the changes near it, read off the server thread; a change that did anything in the box goes back whole
   (`anUndoTakesWhatWasDoneForOneInOnePlace`); a file or a setting is at no place. A change a crash cut has neither in the index, nor
   whom it changed: its records say. Never guessed: a change still being written is named in `open`, one whose records cannot tell (missing,
-  cut short, from before places were kept) in `undecided`.
+  cut short, from before places were kept) in `undecided`. An entry without `placed` does not say all its places, so its records are read.
   `scopes {select}` lists them and undoes nothing. The answer: `changes`, `reverted`, `failed`, `open`, and the changes' reports summed (`RevertReport.sum`,
   #753): `kept` and `missed` by part (`missed.unrecorded`: the changes recorded only in part), `conflicts` all of `kept`.
 - **`/gm stop`** (`GmCommand.stop`): stops every scope serving that player (`Scopes.serving`: scopes opened `for`

@@ -153,14 +153,14 @@ public final class Condition {
         return terms.isEmpty() ? ALWAYS : new Condition(terms);
     }
 
-    /** Another value for one in a condition. */
+    /** Another value for one in a condition; {@code op}: the operator it stands under, null: none. */
     public interface Swap {
-        JsonElement of(JsonElement value, String at) throws RpcException;
+        JsonElement of(JsonElement value, String field, String op, String at) throws RpcException;
     }
 
     /**
-     * {@code given}, a condition not yet parsed, with every plain value of the fields {@code field} accepts put through {@code swap}, alone,
-     * in a list and under the operators {@code ops}: what a caller may say shortly is compared whole.
+     * {@code given}, a condition not yet parsed, with every value of the fields {@code field} accepts put through {@code swap}, alone
+     * and under the operators {@code ops}, each of the list of {@code in} by itself: what a caller may say shortly is compared whole.
      */
     public static JsonElement swapped(JsonElement given, String at, Predicate<String> field, Set<String> ops, Swap swap) throws RpcException {
         if (given instanceof JsonArray a) {
@@ -177,19 +177,21 @@ public final class Condition {
             else if (field.test(e.getKey())) {
                 if (v instanceof JsonObject told) {
                     JsonObject of = new JsonObject();
-                    for (var op : told.entrySet()) of.add(op.getKey(), ops.contains(op.getKey()) ? each(op.getValue(), here + "." + op.getKey(), swap) : op.getValue());
+                    for (var op : told.entrySet()) of.add(op.getKey(), ops.contains(op.getKey()) ? each(op.getValue(), e.getKey(), op.getKey(), here + "." + op.getKey(), swap) : op.getValue());
                     v = of;
-                } else v = each(v, here, swap);
+                } else v = swap.of(v, e.getKey(), null, here);
             }
             out.add(e.getKey(), v);
         }
         return out;
     }
 
-    private static JsonElement each(JsonElement v, String at, Swap swap) throws RpcException {
-        if (!(v instanceof JsonArray a)) return swap.of(v, at);
+    private static JsonElement each(JsonElement v, String field, String op, String at, Swap swap) throws RpcException {
+        if (!op.equals("in")) return swap.of(v, field, op, at);
+        // Refused as it is parsed.
+        if (!(v instanceof JsonArray a)) return v;
         JsonArray out = new JsonArray();
-        for (JsonElement e : a) out.add(each(e, at, swap));
+        for (JsonElement e : a) out.add(swap.of(e, field, op, at));
         return out;
     }
 

@@ -168,7 +168,7 @@ to do with times that fell while the server was down: `skip`, `once` or `all` (u
 
 ### `when`
 
-Conditions on the event's fields, all of which must hold (up to 64 comparisons):
+Conditions on the event's fields, all of which must hold (up to 64 comparisons; `all`, `any` and `not` at most 8 deep):
 
 | Entry | Holds when |
 |---|---|
@@ -178,9 +178,9 @@ Conditions on the event's fields, all of which must hold (up to 64 comparisons):
 | `"any": [conditions]` | at least one of them holds |
 | `"not": condition` | it does not hold |
 
-Paths are dotted (`source.name`, `pos.1`). A field that is not there equals nothing and is neither less nor more; `ne`,
-`not` and `exists: false` hold for it. A condition that could never hold as written, such as `lt` with a text, is
-refused. On a person's line the fields also include `from` and `text`. Read a few events of the stream with `events`
+Paths are dotted (`source.name`, `pos.1`); `all`, `any` and `not` are no field names. A field that is not there equals
+only `null` and is neither less nor more; `ne` a value and `exists: false` hold for it. An operator given the wrong kind
+of value, such as `lt` with a text, is refused. On a person's line the fields also include `from` and `text`. Read a few events of the stream with `events`
 first to see their fields.
 
 ```json

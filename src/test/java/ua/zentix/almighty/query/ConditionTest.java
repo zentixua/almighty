@@ -43,7 +43,7 @@ class ConditionTest {
             assertFalse(holds("{\"missing\":" + never + "}"), never);
         }
         assertTrue(holds("{\"missing\":{\"exists\":false,\"ne\":5}}"));
-        assertTrue(holds("{\"gone\":{\"exists\":false}}"), "null is absent");
+        assertTrue(holds("{\"gone\":{\"exists\":false},\"missing\":null}"), "null is absent");
         assertFalse(holds("{\"player.name\":{\"lt\":5}}"), "a text is no number");
     }
 

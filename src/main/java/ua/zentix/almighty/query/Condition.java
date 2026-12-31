@@ -22,13 +22,13 @@ import java.util.function.Predicate;
  * <li>{@code "all": [conditions]}, {@code "any": [conditions]}, {@code "not": condition}: every one, at least one, not
  * this one. The three words are no field names.</li>
  * </ul>
- * An empty condition always holds. An absent field equals nothing, is in nothing, and is neither less nor more; {@code ne} and
- * {@code exists: false} hold for it. What could never hold as written ({@code in} without a list, {@code lt} of a
+ * An empty condition, or none, always holds. An absent field equals only {@code null}, and is neither less nor more; {@code ne} a value
+ * and {@code exists: false} hold for it. An operator given the wrong kind of value ({@code in} without a list, {@code lt} of a
  * text) is refused as it is given.
  *
  * <p>Own code: data here is Gson trees, and the ready languages for them (JsonLogic, JSONPath filters, MongoDB's query
  * operators, whose words these are) have no small maintained Java library over Gson. Pure: no world access, no state;
- * parsed once and asked often (a rule on a frequent event asks hundreds of times a tick), so asking allocates nothing.
+ * parsed once and asked often (a rule on a frequent event asks hundreds of times a tick), so asking builds nothing.
  */
 public final class Condition {
     /** Holds for everything. */
@@ -68,17 +68,17 @@ public final class Condition {
     }
 
     /** One comparison of the field at {@code path}. */
-    private record Compare(String path, String[] parts, Op op, JsonElement with) implements Term {
+    private record Compare(String path, String[] parts, Op op, JsonElement with, double number) implements Term {
         @Override
         public boolean holds(JsonElement data) {
             JsonElement v = Fields.at(data, parts);
             return switch (op) {
                 case EQ -> same(v, with);
                 case NE -> !same(v, with);
-                case LT -> number(v) && v.getAsDouble() < with.getAsDouble();
-                case LTE -> number(v) && v.getAsDouble() <= with.getAsDouble();
-                case GT -> number(v) && v.getAsDouble() > with.getAsDouble();
-                case GTE -> number(v) && v.getAsDouble() >= with.getAsDouble();
+                case LT -> number(v) && v.getAsDouble() < number;
+                case LTE -> number(v) && v.getAsDouble() <= number;
+                case GT -> number(v) && v.getAsDouble() > number;
+                case GTE -> number(v) && v.getAsDouble() >= number;
                 case IN -> {
                     for (JsonElement x : with.getAsJsonArray()) if (same(v, x)) yield true;
                     yield false;
@@ -137,7 +137,7 @@ public final class Condition {
 
     private static void parse(JsonElement given, String at, int depth, int[] left, List<Term> into) throws RpcException {
         if (!(given instanceof JsonObject o)) throw RpcException.badRequest(at + ": an object of conditions on fields, such as {\"entity.name\": \"Steve\"}");
-        if (depth > MAX_DEPTH) throw RpcException.badRequest(at + ": all, any and not nest at most " + MAX_DEPTH + " deep");
+        if (depth > MAX_DEPTH) throw RpcException.badRequest(at + ": all, any and not nest at most " + MAX_DEPTH + " deep: say it with fewer, or in two conditions (a rule each)");
         for (var e : o.entrySet()) {
             String key = e.getKey(), here = at + "." + key;
             JsonElement v = e.getValue();
@@ -188,8 +188,8 @@ public final class Condition {
     }
 
     private static void add(String path, Op op, JsonElement with, String at, int[] left, List<Term> into) throws RpcException {
-        if (--left[0] < 0) throw RpcException.badRequest(at + ": more than " + MAX_TERMS + " comparisons in one condition");
-        into.add(new Compare(path, Fields.split(path), op, with));
+        if (--left[0] < 0) throw RpcException.badRequest(at + ": more than " + MAX_TERMS + " comparisons in one condition: divide it (a rule each)");
+        into.add(new Compare(path, Fields.split(path), op, with, number(with) ? with.getAsDouble() : 0));
     }
 
     /** Whether it holds for {@code data} (an object of fields). */

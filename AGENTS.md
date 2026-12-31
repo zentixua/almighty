@@ -40,9 +40,9 @@ Public repository https://github.com/zentixua/almighty; it runs on the Open Skie
 
 ## The game master is stock Claude Code
 
-**Trust it.** The game master is Claude Code with all its functions. We give it tools (the world, the client) and
-understanding: where it is, how things here work, what it has. How to think, wait, split work, settle things with other
-minds and answer is its own decision.
+**Trust it.** The game master is Claude Code with all its functions, but for those that are off for a written reason. We
+give it tools (the world, the client) and understanding: where it is, how things here work, what it has. How to think,
+wait, split work, settle things with other minds and answer is its own decision.
 
 **Why.** Anthropic improves Claude Code with every update, and we get that for free; a layer of our own over it is
 fragile and gets in its way. A capable model works out what to do from knowing how things work, also in cases nobody
@@ -54,9 +54,9 @@ guarantee whoever asks (rights, undo, its own stability) stays in code.
 1. What did it not know, or what could it not do? Find it in the record of that moment, then add the understanding or
    repair the tool at its root. Understanding says how things are here and holds in every case (its base instruction, a
    note, a tool's description); a sentence that only answers this one complaint is a rule in disguise.
-2. Does Claude Code do this by itself? Turn it on, before building anything. What is off, and why:
-   [claude-code-parity](contributing/architecture/claude-code-parity.md).
-3. Is it a weakness of Claude Code? Report it to Anthropic and live with it.
+2. Does Claude Code do this by itself? Turn it on, before building anything, unless the reason it is off still holds. What
+   is off, and why: [claude-code-parity](contributing/architecture/claude-code-parity.md).
+3. Is it a weakness of Claude Code? Report it to Anthropic (a public step: Artem's word) and live with it.
 
 **The sign:** if your fix needs fixes of its own, you are repairing the wrong place. Stop and go back to why.
 
@@ -196,8 +196,7 @@ and English/Russian twins (`python3 scripts/docs_check.py`).
 | `bot/`, `engine/`, `compat/`, `ui/`, `voice/`, `client/` | player bots, their path finding (vendored Baritone), mod compat, client part and voice | [bots-compat-voice](contributing/architecture/bots-compat-voice.md), [Bots and vision](contributing/agent-bots.md) |
 
 Beside the mod: `plugin/almighty/` (GM skills, generated from the jar's notes), `mcp/gm/host/` (the GM host: one Claude Code
-session per mind; what of Claude Code is off and why:
-[claude-code-parity](contributing/architecture/claude-code-parity.md)), `tools/live/` (the live measurement;
+session per mind), `tools/live/` (the live measurement;
 [harness](contributing/architecture/harness.md)); versions, CI and release gates:
 [versions-and-loaders](contributing/architecture/versions-and-loaders.md); what each test covers:
 [testing](contributing/architecture/testing.md).

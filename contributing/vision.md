@@ -2,7 +2,7 @@
 
 Agreed with Artem on 01.12.2026; principle 1 amended on 05.12.2026; principle 2's rules for hard limits added on
 20.12.2026 (the hard-limits proposal, #725); wording updated for the session architecture
-(six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged. It replaces the 25-item checklist of 30.11.2026, which is kept in
+(six mechanisms, one Claude Code session per conversation) on 06.12.2026, meaning unchanged; principle 10 added on 31.12.2026. It replaces the 25-item checklist of 30.11.2026, which is kept in
 [archive/VISION-2026-11-30.md](archive/VISION-2026-11-30.md) because code comments and evidence still cite its items
 as "VISION V<n>". Judge every feature, design and release against this page. It describes the target, not today's mod.
 

@@ -1,17 +1,18 @@
 package ua.zentix.almighty.client.program;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 
 /** The box's {@code media}: the game master's files under {@code media/} by name, as text, JSON or bytes ({@link MediaFiles}). */
 final class MediaPart implements BoxPart {
-    /** Bytes of one file a program reads: as text and as what it is parsed into it takes several times that of the program's 16 MiB. */
+    /** Bytes of one file a program reads: as text and as what it is parsed into it takes several times that of the program's 32 MiB. */
     static final int MAX_READ = 2 << 20;
     /** Files one program waits for at once. */
     static final int MAX_WAITS = 64;
-    /** Bytes handed over at once: the box unpacks about a million a second, and one of its turns ends at two seconds. */
-    private static final int PIECE = 1 << 18;
+    /** Bytes handed over at once: as text on their way they take a third more of the program's memory. */
+    private static final int PIECE = 1 << 20;
 
     private final java.util.concurrent.atomic.AtomicInteger waits = new java.util.concurrent.atomic.AtomicInteger();
 
@@ -28,8 +29,8 @@ final class MediaPart implements BoxPart {
                   const out = new Uint8Array(await call('size', String(name)));
                   for (let at = 0; at < out.length; ) {
                     const s = await call('bytes', String(name), at);
-                    if (!s) throw new Error(name + ' was written anew while it was read');
-                    for (let i = 0; i < s.length; ) out[at++] = s.charCodeAt(i++);
+                    if (!s.length) throw new Error(name + ' was written anew while it was read');
+                    out.set(s, at); at += s.length;
                   }
                   return out;
                 } };""";
@@ -46,8 +47,7 @@ final class MediaPart implements BoxPart {
             if (op.equals("size")) return bytes.length;
             if (!op.equals("bytes")) return new String(bytes, StandardCharsets.UTF_8);
             int at = Math.clamp(((Number) args.get(1)).longValue(), 0, bytes.length);
-            // Bytes as letters 0 to 255: the shortest way into the box.
-            return new String(bytes, at, Math.min(PIECE, bytes.length - at), StandardCharsets.ISO_8859_1);
+            return Arrays.copyOfRange(bytes, at, Math.min(bytes.length, at + PIECE));
         });
     }
 

@@ -2,7 +2,7 @@
 // an object of JavaScript: o.field, o.field = v, o.method(...), new Class(...), for (const x of list), array[i]. Below
 // the door itself stand the helpers for events, settings, commands, screens and keys: each is a few lines through the
 // same door, and shows how to go past it.
-// A program holds thousands of them in its 16 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
+// A program holds thousands of them in its 32 MiB (Box.MAX_HANDLES), so each is as small as can be: a Proxy over one shared
 // target, with its handle for the traps. `this` is the handle; under '.name' it remembers that name is a method.
 const target = function () {};
 class GameObject extends call.Handle {
@@ -36,6 +36,9 @@ game.like = (o, v) => call('like', o, v);                        // v as a Java 
 game.as = (type, fn) => call('as', type, fn);                    // a function as an object of that interface, or of what that array holds
 game.read = (o, ...paths) => call('read', o, paths);              // several values in one go: game.read(player, 'getHealth()', 'position().x')
 game.table = (list, ...paths) => call('table', list, paths);     // the same of every element: rows; '' is the element itself
+game.bytes = (o, ...at) => call('bytes', o, ...at);                // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
+game.paint = (o, bytes, ...at) => call('paint', o, bytes, ...at); // RGBA bytes into an image, or a part of it; its texture shows them after upload()
+game.close = (image) => { call('close', image); };                // gives back the memory of an image your call made: do it with every screenshot
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));

@@ -233,6 +233,18 @@ final class BoxTest {
     }
 
     @Test
+    void bytesCrossInOnePiece() {
+        String same = "const u = new Uint8Array(%d).map((_, i) => i * 7), b = probe.echo(u); return b instanceof Uint8Array && b.length === u.length && b.every((x, i) => x === u[i])";
+        assertEquals("true", withProbe(same.formatted(1), probe()).result());
+        assertEquals("true", withProbe(same.formatted(0), probe()).result());
+        // More than a question's letters: bytes are not counted among them.
+        assertEquals("true", withProbe(same.formatted(2 << 20), probe()).result());
+        assertEquals("[4,63]", withProbe("const f = probe.echo(new Float32Array([1]).subarray(0)); return [f.length, f[3]]", probe()).result());
+        // What a program does to the engine's own words changes nothing for others, and broken bytes are its own error.
+        assertEquals("true", withProbe("Uint8Array.fromBase64 = Uint8Array.prototype.toBase64 = () => 'x'; return probe.echo(new Uint8Array([9]))[0] === 9", probe()).result());
+    }
+
+    @Test
     void aPartsOwnJavaScriptShapesItsHandles() {
         Run r = new Run("const o = game('x'); return [o.name, game('x') === o, String(o)]", List.of(b -> new BoxPart() {
             final Object thing = new Object();

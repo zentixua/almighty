@@ -307,7 +307,8 @@ public final class Guard {
     }
 
 
-    private static boolean marked(Object o) {
+    /** Was it made by a program's call? */
+    static boolean marked(Object o) {
         return !MARKED.isEmpty() && o != null && MARKED.contains(new Ref(o, null));
     }
 
@@ -495,6 +496,19 @@ public final class Guard {
     /** The account token, which {@code User} hands to a held thread as nothing. */
     public static String token(String token) {
         return held() ? "" : token;
+    }
+
+    /** 1.21.1, before the bound texture is copied into an image: as large as the image, or the copy would end elsewhere. Whoever asks. */
+    public static void whole(int width, int height, int level) {
+        //? if <26.1 {
+        int w = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4096), h = com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, level, 4097);
+        if (w != width || h != height) throw new IllegalArgumentException("a texture of " + w + " x " + h + " does not fit an image of " + width + " x " + height);
+        //?}
+    }
+
+    /** 1.21.1, before a part of an image goes into a texture: it lies in the image. */
+    public static void part(int width, int height, int x, int y, int w, int h) {
+        if (x < 0 || y < 0 || w < 0 || h < 0 || w > width - x || h > height - y) throw new IllegalArgumentException("a part outside the image, which is " + width + " x " + height);
     }
 
     private static boolean plain(Object o) {

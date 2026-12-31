@@ -204,6 +204,14 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
+            case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
+                if (m.name.equals("<init>")) made(m, "mark");
+                // 26.x hands these to the card without asking whether the image still has its memory.
+                if (m.name.matches("getPointer|getPixelBytes")) atStart(m, new VarInsnNode(ALOAD, 0), new MethodInsnNode(INVOKESPECIAL, node.name, "checkAllocated", "()V", false));
+                // 1.21.1 trusts sizes that come from elsewhere: a render target's, a sprite's.
+                if (m.name.equals("downloadTexture") && m.desc.equals("(IZ)V")) sizes(m, "whole", 1);
+                if (m.name.equals("_upload") && m.desc.startsWith("(IIIIIII")) sizes(m, "part", 4, 5, 6, 7);
+            }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {
@@ -223,6 +231,16 @@ public final class Rewriter implements Opcodes {
 
     private void atStart(MethodNode m, AbstractInsnNode... first) {
         m.instructions.insert(list(first));
+        changed = true;
+    }
+
+    /** Shows the guard an image's width and height and these numbers the method was given, before anything else. */
+    private void sizes(MethodNode m, String question, int... numbers) {
+        InsnList l = list(new VarInsnNode(ALOAD, 0), new MethodInsnNode(INVOKEVIRTUAL, node.name, "getWidth", "()I", false),
+                new VarInsnNode(ALOAD, 0), new MethodInsnNode(INVOKEVIRTUAL, node.name, "getHeight", "()I", false));
+        for (int n : numbers) l.add(new VarInsnNode(ILOAD, n));
+        l.add(new MethodInsnNode(INVOKESTATIC, GUARD, question, "(" + "I".repeat(numbers.length + 2) + ")V", false));
+        m.instructions.insert(l);
         changed = true;
     }
 

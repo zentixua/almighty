@@ -91,6 +91,15 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
+                case "bytes" -> Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1));
+                case "paint" -> {
+                    Bytes.paint(Values.thing(args.get(0)), args.get(1), Bytes.box(args, 2));
+                    yield null;
+                }
+                case "close" -> {
+                    Bytes.close(Values.thing(args.getFirst()));
+                    yield null;
+                }
                 case "options" -> options();
                 case "keep" -> {
                     keep(args);
@@ -197,6 +206,7 @@ final class Door {
         Class<?> c = classOf(o);
         if (c.isArray()) {
             Reach.check(c);
+            if (Addresses.raw(org.objectweb.asm.Type.getInternalName(c.getComponentType()))) throw new SecurityException("an array of a class that works on raw memory is read-only");
             int i = Integer.parseInt(name);
             Object was = Array.get(o, i), now = fitting(name, to, c.getComponentType());
             Array.set(o, i, now);
@@ -307,7 +317,7 @@ final class Door {
 
     private static Iterable<?> elements(Object o) {
         if (o.getClass().isArray()) {
-            if (Array.getLength(o) > MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: take them by number");
+            if (Array.getLength(o) > MAX_LIST) throw new IllegalArgumentException("more than " + MAX_LIST + " elements: take them by number, or numbers as bytes with game.bytes");
             List<Object> all = new ArrayList<>();
             for (int i = 0; i < Array.getLength(o); i++) all.add(Array.get(o, i));
             return all;

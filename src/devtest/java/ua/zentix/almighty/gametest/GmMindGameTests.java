@@ -378,6 +378,8 @@ public final class GmMindGameTests {
             java.util.UUID ownerId = java.util.UUID.randomUUID();
             gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + ownerId + "\"]"));
             ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            // They never join: beside a permission plugin (26.3-fabric has one) it has answered for them before.
+            Gt.answered(ownerId);
             Caller person = mind.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(ownerId, "nt-owner")), ownerId);
             for (String[] no : new String[][] {
                     {"build", build.formatted("tnt")},

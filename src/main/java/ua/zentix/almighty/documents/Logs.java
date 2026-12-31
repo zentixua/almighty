@@ -203,6 +203,7 @@ public final class Logs {
         } catch (EOFException e) {
             throw past(log, log.packed() ? size : Files.size(log.file));   // begun anew meanwhile
         }
+        if (part.length == 0 && start < size) throw past(log, Files.size(log.file));
         // Whole lines, where there are any: the end begins with one, a part before the end ends with one.
         int from = tail && start > 0 ? begin(part, 0, part.length) : 0, to = start + part.length < size ? end(part, from, part.length) : part.length;
         for (int length; (length = Bridge.GSON.toJson(text(part, from, to)).length()) > PART; ) {
@@ -289,9 +290,9 @@ public final class Logs {
                         found.removeLast();
                         past[0]++;
                     }
-                }) ? null : " (its beginning)";
+                }) ? null : l.packed() ? " (its end)" : " (its beginning)";
             } catch (IOException e) {
-                why = " (" + e.getMessage() + ")";   // half written, or gone: the others are searched all the same
+                why = " (" + (e.getMessage() == null ? "cut short" : e.getMessage()) + ")";   // half written, or gone: the others are searched all the same
             }
             left = rest[0];
             if (why != null) unread.add(l.path + why);

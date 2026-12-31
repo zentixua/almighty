@@ -12,8 +12,10 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.PauseScreen;
+import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.client.AlmightyClient;
+import ua.zentix.almighty.client.ClientConfig;
 import ua.zentix.almighty.client.ClientHooks;
 import ua.zentix.almighty.client.ClientMc;
 import ua.zentix.almighty.client.StatusLine;
@@ -30,7 +32,13 @@ import ua.zentix.almighty.ui.UiPayload;
 public final class AlmightyFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        FabricClientConfig.load(FabricLoader.getInstance().getConfigDir().resolve(Almighty.ID + "-client.toml"));
+        try {
+            // Its settings save themselves (Setting.set): ClientConfig.save has nothing left to do.
+            new FabricConfig(FabricLoader.getInstance().getConfigDir().resolve(Almighty.ID + "-client.toml"), ClientConfig.ALL);
+        } catch (RuntimeException e) {
+            // A player's game starts whatever the file holds: the defaults this session, the file stays as it is.
+            LoggerFactory.getLogger(Almighty.ID).warn("config/{}-client.toml cannot be read ({}); using the defaults", Almighty.ID, e.toString());
+        }
         AlmightyClient.init(new ClientHooks() {
             @Override
             public boolean connected() {

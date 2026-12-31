@@ -4,8 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.CommandContextBuilder;
-import com.mojang.brigadier.context.ParsedCommandNode;
-import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.logging.LogUtils;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.commands.CommandSourceStack;
@@ -74,14 +72,8 @@ public final class ForcedChunks {
      * {@code execute}), read with the source it was parsed for; null for any other command.
      */
     public static Box asked(ParseResults<CommandSourceStack> parsed) {
-        if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return null;
         CommandContextBuilder<CommandSourceStack> c = parsed.getContext();
-        if (c.getChild() != null || c.getCommand() == null) return null;
-        List<String> literals = new ArrayList<>();
-        for (ParsedCommandNode<CommandSourceStack> n : c.getNodes()) {
-            if (n.getNode() instanceof LiteralCommandNode<CommandSourceStack> l) literals.add(l.getLiteral());
-        }
-        if (!literals.equals(List.of("forceload", "add")) || !c.getArguments().containsKey("from")) return null;
+        if (!CommandWalk.own(parsed).equals(List.of("forceload", "add")) || !c.getArguments().containsKey("from")) return null;
         var context = c.build(parsed.getReader().getString());
         ColumnPos from = ColumnPosArgument.getColumnPos(context, "from");
         ColumnPos to = c.getArguments().containsKey("to") ? ColumnPosArgument.getColumnPos(context, "to") : from;

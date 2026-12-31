@@ -4,7 +4,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
-import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.context.ParsedArgument;
 import com.mojang.brigadier.context.StringRange;
@@ -75,11 +74,11 @@ public final class CommandContent implements CommandWalk.Visitor {
      * What {@code parsed} ({@link CommandWalk#parse}) holds beyond the limits and takes, whatever level it later runs at. A
      * line that is no whole command takes nothing: vanilla refuses it when it runs.
      */
-    public static Collected<Amounts> check(CommandDispatcher<CommandSourceStack> dispatcher, MinecraftServer server,
-                                           ParseResults<CommandSourceStack> parsed, EffectTable table) throws RpcException {
+    public static Collected<Amounts> check(MinecraftServer server, ParseResults<CommandSourceStack> parsed, EffectTable table)
+            throws RpcException {
         return ContentLimits.collect(() -> {
             CommandContent content = new CommandContent(server, table, parsed.getReader().getString());
-            CommandWalk.Walked w = CommandWalk.walk(dispatcher, parsed, content);
+            CommandWalk.Walked w = CommandWalk.walk(parsed, content);
             return w == null ? Amounts.NONE : content.takes(w);
         });
     }

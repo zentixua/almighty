@@ -8,13 +8,19 @@ import java.util.Map;
 import java.util.function.LongSupplier;
 
 /**
- * What each subject used of the table's {@code rate} rows (the {@code how_much} column): sliding windows per
+ * What each subject used of the table's {@code rate} rows (the {@code how_much} column), and of the limits on asking
+ * people ({@link Need#one}): sliding windows per
  * subject, counter and window. State only: whether a call fits is the row's ({@link RightsTable.HowMuch#fits}), and a
  * call is charged all or nothing, before its work runs. Thread-safe.
  */
 public final class Usage {
     /** One counter's share of a call: {@code amount} against its row. */
     public record Need(RightsTable.HowMuch row, long amount) {
+        /** One more of {@code counter}, of which {@code n} fit a window: a limit that is no row of the table (questions, guesses). */
+        public static Need one(String counter, long n, long windowMs) {
+            return new Need(new RightsTable.HowMuch("rate", counter, n, windowMs), 1);
+        }
+
         String key(String who) {
             return row.windowMs() == RightsCompiler.HOUR ? who + "/" + row.counter() : who + "/" + row.counter() + "@" + row.windowMs();
         }

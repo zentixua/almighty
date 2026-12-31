@@ -35,7 +35,7 @@ import java.util.function.Function;
  *
  * <p>Record types: 0 a block state of the palette, 1 a dimension, 2 a block write, 3 a block write with block entity data
  * before, 4 a rule the change added or removed, 5 a player delta, 7 a summoned entity with the player it was summoned at, 8 what
- * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data at the change's end.
+ * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one.
  * A plain block write takes about 12 bytes.
  */
 public final class JournalFiles {
@@ -177,7 +177,7 @@ public final class JournalFiles {
             at(10, dim, pos).writeNbt(before);
         }
 
-        /** What an edited block entity holds at the change's end (null: gone). */
+        /** What the change's last edit of a block entity left in it. */
         void editedAfter(String dim, long pos, CompoundTag now) {
             at(11, dim, pos).writeNbt(now);
         }

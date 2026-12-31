@@ -1257,7 +1257,8 @@ public final class Journal {
         JsonObject e = index.get(id);
         if (e == null) return;
         if (history != null) {
-            e.add("history", history);
+            // A copy: the caller goes on writing in its own, off the lock, while others read every entry.
+            e.add("history", history.deepCopy());
         } else {
             e.remove("history");
             if (!e.has("open") && e.get("method").getAsString().equals("undo") && number(e, "positions", 0) == 0) {

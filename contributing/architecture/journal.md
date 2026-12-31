@@ -149,8 +149,8 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   change's own difference (`KEPT` when it cannot be taken: levels spent, a healing whose loss would kill). Two writes of
   one change go back as one. Someone goes back to an unloaded place, or one whose blocks the undo still writes, by a job (`PlacesBack`: leases the chunk, waits for the pieces), their mode and effects with the
   place; a change whose job fails stays revertible, and `taken` holds `<player>:state` once a state is back, so none goes back twice. The tables say `journal` for experience and one's own effect,
-  `partial` for an effect given to another, moves, modes and damage (what it did meanwhile stays: they walked on, creative was used), `none` for an effect taken from someone, one that acts at
-  once on someone (healing: it does so a tick after its command, in no change), `ride`, `trigger` and the kinds' defaults (a harmful effect's kind is raised, so it stays `none`). Below the owner what is `none` on another player, and what is `partial` on them, asks the owner (`Effect.unrestorable`,
+  `partial` for moves, modes and damage (what it did meanwhile stays: they walked on, creative was used), `none` for an effect given to or taken from someone and levels taken (all of it goes back, but not what it did meanwhile), one that acts at
+  once on someone (healing: it does so a tick after its command, in no change), `ride`, `trigger` and the kinds' defaults (a harmful effect's kind is raised, so it stays `none`). Below the owner what is `none` on another player, and a `partial` move, mode or hurt, asks the owner (`Effect.unrestorable`,
   `GmPlayerUndoGameTests.whatComesBackInPartStillAsks`); one's own teleport or effect does not, nor does
   a visit (`tp @s Bob`: Bob is only the destination, `Effect.visit`; a bot mounting someone's horse empty-handed likewise; any other use of someone's entity, a lead, bucket, name tag or shears, asks the owner below the owner). Entities a command spawned (`AT` above: new near its spawn place, passengers
   included; not players) get the tag `almighty.c<change>` and a record with a

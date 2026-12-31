@@ -486,8 +486,8 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
-        // They come back, but not what they were wanted for meanwhile.
-        if (levelsTaken) undo = EffectTable.Undoable.min(undo, EffectTable.Undoable.PARTIAL);
+        // They come back, but not what they were wanted for meanwhile, so an owner decides first (Effect.unrestorable).
+        if (levelsTaken) undo = EffectTable.Undoable.NONE;
         if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
             undo = EffectTable.Undoable.min(undo, target == Target.OTHERS ? EffectTable.Undoable.NONE : EffectTable.Undoable.PARTIAL);
         }

@@ -376,6 +376,7 @@ public final class GmDecideGameTests {
         Policy before = gm.policies().current();
         UUID owner = UUID.randomUUID();
         ServerPlayer art = player(h, "dc-ret-owner", owner), alex = player(h, "dc-ret", UUID.randomUUID());
+        BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));
         try {
             byEffect(h, gm, "survival-friends", owner);
             for (ServerPlayer who : new ServerPlayer[] {art, alex}) {
@@ -424,17 +425,18 @@ public final class GmDecideGameTests {
             check(change.has("undo") && change.get("undo").getAsString().equals("partial"), "the pig stays, and its change says so: " + change);
             returns(gm, t, "kill @e[tag=dc-ret-cow]", "execute positioned " + xyz(one) + " run kill @e[type=minecraft:pig,distance=..3]");
             // A line moved by execute is recorded like any other.
-            BlockPos moved = h.absolutePos(new BlockPos(7, 2, 7));
             returns(gm, t, "tp @s " + xyz(moved), "execute at @s run setblock ~ ~3 ~ minecraft:gold_block");
             check(h.getLevel().getBlockState(moved.above(3)).is(net.minecraft.world.level.block.Blocks.GOLD_BLOCK), "it wrote");
             JsonObject wrote = gm.journal().list(1, e -> e.get("method").getAsString().equals("function")).get(0).getAsJsonObject();
             gm.undo().revert(wrote.get("id").getAsLong(), null, new JsonObject(), 0);
-            check(h.getLevel().getBlockState(moved.above(3)).isAir(), "undone: " + wrote);
         } finally {
             restore(h, gm, before);
             remove(h, art, alex);
         }
-        h.succeed();
+        // The undo writes its blocks over the next ticks.
+        h.startSequence()
+                .thenWaitUntil(() -> check(h.getLevel().getBlockState(moved.above(3)).isAir(), "the line moved by execute is undone"))
+                .thenSucceed();
     }
 
     private static JsonObject returns(GmServer gm, String ticket, String... lines) throws Exception {

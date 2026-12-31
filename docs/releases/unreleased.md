@@ -78,6 +78,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
   creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
 - A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
+- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
+  places closed to the mind are closed to its bots.
 - Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
   food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
   Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner

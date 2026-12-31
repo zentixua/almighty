@@ -148,7 +148,8 @@ table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop`
 `RightsTable.Subject.drop`): a dropped node is missing from the table for that subject, a 403 with no ask. A mind a
 mind opens inherits its parent's ceiling and drops, and its owner is the principal of the call that opened it (a
 helper opened by a newcomer's turn is the newcomer's). What a mind made keeps its rights at each use: a rule's fires
-(`Declarative.Creator.mind`, from its scope's root) and a button it sent (`Gate.holds(…, mind)`), nothing once it
+(`Declarative.Creator.mind`, from its scope's root), a button it sent (`Gate.holds(…, mind)`) and what its bots do in the world
+(`Gate.actorRefusal`, `Gate.dropped`), nothing once it
 closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own timer, job and rule turns act as
 (`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
 can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;

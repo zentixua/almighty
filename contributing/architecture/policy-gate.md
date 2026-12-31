@@ -161,7 +161,8 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   `AttackEntityEvent` at `HIGHEST`; Fabric's `PlayerBlockBreakEvents.BEFORE`, `UseBlockCallback` (a block in hand also decided as a placement where it lands),
   `UseItemCallback`,
   `AttackEntityCallback`, `UseEntityCallback`) with the driving subject's rights: the running program's requester under
-  its agent's ceiling, else the agent unasked at its floor (the console's and in-process programs act as the owner): the
+  its agent's ceiling, else the agent unasked at its floor; a mind's program under the mind's own rows too, and a mind whose opener
+  dropped `build` changes no block by a bot (`Gate.dropped`, `GmBotHandsGameTests.aMindThatMayNotBuildDigsWithNoBot`) (the console's and in-process programs act as the owner): the
   kind (`blocks` for break and place; hitting or using an entity that is someone's, read by `Whose.of` as a
   command's targets are (another non-bot player, their pet or vehicle, a named mob not summoned for the requester), is what the tables give `damage`
   and `ride` on others: `others.harm`, `others.move`; G33, `GmBotGameTests.aBotReadsWhoseAMobIs`) at that place in the rights

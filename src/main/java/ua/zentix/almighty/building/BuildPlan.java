@@ -176,7 +176,9 @@ public final class BuildPlan<B> {
             if (!e.isJsonObject()) throw RpcException.badRequest("ops[" + i + "]: expected an object");
             Op<B> op;
             try {
-                op = op(new Args(e.getAsJsonObject()), resolver);
+                Args a = new Args(e.getAsJsonObject());
+                op = op(a, resolver);
+                a.nothingElse("", "");
             } catch (RpcException x) {
                 // Keep a refusal a refusal (403 policy); only parse errors become 400.
                 if (x.status() != 400) {
@@ -307,8 +309,17 @@ public final class BuildPlan<B> {
         return layer.isJsonObject() ? new Args(layer.getAsJsonObject()).integer("times", 1, 1, MAX_LAYERS) : 1;
     }
 
+    private static void known(JsonObject given, String where, String... keys) throws RpcException {
+        Args a = new Args(given);
+        for (String k : keys) a.has(k);
+        a.nothingElse(where, "it is {\"rows\": [...], \"times\": n}");
+    }
+
     private static <B> Op<B> layers(Args args, Resolver<B> resolver) throws RpcException {
         int[] origin = args.ints("origin", 3);
+        // A box as view blocks answers it comes back as it is: what only describes it there says nothing here.
+        args.has("size");
+        args.has("legend");
         JsonObject paletteJson = args.object("palette");
         Map<Character, B> palette = new HashMap<>();
         for (Map.Entry<String, JsonElement> e : paletteJson.entrySet()) {
@@ -320,6 +331,7 @@ public final class BuildPlan<B> {
         List<String[]> layers = new ArrayList<>();
         for (int i = 0; i < layersJson.size(); i++) {
             JsonElement layer = layersJson.get(i);
+            if (layer.isJsonObject()) known(layer.getAsJsonObject(), "layers[" + i + "]: ", "rows", "times", "y");
             JsonElement rows = layer.isJsonObject() ? layer.getAsJsonObject().get("rows") : layer;
             if (rows == null || !rows.isJsonArray()) throw RpcException.badRequest("layers[" + i + "]: expected an array of strings or {\"rows\": [...]}");
             List<String> list = new ArrayList<>();

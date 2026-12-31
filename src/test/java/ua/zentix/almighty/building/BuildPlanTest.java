@@ -218,4 +218,20 @@ class BuildPlanTest {
         assertEquals(8, read.size());
         assertTrue(read.values().stream().allMatch("save t"::equals), "read after the block was placed: " + read);
     }
+
+    /** A field an op does not take is refused and named, never silently left out; a box as view blocks answers it is taken whole. */
+    @Test
+    void whatAnOpDoesNotTakeIsRefused() throws Exception {
+        for (String[] bad : new String[][] {
+                {"{\"op\":\"set\",\"pos\":[0,0,0],\"block\":\"stone\",\"mode\":\"keep\"}", "mode"},
+                {"{\"op\":\"fill\",\"from\":[0,0,0],\"to\":[1,1,1],\"block\":\"stone\",\"filter\":\"dirt\"}", "filter"},
+                {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[[\"#\"]],\"rotate\":90}", "rotate"},
+                {"{\"op\":\"layers\",\"origin\":[0,0,0],\"palette\":{\"#\":\"stone\"},\"layers\":[{\"rows\":[\"#\"],\"time\":3}]}", "time"}}) {
+            RpcException e = assertThrows(RpcException.class, () -> plan("[" + bad[0] + "]"), bad[0]);
+            assertEquals(400, e.status());
+            assertTrue(e.getMessage().startsWith("ops[0]: ") && e.getMessage().contains("does not take " + bad[1]), e.getMessage());
+        }
+        assertEquals(2, plan("[{\"op\":\"layers\",\"origin\":[0,5,0],\"size\":[1,2,1],\"legend\":\"layers from bottom to top\",\"palette\":{\"#\":\"stone\"},"
+                + "\"layers\":[{\"y\":5,\"rows\":[\"#\"],\"times\":2}]}]").size());
+    }
 }

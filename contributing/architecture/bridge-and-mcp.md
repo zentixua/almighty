@@ -93,7 +93,11 @@ JSON text); `changes`, `audit`, `players`, `ships` and `pending` stay on `/rpc` 
 mind never polls `pending`: when the question ends, `Decisions` appends the outcome as a note on its inbox
 `mind/<m>` (`GmMindGameTests.aConfirmedCallOfAMindRuns`). `for` and `summary` are advertised on the tools with
 effects only (a read passes a given `for` through). Before adding something, consider a script or rule;
-add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there.
+add a separate tool only if it really prevents errors. `from`/`to` are `start`/`end` there. Nothing given is left out
+in silence: `Tools` refuses an argument its action or view does not take (one that equals its schema's default passes:
+some clients fill those in), `arguments` that is no object, and an object inside a call (an op, a step, a delivery, a
+button) refuses the fields nobody read (`Args.nothingElse`). `/rpc` itself does not yet refuse a method's unknown
+parameters.
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
@@ -103,7 +107,7 @@ cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to 
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
 no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
-rest; a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
+rest (a script, job or command is never told to run again for it); a cut `events` page moves `next` to its last kept event (read without `after` it is the latest events and loses its oldest),
 events say who their player is once per type and player, and the summary line is made from the kept result (a list's from the whole list); a line to the game
 master that a page of the latest events leaves out is named (`earlier_lines_after`) and not counted as read. `status` is concise by default (players, tick rate, measured tps
 and mspt, the caller's work and guards, who it is and whose rights it carries, `reply_privately`, and only when

@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -144,8 +146,20 @@ class ResultBudgetTest {
                 {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
-        assertEquals(java.util.Set.of("events", "blocks", "client", "entities", "file", "history", "jobs", "pack", "rules", "status"), ResultBudget.REST.keySet(),
+        assertEquals(java.util.Set.of("events", "blocks", "client", "command", "entities", "file", "function", "history", "job", "jobs", "pack", "rules", "script", "status"), ResultBudget.REST.keySet(),
                 "a new hint gets its call here");
+    }
+
+    /** What had effects is never told to run again for the rest of its answer. */
+    @Test
+    void workIsNotRunAgainForItsAnswer() {
+        JsonObject r = new JsonObject();
+        r.addProperty("id", 7);
+        r.addProperty("output", "x".repeat(30_000));
+        for (String method : List.of("script", "job", "command", "function")) {
+            String note = ResultBudget.fit(method, r).note();
+            assertTrue(note.contains("do not r") && !note.contains("narrow the call"), method + ": " + note);
+        }
     }
 
     /** One item larger than the budget is cut inside: the JSON stays valid. */

@@ -40,7 +40,7 @@ class ToolsTest {
         call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
-        call("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":64}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
+        call("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
         call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"north\"}", "look", "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"north\"}");
         call("view", "{\"kind\":\"eye\",\"who\":\"Alex\"}", "see", "{\"name\":\"Alex\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"image\":false}", "map", "{\"center\":[0,0],\"image\":false}");
@@ -397,5 +397,37 @@ class ToolsTest {
         int chars = 0;
         for (var c : McpProtocol.content(method, result, true).getAsJsonArray("content")) chars += c.getAsJsonObject().get("text").getAsString().length();
         return chars;
+    }
+
+    /**
+     * What an action or a view does not take is refused, never silently left out; a value that is its
+     * schema's own default asks for nothing (some clients fill those in) and passes.
+     */
+    @Test
+    void whatAnActionDoesNotTakeIsRefused() throws Tools.ToolError {
+        for (List<String> bad : List.of(
+                List.of("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"size\":64}"),
+                List.of("view", "{\"kind\":\"map\",\"center\":[0,0],\"properties\":false}"),
+                List.of("view", "{\"kind\":\"map\",\"start\":[0,0],\"end\":[9,9],\"size\":64}"),
+                List.of("view", "{\"kind\":\"eye\",\"who\":\"Alex\",\"size\":64}"),
+                List.of("area", "{\"action\":\"release\",\"id\":1,\"wait\":5}"),
+                List.of("area", "{\"ttl_seconds\":60}"),
+                List.of("bot", "{\"action\":\"spawn\",\"name\":\"Bob\",\"replace\":true}"),
+                List.of("bot", "{\"action\":\"state\",\"name\":\"Bob\",\"wait\":5}"),
+                List.of("job", "{\"id\":1,\"cancel\":true,\"detail\":true}"))) {
+            Tools.ToolError e = assertThrows(Tools.ToolError.class, () -> route(bad.get(0), bad.get(1)), bad.get(1));
+            assertTrue(e.getMessage().contains("does not take") || e.getMessage().contains("size goes with center"), e.getMessage());
+        }
+        call("view", "{\"kind\":\"look\",\"start\":[0,0,0],\"end\":[1,1,1],\"direction\":\"up\",\"size\":128,\"properties\":true}", "look",
+                "{\"from\":[0,0,0],\"to\":[1,1,1],\"look\":\"up\"}");
+        call("area", "{\"action\":\"release\",\"id\":1,\"wait\":0,\"ttl_seconds\":300}", "area.release", "{\"id\":1}");
+        call("bot", "{\"wait\":30,\"replace\":false}", "bots", "{}");
+    }
+
+    /** The compact profile's act say without to reaches everyone online: a player's name can be all, @all cannot. */
+    @Test
+    void actSaysToEveryoneByDefault() throws Tools.ToolError {
+        call("act", "{\"kind\":\"say\",\"text\":\"hi\"}", "say", "{\"deliveries\":[{\"to\":\"to/@all\",\"text\":\"hi\"}]}");
+        call("act", "{\"kind\":\"say\",\"text\":\"hi\",\"to\":[\"Alex\"]}", "say", "{\"deliveries\":[{\"to\":\"to/Alex\",\"text\":\"hi\"}]}");
     }
 }

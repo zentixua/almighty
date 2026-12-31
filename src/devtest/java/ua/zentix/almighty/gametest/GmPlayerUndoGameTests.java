@@ -552,19 +552,19 @@ public final class GmPlayerUndoGameTests {
         h.succeed();
     }
 
-    /** What an undo could not finish is finished by the next one, and nothing goes back twice: here the diamonds a friend is offline with. */
+    /** What an undo could not finish is finished by the next one, and nothing is taken twice: here a friend is offline with their diamonds. */
     @GameTest(template = "floor", batch = "gm_player_undo_again", timeoutTicks = 100)
-    public static void aSecondUndoPaysNothingTwice(GameTestHelper h) throws Exception {
+    public static void aSecondUndoTakesNothingTwice(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         ServerPlayer p = player(h, "puagain", UUID.randomUUID()), away = player(h, "puaway", UUID.randomUUID());
         try {
             p.setExperienceLevels(20);
-            long id = command(gm, "xp add puagain -10 levels", "give puaway minecraft:diamond 2");
+            long id = command(gm, "xp add puagain 10 levels", "give puaway minecraft:diamond 2");
             leave(h, away);
             JsonObject r = undo(gm, id);
             check(p.experienceLevel == 20 && r.has("incomplete") && !gm.journal().describe(id).has("undone_by"), "one is away: " + r);
             undo(gm, id);
-            check(p.experienceLevel == 20, "paid once: " + p.experienceLevel);
+            check(p.experienceLevel == 20, "taken once: " + p.experienceLevel);
         } finally {
             leave(h, p);
         }

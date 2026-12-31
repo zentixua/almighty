@@ -64,6 +64,9 @@ else {
 }
 const icon = mc.getResourceManager().getResource(id('minecraft:textures/item/apple.png')).get().open();
 same('a pack\'s file', [...game.bytes(icon).slice(1, 4)], [80, 78, 71]);
+works('a mod\'s file', () => check('has its bytes', game.bytes(mc.getResourceManager().getResource(id('almighty:lang/en_us.json')).get().open())[0] === 123));
+works('the packs\' files by their folder', () => check('are some', mc.getResourceManager().listResources('textures/gui/title', () => true).size() > 0));
+if (NEO) refused('a mod\'s jar itself', () => game('net.neoforged.fml.jarcontents.JarContents'), gone);
 refused('an object without bytes', () => game.bytes(mc), no);
 refused('a text too long to pass whole', () => game('org.apache.commons.lang3.StringUtils').repeat('ab', 600000), /in parts/);
 if (NEO21) {

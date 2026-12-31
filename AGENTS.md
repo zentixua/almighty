@@ -60,6 +60,8 @@ guarantee whoever asks (rights, undo, its own stability) stays in code.
 
 **The sign:** if your fix needs fixes of its own, you are repairing the wrong place. Stop and go back to why.
 
+The examples show how to think, not ready answers. In a new case reason the same way and find its own solution.
+
 <examples>
 <example>
 Problem: the game master is busy and answers a player late.

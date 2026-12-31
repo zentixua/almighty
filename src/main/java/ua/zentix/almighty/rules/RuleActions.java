@@ -144,6 +144,8 @@ public final class RuleActions implements Guard {
                 fields = fields.deepCopy();
                 fields.getAsJsonObject("meta").remove("ids");
             }
+            // The rule's maker may see players: a rule that hears a record asks that (reads).
+            if (ua.zentix.almighty.platform.JsonFields.string(fields, "stream") instanceof String s && s.startsWith("seen/")) fields = ua.zentix.almighty.diagnose.Seen.shown(fields.deepCopy(), true);
             String all = fields.toString();
             if (all.length() <= MAX_EVENT_CHARS) e.add("event", fields);
             else {
@@ -281,7 +283,7 @@ public final class RuleActions implements Guard {
     }
 
     /**
-     * What a rule's creator may read: a person's line ({@code player/}) or what they were shown ({@code to/}) only
+     * What a rule's creator may read: a person's line ({@code player/}) or what they were shown ({@code to/}, {@code seen/}) only
      * their own, or with {@code observe.lines}; a mind's inbox only that mind's; a file's change only if they may read
      * the file. The rest as {@code events} shows it to an agent.
      */
@@ -294,6 +296,9 @@ public final class RuleActions implements Guard {
                 || kind.equals("file") && gm.minds().hidden(c.mind(), stream.substring(5)))) return false;
         if (owner(c)) return true;
         return switch (kind) {
+            // It says who is near them, and how far.
+            case "seen" -> (c.player() != null && c.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
+                    || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind())) && gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_PLAYERS, c.mind());
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)

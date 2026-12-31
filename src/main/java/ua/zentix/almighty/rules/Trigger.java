@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * What a rule reacts to ({@code on}): a stream or a pattern of streams ({@code player/<p>}, {@code player/*},
  * {@code chat}, {@code game/<type>}, {@code out/<n>}, {@code file/<path>}, {@code system/<kind>}, {@code server},
- * {@code server/restart}, {@code client/<program>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
+ * {@code server/restart}, {@code client/<program>}, {@code seen/<p>}), a loader event class ({@code LivingDeathEvent}, a Fabric callback, or {@code tick} for the
  * end of each server tick), a time ({@code clock:...}, {@link Schedule}), {@code tick:<n>} (every n ticks), a question to the world
  * that turns true ({@code becomes:if …}, {@link Asks}) or the game's own time of day ({@code time:13000}).
  *

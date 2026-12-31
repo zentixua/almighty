@@ -27,6 +27,14 @@ can read:
   with `[clients] enabled = false`, a player with **Programs from servers**;
 - the server's log files (`almighty.logs`, owner by default): players' addresses, and whatever other mods write there,
   private messages or commands in full included. The audit log's files with `almighty.audit` (admin by default);
+- how each player's game ran, a line a minute. From a client with Almighty installed: frame times, how busy the
+  graphics card was, pauses of Java, how fast the computer ran, blocks and chunks that arrived, how many entities and
+  particles there were, the time the server's programs took, how far the player moved and how steeply they looked,
+  whether a chat, a container, a menu or another screen was open or the game was in the background, and which settings
+  hide something the server sends (interface, chat, volumes, particles, outlines). Nothing typed or read, and no
+  position. A player stops this with `[record] to_servers = false`. The server itself adds, for every player, which
+  things with an outline were too far away to be sent to them, and how far; who that was and how far away is told only with
+  `almighty.observe.players`. `[clients] record = false` switches off both;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
@@ -78,7 +86,7 @@ bots that look like players, joining players are told of that too ([Safety](safe
 | What | Where | Kept |
 |---|---|---|
 | Audit log: every call with an effect and every refusal | `logs/almighty/audit-<date>.jsonl` | `audit.days`, 30 days |
-| Streams: what players said to the game master, chat, game and server events, what each player was shown, what programs on clients reported | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
+| Streams: what players said to the game master, chat, game and server events, what each player was shown, what programs on clients reported, how each player's game ran | `<world>/almighty/streams/` | `streams.days`, 7 days, and at most `streams.max_events`, 50000 events |
 | Change journal: the blocks the game master wrote and what was there before | `<world>/almighty/changes/` | `journal.max_days`, 30 days, and at most `journal.max_mb`, 256 MB |
 | What the game masters remember: about players, skills, notes; every version | `config/almighty/files/` | Until erased, also when you change the map |
 | Their games and facts about places; every version | `<world>/almighty/files/` | Until erased, or with the world |

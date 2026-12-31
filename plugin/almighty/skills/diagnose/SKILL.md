@@ -1,6 +1,6 @@
 ---
 name: diagnose
-description: "Why a player's game lags or the server is slow - diagnose.profile names the cost by mod with who called whom, frame times, stutters and garbage; diagnose.system tells memory flags, Java, processor and graphics card; try a setting, measure, put it back; what to advise on launch parameters; the same for the server's tick."
+description: "Why a player's game lags or the server is slow - diagnose.profile names the cost by mod with who called whom, frame times, stutters and garbage; diagnose.system tells memory flags, Java, processor and graphics card; try a setting, measure, put it back; what to advise on launch parameters; the record of how each player's game ran and what they could not see; the same for the server's tick."
 ---
 
 <!-- The same text as the file notes/almighty/diagnose.md on the server. Generated: scripts/export_skills.py. -->
@@ -9,6 +9,23 @@ description: "Why a player's game lags or the server is slow - diagnose.profile 
 
 Measure, do not guess: a person's "it lags" may be a mod, a setting, too little memory, the graphics card or the
 server. First `status`: a server below 20 `tps` is felt as lag by everybody, whatever their computer.
+
+## What already happened
+`events {"streams": ["seen/Alex"]}`: the server keeps a line a minute for each player, so look there first when somebody says "it lagged" or "I
+did not see it": that moment is over and a new measurement shows another. `began` is when the minute began (ms), `rows` its spans, `columns` their names (`seconds`: how
+long a span was, 5 unless the game stood still). Only a client with Almighty tells rows and what its settings hide: for a player without it an empty record does not mean that nothing was hidden.
+- `fps` falls and `card` (percent of a frame the graphics card worked) is near 100: the card holds the frames, not a mod's code and not
+  the server. When `pitch` changes with it (90: straight down, around 0: the horizon), the view is what costs: a shorter render or far-terrain distance, less smoke, no shaders.
+- `card` low: the processor or a wait. `gc_ms`: Java cleaning its memory. `blocks`, `chunks`: much changed around them. `programs_ms`: your own programs.
+- `pace` 2 and more: the whole computer ran that many times slower for a moment (power saving, heat, another program). Usually no single mod's code on the game's thread is to blame.
+- `p99_ms` or `longest_ms` high beside a good `p50_ms`: single long frames, a stutter. `doing`: what was open before the world, or `background`.
+
+A rule hears it too: `"on": "seen/*", "when": {"fps_low": {"lt": 20}}` (its maker needs the right to see players).
+
+`hidden` says what kept the server's own from the player's eyes and ears and from which second to which, in `means` in words. `not_sent`: an outline
+farther away than this server sends entities (`sent_up_to`). A mod may draw a plain figure there, so the player sees somebody without an outline.
+Move the thing or the player nearer, or mark the place by other means. A sound or
+particles the game dropped because they were too far away are not told: check the distance yourself. From 26.1 on a game that draws no outlines at all does not say so.
 
 ## A player's client
 In a client program (the player needs Almighty's client part):

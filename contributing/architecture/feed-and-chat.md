@@ -49,7 +49,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   the heap (50,000 events of a game: 266 MB against 33), so every read parses, and what is asked often is followed and kept ready instead (`Streams.follow`:
   `feed/Joined`, who joined under a name or id; `feed/Kept`, what waits for an absent player). Retention `[streams] days` (7), then `max_events` (50000): past the
   count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) does
-  not push out a quieter one, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
+  not push out a quieter one (all `seen/<p>` count as one), nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
   (`StreamFiles.compact`: written again with the kept events, deleted when none is left, the newest never touched), so
   an old line does not keep the noise around it for `days`, and a start does not load it. A read walks every kept
   event after the cursor (`Patterns`: names and a plain glob, case-insensitive, no regex); `dropped` counts the gaps between the
@@ -72,7 +72,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
   sender and a mind that serves that person now (`Minds.serves`); `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
-  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
+  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default), as is `seen/<p>` (how a player's game ran), told without who was near them unless the reader holds `observe.players`; player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). `where` (a `query/Condition`) is asked of the event as the reader shows it, so it tells nothing of what is hidden; the cursor passes what it left out, and such a read does not move the away cursor. Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
 - `say {deliveries: [{to, text | component, style, as, buttons}]}` (`act/Deliveries`):

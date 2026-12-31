@@ -263,13 +263,12 @@ final class GuardTest {
 
     /** Another thread may give an image back while a program reads it: both under one lock. */
     @Test
-    void anImageIsNotGivenBackWhileItIsRead() throws IOException {
+    void anImageIsNotGivenBackWhileItIsRead() {
         ClassNode image = new ClassNode();
-        try (InputStream in = GuardTest.class.getResourceAsStream("/com/mojang/blaze3d/platform/NativeImage.class")) {
-            new ClassReader(in).accept(image, 0);
-        }
+        image.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "com/mojang/blaze3d/platform/NativeImage", null, "java/lang/Object", null);
+        method(image, "close", "()V", 0, null, null, null);
         assertTrue(Rewriter.rewrite(image));
-        assertTrue(image.methods.stream().anyMatch(m -> m.name.equals("close") && m.desc.equals("()V") && (m.access & Opcodes.ACC_SYNCHRONIZED) != 0));
+        assertTrue((image.methods.getFirst().access & Opcodes.ACC_SYNCHRONIZED) != 0);
     }
 
     /** A sign-in token never leaves; what only begins like one does, and a long run of such beginnings takes no longer than its letters. */
@@ -312,15 +311,17 @@ final class GuardTest {
 
     /** 26.1 alone has this copy; its caller's own check overflows. */
     @Test
-    void aPartOnItsWayToTheCardIsAskedAbout() throws IOException {
-        try (InputStream in = GuardTest.class.getResourceAsStream("/com/mojang/blaze3d/opengl/GlCommandEncoder.class")) {
-            assumeTrue(in != null);
-            ClassNode node = new ClassNode();
-            new ClassReader(in).accept(node, 0);
-            Rewriter.rewrite(node);
-            assertTrue(node.methods.stream().filter(m -> m.name.equals("writeToTexture")).anyMatch(m -> Arrays.stream(m.instructions.toArray())
-                    .anyMatch(i -> i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part") && c.owner.endsWith("/Guard"))));
+    void aPartOnItsWayToTheCardIsAskedAbout() {
+        ClassNode node = new ClassNode();
+        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "com/mojang/blaze3d/opengl/GlCommandEncoder", null, "java/lang/Object", null);
+        method(node, "writeToTexture", "(Lcom/mojang/blaze3d/textures/GpuTexture;Lcom/mojang/blaze3d/platform/NativeImage;IIIIIIII)V", 0, null, null, null);
+        assertTrue(Rewriter.rewrite(node));
+        List<Integer> shown = new ArrayList<>();
+        for (var i : node.methods.getFirst().instructions) {
+            if (i instanceof org.objectweb.asm.tree.VarInsnNode v) shown.add(v.var);
+            if (i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part")) break;
         }
+        assertEquals(List.of(2, 2, 9, 10, 7, 8), shown, "the image twice, where its part begins, how large it is");
     }
 
     @Test

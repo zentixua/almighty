@@ -372,7 +372,7 @@ public final class Rules {
         }
         long used = rules.values().stream().filter(r -> !onlyTimer(r.spec)).count();
         long maxRules = ua.zentix.almighty.policy.PolicyNumbers.live(ua.zentix.almighty.policy.PolicyNumbers.Key.MAX_RULES);
-        if (old == null && used >= maxRules) {
+        if ((old == null || onlyTimer(old.spec)) && used >= maxRules) {
             // An owner default (policy.toml [defaults] max_rules): a 429 limit, so the refusal names who can raise it.
             throw new RpcException(429, "limit", "Already " + maxRules + " rules on the server ([defaults] max_rules): remove unused ones (rule remove)")
                     .detail("limit", new com.google.gson.JsonPrimitive(maxRules))
@@ -469,6 +469,8 @@ public final class Rules {
             add(RuleSpec.saved(spec.deepCopy(), now));
             return null;
         } catch (RpcException | RuntimeException e) {
+            // A timer too many is no rule that waits for the server to know it: set aside, the next start would take it all the same.
+            if (e instanceof RpcException r && r.status() == 429 && RuleSpec.timer(spec, Declarative.Creator.from(spec.get("creator")).mind())) return e.getMessage();
             // A saved rule that no longer loads here (scripts off, an event gone) stays saved, unloaded, as at startup.
             if (servers(spec) || !spec.has("persist") || spec.get("persist").isJsonPrimitive() && spec.get("persist").getAsBoolean()) {
                 setAside(spec, e.getMessage());

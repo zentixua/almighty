@@ -60,8 +60,13 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         }
         JsonElement then = params.get("then");
         List<JsonElement> acts = then instanceof JsonArray a ? a.asList() : then == null ? List.of() : List.of(then);
-        return !acts.isEmpty() && acts.stream().allMatch(e -> e instanceof JsonObject o && java.util.Set.of("deliver", "note").containsAll(o.keySet())
-                && ("mind/" + mind).equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(o, "deliver")));
+        return acts.size() == 1 && acts.getFirst() instanceof JsonObject o && java.util.Set.of("deliver", "note").containsAll(o.keySet())
+                && ("mind/" + mind).equalsIgnoreCase(ua.zentix.almighty.platform.JsonFields.string(o, "deliver"));
+    }
+
+    /** Whether it fires once, at a moment within its life: that fire is due however late the tick, or the server, comes to it. */
+    boolean dueInTime() {
+        return trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(expires) <= expires;
     }
 
     /** Whether it is its maker's own {@link #timer(JsonObject, String)}. */
@@ -185,7 +190,7 @@ public record RuleSpec(JsonObject params, Trigger trigger, String name, int ever
         if (!owner && ttlHours <= 0) ttlHours = maxHours;
         long expires = ttlHours > 0 ? now + (long) (ttlHours * 3_600_000) : 0;
         if (!saved && expires > 0 && trigger instanceof Trigger.Clock c && c.schedule().once() && c.schedule().first(now) > expires) {
-            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is after the rule's own end (" + (long) ttlHours + " hours from now): it would never fire");
+            throw RpcException.badRequest("on: " + params.get("on").getAsString() + " is after the rule's own end (" + java.time.Instant.ofEpochMilli(expires) + "): it would never fire");
         }
         if (creator.agent() != null || creator.scope() != null) params.add("creator", creator.json());
         if (expires > 0) params.addProperty("expires", expires);

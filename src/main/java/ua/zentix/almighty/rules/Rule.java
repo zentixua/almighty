@@ -123,7 +123,7 @@ final class Rule {
         }
         long tick = rules.server.getTickCount();
         if (spec.every() > 0 && lastRun != Long.MIN_VALUE && tick - lastRun < spec.every()) return Fired.SKIPPED;
-        if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires()) {
+        if (spec.expires() > 0 && rules.clockMillis.getAsLong() >= spec.expires() && !spec.dueInTime()) {
             ranOut("expired (made for " + creator.describe() + "; ttl_hours)");
             return Fired.SKIPPED;
         }

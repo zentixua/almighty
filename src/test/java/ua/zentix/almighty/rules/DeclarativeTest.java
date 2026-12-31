@@ -43,6 +43,7 @@ class DeclarativeTest {
         }
         assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/judge\"},{\"command\":\"say x\"}]}"), "judge"));
         assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[]}"), "judge"));
+        assertFalse(RuleSpec.timer(json("{\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/judge\"},{\"deliver\":\"mind/judge\"}]}"), "judge"), "one note");
         assertTrue(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(at.formatted(""))), new Declarative.Creator("gm", null, null, "mind:judge/war"), false,
                 System.currentTimeMillis()).timer(), "as it is kept too");
     }
@@ -53,6 +54,16 @@ class DeclarativeTest {
         RpcException e = assertThrows(RpcException.class, () -> RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json("{\"on\":\"clock:at +10d\",\"then\":[{\"deliver\":\"mind/judge\"}]}")),
                 new Declarative.Creator("gm", null, null), false, System.currentTimeMillis()));
         assertTrue(e.getMessage().contains("never fire"), e.getMessage());
+    }
+
+    /** "In a week" is within a week's life, to its very end; one that comes again ends with its life. */
+    @Test
+    void aMomentAtTheEndOfItsLifeStillFires() throws Exception {
+        long now = System.currentTimeMillis();
+        String rule = "{\"on\":\"%s\",\"then\":[{\"deliver\":\"mind/judge\"}]}";
+        Declarative.Creator someone = new Declarative.Creator("gm", null, null);
+        assertTrue(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(rule.formatted("clock:at +7d"))), someone, false, now).dueInTime());
+        assertFalse(RuleSpec.parse(new ua.zentix.almighty.bridge.Args(json(rule.formatted("clock:every 7d"))), someone, false, now).dueInTime());
     }
 
     private static Declarative.Decl then(String then) throws RpcException {

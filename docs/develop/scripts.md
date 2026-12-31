@@ -12,6 +12,7 @@ tools ([Tools](../reference/tools.md#script)); you call them on `/rpc` ([Methods
 | A script with code (`script {code}`, `script {path}`), a rule with a script | `almighty.engine` | owner |
 | A script the owner approved (`script {name}`) | `almighty.scripts.run` | builder |
 | A rule without a script (`when` and `then`) | `almighty.rules` | builder |
+| A mind's own timer: `on: "clock:at …"`, `then` one `deliver` to itself | `almighty.rules.timer` | guest |
 
 `scripts.enabled = false` in `config/almighty-common.toml` turns off every script and every rule with a script
 ([Configuration](../reference/configuration.md#configalmighty-commontoml)).

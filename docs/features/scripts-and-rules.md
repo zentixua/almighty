@@ -165,12 +165,12 @@ In `config/almighty/policy.toml`, `[defaults]` ([`policy.toml`](../reference/pol
 | `rule_budget_ms_below_owner` | `2.5` | A rule's time per tick, in ms, when made below the owner |
 | `rule_ttl_days_below_owner` | `7` | How long a rule made below the owner lives at most, in days |
 | `script_ms_below_owner` | `50` | How long one `gm.sync` block of an approved script may hold the server thread when someone below the owner runs it, in ms |
-| `max_rules` | `100` | Rules on the server at once |
+| `max_rules` | `100` | Rules on the server at once (without the timers below) |
 | `max_timers_per_mind` | `5` | Timers one mind may have waiting for a player without the right to rules |
 
 ## Limits
 
-- Rules on the server: `max_rules` (100).
+- Rules on the server: `max_rules` (100); timers of a mind whose player may make no rules: `max_timers_per_mind` (5).
 - Scripts computing at once when another starts: `scripts.threads` (2); scripts at all: below the owner,
   `live_scripts` per player in the world's profile (1 in every shipped profile).
 - A script's or rule script's text: at most 64 KB.

@@ -242,7 +242,7 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
 
   const bridge = first.bridge;
   bridge.minds = [info('alex', { session_id: q1.sessionId })];
-  bridge.redeliver = [line('alex', 'd1', 'build a tower', { redelivered: true, effects: [{ summary: 'build: 12 of 30 layers' }] })];
+  bridge.redeliver = [line('alex', 'd1', 'build a tower', { redelivered: true, effects: [{ summary: 'build: 12 of 30 layers' }, { summary: 'script: waves, still running as job 4' }] })];
   const callsBefore = bridge.calls.length;
   const second = await setup({ bridge, dir: first.dir });
   second.claude.manual = true;
@@ -256,7 +256,7 @@ test('restart: unacked deliveries come back from the mod, the session resumes by
   assert.match(q2.seen[1].text, /^\[host · \d\d:\d\d:\d\d\] The process your conversation runs in ended at about \d\d:\d\d:\d\d \(\d+ s ago\) and has been started again\. Stopped with it, unfinished: tower builder;/);
   assert.deepEqual(q2.seen[1].origin, { kind: 'task-notification', subkind: 'scheduled-trigger', fireReason: 'restart' });
   assert.equal(q2.seen[0].text,
-    '[player Alex · via chat · 10:02:15 · delivery d1 · redelivered after a restart; already done for it: build: 12 of 30 layers] build a tower');
+    '[player Alex · via chat · 10:02:15 · delivery d1 · redelivered after a restart; calls made for it before: build: 12 of 30 layers; script: waves, still running as job 4] build a tower');
   // The restarted host reads on from its saved cursor and reports the task set as empty.
   const polls = bridge.calls.slice(callsBefore).filter(c => c.method === 'host.poll');
   assert.equal(polls[0].params.after, 1);
@@ -518,7 +518,9 @@ function kept(b: FakeBridge, mind: string) {
 
 test('refused work that waits to go on stays for whom it was, and the mod is not told that the mind runs', async () => {
   const { bridge, q, store, stopAll } = await atTask({ cfg: { model_limit_pause_s: 3600 } });
+  const reports = bridge.of('host.report').length;
   q.wakes();
+  await waitFor(() => bridge.of('host.report').length > reports, 'its turn reported');
   q.rateLimited();
   await pause(20);
   q.apiError();

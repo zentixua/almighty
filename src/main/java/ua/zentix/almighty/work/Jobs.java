@@ -186,6 +186,7 @@ public final class Jobs {
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         job.call = c;
         job.scripted = c != null && c.joinsCalls;
+        if (c != null) c.jobs.add(job.id());
         if (c != null && job.effects()) {
             job.change = c.retain();
             job.changeId = c.id;
@@ -383,6 +384,7 @@ public final class Jobs {
 
     private void ended(Job job) {
         boolean news = news(job);
+        if (job.call != null) job.call.jobs.remove(job.id());
         job.call = null;
         if (job.heldFor != null) held.release("job", String.valueOf(job.id()));
         releaseChange(job);

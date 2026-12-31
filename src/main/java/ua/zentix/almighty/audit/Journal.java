@@ -193,6 +193,14 @@ public final class Journal {
             if (heldOff == null) heldOff = why;
         }
 
+        /** The jobs of its call that wait or run, by id ({@code work/Jobs}); read on any thread. */
+        public final java.util.Set<Long> jobs = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+        /** Whether its call and every job of it have ended. */
+        public boolean over() {
+            return closed;
+        }
+
         public final long time;
         /** Its records; what the last tick's end left of them is not handed to the disk yet. */
         private final JournalFiles.Writer out = new JournalFiles.Writer();
@@ -209,7 +217,7 @@ public final class Journal {
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
-        private boolean closed;
+        private volatile boolean closed;
         /** A write to disk failed: nothing more is recorded, but the change still closes normally (index: {@code failed}). */
         private volatile boolean failed;
         /**

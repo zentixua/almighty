@@ -271,8 +271,8 @@ final class Walk implements Steps.Walking {
         BlockState after = BlockStateInterface.ready(level, pos);
         // An ignored click was not made (an item is in use).
         if (click.has("ignored") || !after.equals(before)) return null;
-        String why = bot.takeRefusal();
-        return "the door at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + (why == null ? " does not open for the bot" : " stays closed: " + why);
+        Bot.Refusal why = bot.takeRefusal();
+        return "the door at " + pos.getX() + " " + pos.getY() + " " + pos.getZ() + (why == null ? " does not open for the bot" : " stays closed: " + why.why());
     }
 
     /**

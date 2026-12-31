@@ -34,3 +34,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   at `changes` before you repeat a call.
 - **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
   or on one computer do not lock each other out of the sign-in.
+- A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
+  from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
+  items show their given names and lore.

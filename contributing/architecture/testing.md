@@ -95,7 +95,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
-  tick build on each other, empty cells; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
+  tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to
+  nothing say so, mail and creatures left out are counted; `pick` in creative and survival, and decided exactly as `give`. It logs its hit
   rates (`Almighty #689`).
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of

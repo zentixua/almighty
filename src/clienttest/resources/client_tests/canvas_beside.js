@@ -1,0 +1,38 @@
+// Canvases and pictures beside the page, and the largest ones.
+const fresh = (w, h, css) => { const c = document.createElement('canvas'); c.width = w; c.height = h; if (css) { c.setAttribute('style', css); document.body.append(c); } return c; };
+const at = (g, x, y) => [...g.getImageData(x, y, 1, 1).data];
+const near = (name, v, to, by = 3) => check(name, v.length === to.length && v.every((x, i) => Math.abs(x - to[i]) <= by), v + ' is not ' + to);
+page.hud();
+const url = fresh(64, 48).toDataURL();
+// A part of the page with a canvas in it, taken out and made anew many times, is not kept in the game.
+for (let i = 0; i < 60; i++) {
+  const part = document.createElement('div');
+  part.innerHTML = '<i>x</i>'.repeat(150);
+  const chart = document.createElement('canvas');
+  part.append(chart);
+  document.body.append(part);
+  chart.getContext('2d').fillRect(0, 0, 9, 9);
+  await new Promise((ok) => setTimeout(ok, 5));
+  part.remove();
+}
+passed++;
+// As large as the notes say, on any screen: a filter of one function; and a second one beside the first.
+const wide = new OffscreenCanvas(1920, 1080), w = wide.getContext('2d'), second = new OffscreenCanvas(1920, 1080);
+w.fillStyle = '#ff0000'; w.fillRect(0, 0, 1920, 1080);
+second.getContext('2d').filter = 'invert(1)'; second.getContext('2d').drawImage(wide, 0, 0);
+near('the largest with a filter', at(second.getContext('2d'), 960, 540), [0, 255, 255, 255]);
+near('and the one before it is there', at(w, 960, 540), [255, 0, 0, 255]);
+const seen = fresh(1920, 1080, 'width:800px;height:450px'), v = seen.getContext('2d');
+v.filter = 'invert(1)'; v.fillStyle = '#ff0000'; v.fillRect(0, 0, 1920, 1080);
+near('in the page too', at(v, 960, 540), [0, 255, 255, 255]);
+seen.remove();
+// More pictures at once than are kept beside the page.
+const many = await Promise.all(Array.from({ length: 80 }, () => { const i = new Image(); i.src = url; return i.decode().then(() => i.naturalWidth); }));
+same('eighty pictures at once', many.filter((n) => n === 64).length, 80);
+// An SVG on a canvas.
+const svg = new Image(); svg.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="#00ff00"/></svg>');
+await svg.decode(); const o = fresh(20, 20).getContext('2d'); o.drawImage(svg, 0, 0); near('an SVG', at(o, 10, 10), [0, 255, 0, 255]);
+// One pixel shown very large.
+const dot = fresh(4, 4, 'width:800px;height:800px'), h = dot.getContext('2d'); await new Promise((ok) => setTimeout(ok, 100));
+h.fillStyle = '#ffffff'; h.fillRect(0, 0, 4, 4); near('a pixel shown large', at(h, 1, 1), [255, 255, 255, 255]);
+page.hide();

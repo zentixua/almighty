@@ -61,6 +61,8 @@ final class PageTree {
     static final int MAX_STROKE = 3_000_000;
     /** Pixels a filter goes over in one step, once more for each of its functions: one of a canvas of 1920 x 1080 takes up to 0.3 s. */
     static final int MAX_FILTERED = 1 << 22;
+    /** Pixels read at once: more than the program's memory has room for beside itself. */
+    static final int MAX_READ = 3 << 20;
     /** Lines of all the clips in force: each is cut out of the one before, line by line. */
     static final int MAX_CLIP = 256;
     /** Letters of one property of a canvas (a font, a colour), and dashes of its lines. */
@@ -404,9 +406,29 @@ final class PageTree {
         given = bytes;
     }
 
+    /** Pictures of all patterns of the page together, pixels: past it the oldest are let go, whether the program still draws with them or not. */
+    static final int MAX_PATTERNS = 1 << 22;
+    private final ArrayDeque<CanvasPattern> patterns = new ArrayDeque<>();
+    private long patterned;
+
+    private void patterns(CanvasPattern p) {
+        patterns.add(p);
+        patterned += p.pixels();
+        while (patterned > MAX_PATTERNS && patterns.size() > 1) {
+            CanvasPattern old = patterns.poll();
+            patterned -= old.pixels();
+            old.gone();
+        }
+    }
+
     private Canvas canvas(String id) {
         if (!nodes.containsKey(id) || !(nodes.get(id) instanceof Canvas c)) throw new IllegalArgumentException("not a canvas of this page, or one that has left it");
         return used(c);
+    }
+
+    private boolean beside(Node n) {
+        for (Node up = n; up != null; up = up.parentNode) if (up == document.getHead()) return true;
+        return false;
     }
 
     private static Canvas used(Canvas c) {
@@ -417,7 +439,7 @@ final class PageTree {
 
     /** {@code getImageData}, as bytes. */
     byte[] pixels(String id, int x, int y, int width, int height) {
-        if (width < 1 || height < 1 || (long) width * height > Pictures.CANVASES) throw new IllegalArgumentException("a picture has 1 to " + Pictures.CANVASES + " pixels");
+        if (width < 1 || height < 1 || (long) width * height > MAX_READ) throw new IllegalArgumentException("a program reads 1 to " + MAX_READ + " pixels at once, four bytes each: its memory is 16 MiB");
         return (byte[]) counted(() -> CanvasPixels.read(canvas(id), x, y, width, height));
     }
 
@@ -451,7 +473,7 @@ final class PageTree {
 
     private void draw(Element on, JsonArray operations) {
         if (!(on instanceof Canvas canvas)) throw new IllegalArgumentException("not a canvas");
-        used(canvas);
+        used(canvas).begin(!beside(canvas));
         Object g = canvas.getContext("2d");
         for (JsonElement o : operations) {
             // One record may draw for as long as it likes: each step of it is reckoned.
@@ -483,7 +505,9 @@ final class PageTree {
         if (last instanceof JsonObject x && x.has("$new")) {
             a.remove(a.size() - 1);
             if (paints.size() >= MAX_NODES) paints.clear();
-            paints.put(x.get("$new").getAsInt(), call(g, name, a));
+            Object paint = call(g, name, a);
+            paints.put(x.get("$new").getAsInt(), paint);
+            if (paint instanceof CanvasPattern p) patterns(p);
         } else if (name.equals("addColorStop")) {
             Object paint = paints.get(a.remove(0).getAsJsonObject().get("$").getAsInt());
             if (paint != null) call(paint, name, a);
@@ -500,8 +524,10 @@ final class PageTree {
         }
         int path = pen.path;
         for (JsonElement v : a) if (v instanceof JsonObject o && o.has("path")) path = lines(o.getAsJsonArray("path"), 0);
-        if (PAINTS.contains(name) && CanvasPixels.filtered(canvas, g.getFilter()) > MAX_FILTERED) {
-            throw new IllegalStateException("a filter goes over at most " + MAX_FILTERED + " pixels at once, once for each of its functions: make the canvas smaller, draw all of it without one"
+        // One kept finer than its own pixels gives that up for its filter.
+        if (PAINTS.contains(name) && CanvasPixels.filtered(canvas, g.getFilter(), false) > MAX_FILTERED) {
+            if (CanvasPixels.filtered(canvas, g.getFilter(), true) <= MAX_FILTERED) canvas.plain();
+            else throw new IllegalStateException("a filter goes over at most " + MAX_FILTERED + " pixels at once, once for each of its functions: make the canvas smaller, draw all of it without one"
                     + " and filter it in one step with drawImage, or give the element the CSS filter");
         }
         switch (name) {

@@ -36,7 +36,7 @@ public class Image {
         String format;
         if (ImageFormatSniffer.looksLikeSvg(data)) {
             format = "svg";
-            decoded = loadSvgTexture(data);
+            decoded = loadSvgTexture(cacheKey, data);
         } else if (ImageFormatSniffer.isGif(data)) {
             format = "gif";
             decoded = loadGifTexture(data);
@@ -119,9 +119,9 @@ public class Image {
         }
     }
 
-    private static DecodedImage loadSvgTexture(byte[] data) {
+    private static DecodedImage loadSvgTexture(String address, byte[] data) {
         try {
-            return DecodedImage.ofStatic(convertToNative(SvgImageDecoder.rasterize(data)));
+            return DecodedImage.ofStatic(convertToNative(ua.zentix.almighty.web.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data))));
         } catch (Exception e) {
             return null;
         }

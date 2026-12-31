@@ -183,17 +183,11 @@ public final class Pictures {
         return new MemoryCacheImageInputStream(new ByteArrayInputStream(data));
     }
 
-    /** The picture, the first of several, once {@link #check} let it pass; null for a pointer. */
+    /** The picture, the first of several, once {@link #check} let it pass; null for what Java does not read. */
     public static BufferedImage read(byte[] data) throws IOException {
         check(data);
         String format = format(data);
-        if (format == null) {
-            try {
-                return ImageFormatSniffer.looksLikeSvg(data) ? SvgImageDecoder.rasterize(data) : null;
-            } catch (Exception broken) {
-                throw new IOException("the file is broken", broken);
-            }
-        }
+        if (format == null) return null;
         ImageReader reader = reader(format);
         try (ImageInputStream in = input(data)) {
             // Its texts are not wanted, and may unpack to anything.

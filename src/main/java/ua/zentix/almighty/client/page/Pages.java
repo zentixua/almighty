@@ -153,12 +153,14 @@ public final class Pages {
     /** The page is closed: what it had goes now. */
     static void gone(Page page) {
         LIVE.remove(page);
-        if (page.document() != null) Animation.forget(page.document());
+        if (page.document() != null) {
+            Animation.forget(page.document());
+            CanvasPixels.forget(page.document(), LIVE.isEmpty());
+        }
         if (!LIVE.isEmpty() || !started) return;
         AbstractAsyncHandler.clearAllAndBumpGeneration();
         CSS.clearCompiledStylesheets();
         Selector.clearCompiledCache();
-        CanvasPixels.forget();
     }
 
     /** A file under {@code media/} is another now: styles name it by its address, which they keep; an {@code <img>} looks by itself. */

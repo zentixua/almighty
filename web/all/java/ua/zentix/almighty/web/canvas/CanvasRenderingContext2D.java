@@ -835,7 +835,6 @@ public class CanvasRenderingContext2D {
     /** As one paint: drawn tile by tile, one of a pixel took as many drawings as the canvas has pixels. */
     private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
         BufferedImage image = pattern.getImage();
-        if (image == null) return;
         Graphics2D to = (Graphics2D) g.create();
         try {
             applyTransformAndClip(to);

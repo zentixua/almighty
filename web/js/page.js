@@ -17,7 +17,7 @@ let call, out = [];
 const cuts = new Set(); // canvases with an open record: later drawing goes after what is flushed
 const LONGEST = 400_000;
 const flush = () => {
-  for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown) beside(c); }
+  for (const c of drawn) if (!c.isConnected) { drawn.delete(c); if (state(c).shown && !beside(c)) state(c).shown = false; }
   for (const some of [waiting, gone]) for (const el of some) if (el.isConnected) release(el);
   if (out.some((r) => r[0] === 0 && FIELD.test(JSON.stringify(r[2])))) again();
   for (const cut of cuts) cut();
@@ -59,23 +59,39 @@ const again = () => {
 };
 const tell = (el, name, args = []) => about(el, [4, remoteId(el), name, args]);
 // Canvases and pictures that are not in the page are kept beside it, in the head, where nothing is shown: there they are drawn
-// on, loaded and read like any other. So are the last few that left the page, with what they were in.
-const shelf = doc.createElement('div'), BESIDE = 64, drawn = new Set();
+// on, loaded and read like any other. So are the last few canvases that left the page, with what they were in unless that is much.
+const shelf = doc.createElement('div'), BESIDE = 64, HEAVY = 500, drawn = new Set(), weights = new WeakMap();
 shelf.setAttribute('style', 'display:none');
+const weight = (n) => {
+  let w = 1 + (n.nodeType === 1 ? [...n.attributes].reduce((all, a) => all + a.value.length, 0) : n.data?.length ?? 0) / 200;
+  for (let c = n.firstChild; c && w <= HEAVY; c = c.nextSibling) w += weight(c);
+  return w;
+};
+const letGo = (root) => {
+  for (const c of [root, ...root.querySelectorAll('canvas')]) if (c.localName === 'canvas') { drawn.delete(c); state(c).lost = true; }
+  root.remove();
+};
+// Whether the game knows the element now: one in much that is outside the page waits until that is in it.
 const beside = (el) => {
   if (state(el).lost) throw new Error('this ' + el.localName + ' beside the page was let go, ' + BESIDE + ' others were used since: keep fewer, or set its width anew and begin it again');
   if (el.localName === 'canvas') drawn.add(el);
   if (el.parentNode === shelf && el === shelf.firstChild && el !== shelf.lastChild) shelf.append(el);
-  if (el.isConnected) return;
+  if (el.isConnected) return true;
   let root = el;
   while (root.parentNode) root = root.parentNode;
-  if (root.nodeType !== 1) return;
+  const w = root.nodeType === 1 ? weight(root) : HEAVY + 1;
+  if (w > HEAVY) return false;
   if (!shelf.isConnected) doc.head.append(shelf);
   shelf.append(root);
-  if (shelf.childNodes.length <= BESIDE) return;
-  const old = shelf.firstChild;
-  for (const c of [old, ...old.querySelectorAll('canvas')]) if (c.localName === 'canvas') { drawn.delete(c); state(c).lost = true; }
-  old.remove();
+  weights.set(root, w);
+  let kept = 0, all = 0;
+  for (const r of [...shelf.childNodes].reverse()) {
+    if (state(r).loading) continue; // a picture on its way
+    kept++;
+    all += weights.get(r) ?? 1;
+    if (r !== root && (kept > BESIDE || all > HEAVY)) letGo(r);
+  }
+  return true;
 };
 const NOWHERE = { x: 0, y: 0, width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0 };
 const ask = (el, name, args = []) => {
@@ -115,6 +131,7 @@ const find = (path) => {
   return n;
 };
 const fire = (el, type, fields = {}) => {
+  if (type === 'load' || type === 'error') state(el).loading = false;
   if ('value' in fields) state(el).value = fields.value;
   if ('checked' in fields) state(el).checked = fields.checked;
   const e = new Event(type, { bubbles: !/^(focus|blur|mouseenter|mouseleave|load|scroll)$/.test(type), cancelable: true });
@@ -240,7 +257,7 @@ const context = (canvas) => {
     if (ops.length >= 2000) cut();
   };
   // What is asked of it, once all that was drawn before is there.
-  const shown = (f) => { beside(canvas); flush(); return f(); };
+  const shown = (f) => { known(canvas); flush(); return f(); };
   const question = (name, a) => shown(() => call('canvas', remoteId(canvas), name, JSON.stringify(a.map(arg))));
   const arg = (v) => {
     if (v?.paint) return { $: v.paint };
@@ -248,7 +265,7 @@ const context = (canvas) => {
     if (v instanceof DOMMatrix) return [v.a, v.b, v.c, v.d, v.e, v.f];
     if (!(v instanceof Element)) return v;
     if (v.localName === 'canvas') state(v).context ??= context(v);
-    beside(v);
+    known(v);
     return { el: remoteId(v) };
   };
   const own = {
@@ -303,10 +320,11 @@ const context = (canvas) => {
 };
 G.HTMLCanvasElement = class { static [Symbol.hasInstance](v) { return v instanceof Element && v.localName === 'canvas'; } };
 G.CanvasRenderingContext2D = class {};
-E.toDataURL = function (type, quality) { beside(this); flush(); return call('dataURL', remoteId(this), type, quality); };
+const known = (el) => { if (!beside(el)) throw new Error('this ' + el.localName + ' is in a large part that is not in the page: put that in the page first'); };
+E.toDataURL = function (type, quality) { known(this); flush(); return call('dataURL', remoteId(this), type, quality); };
 E.toBlob = function (fn, type, quality) { this.convertToBlob({ type, quality }).then(fn); };
 E.convertToBlob = async function ({ type, quality } = {}) {
-  beside(this);
+  known(this);
   flush();
   return new Blob([taken(await call('blob', remoteId(this), type, quality))], { type: type === 'image/jpeg' ? type : 'image/png' });
 };
@@ -401,7 +419,7 @@ Object.assign(G, { ImageData, DOMMatrix, Path2D, createImageBitmap });
 // ---- pictures
 define(E, 'src', {
   get() { return this.getAttribute('src') ?? ''; },
-  set(v) { this.setAttribute('src', v); if (this.localName === 'img') { hear('load'); hear('error'); beside(this); } },
+  set(v) { this.setAttribute('src', v); if (this.localName === 'img') { hear('load'); hear('error'); state(this).loading = !!v; beside(this); } },
 });
 for (const name of ['naturalWidth', 'naturalHeight']) define(E, name, { get() { return ask(this, name); } });
 define(E, 'complete', { get() { return this.localName !== 'img' || ask(this, 'complete'); } });

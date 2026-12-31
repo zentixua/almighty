@@ -55,6 +55,7 @@ public class Canvas extends Element {
     /** When the program last used it, and whether it was let go since ({@link ua.zentix.almighty.web.resource.Pictures#canvas}). */
     public long used;
     public boolean lost;
+    private boolean begun, plain;
     private boolean repaintMarked;
     private Graphics2D operationGraphics;
     // Accumulated dirty region in device pixels, empty when dirtyX1 <= dirtyX0.
@@ -423,7 +424,21 @@ public class Canvas extends Element {
 
     /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
     private double fine(double scale) {
-        return Math.clamp(scale, 1, Math.max(1, (double) ua.zentix.almighty.web.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight)));
+        double most = Math.min((double) ua.zentix.almighty.web.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight),
+                Math.sqrt((double) ua.zentix.almighty.web.resource.Pictures.CANVASES / intrinsicWidth / intrinsicHeight));
+        return plain ? 1 : Math.clamp(scale, 1, Math.max(1, most));
+    }
+
+    /** It is drawn on: the first time in the page as fine as the screen, beside it in its own pixels alone. */
+    public void begin(boolean shown) {
+        if (shown && !begun) applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(getDeviceScale()), true);
+        begun = true;
+    }
+
+    /** From now on one pixel is kept for each of its own. */
+    public void plain() {
+        plain = true;
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
     }
 
     public double getSurfaceScale() {
@@ -446,7 +461,8 @@ public class Canvas extends Element {
      * change resets the canvas like a browser), otherwise it is rescaled onto the new raster.
      */
     protected void resizeSurface(int width, int height, boolean resetState) {
-        applySurfaceSize(Math.max(1, width), Math.max(1, height), fine(getDeviceScale()), !resetState);
+        applySurfaceSize(Math.max(1, width), Math.max(1, height), 1, !resetState);
+        if (resetState) begun = false;
         if (resetState) {
             repaintMarked = false;
             context2d.resetState();

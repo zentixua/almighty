@@ -1,6 +1,8 @@
 package ua.zentix.almighty.web.canvas;
 
 import ua.zentix.almighty.web.element.Canvas;
+import ua.zentix.almighty.web.element.Img;
+import ua.zentix.almighty.web.init.Document;
 
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -12,8 +14,6 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.ref.SoftReference;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -22,29 +22,54 @@ import java.util.Map;
  * which a canvas has more than of its own on a fine one. Each of its own is a cell of those kept; what is put in is read back as it was.
  */
 public final class CanvasPixels {
-    private static final Map<String, SoftReference<BufferedImage>> KEPT = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, SoftReference<BufferedImage>> eldest) {
-            return size() > 64;
-        }
-    });
+    /** Pixels of the pictures kept unpacked for {@code drawImage}, which a program calls for every frame: 64 MiB. */
+    private static final int KEPT_PIXELS = 1 << 24;
+    /** By their element, the one drawn last at the end. */
+    private static final Map<Img, Kept> KEPT = new LinkedHashMap<>(16, 0.75f, true);
+    /** SVG as pixels, by address: what is in one has no end that could be reckoned, so only the picture threads draw it. */
+    private static final Map<String, BufferedImage> SVG = new LinkedHashMap<>(16, 0.75f, true);
+
+    private record Kept(String address, BufferedImage picture) {}
 
     private CanvasPixels() {}
 
-    /** An unpacked picture for {@code drawImage}, which a program calls for every frame; null: read it. */
-    static BufferedImage kept(String address) {
-        SoftReference<BufferedImage> r = KEPT.get(address);
-        return r == null ? null : r.get();
+    static synchronized BufferedImage kept(Img img, String address) {
+        Kept k = KEPT.get(img);
+        return k != null && k.address.equals(address) ? k.picture : null;
     }
 
-    static BufferedImage keep(String address, BufferedImage picture) {
-        if (picture != null) KEPT.put(address, new SoftReference<>(picture));
+    static synchronized BufferedImage keep(Img img, String address, BufferedImage picture) {
+        if (picture == null) return null;
+        KEPT.put(img, new Kept(address, picture));
+        long all = 0;
+        for (Kept k : KEPT.values()) all += (long) k.picture.getWidth() * k.picture.getHeight();
+        for (var i = KEPT.values().iterator(); all > KEPT_PIXELS; i.remove()) {
+            BufferedImage p = i.next().picture;
+            all -= (long) p.getWidth() * p.getHeight();
+        }
         return picture;
     }
 
-    /** No page is left. */
-    public static void forget() {
-        KEPT.clear();
+    /** A picture thread drew this SVG. */
+    public static synchronized BufferedImage svg(String address, BufferedImage picture) {
+        SVG.put(address, picture);
+        long all = 0;
+        for (BufferedImage p : SVG.values()) all += (long) p.getWidth() * p.getHeight();
+        for (var i = SVG.values().iterator(); all > KEPT_PIXELS / 2 && SVG.size() > 1; i.remove()) {
+            BufferedImage p = i.next();
+            all -= (long) p.getWidth() * p.getHeight();
+        }
+        return picture;
+    }
+
+    static synchronized BufferedImage svg(String address) {
+        return SVG.get(address);
+    }
+
+    /** The page is gone; {@code last}: no other is left. */
+    public static synchronized void forget(Document page, boolean last) {
+        KEPT.keySet().removeIf(i -> i.document == page);
+        if (last) SVG.clear();
     }
 
     private static int cell(int own, double scale) {
@@ -69,7 +94,8 @@ public final class CanvasPixels {
             }
             int y0 = cell(row, scale), y1 = Math.min(cell(row + 1, scale), down);
             for (int col = left; col < right; col++) {
-                int x0 = cell(col, scale), x1 = Math.min(cell(col + 1, scale), across), n = 0, a = 0, r = 0, g = 0, b = 0;
+                int x0 = cell(col, scale), x1 = Math.min(cell(col + 1, scale), across), n = 0;
+                long a = 0, r = 0, g = 0, b = 0;
                 for (int i = y0; i < y1; i++) {
                     for (int j = x0; j < x1; j++, n++) {
                         int p = all[i * across + j], alpha = p >>> 24;
@@ -79,7 +105,7 @@ public final class CanvasPixels {
                         b += (p & 255) * alpha;
                     }
                 }
-                if (a > 0) out[to + col] = (a + n / 2) / n << 24 | (r + a / 2) / a << 16 | (g + a / 2) / a << 8 | (b + a / 2) / a;
+                if (a > 0) out[to + col] = (int) ((a + n / 2) / n << 24 | (r + a / 2) / a << 16 | (g + a / 2) / a << 8 | (b + a / 2) / a);
             }
         }
         return out;
@@ -158,9 +184,9 @@ public final class CanvasPixels {
         return out.toByteArray();
     }
 
-    /** What {@code filter} costs here: each of its functions goes over every pixel kept. */
-    public static long filtered(Canvas canvas, String filter) {
-        return CanvasFilterSupport.hasFilter(filter) ? (long) canvas.getBitmapWidth() * canvas.getBitmapHeight() * (1 + filter.chars().filter(c -> c == '(').count()) : 0;
+    /** What {@code filter} costs here: each of its functions goes over every pixel kept, one for each of the canvas's own if {@code plain}. */
+    public static long filtered(Canvas canvas, String filter, boolean plain) {
+        if (!CanvasFilterSupport.hasFilter(filter)) return 0;
+        return (plain ? (long) canvas.getWidth() * canvas.getHeight() : (long) canvas.getBitmapWidth() * canvas.getBitmapHeight()) * (1 + filter.chars().filter(c -> c == '(').count());
     }
-
 }

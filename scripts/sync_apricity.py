@@ -138,13 +138,27 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
 
     /** How many pixels are kept for one of the canvas's own, along each side: never fewer than one, or what was put in could not be read back. */
     private double fine(double scale) {
-        return Math.clamp(scale, 1, Math.max(1, (double) com.sighs.apricityui.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight)));
+        double most = Math.min((double) com.sighs.apricityui.resource.Pictures.SIDE / Math.max(intrinsicWidth, intrinsicHeight),
+                Math.sqrt((double) com.sighs.apricityui.resource.Pictures.CANVASES / intrinsicWidth / intrinsicHeight));
+        return plain ? 1 : Math.clamp(scale, 1, Math.max(1, most));
+    }
+
+    /** It is drawn on: the first time in the page as fine as the screen, beside it in its own pixels alone. */
+    public void begin(boolean shown) {
+        if (shown && !begun) applySurfaceSize(intrinsicWidth, intrinsicHeight, fine(getDeviceScale()), true);
+        begun = true;
+    }
+
+    /** From now on one pixel is kept for each of its own. */
+    public void plain() {
+        plain = true;
+        applySurfaceSize(intrinsicWidth, intrinsicHeight, 1, true);
     }
 
     public double getSurfaceScale() {
         return surfaceScale;
 """, 1),
-                            ("        applySurfaceSize(Math.max(1, width), Math.max(1, height), getDeviceScale(), !resetState);\n", "        applySurfaceSize(Math.max(1, width), Math.max(1, height), fine(getDeviceScale()), !resetState);\n", 1),
+                            ("        applySurfaceSize(Math.max(1, width), Math.max(1, height), getDeviceScale(), !resetState);\n", "        applySurfaceSize(Math.max(1, width), Math.max(1, height), 1, !resetState);\n        if (resetState) begun = false;\n", 1),
                             ("""                (float) (bitmapWidth / scale),
                 (float) (bitmapHeight / scale),
                 ImageDrawer.usesLinearFiltering(getComputedStyle(), 1.0d)
@@ -152,7 +166,7 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
                 (float) (Math.abs(bitmapHeight - contentSize.height() * scale) <= 1 ? bitmapHeight / scale : contentSize.height()),
                 ImageDrawer.usesLinearFiltering(getComputedStyle(), contentSize.width() * scale / bitmapWidth)
 """, 1),
-                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n    /** When the program last used it, and whether it was let go since ({@link com.sighs.apricityui.resource.Pictures#canvas}). */\n    public long used;\n    public boolean lost;\n", 1),
+                            ("    private boolean surfaceDirty = true;\n", "    private boolean surfaceDirty = true;\n    private int changes, looked = -1;\n    private boolean drawn;\n    /** When the program last used it, and whether it was let go since ({@link com.sighs.apricityui.resource.Pictures#canvas}). */\n    public long used;\n    public boolean lost;\n    private boolean begun, plain;\n", 1),
                             ("        surfaceDirty = true;\n", "        surfaceDirty = true;\n        changes++;\n", 2)],
     "canvas/CanvasRenderingContext2D.java": [("Math.max(0, shadowBlur)", "Math.clamp(shadowBlur, 0, com.sighs.apricityui.resource.Pictures.SHADOW)", 1),
                                              ("double scale = canvas.getDeviceScale();", "double scale = canvas.getSurfaceScale();", 1),
@@ -191,7 +205,6 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     /** As one paint: drawn tile by tile, one of a pixel took as many drawings as the canvas has pixels. */
     private void renderPatternShape(Graphics2D g, Shape shape, CanvasPattern pattern) {
         BufferedImage image = pattern.getImage();
-        if (image == null) return;
         Graphics2D to = (Graphics2D) g.create();
         try {
             applyTransformAndClip(to);
@@ -348,7 +361,23 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "render/GlyphCache.java": [("int width = entry.inkW + entry.pad * 2;", "int width = com.sighs.apricityui.resource.Pictures.side(entry.inkW + entry.pad * 2);", 1),
                                ("int height = entry.inkH + entry.pad * 2;", "int height = com.sighs.apricityui.resource.Pictures.side(entry.inkH + entry.pad * 2);", 1)],
     # Why a picture is not shown is told, so nothing is logged here for it; the game reads PNG alone, Java the rest (its window system stays closed: the game sets it headless).
+    "canvas/CanvasPattern.java": [("    private final BufferedImage image;\n", "    private BufferedImage image;\n", 1),
+                                  ("    BufferedImage getImage() {\n", """    public long pixels() {
+        return image == null ? 0 : (long) image.getWidth() * image.getHeight();
+    }
+
+    /** Let go: whoever draws with it hears so. */
+    public void gone() {
+        image = null;
+    }
+
+    BufferedImage getImage() {
+        if (image == null) throw new IllegalStateException("this pattern was let go: a page's patterns hold at most 4194304 pixels together, a canvas of 2048 x 2048. Make one once, and smaller");
+""", 1)],
     "resource/Image.java": [
+        # A canvas draws the same: only this thread may reckon what an SVG has in it.
+        ("decoded = loadSvgTexture(data);", "decoded = loadSvgTexture(cacheKey, data);", 1), ("loadSvgTexture(byte[] data) {", "loadSvgTexture(String address, byte[] data) {", 1),
+        ("convertToNative(SvgImageDecoder.rasterize(data))", "convertToNative(com.sighs.apricityui.canvas.CanvasPixels.svg(address, SvgImageDecoder.rasterize(data)))", 1),
         ("    public static DecodedImage decode(String cacheKey, byte[] data) {\n", "    public static DecodedImage decode(String cacheKey, byte[] data) throws IOException {\n        Pictures.check(data);\n", 1),
         ("""        if (data == null || data.length == 0) {
             ApricityUI.LOGGER.warn("[AUI Image] image data is empty path={}", cacheKey);
@@ -536,9 +565,10 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
             return readImageBytes(response.bytes());
         }
 """, "", 1), ("""                BufferedImage result = ImageIO.read(stream);
-""", """                BufferedImage kept = CanvasPixels.kept(resolvedPath);
+""", """                BufferedImage kept = CanvasPixels.kept(img, resolvedPath);
+                if (kept == null) kept = CanvasPixels.svg(resolvedPath);
                 if (kept != null) return kept;
-                BufferedImage result = CanvasPixels.keep(resolvedPath, readImageBytes(stream.readAllBytes()));
+                BufferedImage result = CanvasPixels.keep(img, resolvedPath, readImageBytes(stream.readAllBytes()));
 """, 1), ("            BufferedImage result = ImageIO.read(stream);\n", "            BufferedImage result = readImageBytes(stream.readAllBytes());\n", 1),
                                        ("""        try (ByteArrayInputStream stream = new ByteArrayInputStream(bytes)) {
             return ImageIO.read(stream);

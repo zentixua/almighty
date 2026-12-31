@@ -18,6 +18,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -58,20 +59,31 @@ public final class Page implements BoxPart {
         private byte[] all;
         private int at;
 
-        static Map<String, Object> lend(byte[] all) {
-            Bytes b = new Bytes();
-            b.all = all;
-            return Map.of("lent", b, "size", all.length);
-        }
-
-        String take() {
+        synchronized String take() {
+            if (all == null) throw new IllegalStateException("over " + MAX_LENT + " others were asked for before these bytes were taken");
             String piece = new String(all, at, Math.min(PIECE, all.length - at), StandardCharsets.ISO_8859_1);
-            if ((at += piece.length()) == all.length) {
-                all = new byte[0];
-                at = 0;
-            }
+            if ((at += piece.length()) == all.length) all = null;
             return piece;
         }
+
+        synchronized void drop() {
+            all = null;
+        }
+    }
+
+    /** Those a program asked for and has not taken: it could ask without end. */
+    private static final int MAX_LENT = 8;
+    private final ArrayDeque<Bytes> lent = new ArrayDeque<>();
+
+    /** Any thread. */
+    Map<String, Object> lend(byte[] all) {
+        Bytes b = new Bytes();
+        b.all = all;
+        synchronized (lent) {
+            lent.add(b);
+            if (lent.size() > MAX_LENT) lent.poll().drop();
+        }
+        return Map.of("lent", b, "size", all.length);
     }
 
     public Page(Box box) {
@@ -120,7 +132,7 @@ public final class Page implements BoxPart {
                 return tree().askCanvas((String) args.get(0), (String) args.get(1), (String) args.get(2));
             }
             case "pixels" -> {
-                return Bytes.lend(tree().pixels((String) args.get(0), whole(args.get(1)), whole(args.get(2)), whole(args.get(3)), whole(args.get(4))));
+                return lend(tree().pixels((String) args.get(0), whole(args.get(1)), whole(args.get(2)), whole(args.get(3)), whole(args.get(4))));
             }
             // toDataURL is answered at once, toBlob beside the game.
             case "dataURL" -> {
@@ -134,7 +146,7 @@ public final class Page implements BoxPart {
                 filing.incrementAndGet();
                 return CompletableFuture.supplyAsync(() -> {
                     try {
-                        return Bytes.lend(CanvasPixels.file(picture, jpeg, quality));
+                        return lend(CanvasPixels.file(picture, jpeg, quality));
                     } catch (IOException e) {
                         throw new UncheckedIOException(e);
                     } finally {

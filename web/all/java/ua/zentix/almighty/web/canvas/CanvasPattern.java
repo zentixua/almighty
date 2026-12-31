@@ -14,7 +14,7 @@ import java.awt.geom.Rectangle2D;
 import java.util.Locale;
 
 public class CanvasPattern {
-    private final BufferedImage image;
+    private BufferedImage image;
     private final String repetition;
     private AffineTransform transform = new AffineTransform();
 
@@ -59,7 +59,17 @@ public class CanvasPattern {
         transform = DOMMatrix.from(matrix);
     }
 
+    public long pixels() {
+        return image == null ? 0 : (long) image.getWidth() * image.getHeight();
+    }
+
+    /** Let go: whoever draws with it hears so. */
+    public void gone() {
+        image = null;
+    }
+
     BufferedImage getImage() {
+        if (image == null) throw new IllegalStateException("this pattern was let go: a page's patterns hold at most 4194304 pixels together, a canvas of 2048 x 2048. Make one once, and smaller");
         return image;
     }
 }

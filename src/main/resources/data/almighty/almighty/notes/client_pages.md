@@ -44,4 +44,5 @@ All of it is there as globals; there is nothing to import.
 - **A canvas is the web's,** in the page or beside it (`new OffscreenCanvas(w, h)`, `document.createElement('canvas')`, `new Image()`): `getImageData`,
   `putImageData`, `toDataURL`, `toBlob` (PNG, JPEG), `filter`, `createPattern`, `Path2D`, `isPointInPath`, `createImageBitmap`, `Blob`, `URL.createObjectURL`.
   A drawing the player made as bytes: `await (await canvas.convertToBlob()).bytes()`. Pixels cross at about a million bytes a second and a turn has
-  two: read the part you need. Of canvases beside the page the 64 used last are kept, and as many as fit under the limit above.
+  two: read the part you need, at most 3 million at once. Of canvases beside the page the 64 used last are kept, and as many as fit under the limit above;
+  one that leaves the page keeps its drawing, unless it leaves with hundreds of other elements. All patterns together: 2048 by 2048 pixels.

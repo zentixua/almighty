@@ -242,12 +242,13 @@ newest version when it changes.
   masks.
 - **A canvas counts in its own pixels**, whatever its size on the page; the engine keeps several for each where the screen is finer (`Canvas.fine`), and
   `CanvasPixels` reads and writes them as the canvas's own, so that what `putImageData` put in comes back exact. Files are made by Java's own writers, in memory
-  (ImageIO's short way goes over a file). A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
+  (ImageIO's short way goes over a file). Beside the page, and under a filter that would else be too much, one pixel is kept for each. A filter weighs every kept pixel once for each function: 40 to 130 ns each here, hence `MAX_FILTERED`.
 - **Beside the page**: a canvas or an `<img>` a program draws on, loads or reads without having put it in the page goes into an unseen element of the head
-  (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in. Whether the program still holds it cannot
+  (`beside` in `page.js`), so it is an element like any other. So does a canvas that left the page, with the elements it left in, if they are few: they count among the page's. Whether the program still holds it cannot
   be known (the box has no `WeakRef`): the 64 used last stay, and without room `Pictures.canvas` lets go the one longest unused. Drawing on one let go ends the program with the reason, never on a blank one in silence.
 - **Bytes**: a part hands them over as letters 0 to 255 (`Page.Bytes`, `take`; the other way `give`). `URL.createObjectURL` keeps them in `Loader` behind an
   address nobody can guess, until `revokeObjectURL` or the program's end, 16 MiB a program.
+- **An SVG** has no end that could be reckoned before it is drawn, so a canvas draws only one the picture threads have drawn already (`CanvasPixels.svg`).
 - **What the player has of a page** (`Seen`): it is looked at four times a second until something of it was seen (`web/render/Visible`: the boxes and
   clips the painting goes by), and each change is told with `program.state`; the program's start is told with the first word, a bounded time later.
   A window in which nothing can be seen for 2 s is closed, whatever the page does: it would hold the player's mouse and keys for nothing. Only time

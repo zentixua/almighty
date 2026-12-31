@@ -52,6 +52,11 @@ game.paint = (o, bytes, ...at) => {                              // RGBA bytes i
   for (let i = 0; i < h; i += rows) { const n = Math.min(rows, h - i); call('paint', o, b.subarray(4 * w * i, 4 * w * (i + n)), x, y + i, w, n); }
 };
 game.close = (image) => { call('close', image); };                // gives back the memory of an image your call made: do it with every screenshot
+game.shot = async () => {                                        // the last frame as an image of your own: game.close it. 1.21.1 answers at once, later versions a frame later
+  const S = game('net.minecraft.client.Screenshot'), old = maybe(() => game.mc.getMainRenderTarget()), target = old ?? game.mc.gameRenderer.mainRenderTarget();
+  try { return S.takeScreenshot(target); } catch (e) { if (!/takes other values/.test(e.message)) throw e; }
+  return new Promise((ok) => S.takeScreenshot(target, ok));
+};
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));

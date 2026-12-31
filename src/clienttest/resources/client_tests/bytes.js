@@ -13,6 +13,9 @@ for (const at of [[-1, 0, 1, 1], [0, -1, 1, 1], [w, 0, 1, 1], [0, h, 1, 1], [0, 
   refused('a part outside: ' + at, () => game.bytes(shot, ...at), no);
   refused('painting outside: ' + at, () => game.paint(shot, new Uint8Array(4), ...at), no);
 }
+const own = await game.shot();
+same('the last frame by one word', [own.getWidth(), own.getHeight()], [w, h]);
+game.close(own);
 const png = game.png(shot, 64), size = new DataView(png.buffer);
 same('a PNG of it', [png[0], png[1], png[2], png[3], Math.max(size.getUint32(16), size.getUint32(20))], [137, 80, 78, 71, Math.min(64, Math.max(w, h))]);
 refused('of no size', () => game.png(shot, 0), /at least/);

@@ -222,8 +222,8 @@ public final class GmBotButtonGameTests {
                     now(as(gm, high.withMind(judge), "say", params(join, "GmTestConsent")));
                     check(ChatActions.newest().recipients().contains(p.getUUID()), "the bot was sent the button");
                     now(as(gm, Caller.INTERNAL, "say", sign));
-                    // One after another: an owner's own call may write their grant, a press of their bot not.
-                    for (Caller by : List.of(Caller.INTERNAL, high, high.withRequester(ann.getUUID()), high.withRequester(owner.getUUID()))) {
+                    // One after another, the owner's first, for a button works once: their own call may write their grant, a press of their bot not.
+                    for (Caller by : List.of(Caller.INTERNAL, high.withRequester(owner.getUUID()), high.withRequester(ann.getUUID()), high)) {
                         f.add(act(h, by, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"press_button\":\"Sign\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
                     }
                 })

@@ -7,9 +7,12 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Fallable;
 import net.minecraft.world.level.block.FallingBlock;
+import net.minecraft.world.level.block.Rotation;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -27,6 +30,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 /**
  * Which clicks put a block into a cell as it is wanted ({@link Cell}): the game itself is asked what each would place, point by point and
@@ -60,7 +64,8 @@ final class Placing {
     /**
      * Named, but not the placer's choice: what the neighbours make of the wanted block as soon as it stands there (a fence's sides, the shape of
      * stairs), and what no click of any kind brings (a lamp's light, a second slab, the bend of a rail). Whether it is so in the end is looked at
-     * after the click. What only a click brings that the place does not allow is a choice, and a reason not to place.
+     * after the click. What only a click brings that the place does not allow is a choice, and a reason not to place; so is what is only
+     * turned from that (a bed asks for room before it says anything of a way without any).
      */
     private final Set<Property<?>> given = new HashSet<>();
 
@@ -69,11 +74,40 @@ final class Placing {
         this.want = want;
         this.named = named;
         spots = spots(p, cell, want.getBlock(), barred);
-        BlockState stands = Block.updateFromNeighbourShapes(want, p.level(), cell);
+        BlockState stands = Block.updateFromNeighbourShapes(want, Unwritten.of(p.level()), cell);
         // Half a door alone would be gone: that says nothing of the rest.
         if (stands.is(want.getBlock())) for (Property<?> n : named) if (!stands.getValue(n).equals(want.getValue(n))) given.add(n);
         ask(WAYS, true);
     }
+
+    /**
+     * Asks again for clicks without sneaking, only on what does nothing when it is used: from crouching eyes some faces are not to be seen that
+     * a standing player sees.
+     */
+    void standing(ServerPlayer p) {
+        upright = true;
+        spots.removeIf(s -> !inert(p, s));
+        ask(fine ? FINE : WAYS, false);
+    }
+
+    /** Whether a click on it without sneaking does nothing but place: its class has nothing of its own for being used. */
+    static boolean inert(ServerPlayer p, Sight.Spot spot) {
+        return INERT.get(BlockStateInterface.ready(p.level(), spot.on()).getBlock().getClass());
+    }
+
+    private static final ClassValue<Boolean> INERT = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> block) {
+            try {
+                for (Class<?> c = block; c != BlockBehaviour.class; c = c.getSuperclass()) {
+                    for (var m : c.getDeclaredMethods()) if (m.getName().equals("useWithoutItem") || m.getName().equals("useItemOn")) return false;
+                }
+                return true;
+            } catch (LinkageError unknown) {
+                return false;
+            }
+        }
+    };
 
     /** Every point on the faces that border on the cell, and on what the cell itself holds: grass is replaced, a slab added to. */
     static List<Sight.Spot> spots(ServerPlayer p, BlockPos cell, Block block, Set<BlockPos> barred) {
@@ -177,13 +211,22 @@ final class Placing {
             ask(FINE, true);
             return true;
         }
-        for (Property<?> n : named) if (!brought(n)) given.add(n);
+        for (Property<?> n : named) if (!brought(n) && !turned(n)) given.add(n);
         return false;
     }
 
     /** Whether any click brings this property as wanted, one that can be made or one that the place does not allow. */
     private boolean brought(Property<?> n) {
-        return java.util.stream.Stream.concat(answers.stream(), imagined.stream()).anyMatch(a -> a.state != null && a.state.is(want.getBlock()) && a.state.getValue(n).equals(want.getValue(n)));
+        return brings().anyMatch(s -> s.getValue(n).equals(want.getValue(n)));
+    }
+
+    /** Whether a click brings it in another direction: the placer's choice then, which the place does not allow. */
+    private boolean turned(Property<?> n) {
+        return brings().anyMatch(s -> Stream.of(Rotation.values()).anyMatch(r -> s.rotate(r).getValue(n).equals(want.getValue(n))));
+    }
+
+    private Stream<BlockState> brings() {
+        return Stream.concat(answers.stream(), imagined.stream()).map(Answer::state).filter(s -> s != null && s.is(want.getBlock())).distinct();
     }
 
     /** Not brought so far, but it differs with the click: perhaps it turns in finer steps than were asked. */
@@ -239,12 +282,15 @@ final class Placing {
 
     /** Why the block, as far as it was named, cannot stay in the cell; null where it can. Before any click: some would leave it otherwise and call it done. */
     static String falls(ServerPlayer p, BlockPos cell, BlockState want, Set<Property<?>> named) {
-        if (want.getBlock() instanceof Fallable && FallingBlock.isFree(BlockStateInterface.ready(p.level(), cell.below()))) return "it would fall: nothing is under the cell";
+        // One that names itself what holds it (dripstone hangs) is asked below, like any other.
+        if (want.getBlock() instanceof Fallable && FallingBlock.isFree(BlockStateInterface.ready(p.level(), cell.below()))
+                && want.getBlock().getStateDefinition().getPossibleStates().stream().allMatch(s -> s.canSurvive(p.level(), cell))) return "it would fall: nothing is under the cell";
         if (want.canSurvive(p.level(), cell)) return null;
         // What was not named may be otherwise: a lever on the floor. A vine on two sides would not do for one that is to hang on the side without a wall.
+        LevelAccessor level = Unwritten.of(p.level());
         for (BlockState one : want.getBlock().getStateDefinition().getPossibleStates()) {
             if (!same(one, want, named) || !one.canSurvive(p.level(), cell)) continue;
-            BlockState stands = Block.updateFromNeighbourShapes(one, p.level(), cell);
+            BlockState stands = Block.updateFromNeighbourShapes(one, level, cell);
             if (stands.is(want.getBlock()) && same(stands, want, named)) return null;
         }
         return "it does not hold there so: what has to carry it is not beside the cell";

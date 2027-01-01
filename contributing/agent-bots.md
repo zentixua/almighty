@@ -180,7 +180,11 @@ again (a new click for `attack`/`use`).
     soon as it stands there (`Block.updateFromNeighbourShapes`: a fence's sides, the shape of stairs), and what no click brings, not even
     one on a face that is not there (`Placing.imagine`: a second slab, the bend of a rail, a lamp's light). The step clicks without regard
     to it and looks again: what is otherwise then goes into `differs`. A choice that only a face that is not there would bring (a log that
-    lies, on a bare floor) is refused.
+    lies, on a bare floor) is refused, and so is a direction that is only turned from what a click brings (`turned`: a bed asks for
+    room inside `getStateForPlacement`, so the way that has none is never answered).
+  - Nothing is written while it is asked: `updateShape` may change the world (bamboo), so it gets a level that reads only (`Unwritten`).
+  - Where no place does for crouching eyes, the same is looked for standing, on what does nothing when it is used
+    (`Placing.standing`, `inert`).
   - More clicks on the block itself (a double slab, candles, snow) go on while the game says each brings it nearer.
   - Every click is made sneaking, since what a mod's block does when used is not known, unless only a click without brings the block (a
     chest beside a chest). In flight jump goes with sneak, or the bot would sink.

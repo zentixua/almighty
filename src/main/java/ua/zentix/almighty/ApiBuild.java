@@ -51,7 +51,7 @@ final class ApiBuild {
         Effect effect = new Effect("build", true, List.of("build"), "build", "blocks", explosives > 0 ? Set.of("world.explosive") : Set.of(),
                 EffectTable.Target.NONE, Map.of(), false, Dims.id(level), List.of(new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}),
                 new ContentLimits.Amounts(0, plan.size(), 0), explosives, 1, null, 0, 0, "journal", List.of(), true, false, Map.of(), false,
-                Map.of(), cells.unusual());
+                Map.of(), cells.unusual(), false);
         return new Plan(level, plan, cells, held, effect);
     }
 
@@ -77,7 +77,7 @@ final class ApiBuild {
         boolean stays = saves > 0 || read.cells().entities().stream().anyMatch(ApiBuild::explodes) || read.cells().any(c -> c.spreads() || c.explosive());
         return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(), e.places(),
                 new ContentLimits.Amounts(0, written, read.cells().entities().size()), 0, 1, null, 0, 0, stays ? "none" : "journal", List.of(), true, false, Map.of(), false,
-                args, e.unusual());
+                args, e.unusual(), false);
     }
 
     /** Whether an entity of a template blows up by itself: what it blows up is not undone. */

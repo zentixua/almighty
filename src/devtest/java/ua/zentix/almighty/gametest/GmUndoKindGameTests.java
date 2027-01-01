@@ -140,8 +140,8 @@ public final class GmUndoKindGameTests {
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
             expected.put("tp e38not ~ ~ ~", "partial");
-            // A mob moved is not put back: the journal records no entity's before.
-            expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
+            // A mob moved goes back while it is still there; what it did meanwhile stays.
+            expected.put("tp @e[tag=e38rex] ~ ~ ~", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
             /*expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "partial");
@@ -154,7 +154,7 @@ public final class GmUndoKindGameTests {
             expected.put("effect clear e38not", "none");
             expected.put("xp add e38not 7 levels", "journal");
             expected.put("effect give e38not minecraft:speed 10", "none");
-            expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "none");
+            expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "journal");
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
             expected.put("worldborder damage amount 5", "none");
@@ -181,27 +181,27 @@ public final class GmUndoKindGameTests {
     }
 
     /**
-     * Undo reverts only what the GM's own operations recorded: a mob it moved, rewrote or killed is not put back (the
-     * journal records no entity's before), its commands read {@code undoable: none}, and below the owner that still does
-     * not ask the owner (the world's mobs are the GM's to play with; only others' things and the world are). Another
-     * player's pet or a named mob is not put back either and, being someone's, asks the owner; so does another player
-     * moved (they come back only while they are still there). The change records nothing of the mob, so there is nothing for an undo to put back.
+     * A mob it moved, tagged or rewrote is put back ({@code audit/CreatureState}; {@code GmCreatureUndoGameTests} has whom a later hand
+     * has), one it killed is not, and its commands read so; below the owner none of that asks the owner (the world's mobs are the GM's to
+     * play with; only others' things and the world are). Another player's pet or a named mob, being someone's, asks the owner whatever of it an
+     * undo gives back; so does another player moved (they come back only while they are still there).
      */
-    @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 100)
-    public static void movedAndRewrittenMobsStayAsTheyAre(GameTestHelper h) throws Exception {
+    @GameTest(template = "floor", batch = "gm_undo_kind_entities", timeoutTicks = 60_000)
+    public static void movedAndRewrittenMobsGoBack(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var a = pig(h, new BlockPos(2, 2, 2), "g53a");
-        BlockPos to = h.absolutePos(new BlockPos(9, 2, 2));
+        BlockPos to = h.absolutePos(new BlockPos(9, 2, 2)), from = a.blockPosition();
+        long change;
         try {
-            CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel());
-            for (String c : List.of("tp @e[tag=g53a] ~ ~ ~", "data merge entity @e[tag=g53a,limit=1] {Silent:1b}", "tag @e[tag=g53a] add x",
-                    "kill @e[tag=g53a]", "effect give @e[tag=g53a] minecraft:slowness 10")) {
-                Effect e = gm.effects().read(source, List.of(c), null).get(0);
-                check("none".equals(e.undoable()) && !e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable()
+            CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4))));
+            for (var c : java.util.Map.of("tp @e[tag=g53a] ~ ~ ~", "partial", "data merge entity @e[tag=g53a,limit=1] {Silent:1b}", "partial", "tag @e[tag=g53a] add x", "journal",
+                    "kill @e[tag=g53a]", "none", "effect give @e[tag=g53a] minecraft:slowness 10", "journal", "ride @e[tag=g53a,limit=1] dismount", "none").entrySet()) {
+                Effect e = gm.effects().read(source, List.of(c.getKey()), null).get(0);
+                check(c.getValue().equals(e.undoable()) && !e.unrestorable(), c.getKey() + " → " + e.plain() + ": undoable " + e.undoable()
                         + ", owner asked " + e.unrestorable());
             }
-            // Someone's entity (another player's tamed wolf, a named mob) is not put back either, and it is theirs: below
-            // the owner that asks the owner. So does another player moved: that comes back only in part.
+            // Someone's entity (another player's tamed wolf, a named mob) is theirs: below the owner that asks the owner. So
+            // does another player moved: that comes back only in part.
             ServerPlayer bob = player(h, "g53bob", UUID.randomUUID());
             var server = h.getLevel().getServer();
             BlockPos wolfAt = h.absolutePos(new BlockPos(6, 2, 6));
@@ -215,9 +215,9 @@ public final class GmUndoKindGameTests {
                 check(wolves.size() == 1, "one wolf");
                 ((net.minecraft.world.entity.TamableAnimal) wolves.get(0)).tame(bob);
                 for (String c : List.of("tp @e[type=minecraft:pig,name=g53rex] ~ ~ ~", "effect give @e[tag=g53wolf] minecraft:speed 10",
-                        "tp @e[tag=g53wolf] ~ ~ ~")) {
+                        "tp @e[tag=g53wolf] ~ ~ ~", "tag @e[tag=g53wolf] add x", "kill @e[tag=g53wolf]")) {
                     Effect e = gm.effects().read(source, List.of(c), null).get(0);
-                    check(e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && "none".equals(e.undoable())
+                    check(e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.undoable().equals(c.startsWith("kill") || c.startsWith("effect") ? "none" : c.startsWith("tp") ? "partial" : "journal")
                             && e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable() + ", owner asked " + e.unrestorable());
                 }
                 Effect moved = gm.effects().read(source.withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4)))),
@@ -237,13 +237,23 @@ public final class GmUndoKindGameTests {
                 check(r.getAsJsonObject().get("ok").getAsBoolean(), "the command ran: " + r);
             }
             check(a.blockPosition().equals(to) && Mc.tags(a).contains("g53x"), "moved and tagged: " + a.blockPosition());
-            // Nothing of it is recorded: the change leaves the index empty, there is nothing for an undo to put back.
-            check(gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")).isEmpty(),
-                    "a mob moved and tagged records nothing: " + gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")));
-        } finally {
+            JsonObject listed = gm.journal().list(1, e -> e.get("agent").getAsString().equals("g53own")).get(0).getAsJsonObject();
+            check(listed.get("creatures").getAsInt() == 1, "one mob changed: " + listed);
+            change = listed.get("id").getAsLong();
+            gm.dispatch().invoke(own, "undo", params("{\"change\":%d,\"wait\":0}", change));
+        } catch (Exception | Error e) {
             a.discard();
+            throw e;
         }
-        h.succeed();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.journal().describe(change).has("undone_by"), "undone"))
+                .thenExecute(() -> {
+                    BlockPos now = a.blockPosition();
+                    boolean tagged = Mc.tags(a).contains("g53x");
+                    a.discard();
+                    check(now.equals(from) && !tagged, "back where it stood, without the tag: " + now);
+                })
+                .thenSucceed();
     }
 
     /** self.items: items for oneself are taken back, the player's own stay. */

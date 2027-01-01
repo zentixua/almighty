@@ -299,14 +299,19 @@ class EffectTableTest {
             assertEquals("journal", u(t, others, p), "others: " + String.join(" ", p));
             assertEquals("journal", u(t, self, p), "self: " + String.join(" ", p));
         }
+        for (String[] p : List.of(new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"})) {
+            assertEquals("journal", u(t, ent, p), "entities: " + String.join(" ", p));
+        }
         for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"},
                 new String[] {"data", "merge", "entity"}, new String[] {"data", "modify", "entity"}, new String[] {"data", "remove", "entity"},
-                new String[] {"attribute"}, new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"},
-                new String[] {"item", "replace", "entity"}, new String[] {"item", "modify", "entity"}, new String[] {"loot", "replace", "entity"},
-                new String[] {"enchant"}, new String[] {"damage"})) {
+                new String[] {"attribute"}, new String[] {"damage"})) {
+            assertEquals("partial", u(t, ent, p), "entities: " + String.join(" ", p));
+        }
+        for (String[] p : List.of(new String[] {"item", "replace", "entity"}, new String[] {"item", "modify", "entity"}, new String[] {"loot", "replace", "entity"},
+                new String[] {"enchant"}, new String[] {"kill"}, new String[] {"ride"})) {
             assertEquals("none", u(t, ent, p), "entities: " + String.join(" ", p));
         }
-        // Another player's pet is theirs and is not put back either.
+        // Of another player's data nothing is kept.
         assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
         assertEquals("journal", u(t, others, "tag"), "a player's tags come back whole");

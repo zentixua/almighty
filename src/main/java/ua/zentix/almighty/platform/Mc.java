@@ -283,11 +283,12 @@ public final class Mc {
     }
 
     /** Teleport a player to a level and position with a rotation (dismounting, as {@code /tp}). */
-    public static void teleport(ServerPlayer player, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
+    public static void teleport(Entity entity, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
         //? if >=26.1 {
-        /*player.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
+        /*entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
         *///?} else {
-        player.teleportTo(level, x, y, z, yaw, pitch);
+        if (entity instanceof ServerPlayer player) player.teleportTo(level, x, y, z, yaw, pitch);
+        else entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch);
         //?}
     }
 
@@ -652,6 +653,15 @@ public final class Mc {
         /*return access.lookupOrThrow(key);
         *///?} else {
         return access.registryOrThrow(key);
+        //?}
+    }
+
+    /** What {@code registry} has by this id; null: nothing. */
+    public static <T> net.minecraft.core.Holder<T> holder(net.minecraft.core.Registry<T> registry, net.minecraft.resources.ResourceLocation id) {
+        //? if >=26.1 {
+        /*return registry.get(id).orElse(null);
+        *///?} else {
+        return registry.getHolder(id).orElse(null);
         //?}
     }
 

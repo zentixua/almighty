@@ -168,14 +168,14 @@ final class JournalStore {
         }
     }
 
-    /** Appends records to change {@code id}'s file, none after some were lost; {@code failed} is told on the writer's thread. */
-    void records(long id, byte[] records, Consumer<IOException> failed) {
+    /** Appends records to change {@code id}'s file, none after some were lost; both {@code records} and {@code failed} run on the writer's thread. */
+    void records(long id, java.util.function.Supplier<byte[]> records, Consumer<IOException> failed) {
         WRITER.execute(() -> {
             // The change's own line first, if the disk refused it: a file the index does not name goes at the next start.
             saveIndex();
             if (broken.contains(id)) return;
             try {
-                append(file(id), records);
+                append(file(id), records.get());
             } catch (IOException e) {
                 broken.add(id);
                 failed.accept(e);

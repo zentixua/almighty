@@ -35,13 +35,15 @@ import java.util.UUID;
  *                 (tp @s Bob): it is about them ({@code target} others) but changes nothing of theirs
  * @param args its arguments in plain words by vanilla's names ({@link Arg}): what a question, a receipt and the
  *                 memory's log say of it, never what decides it
+ * @param creature whether it changes a creature that is no player: somebody else's (a pet, a named mob) asks the owner, whatever of it an undo
+ *                 gives back
  * @param unusual the blocks out of the ordinary it writes, by name ({@link Unusual}): told in words as {@code args} are
  */
 public record Effect(String command, boolean parsed, List<String> path, String matched, String kind, Set<String> also,
                      EffectTable.Target target, Map<UUID, String> others, boolean unknownTargets, String dim, List<int[]> places,
                      ContentLimits.Amounts amounts, long explosives, int forks, String refusal, double size, long liveSummons,
                      String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content,
-                     boolean visit, Map<String, Arg> args, Unusual unusual) {
+                     boolean visit, Map<String, Arg> args, Unusual unusual, boolean creature) {
     /**
      * The blocks a write puts down that whoever is asked about it reads by name, however many ordinary ones stand
      * beside them: {@code blocks} that burn, flow, explode or are never built for others
@@ -93,7 +95,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
                   String undoable, List<At> targetPlaces, boolean mayHitPlayers, boolean spreads, Map<String, String> content) {
         this(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks, refusal,
                 size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, false,
-                Map.of(), Unusual.NONE);
+                Map.of(), Unusual.NONE, false);
     }
 
     /** A place in a dimension: where a targeted entity stands. */
@@ -121,7 +123,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withUndoable(String u) {
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
+                refusal, size, liveSummons, u, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual, creature);
     }
 
     /** As read, and of this kind too. */
@@ -129,7 +131,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         Set<String> all = new java.util.LinkedHashSet<>(also);
         all.add(more);
         return new Effect(command, parsed, path, matched, kind, all, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
+                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual, creature);
     }
 
     /**
@@ -141,7 +143,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         written.replaceAll((k, a) -> a.who() == null || !a.text().startsWith("@") || a.text().equals("@s") ? a
                 : new Arg(a.text(), false, new Who(false, List.of(a.text()), 0, 0)));
         return new Effect(command, parsed, path, matched, kind, also, target, others, unknownTargets, dim, places, amounts, explosives, forks,
-                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, written, unusual);
+                refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, written, unusual, creature);
     }
 
     /**
@@ -150,7 +152,7 @@ public record Effect(String command, boolean parsed, List<String> path, String m
      */
     public Effect withConsent(String selfKind) {
         return new Effect(command, parsed, path, matched, selfKind, also, EffectTable.Target.SELF, others, unknownTargets, dim, places, amounts,
-                explosives, forks, refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual);
+                explosives, forks, refusal, size, liveSummons, undoable, targetPlaces, mayHitPlayers, spreads, content, visit, args, unusual, creature);
     }
 
     /**
@@ -190,7 +192,8 @@ public record Effect(String command, boolean parsed, List<String> path, String m
         if (!parsed || kind == null) return false;
         // Not every partial: a mod's command on another player and a slot no snapshot holds are played below the owner.
         boolean theirs = target == EffectTable.Target.OTHERS && !visit && (kind.equals("others.move") || kind.equals("others.harm") || kind.equals("others.prank"));
-        if (!"none".equals(undoable) && !(theirs && "partial".equals(undoable))) return false;
+        boolean theirCreature = creature && target == EffectTable.Target.OTHERS && !visit;
+        if (!"none".equals(undoable) && !(theirs && "partial".equals(undoable)) && !theirCreature) return false;
         // Words said to a player are no harm undo must repair: a message, a title or a sound to another player, or
         // a rule's nightly omen to everyone, runs within the speaker's rights at once.
         if (kind.startsWith("chat.")) return false;

@@ -22,9 +22,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
@@ -35,7 +37,9 @@ import java.util.function.Function;
  *
  * <p>Record types: 0 a block state of the palette, 1 a dimension, 2 a block write, 3 a block write with block entity data
  * before, 4 a rule the change added or removed, 5 a player delta, 7 a summoned entity with the player it was summoned at, 8 what
- * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one.
+ * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one,
+ * 12 where it summoned or changed a creature, 13 where a player it changed stood, 14 what it changed of a creature that is no player ({@link CreatureState.Delta}),
+ * 15 a creature whose part an undo has settled: what it changed of that one is read no more.
  * A plain block write takes about 12 bytes.
  */
 public final class JournalFiles {
@@ -58,7 +62,7 @@ public final class JournalFiles {
 
     /**
      * A change read back for undo: positions with their states, in write order ({@code size} of them); the player
-     * deltas ({@link PlayerSnapshot.Delta}, still encoded) and summoned entities, in record order. A block whose mod is
+     * deltas ({@link PlayerSnapshot.Delta}, still encoded), what it did to other {@code creatures} and summoned entities, in record order. A block whose mod is
      * gone (its saved name no longer in the registry) is a null state in {@code before}/{@code after}; {@code missing}
      * counts those positions by block name (hole 8): the revert skips them as conflicts and reverts the rest.
      * {@code contents}: per dimension, what its last build write at a position left in a container (a hash; positions it
@@ -68,16 +72,21 @@ public final class JournalFiles {
      * {@code stood}: where the players it changed stood, apart, since only who may see them is told by it.
      */
     public record Records(List<String> dims, int[] dim, long[] pos, BlockState[] before, BlockState[] after, CompoundTag[] tag, int size,
-                          List<CompoundTag> players, List<Summoned> entities, Map<String, Integer> missing,
+                          List<CompoundTag> players, List<CompoundTag> creatures, List<Summoned> entities, Map<String, Integer> missing,
                           Map<String, Long2IntOpenHashMap> contents, List<Edited> blockEntities, List<Global> globals,
                           List<JsonObject> rules, List<At> acted, List<Stood> stood) {
         /** Of a change that recorded nothing. */
         static final Records NONE = new Records(List.of(), new int[0], new long[0], new BlockState[0], new BlockState[0], new CompoundTag[0], 0,
-                List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+
+        /** What it did to creatures alone. */
+        Records ofCreatures() {
+            return new Records(NONE.dims, NONE.dim, NONE.pos, NONE.before, NONE.after, NONE.tag, 0, List.of(), creatures, List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        }
 
         /** Whether anything in it can be undone. */
         public boolean empty() {
-            return size == 0 && players.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && rules.isEmpty();
+            return size == 0 && players.isEmpty() && creatures.isEmpty() && entities.isEmpty() && blockEntities.isEmpty() && globals.isEmpty() && rules.isEmpty();
         }
     }
 
@@ -156,6 +165,16 @@ public final class JournalFiles {
             out.writeByte(5).writeNbt(encoded);
         }
 
+        /** What was done to one creature, encoded. */
+        void creature(CompoundTag encoded) {
+            out.writeByte(14).writeNbt(encoded);
+        }
+
+        /** An undo needs no more of what was done to this creature. */
+        void settled(UUID creature) {
+            out.writeByte(15).writeUUID(creature);
+        }
+
         /** A summoned entity: its UUID, what it held, and the player it was summoned at (null: none). */
         void summoned(String dim, UUID id, int held, UUID at) {
             int d = dim(dim);
@@ -205,11 +224,27 @@ public final class JournalFiles {
      * ends it: everything before is undoable.
      */
     static Records read(Path f, long id, Function<CompoundTag, BlockState> states) throws IOException {
+        return read(f, id, states, new int[1]);
+    }
+
+    /** Takes off change {@code id}'s file the record a crash cut, so that what is written after it is read. */
+    static void mend(Path f, long id) throws IOException {
+        int[] whole = new int[1];
+        read(f, id, t -> net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), whole);
+        if (whole[0] == Files.size(f)) return;
+        try (var file = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.WRITE)) {
+            file.truncate(whole[0]);
+        }
+    }
+
+    /** {@code whole}: how far its records are whole. */
+    private static Records read(Path f, long id, Function<CompoundTag, BlockState> states, int[] whole) throws IOException {
         List<String> dims = new ArrayList<>(), names = new ArrayList<>();
         List<BlockState> palette = new ArrayList<>(), before = new ArrayList<>(), after = new ArrayList<>();
         IntArrayList dim = new IntArrayList();
         LongArrayList pos = new LongArrayList();
-        List<CompoundTag> tags = new ArrayList<>(), players = new ArrayList<>();
+        List<CompoundTag> tags = new ArrayList<>(), players = new ArrayList<>(), creatures = new ArrayList<>();
+        Set<String> settled = new HashSet<>();
         List<Summoned> entities = new ArrayList<>();
         Map<String, Integer> missing = new TreeMap<>();
         Map<String, Long2IntOpenHashMap> contents = new HashMap<>();
@@ -221,6 +256,7 @@ public final class JournalFiles {
         FriendlyByteBuf in = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(f)));
         try {
             while (in.isReadable()) {
+                whole[0] = in.readerIndex();
                 int type = in.readByte();
                 switch (type) {
                     case 0 -> {
@@ -249,6 +285,8 @@ public final class JournalFiles {
                     }
                     case 4 -> rules.add(JsonParser.parseString(in.readUtf(TEXT)).getAsJsonObject());
                     case 5 -> players.add(nbt(in));
+                    case 14 -> creatures.add(nbt(in));
+                    case 15 -> settled.add(in.readUUID().toString());
                     case 7 -> entities.add(new Summoned(dims.get(in.readVarInt()), in.readUUID(), in.readInt(),
                             in.readNullable(o -> new UUID(o.readLong(), o.readLong()))));
                     case 8 -> {
@@ -278,11 +316,13 @@ public final class JournalFiles {
                     default -> throw new IOException("unknown record " + type);
                 }
             }
+            whole[0] = in.readerIndex();
         } catch (IndexOutOfBoundsException | CodecException | ReportedException cut) {
             // The record a crash cut.
         }
+        if (!settled.isEmpty()) creatures.removeIf(t -> settled.contains(CreatureState.id(t)));
         return new Records(dims, dim.toIntArray(), pos.toLongArray(), before.toArray(BlockState[]::new), after.toArray(BlockState[]::new),
-                tags.toArray(CompoundTag[]::new), pos.size(), players, entities, missing, contents, List.copyOf(edits.values()), globals, rules, acted, stood);
+                tags.toArray(CompoundTag[]::new), pos.size(), players, creatures, entities, missing, contents, List.copyOf(edits.values()), globals, rules, acted, stood);
     }
 
     private static CompoundTag nbt(FriendlyByteBuf in) {

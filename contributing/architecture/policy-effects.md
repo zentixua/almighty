@@ -87,7 +87,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   writes: the tick's volume bound and the blocks quota), and `undoable` (E3.8, ADR-2: `journal|partial|none`, what an
   undo of its change brings back; a kind's default in the tables' top-level `undoable`, an entry's own value or values
   by target win; an unnamed kind is none; shown in `/almighty check` and each command's result line;
-  `world.explosive` is none; what of a player comes back whole is journal (items, experience, a given effect), in part partial (a move, a mode, damage: `audit/PlayerState`, [journal](journal.md)), an effect taken from someone or one that acts at once
+  `world.explosive` is none; what of a player comes back whole is journal (items, experience, a given effect), in part partial (a move, a mode, damage: `audit/PlayerState`, [journal](journal.md)); of any other creature a tag or an effect is journal, a move, an attribute, a hurt or its data partial, what it holds and its death none (`audit/CreatureState`); an effect taken from someone or one that acts at once
   on them none, and `self.move`, `self.state`, `self.creative`,
   `others.move` and `others.prank` default to none: below the owner, what is none or partial on another player asks the owner, one's own
   does not, nor does a visit, where the other player is only named as where it lands, what it faces or rides

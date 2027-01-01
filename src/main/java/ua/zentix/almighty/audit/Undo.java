@@ -96,6 +96,7 @@ public final class Undo {
         Set<Long> cancelling = new HashSet<>();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by") && whose.test(x))) {
             cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
+            if (e.getAsJsonObject().get("undone_rest_by") instanceof JsonArray more) for (JsonElement by : more) cancelling.add(by.getAsLong());
         }
         Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
@@ -173,12 +174,12 @@ public final class Undo {
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
      * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
      * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
-     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code missing_mod} and {@code failed}.
+     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code creatures_left_in} (changes whose creatures were not all found), {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
-        JsonArray unrecorded = new JsonArray(), moved = new JsonArray();
+        JsonArray unrecorded = new JsonArray(), moved = new JsonArray(), lost = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -217,6 +218,7 @@ public final class Undo {
                         RevertReport.sum(kept, report.getAsJsonObject("kept"));
                         RevertReport.sum(missed, report.getAsJsonObject("missed"));
                         if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
+                        if (report.getAsJsonObject("missed").has("creatures_not_found")) lost.add(id);
                         if (report.has("moved")) for (JsonElement who : report.getAsJsonArray("moved")) if (!moved.contains(who)) moved.add(who);
                         if (ok) reverted.add(id);
                         else {
@@ -240,6 +242,10 @@ public final class Undo {
             if (!moved.isEmpty()) summary.add("moved", moved);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
+            if (!lost.isEmpty()) {
+                summary.add("creatures_left_in", lost);
+                summary.addProperty("note", "creatures_left_in: changes with creatures that were not found, dead or in a chunk that is not loaded; build {undo_change: <id>} looks for them again");
+            }
             return summary;
         });
     }
@@ -260,6 +266,11 @@ public final class Undo {
             if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
             // Whoever went back to their place by a job (PlacesBack).
             if (d.has("players")) result.add("places", d.get("players"));
+            if (d.get("creatures") instanceof JsonObject of) {
+                JsonObject creatures = of.deepCopy();
+                creatures.add("state", d.get("state"));
+                result.add("creatures", creatures);
+            }
         }
         result.add("report", RevertReport.of(result, jobs, partial));
     }
@@ -314,7 +325,7 @@ public final class Undo {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
-        if (meta.has("undone_by")) {
+        if (Journal.done(meta)) {
             long by = meta.get("undone_by").getAsLong();
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
         }
@@ -340,7 +351,7 @@ public final class Undo {
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);
             // Checked again now that this revert holds the id: another may have finished while the file was read.
             JsonObject again = journal.describe(id);
-            if (again == null || again.has("undone_by")) throw RpcException.conflict("Change " + id + " was already undone");
+            if (again == null || Journal.done(again)) throw RpcException.conflict("Change " + id + " was already undone");
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
             throw e;
@@ -363,7 +374,7 @@ public final class Undo {
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(revert.jobs().stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (revert.history() == null) {
-                    if (revert.reached()) journal.undone(id, by);
+                    if (revert.reached()) journal.undone(id, by, revert.lost());
                     reverting.remove(id);
                     return;
                 }

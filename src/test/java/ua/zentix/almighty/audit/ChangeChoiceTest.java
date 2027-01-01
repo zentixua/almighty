@@ -113,13 +113,13 @@ class ChangeChoiceTest {
 
     private static JournalFiles.Records records(List<CompoundTag> players, BlockPos... acted) {
         JournalFiles.Records none = JournalFiles.Records.NONE;
-        return new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, players, none.entities(), none.missing(),
+        return new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, players, none.creatures(), none.entities(), none.missing(),
                 none.contents(), none.blockEntities(), none.globals(), none.rules(), java.util.Arrays.stream(acted).map(p -> new JournalFiles.At(OVERWORLD, p.asLong())).toList(), none.stood());
     }
 
     private static JournalFiles.Records stood(UUID who, BlockPos at) {
         JournalFiles.Records none = JournalFiles.Records.NONE;
-        return new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, List.of(new CompoundTag()), none.entities(), none.missing(),
+        return new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, List.of(new CompoundTag()), none.creatures(), none.entities(), none.missing(),
                 none.contents(), none.blockEntities(), none.globals(), none.rules(), none.acted(), List.of(new JournalFiles.Stood(OVERWORLD, at.asLong(), who)));
     }
 
@@ -203,11 +203,11 @@ class ChangeChoiceTest {
             assertTrue(box.may(e));
         }
         JournalFiles.Records none = JournalFiles.Records.NONE;
-        assertNull(box.is(old, () -> new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, none.players(),
+        assertNull(box.is(old, () -> new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, none.players(), none.creatures(),
                 List.of(new JournalFiles.Summoned(OVERWORLD, PETYA, 0, null)), none.missing(), none.contents(), none.blockEntities(), none.globals(), none.rules(), none.acted(), none.stood())));
         assertNull(box.is(full, () -> acted()));
         // An old one that only edited a block's data says so in its records; one of settings alone was nowhere.
-        assertTrue(box.is(old, () -> new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, none.players(), none.entities(),
+        assertTrue(box.is(old, () -> new JournalFiles.Records(none.dims(), none.dim(), none.pos(), none.before(), none.after(), none.tag(), 0, none.players(), none.creatures(), none.entities(),
                 none.missing(), none.contents(), List.of(new JournalFiles.Edited(OVERWORLD, new BlockPos(5, 64, 5).asLong(), new CompoundTag(), null)), none.globals(), none.rules(), none.acted(), none.stood())));
         assertFalse(box.is(old, () -> none));
         // Its file failed on the way: whom it changed after that nobody knows.

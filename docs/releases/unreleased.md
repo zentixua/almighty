@@ -15,3 +15,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   is a condition in `where` ([Tools](../reference/tools.md#scope)).
 - A rollback of what others did that waited for a yes counts its time from when it was asked, not from when it was
   allowed: it takes back what whoever allowed it read about.
+- An undo gives creatures back what a command changed of them: place, tags, effects, attributes, name and health, a
+  whole herd over several ticks. One that somebody has tamed, named, mounted or leashed since stays as they have it,
+  one led away stays where it is, and a dead one is not brought back. One that is not found can be looked for by
+  undoing the same change again. Players get their attributes back too ([Building and
+  undo](../features/building.md#what-undo-puts-back-and-what-it-cannot)).

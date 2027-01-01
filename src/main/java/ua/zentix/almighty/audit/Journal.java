@@ -911,6 +911,11 @@ public final class Journal {
         if (e.remove("open") != null) {
             // Running at the last stop or crash: what reached its file is undoable.
             e.addProperty("interrupted", true);
+            try {
+                if (Files.exists(store.file(id))) JournalFiles.mend(store.file(id), id);
+            } catch (IOException | RuntimeException x) {
+                LOG.warn("Almighty journal: the records of change {}, which a stop cut off, cannot be read: {}", id, x.toString());
+            }
             e.addProperty("bytes", fileBytes(store.file(id)) + e.toString().length());
         }
         if (e.get("history") instanceof JsonObject h && !e.has("undone_by") && !h.get("state").getAsString().equals("done")) {

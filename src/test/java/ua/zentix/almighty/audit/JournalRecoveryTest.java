@@ -135,6 +135,30 @@ class JournalRecoveryTest {
         assertEquals(2, after.read(c.id, t -> null).globals().size());
     }
 
+    /** A record a crash cut goes at the next start: what is written after it then is read, and all before it stays. */
+    @Test
+    void whatIsWrittenAfterACutIsRead(@TempDir Path dir) throws IOException {
+        Journal j = new Journal(dir);
+        Journal.Change c = j.begin("gm", "build", null);
+        c.global("time", "1", List.of("time set 0"));
+        j.flush();
+        j.written();
+        Path file = dir.resolve(c.id + ".bin");
+        long whole = Files.size(file);
+        c.global("time", "2", List.of("time set 1"));
+        j.flush();
+        j.written();
+        byte[] all = Files.readAllBytes(file);
+        // Inside the second record, its text half there.
+        Files.write(file, java.util.Arrays.copyOf(all, all.length - 3));
+        Journal after = new Journal(dir);
+        assertEquals(whole, Files.size(file), "back to its last whole record");
+        var more = new JournalFiles.Writer();
+        more.global("weather", "rain", List.of("weather clear"));
+        Files.write(file, more.take(), StandardOpenOption.APPEND);
+        assertEquals(List.of("time", "weather"), after.read(c.id, t -> null).globals().stream().map(JournalFiles.Global::kind).toList());
+    }
+
     /** A disk that is full at the start: the index is read all the same, and the next lines are whole. */
     @Test
     void anIndexThatCannotBeRewrittenIsRead(@TempDir Path dir) throws IOException {

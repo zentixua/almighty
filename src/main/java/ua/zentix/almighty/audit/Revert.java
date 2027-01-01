@@ -61,7 +61,7 @@ final class Revert {
     /** Whom it may put back into creative or spectator mode. */
     private final Predicate<UUID> creative;
     private JournalFiles.Records rec;
-    private CreatureState.Read creatures = new CreatureState.Read(List.of(), 0);
+    private CreatureState.Read creatures = new CreatureState.Read(List.of(), 0, Set.of());
     /** It was undone but for creatures nobody found: only they are looked for again. */
     private final boolean rest;
     private CreaturesBack herd;

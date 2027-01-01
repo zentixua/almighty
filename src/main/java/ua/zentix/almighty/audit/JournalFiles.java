@@ -224,6 +224,21 @@ public final class JournalFiles {
      * ends it: everything before is undoable.
      */
     static Records read(Path f, long id, Function<CompoundTag, BlockState> states) throws IOException {
+        return read(f, id, states, new int[1]);
+    }
+
+    /** Takes off change {@code id}'s file the record a crash cut, so that what is written after it is read. */
+    static void mend(Path f, long id) throws IOException {
+        int[] whole = new int[1];
+        read(f, id, t -> net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), whole);
+        if (whole[0] == Files.size(f)) return;
+        try (var file = java.nio.channels.FileChannel.open(f, java.nio.file.StandardOpenOption.WRITE)) {
+            file.truncate(whole[0]);
+        }
+    }
+
+    /** {@code whole}: how far its records are whole. */
+    private static Records read(Path f, long id, Function<CompoundTag, BlockState> states, int[] whole) throws IOException {
         List<String> dims = new ArrayList<>(), names = new ArrayList<>();
         List<BlockState> palette = new ArrayList<>(), before = new ArrayList<>(), after = new ArrayList<>();
         IntArrayList dim = new IntArrayList();
@@ -241,6 +256,7 @@ public final class JournalFiles {
         FriendlyByteBuf in = new FriendlyByteBuf(Unpooled.wrappedBuffer(Files.readAllBytes(f)));
         try {
             while (in.isReadable()) {
+                whole[0] = in.readerIndex();
                 int type = in.readByte();
                 switch (type) {
                     case 0 -> {
@@ -300,6 +316,7 @@ public final class JournalFiles {
                     default -> throw new IOException("unknown record " + type);
                 }
             }
+            whole[0] = in.readerIndex();
         } catch (IndexOutOfBoundsException | CodecException | ReportedException cut) {
             // The record a crash cut.
         }

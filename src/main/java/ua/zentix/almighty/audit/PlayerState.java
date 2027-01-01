@@ -250,6 +250,8 @@ public final class PlayerState {
      * need. Null while a chunk it touches is not ready; read from ready chunks only (vanilla's own look at collisions waits for one that is loading).
      */
     private static Integer obstruction(Entity p, ServerLevel level, Place at) {
+        // A display or an interaction passes through blocks, and may be as big as a house.
+        if (p.noPhysics && !(p instanceof ServerPlayer)) return level.getChunkSource().getChunkNow(Mth.floor(at.x) >> 4, Mth.floor(at.z) >> 4) == null ? null : 0;
         AABB box = p.getDimensions(p instanceof ServerPlayer ? Pose.SWIMMING : p.getPose()).makeBoundingBox(at.x, at.y, at.z).deflate(1.0E-5);
         var body = Shapes.create(box);
         int found = 0;

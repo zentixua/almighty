@@ -25,9 +25,11 @@ See what the game master did and for whom, undo it, and stop it at once.
   effects, and going to another player, do not. The answer to an undo names the players it moved (`moved`).
   Advancements, recipes, the respawn point and what a player rides are not put back. Mobs and other entities a command
   changed (`tp`, `spreadplayers`, `tag`, `effect`, `attribute`, `damage`, `data merge entity`) get back their place,
-  tags, effects, attributes, name and health, each while it is as the change left it. One that a player has tamed,
-  named, mounted or put on a lead since stays as it is, whole; one led away stays where it is now, and one that died is
-  not brought back. Changing another player's pet or a named mob still needs the owner's yes first. What they hold,
+  tags, effects, attributes, name and health, each while it is as the change left it. One that somebody has tamed,
+  named, mounted or put on a lead since stays as it is, whole (a name the game master gave it in a later change counts
+  too, until that is undone first); one led away stays where it is now, and one that died is not brought back. One that
+  is not found may be in a part of the world that is not loaded: the answer counts it, the change counts as undone, and
+  undoing it again by its number looks for it once more. Changing another player's pet or a named mob still needs the owner's yes first. What they hold,
   wear or ride and the rest of their data (`item replace entity`, `enchant`, `ride`) is not put back. Explosions, fire
   and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or
   water floods stay after an undo (the block the command itself placed is undone). So below the owner, a command, a

@@ -28,16 +28,16 @@ template and lays it down again, writing only the blocks that differ, with chest
 whatever changed the place in between: explosions, players or other mods. Like any build it runs in portions and is one
 change, so it can be undone.
 
-- It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the
-  other side, facing ours".
+- It can be laid down elsewhere, mirrored and turned by quarter turns, as often as asked: "copy the red base to the other
+  side, facing ours".
 - Item frames, paintings, armor stands and mobs are saved and laid down when you ask for them ("with the pictures and
-  stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those
-  laid. Laying them down is summoning them, with its limits and rights: below the owner each counts toward the hourly
-  quota, one that stands there already too, and so do the items they wear or hold; a creature or an item that may not
-  be summoned refuses the whole build. What only passes through (items on the ground, arrows) is never saved, nor is a
-  lead. Without asking they are all left out, and the answer counts them.
-- Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice.
-  Those still standing are left as they are.
+  stands"); players never are. One that still stands in its place gets no second one, and the undo takes away those laid.
+  Laying them down is summoning them, with its limits and rights: below the owner each counts toward the hourly
+  quota, one that stands there already too, and so do the items they wear or hold; a creature or an item that may not be
+  summoned refuses the whole build. What only passes through (items on the ground, arrows) is never saved, nor is a lead.
+  Without asking they are all left out, and the answer counts them.
+- Below the owner, chests, signs and other blocks with data come back without it, or their items would exist twice. Those
+  still standing are left as they are.
 - A save never replaces an earlier one: each has its own name. The files are in the world folder
   under `generated/<namespace>/structures/` (Minecraft 26.x: `generated/<namespace>/structure/`), `minecraft` when the
   name gives no namespace. `/place template` reads them too. Undo does not remove them; delete those you no longer need.
@@ -63,13 +63,13 @@ Clicking `[Undo]` answers "Undoing it. Blocks changed since then stay as they ar
 already undone.". An undo runs within the same tick budget as a build.
 
 Undo is conflict-aware: a block goes back only where it still holds what the change put there (in any state: an opened
-door still counts). Anything someone built over, mined or filled since stays as it is, so later work survives. A
-summoned creature stays too once a player changed it: tamed, named, dyed, sheared, fed or leashed it, or gave it
-something to hold or wear. One that only lived since (it moved, grew, was hurt or grew its wool back) is removed. A
-trade with a villager does not count as a change, and neither does what another player's own command did to a creature.
-When something stayed, the player hears it in one line: "Undone, except \<n> that changed since (built over, drops
-someone has) and \<n> it could not reach (unloaded, offline or not recorded)." Blocks of a mod that is no longer
-installed are skipped, never replaced with air.
+door still counts). Anything someone built over, mined or filled since stays as it is, so later work survives. A summoned
+creature stays too once a player changed it: tamed, named, dyed, sheared, fed or leashed it, or gave it something to
+hold or wear. One that only lived since (it moved, grew, was hurt or grew its wool back) is removed. A trade with a
+villager does not count as a change, and neither does what another player's own command did to a creature. When
+something stayed, the player hears it in one line: "Undone, except \<n> that changed since (built over, drops someone
+has) and \<n> it could not reach (unloaded, offline or not recorded)." Blocks of a mod that is no longer installed are
+skipped, never replaced with air.
 
 ### What undo puts back, and what it cannot
 
@@ -172,8 +172,8 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 
 - One build: at most `work.build_max_blocks` positions (2,000,000), in any number of operations. The game master sends a
   whole structure as one build, so one undo takes all of it back.
-- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts as one
-  block toward the hourly quota, each map handed out or framed as an item given, and each frame as a summoned entity.
+- One picture: at most 100 maps (10 by 10 blocks) and 8 million pixels. Below the owner each new map counts as
+  one block toward the hourly quota, each map handed out or framed as an item given, and each frame as a summoned entity.
 - One saved place: at most `work.build_max_blocks` positions too; a larger one is saved as several. Saving counts toward
   the hourly block quota below the owner, and so does putting back, by the size of the whole place.
 - One command call reaches at most 131,072 positions across its commands; one `fill` or `clone` also keeps vanilla's

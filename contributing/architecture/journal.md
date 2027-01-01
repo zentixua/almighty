@@ -199,7 +199,9 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   Another dimension makes a new body of it, on which the rest goes back (`oneComesBackFromAnotherDimensionWhole`). Where it stood partly in a block before, that block is no obstacle
   (`Place.within`, `oneGoesBackIntoTheBlockItStoodIn`). One that is not found though the chunk it was left in is there is dead or has gone on into a chunk that is not loaded,
   which nobody can tell: `missed.creatures_not_found`. The change then counts as undone (`undone_by`), so no list and no "undo the last" meets it again, its entry keeps how many
-  (`creatures_not_found`), and undoing it once more by its number looks for them alone (`Journal.undone`, `oneThatIsNotFoundIsLookedForAgain`). A record that cannot be read, of a mod that is gone, counts the same. The fields are read without saving the creature
+  (`creatures_not_found`), and undoing it once more by its number looks for them alone (`Journal.undone`, `oneThatIsNotFoundIsLookedForAgain`). A record that cannot be read, or not whole, of a mod that is gone, counts the same; what could be read
+  goes back. `scope undo` names such changes in `creatures_left_in`. The file of a change a crash cut is taken back to its last whole record at the next start
+  (`JournalFiles.mend`), or what an undo writes after the cut would not be read. The fields are read without saving the creature
   (`AttributesAccess`, `LastingModifiersAccess`, `HiddenEffectAccess`) and the records written out on the disk's thread (`Journal.Change.written`): an
   effect on 1000 creatures records in 12 to 20 ms of a call of 25 to 40, on 5000 in 48 of 64 (`aHerdIsUndoneOverTicks`); past the journal's size bound the
   change is `truncated`. The undo is a job within the tick budget (`CreaturesBack`; `creatures` in its description, `left` while it runs). It waits for the

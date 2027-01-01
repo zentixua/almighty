@@ -38,6 +38,8 @@ final class CreaturesBack extends Job {
     /** Those of this step, told at its end: the index is written once for all of them. */
     private final List<UUID> ended = new ArrayList<>();
     private final int all;
+    /** Whose record is not read whole: theirs stays for another undo. */
+    private final java.util.Set<UUID> partly;
     /** Those to look at now, and those that wait for the blocks or a chunk. */
     private final ArrayDeque<CreatureState.Delta> now;
     private ArrayDeque<CreatureState.Delta> later = new ArrayDeque<>();
@@ -63,6 +65,7 @@ final class CreaturesBack extends Job {
         this.into = into;
         this.blocks = List.copyOf(blocks);
         this.now = new ArrayDeque<>(what.deltas());
+        this.partly = what.partly();
         this.done.lost = what.unread();
         this.all = now.size();
         this.settled = settled;
@@ -167,7 +170,7 @@ final class CreaturesBack extends Job {
         boolean ready = blocks.stream().allMatch(b -> b.state() == State.DONE);
         if (!e.isAlive()) done.dead++;
         else if (!CreatureState.around(server, into, List.of(e), () -> CreatureState.restore(e, d, ready, done))) return false;
-        ended.add(d.id());
+        if (!partly.contains(d.id())) ended.add(d.id());
         return true;
     }
 

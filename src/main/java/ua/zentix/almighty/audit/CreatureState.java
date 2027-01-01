@@ -131,19 +131,25 @@ public final class CreatureState {
         return (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow();
     }
 
-    /** What a change did to creatures, one delta for each that is not as it was, in the order it came to them; {@code unread}: records that cannot be read (a mod is gone). */
-    record Read(List<Delta> deltas, int unread) {}
+    /** What a change did to creatures, one delta for each that is not as it was, in the order it came to them; {@code unread}: records that cannot be read, or not whole (a mod is gone);
+     * {@code partly}: of whom something could be: that goes back, and the rest may by another undo. */
+    record Read(List<Delta> deltas, int unread, Set<UUID> partly) {}
 
     static Read read(MinecraftServer server, List<CompoundTag> tags) {
         Map<UUID, List<Delta>> by = new LinkedHashMap<>();
         RegistryOps<Tag> ops = ops(server);
         int unread = 0;
+        Set<UUID> partly = new java.util.HashSet<>();
         for (CompoundTag t : tags) {
-            var d = Delta.CODEC.parse(ops, t).resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e));
-            if (d.isPresent()) by.computeIfAbsent(d.get().id, k -> new ArrayList<>()).add(d.get());
-            else unread++;
+            var parsed = Delta.CODEC.parse(ops, t);
+            var d = parsed.resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e));
+            if (parsed.error().isPresent()) {
+                unread++;
+                d.ifPresent(x -> partly.add(x.id));
+            }
+            d.ifPresent(x -> by.computeIfAbsent(x.id, k -> new ArrayList<>()).add(x));
         }
-        return new Read(by.values().stream().map(CreatureState::merge).filter(d -> !d.state.isEmpty()).toList(), unread);
+        return new Read(by.values().stream().map(CreatureState::merge).filter(d -> !d.state.isEmpty()).toList(), unread, partly);
     }
 
     /** Several writes of one change to one creature as one. */

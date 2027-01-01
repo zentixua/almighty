@@ -174,12 +174,12 @@ public final class Undo {
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
      * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
      * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
-     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code missing_mod} and {@code failed}.
+     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code creatures_left_in} (changes whose creatures were not all found), {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
-        JsonArray unrecorded = new JsonArray(), moved = new JsonArray();
+        JsonArray unrecorded = new JsonArray(), moved = new JsonArray(), lost = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -218,6 +218,7 @@ public final class Undo {
                         RevertReport.sum(kept, report.getAsJsonObject("kept"));
                         RevertReport.sum(missed, report.getAsJsonObject("missed"));
                         if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
+                        if (report.getAsJsonObject("missed").has("creatures_not_found")) lost.add(id);
                         if (report.has("moved")) for (JsonElement who : report.getAsJsonArray("moved")) if (!moved.contains(who)) moved.add(who);
                         if (ok) reverted.add(id);
                         else {
@@ -241,6 +242,10 @@ public final class Undo {
             if (!moved.isEmpty()) summary.add("moved", moved);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
+            if (!lost.isEmpty()) {
+                summary.add("creatures_left_in", lost);
+                summary.addProperty("note", "creatures_left_in: changes with creatures that were not found, dead or in a chunk that is not loaded; build {undo_change: <id>} looks for them again");
+            }
             return summary;
         });
     }

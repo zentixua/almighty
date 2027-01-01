@@ -170,7 +170,7 @@ export class Host implements MindEvents {
     this.recovering = false;
     for (const m of this.minds.values()) {
       const st = this.store.mind(m.name);
-      if (!m.sessionId) st.lost = [];
+      if (!m.sessionId) { st.lost = []; st.ended = undefined; }
       else if (st.lost.length || st.working)
         m.due = this.endedNote(m, 'restart', `The process your conversation runs in ended${this.ago()} and has been started again.`);
       // For every mind, so the mod does not wait for the end of work the old host carried.
@@ -479,7 +479,7 @@ export class Host implements MindEvents {
   }
 
   lost(m: Mind, tasks: Task[]) {
-    if (!tasks.length) return;
+    if (!tasks.length && !this.store.mind(m.name).ended?.length) return;
     this.store.mind(m.name).lost.push(...tasks);
     this.store.save();
     m.due = this.endedNote(m, 'crash', 'The host ended the process your conversation runs in; it has been started again.');
@@ -495,8 +495,9 @@ export class Host implements MindEvents {
   /** What a mind is told when the process it runs in ended under its work, and what that did not touch. Of each helper and
    * command that ended with it (`MindState.lost`) Claude Code itself says on resuming what is left of it and how to go on. */
   private endedNote(m: Mind, id: string, what: string): Pending {
-    const { lost } = this.store.mind(m.name);
-    return this.workNote(id, `${what} ${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
+    const { lost, ended = [] } = this.store.mind(m.name);
+    return this.workNote(id, `${what} ${ended.length ? `Finished before that, but you may not have read what it gave back: ${
+      ended.map(t => `${t.description} (${t.id})`).join('; ')}; a helper tells you again when you write to it. ` : ''}${lost.length ? `Stopped with it, unfinished: ${lost.map(t => t.description).join('; ')}; `
       + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
       + 'That changed none of your files, scopes or builds, and lines that came meanwhile still reach you. '
       + 'What runs on the Minecraft server itself (jobs, rules, scripts there) went on, but may have finished since, or ended '
@@ -828,7 +829,7 @@ export class Host implements MindEvents {
     for (const p of consumed) {
       if (p.kind === 'delivery') this.ack(m.name, [p.id, ...(p.also ?? [])], p === only ? reply : undefined);
       else if (p.kind === 'stop') this.readStops.set(m.name, [...(this.readStops.get(m.name) ?? []), p]);
-      if (p.kind === 'work' || p.kind === 'stop') st.lost = [];
+      if (p.kind === 'work' || p.kind === 'stop') { st.lost = []; st.ended = undefined; }
       // What it would have gone on with is stopped.
       if (p.kind === 'stop') { m.due = undefined; st.working = !m.idle || m.tasks.length > 0; }
     }
@@ -967,6 +968,7 @@ export class Host implements MindEvents {
     if (!m.sessionId) {
       // The next conversation is a fresh one: it knows nothing of that work.
       st.lost = [];
+      st.ended = undefined;
       st.working = false;
       m.due = undefined;
     } else if (tasks.length || (st.working && !m.due)) {

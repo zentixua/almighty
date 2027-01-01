@@ -136,17 +136,13 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
-/** When a mind takes the `worker` and not a fork. That long work goes to a fork, and why, is in the mod's base instruction. */
-const WORKER = 'Beside a fork there is `almighty:worker`: it knows only what you write to it. Take it when the work wants another ' +
-  'model or effort than yours.';
-
 /** What stands under a line that called nobody (`deliveryText`). */
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
   'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
 
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${WORKER}\n\n${CHAT_BEFORE}`;
+  return `${toolsText(s, work)}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {
@@ -254,6 +250,8 @@ export class Mind {
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
+  /** Tasks that were live in this process: the word of their end may come after the list without them. */
+  private seen = new Map<string, Task>();
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it. */
   private readonly subscopes: Subscopes;
@@ -285,6 +283,8 @@ export class Mind {
     const tell = () => {
       this.resting = undefined;
       this.wasBusy = this.working;
+      // At rest nothing is left to read, but for the host's word that names them after the process ended.
+      if (!this.wasBusy && !this.hasDue) this.store.mind(this.name).ended = undefined;
       this.events.busy(this, this.wasBusy);
     };
     if (this.working) return tell();
@@ -535,11 +535,13 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
+          else if (!m.reason && !m.skip_transcript) this.gaveBack(m.task_id, m.summary);
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
+          for (const t of this.tasks) this.seen.set(t.id, t);
           this.store.mind(this.name).tasks = tasks;
           this.store.save();
           this.events.tasks(this, tasks);
@@ -558,6 +560,14 @@ export class Mind {
     this.provider(m);
     const said = told(m);
     if (said) this.store.ev('claude_code', { mind: this.name, ...said });
+  }
+
+  /** A background task ended by itself, and a turn is to read what it gave back: kept by name until the mind rests (`MindState.ended`). */
+  private gaveBack(id: string, summary: string) {
+    const st = this.store.mind(this.name);
+    const known = st.tasks.find(t => t.id === id) ?? this.seen.get(id) ?? { id, description: summary };
+    st.ended = [...(st.ended ?? []).filter(t => t.id !== id), known];
+    this.store.save();
   }
 
   /** What Claude Code says of the provider: a limit, a refused account, a model it has not. */

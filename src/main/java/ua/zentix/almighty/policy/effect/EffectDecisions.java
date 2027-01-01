@@ -97,8 +97,10 @@ public final class EffectDecisions {
      */
     public String senderRefusal(Caller sender, CommandSourceStack source, String command) {
         Gate.Rights r;
+        boolean below;
         try {
-            r = senderRights(sender);
+            r = gm.gate().rights(ownCall(sender), new JsonObject());
+            below = source.getPlayer() instanceof ServerPlayer clicker && below(sender, clicker);
         } catch (RpcException e) {
             return e.getMessage();
         }
@@ -107,7 +109,7 @@ public final class EffectDecisions {
         Role ceiling = r.ceiling(), role = r.effective();
         var lines = gm.effects().parse(source, List.of(command));
         // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
-        if (!lines.stream().allMatch(CommandWalk::complete) && below(r, source)) {
+        if (!lines.stream().allMatch(CommandWalk::complete) && below) {
             return "\"" + command + "\" is no command the server can read for whoever sent the button";
         }
         try {
@@ -130,14 +132,11 @@ public final class EffectDecisions {
         return sender.withActs(gm.lines().actors(sender), sender.requester());
     }
 
-    /** The rights that call would have now. */
-    public Gate.Rights senderRights(Caller sender) throws RpcException {
-        return gm.gate().rights(ownCall(sender), new JsonObject());
-    }
-
-    /** Whether the person at {@code source} may do more through the same agent or mind than these rights. */
-    public static boolean below(Gate.Rights r, CommandSourceStack source) {
-        return source.getPlayer() instanceof ServerPlayer p && r.effective().compareTo(Role.min(Nodes.role(p.getUUID()), r.ceiling())) < 0;
+    /** Whether {@code clicker}, through the sender's agent and mind, may do more than a call of {@code sender}'s own; throws when that mind is closed. */
+    public boolean below(Caller sender, ServerPlayer clicker) throws RpcException {
+        Role theirs = gm.gate().rights(ownCall(sender), new JsonObject()).effective();
+        var click = gm.gate().subject(sender.name(), clicker.getUUID(), sender.mind());
+        return click != null && theirs.compareTo(click.role()) < 0;
     }
 
     /** Why one of {@code lines} fakes the server's words or the GM as a speaker ({@link Forgery}), or null. */

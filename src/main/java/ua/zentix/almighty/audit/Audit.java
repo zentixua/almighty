@@ -150,7 +150,8 @@ public final class Audit {
 
     /**
      * A chat button's click the server refused (06.12 session B10): who clicked, whose button (agent, mind), its label
-     * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call.
+     * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call, and one that set off the sender's own call
+     * ({@code reason} null) also here, just before it.
      */
     public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason) {
         JsonObject e = entry(agent == null ? "server" : agent);
@@ -159,8 +160,8 @@ public final class Audit {
         e.addProperty("player", player);
         e.addProperty("method", "click");
         e.addProperty("params", label);
-        e.addProperty("outcome", "refused");
-        e.addProperty("reason", reason);
+        e.addProperty("outcome", reason == null ? "clicked" : "refused");
+        if (reason != null) e.addProperty("reason", reason);
         record(e);
     }
 

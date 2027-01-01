@@ -211,17 +211,6 @@ public final class Deliveries {
         return true;
     }
 
-    /** Whether a {@code say} is nothing but words to people: no markup or component, no character, no button. */
-    static boolean plainWords(JsonObject params) {
-        if (!(params.get("deliveries") instanceof JsonArray list) || list.isEmpty()) return false;
-        for (JsonElement e : list) {
-            if (!(e instanceof JsonObject o) || !java.util.Set.of("to", "text", "style").containsAll(o.keySet())) return false;
-            if (!(o.get("to") instanceof JsonPrimitive to) || !to.isString() || !to.getAsString().startsWith("to/")) return false;
-            if (!(o.get("text") instanceof JsonPrimitive text) || !text.isString() || text.getAsString().indexOf('<') >= 0) return false;
-        }
-        return true;
-    }
-
     /** An address: {@code to/<player>}, {@code to/@a[...]}, {@code to/@near(x,y,z,r)}, {@code to/@all}, {@code mind/<n>}, {@code out/<n>}. */
     static Audience audience(String to) throws RpcException {
         // Mind names are lowercase (Minds.companionName, a rule's deliver): mind/companion-Alex is Alex's companion.

@@ -15,14 +15,14 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
-  (`ChatActions.beyond`): a command or function is refused when the sending agent's own call would be (for the
+  (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
   player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
   `EffectDecisions.senderRefusal`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
-  sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node (`beyond_sender`). Where whoever clicks may do more than the sender, a call with effects runs only if all it does is
-  judged for the sender, or it would be done by the clicker's rights alone (`above_sender`, which tells them to ask for it themselves). The list is closed (`ChatActions.judged`), so a call
-  nobody thought of is refused: plain words to people, without markup or buttons; the clicker's own grant, by its own rules (`policy/Grants`); the `data` of a client program the sender's own
-  call may write (`Clients.mayWrite`, the checks that write meets). Another file would stand there as the clicker's word, and a rule or a brief would act for them
-  (`GmMarkupGameTests.aStrongerClickLendsTheSenderNothing`). A click that runs is the clicker's
+  sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. Where whoever clicks may do more than the
+  sender, a call that is no command only sets off the sender's own call, with the sender's rights as they are at the click (`ChatActions.sendersOwn`): they could make it without the click, so nobody gains by it, and
+  every check of their own call holds (quotas, ownership, the server's own words, questions, undo). What it makes is theirs; the audit has a `click` with who clicked (outcome `clicked`) just before it, and the clicker
+  a receipt without [Undo]. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
+  sides and different rights in it (a permission plugin), the call is the clicker's, and the sender needs the call's node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
   `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer

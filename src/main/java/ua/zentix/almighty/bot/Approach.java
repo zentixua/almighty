@@ -23,6 +23,8 @@ import java.util.Set;
 final class Approach {
     /** Further off than this it comes near first: the copy a search reads is this wide at least. */
     private static final double NEAR = 24;
+    /** What the game reads round a cell when it is asked about a click there, blocks: two for a signal, and scaffolding looks seven along. */
+    private static final int READ = 8;
     /** So near, blocks: every place that could do is within it. */
     private static final double CLOSE = 8;
     /** How near to the place found it comes to rest, on foot and in flight. */
@@ -54,7 +56,7 @@ final class Approach {
     static boolean near(ServerPlayer p, BlockPos at) {
         if (p.position().distanceTo(Vec3.atCenterOf(at)) > NEAR) return false;
         var chunks = Mc.level(p).getChunkSource();
-        for (int dx = -1; dx <= 1; dx += 2) for (int dz = -1; dz <= 1; dz += 2) if (chunks.getChunkNow(at.getX() + dx >> 4, at.getZ() + dz >> 4) == null) return false;
+        for (int cx = at.getX() - READ >> 4; cx <= at.getX() + READ >> 4; cx++) for (int cz = at.getZ() - READ >> 4; cz <= at.getZ() + READ >> 4; cz++) if (chunks.getChunkNow(cx, cz) == null) return false;
         return true;
     }
 

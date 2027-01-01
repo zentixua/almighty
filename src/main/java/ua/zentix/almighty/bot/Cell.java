@@ -62,7 +62,7 @@ final class Cell implements Steps.Walking {
     private Level level;
     private BlockState want;
     private Set<Property<?>> named;
-    private int ticks, places, clicks, held;
+    private int ticks, places, clicks, held, stood;
     private boolean acted, moved, breaking;
     private Approach approach;
     /** The place it goes to; null: only near the cell. */
@@ -113,6 +113,11 @@ final class Cell implements Steps.Walking {
             return false;
         }
         BlockState now = BlockStateInterface.ready(level, cell);
+        // A client would click and be refused without a word.
+        boolean done = now.is(want.getBlock()) && differs(now).isEmpty();
+        if (!done && !Mc.level(p).mayInteract(p, cell)) {
+            return occupied(bot, p, out, now, level.getWorldBorder().isWithinBounds(cell) ? "spawn protection keeps the bot off: an owner sets it in server.properties (spawn-protection)" : "the cell lies outside the world border");
+        }
         return want.isAir() ? clear(bot, p, out, now) : place(bot, p, out, now);
     }
 
@@ -153,12 +158,14 @@ final class Cell implements Steps.Walking {
             breaking = false;
             return go(bot, p, out, Aim.spots(p, target), false, null, aim.get("ignored").getAsString());
         }
-        first = now;
         // Mined over many ticks, a block is refused at its last blow, after this step's turn.
         if (!breaking) {
+            if (clicked(bot)) return false;
+            bot.cellAt = bot.ticks();
             bot.takeRefusal();
             breaking = true;
             bot.controls.steer(p, Set.of());
+            first = now;
             bot.controls.press(p, Controls.Key.ATTACK, new JsonObject());
         }
         if (refused(bot, out)) return end(bot, p, out, "refused");
@@ -195,6 +202,10 @@ final class Cell implements Steps.Walking {
         if (!there && !now.canBeReplaced()) return occupied(bot, p, out, now, acted ? "the game made something else of it" : "the cell holds another block: break it first (block: air)");
         Item item = want.getBlock().asItem();
         if (!(item instanceof BlockItem)) return end(bot, p, out, "no item places " + BuiltInRegistries.BLOCK.getKey(want.getBlock()) + (want.getFluidState().isEmpty() ? "" : ": use a bucket"));
+        if (!there && !acted && placing == null) {
+            String falls = Placing.falls(p, cell, want, named);
+            if (falls != null) return end(bot, p, out, falls);
+        }
         if (!p.getMainHandItem().is(item) && !fetch(bot, p, out, item)) return true;
         List<Sight.Spot> further = List.of();
         if (there) {
@@ -206,7 +217,7 @@ final class Cell implements Steps.Walking {
                 if (!further.isEmpty()) sneak = false;
             }
             if (further.isEmpty()) {
-                // What no click decides: a fence's sides, the shape of stairs.
+                // What no click decides, as the game has it now.
                 if (acted && placing != null && placing.fits(now)) {
                     JsonArray list = new JsonArray();
                     for (String name : differs(now)) list.add(name);
@@ -228,7 +239,6 @@ final class Cell implements Steps.Walking {
             placing = new Placing(p, cell, want, named, barred);
         }
         if (!placing.asked(p, ASKS)) return false;
-        placing.later(p);
         known = true;
         for (boolean way : new boolean[] {true, false}) {
             if (way && p.isPassenger() || placing.clicks(way).isEmpty()) continue;
@@ -298,7 +308,12 @@ final class Cell implements Steps.Walking {
     /** Sneaking or not, as the click is made: the key is down for a tick before. In flight jump goes with it, or the bot would sink. */
     private boolean stands(Bot bot, ServerPlayer p) {
         if (!p.isPassenger()) bot.controls.steer(p, !sneak ? Set.of() : FlyTo.flying(p) ? EnumSet.of(Controls.Key.SNEAK, Controls.Key.JUMP) : EnumSet.of(Controls.Key.SNEAK));
-        return p.isShiftKeyDown() == sneak && (FlyTo.flying(p) || p.isCrouching() == sneak || p.isInWater() || p.isPassenger());
+        if (p.isShiftKeyDown() != sneak) {
+            stood = 0;
+            return false;
+        }
+        // The body follows the key within a tick, where it can: in a gap it crawls, or stays down, whatever the key.
+        return ++stood > 1 || FlyTo.flying(p) || p.isCrouching() == sneak;
     }
 
     /** One click a tick and bot, however many cells its program has. */

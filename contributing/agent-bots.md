@@ -174,8 +174,13 @@ again (a new click for `attack`/`use`).
   - The game is asked, no list of blocks: `Placing` lets `BlockItem.getPlacementState` (`mixin/BlockItemAccess`) say what each click on
     each neighbour's face would place, for the looks that differ, with the bot's look and sneak key stood so for the question. From where
     the bot is some twenty questions mostly do; else up to some hundreds, 64 a tick at about 4 µs.
-  - A named property no click brings is the placer's choice when clicks differ in it while all else is as wanted, also clicks on faces
-    that are not there (`Placing.imagine`): then the step refuses. Else the neighbours or the game decide it, and it goes into `differs`.
+  - What cannot stay is refused before any click (`Placing.falls`): a lever on a ceiling that is not there, sand over a hole. A click
+    would leave it otherwise.
+  - Of the rest each named property is the placer's choice or the game's. The game's is what the neighbours make of the wanted block as
+    soon as it stands there (`Block.updateFromNeighbourShapes`: a fence's sides, the shape of stairs), and what no click brings, not even
+    one on a face that is not there (`Placing.imagine`: a second slab, the bend of a rail, a lamp's light). The step clicks without regard
+    to it and looks again: what is otherwise then goes into `differs`. A choice that only a face that is not there would bring (a log that
+    lies, on a bare floor) is refused.
   - More clicks on the block itself (a double slab, candles, snow) go on while the game says each brings it nearer.
   - Every click is made sneaking, since what a mod's block does when used is not known, unless only a click without brings the block (a
     chest beside a chest). In flight jump goes with sneak, or the bot would sink.

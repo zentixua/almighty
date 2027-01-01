@@ -67,12 +67,13 @@ description: Driving Almighty player bots - spawning, key and mouse steps, menus
   1200. It is for building that is watched, and for bots with jobs: nothing a bot does can be undone. A large build
   nobody needs to watch goes through `build`.
 - The answer is short: `done`, or `reason` why not. `already`: it stood so before. `is`: what stands there instead;
-  the step never breaks to place, so give `air` first. `differs`: names of what no click decides (a fence's sides, the
-  shape of stairs): it comes with the neighbours, or stays so. `would_be`: what the game would place instead: with
-  nothing but a floor, no log lies and no stairs hang upside down; place a neighbour first. A door is named by its
-  lower half, a bed by its foot. Go from the ground up and from the inside out, so that each cell has something beside
-  it and a way to it. When it is done the bot stays where it is, perhaps in a cell another one is to fill: the reason
-  then names it, and sending it off is yours.
+  the step never breaks to place, so give `air` first. `differs`: what you named and the game decides itself (a
+  fence's sides, the shape of stairs, the bend of a rail, a lamp's light), where it is otherwise now: it may come with
+  the neighbours. What has nothing to carry it (a lever on no ceiling, sand over a hole) is not placed. `would_be`:
+  what the game would place instead: with nothing but a floor, no log lies and no stairs hang upside down; place a
+  neighbour first. A door is named by its lower half, a bed by its foot. Go from the ground up and from the inside
+  out, so that each cell has something beside it and a way to it. When it is done the bot stays where it is, perhaps
+  in a cell another one is to fill: the reason then names it, and sending it off is yours.
 - `{"walk_to": {"reach": [x, y, z]}}` goes to the nearest place from which that block (or with decimals that point)
   can be clicked, and ends looking at it: then `click` a lever, a chest, a sign. A bot that can click it already
   stays.

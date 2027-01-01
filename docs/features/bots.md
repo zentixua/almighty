@@ -25,7 +25,13 @@ A click lands on the block, point or creature the game master names, or is not m
 too far, turned away, behind something. It is told as well when a sign is not open for the bot, its hand is empty, it
 may not fly, or a right or a claim kept it from a block or a person. With nothing at all within reach, an item can
 still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
-by name from the creative inventory; any other takes in hand what it carries. Any item a creative bot picks or clones
+by name from the creative inventory; any other takes in hand what it carries.
+
+Told to put a certain block in a certain place, a bot takes it in hand, goes where it can reach and see the spot, and
+places it as a player would, turned the way it was asked for; it breaks a block the same way. It never breaks one to make
+room: when something else is there, or the game would place the block otherwise, the game master is told.
+
+Any item a creative bot picks or clones
 in a menu follows the rules for giving items: the same [never-given items and hourly quota](../admin/limits.md#quotas)
 apply.
 

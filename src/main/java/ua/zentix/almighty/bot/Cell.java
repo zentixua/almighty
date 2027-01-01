@@ -45,8 +45,8 @@ import java.util.Set;
  * it was sent to, which can turn a facing. Rights, claims and zones decide the click itself, as any click of a bot.
  */
 final class Cell implements Steps.Walking {
-    /** Questions to the game about what a click would place, a tick: see {@code GmBotCellGameTests} for the time. */
-    private static final int ASKS = 96;
+    /** Questions to the game about what a click would place, a tick: about 4 microseconds each, so a quarter of a millisecond. */
+    private static final int ASKS = 64;
     /** Places tried before it says that none will do. */
     private static final int PLACES = 4;
     /** Ticks a block that should be broken at once may stay. */

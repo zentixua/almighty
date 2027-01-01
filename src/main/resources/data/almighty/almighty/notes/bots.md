@@ -47,21 +47,35 @@ description: Driving Almighty player bots - spawning, key and mouse steps, menus
   refused; one in creative flight flies to them (see below).
 - On a horse, donkey, mule or camel the bot steers, `walk_to` finds the way for the mount's body; the mount does not jump. In a boat, on a pig or
   a strider or in a mod's vehicle it goes straight and ends in `stuck` at something in the way: choose the points yourself.
-- `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers
-  `[10, 64, 3]` mean that block, from any side the bot can see; decimals mean that very point: to build, name the
-  middle of the face to build on (`[10.5, 65, 3.5]` is the top of that block), never the empty cell in front of it. A
-  name or UUID means that entity. If the point is too far, on a face turned away, behind something or in the air, the
-  click is not made and `ignored` says why; look at it and move the bot. `missed`: nothing was in reach, and the item in
-  hand was used in that direction all the same (a throw, a shot). To throw or shoot past something near, `look_at`
-  the target and `click` without `at`.
+- `at` in `click` and `pick` turns the bot and checks the crosshair before the button goes down. Whole numbers `[10,
+  64, 3]` mean that block, from any side the bot can see; decimals mean that very point on a face (`[10.5, 65, 3.5]`
+  is the top of that block), never the empty cell in front of it. A name or UUID means that entity. If the point is
+  too far, on a face turned away, behind something or in the air, the click is not made and `ignored` says why;
+  `walk_to` with `reach` brings the bot where it can (below). `missed`: nothing was in reach, and the item in hand was
+  used in that direction all the same (a throw, a shot). To throw or shoot past something near, `look_at` the target
+  and `click` without `at`.
 - `ignored` in an answer: the game made nothing of the step, and why (an empty hand, a sign not open for the bot, no
   flight in survival, no menu). `refused`: an act a right, a claim or a zone stopped while the step ran, a held key's
   or an arrow's too, and who can allow it. Another mod may stop an act without a word: look at the place. `release`
   counts the blocks that really broke. To write on a sign, `click use` it first.
 - A menu's items show their given `name` and `lore` in `state`: in a menu a plugin or datapack makes of items, that is
   what each one does. `inbox_dropped` counts mail older than the 200 lines a bot keeps.
-- Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
-  blocks do not hide the next point.
+- `{"cell": [x, y, z], "block": "minecraft:oak_stairs[facing=east]"}` is "this block, there", in one step: the bot
+  takes the item, goes where it can be done, on foot or in flight, and clicks as a player until the block stands as
+  named. You need no place to stand, no face, no `pick`. What you do not name does not matter; a whole state as
+  `blocks` gives it will do. `"block": "air"` breaks what is there, with what the bot has in hand. `max_ticks` is
+  1200. It is for building that is watched, and for bots with jobs: nothing a bot does can be undone. A large build
+  nobody needs to watch goes through `build`.
+- The answer is short: `done`, or `reason` why not. `already`: it stood so before. `is`: what stands there instead;
+  the step never breaks to place, so give `air` first. `differs`: names of what no click decides (a fence's sides, the
+  shape of stairs): it comes with the neighbours, or stays so. `would_be`: what the game would place instead: with
+  nothing but a floor, no log lies and no stairs hang upside down; place a neighbour first. A door is named by its
+  lower half, a bed by its foot. Go from the ground up and from the inside out, so that each cell has something beside
+  it and a way to it. When it is done the bot stays where it is, perhaps in a cell another one is to fill: the reason
+  then names it, and sending it off is yours.
+- `{"walk_to": {"reach": [x, y, z]}}` goes to the nearest place from which that block (or with decimals that point)
+  can be clicked, and ends looking at it: then `click` a lever, a chest, a sign. A bot that can click it already
+  stays.
 - `{"pick": "block", "at": ...}` is the pick-block key: the block's (on 26.x also the entity's) item comes to the hand
   if the bot carries it; in creative a new one is made. `{"pick": "minecraft:oak_stairs", "count": 16}` brings what the bot carries of it to hand; in creative it takes that many
   from the creative inventory. Either puts it in the hotbar and selects it: `hand` is what the bot

@@ -120,6 +120,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
   opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, down from over the world's height.
   It logs each trip (`Almighty flight way`).
+- One cell GameTest: `GmBotCellGameTests`: some fifty blocks on foot and in flight: stairs, slabs, logs, torches, doors, beds, chests, signs,
+  candles, snow, whole states, what opens, what is in the way, no item, no hold, breaking; from inside the cell, under a roof, from afar, shut in, somebody in the cell;
+  a claim asked once; `walk_to` with `reach`.
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

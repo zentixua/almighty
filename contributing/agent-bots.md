@@ -168,6 +168,20 @@ again (a new click for `attack`/`use`).
     of theirs, which counts elevenfold, would make it sprint into them. Their speed is smoothed over some ticks, since a
     client's movement packets do not come evenly. `GmBotFlightGameTests` measures the legs and logs them (`Almighty #689
     flight`).
+- One cell (`Cell`, #1113): this block, there.
+  - The game is asked, no list of blocks: `Placing` lets `BlockItem.getPlacementState` (`mixin/BlockItemAccess`) say what each click on
+    each neighbour's face would place, for the looks that differ, with the bot's look and sneak key stood so for the question. From where
+    the bot is some twenty questions mostly do; else up to some hundreds, 64 a tick at about 4 µs.
+  - A named property no click brings is the placer's choice when clicks differ in it while all else is as wanted, also clicks on faces
+    that are not there (`Placing.imagine`): then the step refuses. Else the neighbours or the game decide it, and it goes into `differs`.
+  - More clicks on the block itself (a double slab, candles, snow) go on while the game says each brings it nearer.
+  - Every click is made sneaking, since what a mod's block does when used is not known, unless only a click without brings the block (a
+    chest beside a chest). In flight jump goes with sneak, or the bot would sink.
+  - Mods' code never runs on the worker: the search asks `Sight`, geometry over outline shapes.
+- To where something can be clicked (`Approach`, #1113): from afar near the point, then a search whose goal is any place from which `Sight`
+  holds. On foot that is a goal of the core that sees the copy (`PathingBehavior.Seeing`), in flight `AirSearch` with a test of its own.
+  `walk_to` with `reach` (`Reach`) and `cell` use it. The crosshair decides at the end; a place where it fails is left out of the next of
+  four tries.
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the

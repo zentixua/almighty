@@ -941,7 +941,16 @@ test('what the mind has not read when its process ends is told to it once: what 
   await waitFor(() => q().seen.length === 2, 'the note');
   const note = q().seen[1].text;
   assert.match(note, /Finished before that, though you may not have read its result: the moat \(moat\);.* Stopped with it, unfinished: the tower; the roof;/);
-  assert.doesNotMatch(note, /wall|gate/);
+  assert.doesNotMatch(note, /wall|gate|DONE-REPORT|d99/);
+  // Stopped in the note's own turn, and the process ends before that turn does: no note names it again.
+  q().setTasks([task('tower')]);
+  q().setTasks([], 'stopped');
+  await waitFor(() => store.mind('alex').lost.every(t => t.id !== 'tower'), 'the tower given up');
+  const third = q();
+  third.crash();
+  await waitFor(() => q() !== third && q().seen.length === 1, 'resumed a third time', 9000);
+  assert.match(q().seen[0].text, /the roof/);
+  assert.doesNotMatch(q().seen[0].text, /tower/);
   q().finish();
   await waitFor(() => store.mind('alex').lost.length === 0, 'told');
   await stopAll();
@@ -1182,7 +1191,8 @@ test('a stop Claude Code does not answer ends the process; the resumed session r
   const q2 = claude.last('alex');
   assert.equal(q2.options.resume, q1.sessionId);
   assert.match(q2.seen[0].text, /delivery d1/);
-  assert.match(q2.seen[1].text, /stop s1.*Background tasks stopped: waves\. Finished before that, though you may not have read its result: the arena\./);
+  assert.match(q2.seen[1].text, /stop s1.*Background tasks stopped: waves\. Finished before that, though you may not have read its result: the arena\.$/);
+  assert.doesNotMatch(q2.seen[1].text, /DONE-REPORT|d99/);
   q2.finish();
   await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped');
   await stopAll();

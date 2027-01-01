@@ -539,13 +539,18 @@ export class Mind {
           if (!this.atWork) this.inTurn = false;
           this.busyChanged();
         } else if (m.subtype === 'task_notification') {
-          // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
-          if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-          else if (!m.reason && !m.ambient) {
-            const st = this.store.mind(this.name);
-            st.unread = [...(st.unread ?? []).filter(t => t.id !== m.task_id), { id: m.task_id, description: m.summary }];
-            this.store.save();
+          const st = this.store.mind(this.name);
+          if (m.status !== 'stopped') {
+            // By the name the mind gave it, from the list, which goes without it only after this word; one that was not there ran in the
+            // foreground, and its result is the call's. Never by `summary`: that is a helper's whole report, words of others in it.
+            const task = st.tasks.find(t => t.id === m.task_id);
+            if (task) st.unread = [...(st.unread ?? []).filter(t => t.id !== task.id), { ...task }];
+          } else if (!m.reason) {
+            // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
+            st.lost = st.lost.filter(t => t.id !== m.task_id);
+            void this.subscopes.stopped(m.task_id);
           }
+          this.store.save();
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });

@@ -79,7 +79,8 @@ a subagent of any kind, or one of its own, has no `say`: the host's `PreToolUse`
 (`Subscopes.stamp`), which is the only stock way that reaches a fork; the `worker` is not offered it (`disallowedTools`), and
 `gm say` in a helper's shell is refused too. The refusal names the way: the report, or `SendMessage` to `main`. What a rule or a
 script says is the game's and passes. The report wakes the mind or is read at its next step (`engine.test.ts`). **What a mind has not read when its process ends is told to it
-once.** Claude Code keeps a finished task's word in the process's memory, so the host keeps its name (`MindState.unread`) until a
+once.** Claude Code keeps a finished task's word in the process's memory, so the host keeps its name (`MindState.unread`; never
+its report, which holds others' words, a quoted envelope too) until a
 turn that began after it ends well, or the mind rests; one that works again or that was stopped is not kept. When the process ends,
 however it ends, these and the live tasks go over to `MindState.lost` (`carry`), which the word to go on or the stop line names; a
 helper tells its result again when written to. A line a turn was on goes in again under a new uuid (Claude Code passes over one its

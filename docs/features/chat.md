@@ -63,11 +63,13 @@ is offline is kept and shown at their next join.
 
 A chat line may carry buttons: a teleport (`[Teleport]`), clickable coordinates, `[Undo]`, or any call of the game
 master's tools. A click runs as the clicker's own request, with the clicker's rights, and never more than the game
-master that sent it may do: a button from a game master with fewer rights than yours lets you join its game, vote or
-answer, but makes nothing with your rights. Ask for that yourself. The server checks the button was sent to that player.
-Each recipient may click once. A click that ran gets its own receipt, with the button's label, and a click that allows
-the game master something is answered with what you allowed. A refused click says why, for example "This button has
-expired." or "This button was sent to someone else."
+master that sent it may do. If your role is above theirs, your click only sets off what they could do themselves, with
+their rights, and what it makes is theirs; a command still acts on you, and what you allow a game is always your own
+word. Between two players of the same role whom a permission plugin gives different rights, the click is the clicker's
+request, if the sender may use that tool at all. The server checks the button was sent to that player. Each recipient
+may click once. A click that ran gets its own receipt, with the button's label, and a click that allows the game master
+something is answered with what you allowed. A refused click says why, for example "This button has expired." or "This
+button was sent to someone else."
 
 ### Receipts
 

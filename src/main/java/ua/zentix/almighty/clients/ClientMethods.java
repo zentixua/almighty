@@ -105,16 +105,6 @@ public final class ClientMethods {
         return gm.clients().write(who, name, players, t.all(), t.code(), t.data());
     }
 
-    /** Whether {@code c}'s own call might write the {@code data} of program {@code name} now. Server thread. */
-    public static boolean mayWrite(GmServer gm, ua.zentix.almighty.bridge.Caller c, String name) {
-        try {
-            gm.clients().mayWrite(who(gm, new Args(new JsonObject(), c)), name == null ? "" : name);
-            return true;
-        } catch (RpcException e) {
-            return false;
-        }
-    }
-
     private static Clients.Who who(GmServer gm, Args a) throws RpcException {
         Creator me = Api.creator(gm, a);
         return new Clients.Who() {

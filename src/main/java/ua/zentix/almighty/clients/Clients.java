@@ -537,13 +537,6 @@ public final class Clients implements UiChannel.Programs {
         return done;
     }
 
-    /** Refuses {@code who} the data of program {@code name}, as their own write of it would be ({@link #write}). */
-    void mayWrite(Who who, String name) throws RpcException {
-        Program p = there(name).program;
-        own(who, p);
-        allowed(who, p);
-    }
-
     /** Whether there is room for {@code next} on the server and on each client it is for ({@link #MAX_PER_CLIENT}). */
     private void room(Program next) throws RpcException {
         List<Program> others = live.values().stream().map(l -> l.program).filter(p -> !p.name().equals(next.name()) && p.makersOwn() == next.makersOwn()).toList();

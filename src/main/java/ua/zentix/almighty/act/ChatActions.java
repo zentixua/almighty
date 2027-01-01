@@ -19,7 +19,6 @@ import ua.zentix.almighty.bot.Bot;
 import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.clients.ClientMethods;
 import ua.zentix.almighty.command.UndoCommands;
 import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.feed.FeedListeners;
@@ -66,7 +65,7 @@ import java.util.function.Predicate;
  * {@value #TTL_MS} ms). A click runs {@code /almighty act <id>}, accepted only from the player's own typing or click
  * ({@link Mc#typedBy}), and the call then runs as that player's request through {@code Dispatch} with a ticket minted
  * for the click, so the gate, the deny list (far coordinates), confirmations, receipts and the journal apply as to
- * any request; never more than its sender may do ({@link #beyond}). The click is a line of that player's
+ * any request; never more than its sender may do ({@link #beyondSender}). The click is a line of that player's
  * ({@code player/<p>}, type {@code click}). A new kind is one {@link Kind} entry in {@link #KINDS}.
  */
 public final class ChatActions {
@@ -140,79 +139,72 @@ public final class ChatActions {
             String tp = "tp @s " + xyz;
             JsonObject params = new JsonObject();
             params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
-            request(gm, action, player, source, "command", params);
+            request(gm, action, player, source, "command", params, null);
         }
     };
 
     /**
      * A click on a deferred call ({@code say} buttons): the call routed when the line was sent, run as the clicking player's
-     * own request (their rights, their consent), bounded by what its sender may do.
+     * own request (their rights, their consent), bounded by what its sender may do; or, where that cannot be judged, as the sender's own
+     * call ({@link #sendersOwn}).
      */
     private static void call(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source) {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
-        String beyond = beyond(gm, action.caller(), source, method, params);
-        if (beyond != null) {
-            refuse(gm, action, player, source, beyond);
+        boolean own;
+        try {
+            own = sendersOwn(gm, action.caller(), player, method, params);
+        } catch (RpcException gone) {
+            refuse(gm, action, player, source, "beyond_sender");
+            return;
+        }
+        if (!own && beyondSender(gm, action.caller(), source, method, params)) {
+            refuse(gm, action, player, source, "beyond_sender");
             return;
         }
         clicked(gm, action, player);
         // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
         if (!params.has(Summary.PARAM)) params.add(Summary.PARAM, action.call().get("label"));
-        request(gm, action, player, source, method, params);
+        request(gm, action, player, source, method, params, own ? gm.effectDecisions().ownCall(action.caller()) : null);
     }
 
     /**
-     * Why a click runs nothing (a button is never more than its sender may do), or null. {@code beyond_sender}: the sender could not make this call
-     * itself now, a command or function by its own decision ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds,
-     * level, mod commands at its own level), any other method by the node it needs. {@code above_sender}: it has effects, whoever clicks may do
-     * more than the sender, and what it contains is not judged for the sender ({@link #judged}): it would be done by the clicker's rights alone.
-     * Who the sender is: everybody its own call would be for. An in-process sender (the server, a rule) is the owner.
+     * Whether a click only sets off the sender's own call, with the sender's rights as they are now: where whoever clicks may do more than the
+     * sender, and what the call does is not read for the sender as a command is. By the clicker's rights it would do what its sender may not;
+     * so it is what the sender could do without the click, and what it makes is theirs. Not a grant, which is nobody's but the clicker's own word
+     * ({@code policy/Grants}). Throws when the sender is no more (a mind that closed).
      */
-    public static String beyond(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
-        if (sender.agent() == null) return null;
+    private static boolean sendersOwn(GmServer gm, Caller sender, ServerPlayer clicker, String method, JsonObject params) throws RpcException {
+        if (sender.agent() == null || method.equals("command") || method.equals("function")) return false;
+        boolean grant = method.equals("file") && "write".equals(JsonFields.string(params, "action")) && !JsonFields.string(params, "text", "").isBlank()
+                && Grants.isGrant(FileTree.clean(JsonFields.string(params, "path"), true));
+        return !grant && gm.effectDecisions().below(sender, clicker);
+    }
+
+    /**
+     * Whether the sender could not make this call itself now (a button is never more than its sender may do): a
+     * command or function by its own decision ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds,
+     * level, mod commands at its own level), any other method by the node it needs, for the player the sender spoke
+     * for or unasked at its floor. An in-process sender (the server, a rule) is the owner.
+     */
+    public static boolean beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
+        if (sender.agent() == null) return false;
         if (method.equals("command") || method.equals("function")) {
             // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
             List<String> commands = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
             for (String command : commands) {
-                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command)) != null) return "beyond_sender";
+                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command)) != null) return true;
             }
-            return commands.isEmpty() ? "beyond_sender" : null;
+            return commands.isEmpty();
         }
         try {
             Node node = gm.gate().nodeOf(method, params);
-            Gate.Rights r = gm.effectDecisions().senderRights(sender);
-            if (node == null || !gm.gate().holds(r, node, null)) return "beyond_sender";
-            return gm.dispatch().readOnly(method, params) || !gm.effectDecisions().below(r, source) || judged(gm, sender, method, params) ? null : "above_sender";
+            // A mind's button carries the whole request it was made for, every one of whom bounds it.
+            if (sender.acts() != null) return node == null || !gm.gate().holds(gm.gate().rights(sender, new JsonObject()), node, null);
+            return node == null || !gm.gate().holds(sender.name(), sender.requester(), node, sender.mind());
         } catch (RpcException e) {
-            return "beyond_sender";
+            return true;
         }
-    }
-
-    /**
-     * Whether all that a call does is known to be no more than its sender may: a closed list, so a call nobody thought of is not in it. Plain words
-     * to people (no markup, whose clicks would be the clicker's; no note to a mind, which would work for them); the clicker's own grant, which
-     * gives only what a person may give about themselves and only by their own click ({@code policy/Grants}); the {@code data} of a program on
-     * clients that the sender may write itself. Any other file would stand there as the clicker's word.
-     */
-    private static boolean judged(GmServer gm, Caller sender, String method, JsonObject params) throws RpcException {
-        return switch (method) {
-            case "say" -> only(params, "deliveries") && Deliveries.plainWords(params);
-            case "file" -> only(params, "action", "path", "text", "base") && "write".equals(JsonFields.string(params, "action"))
-                    && Grants.isGrant(FileTree.clean(JsonFields.string(params, "path"), true))
-                    // An empty one ends a grant, which an owner may do to anybody's.
-                    && JsonFields.string(params, "text") instanceof String text && !text.isBlank();
-            case "client" -> only(params, "action", "name", "data") && "write".equals(JsonFields.string(params, "action"))
-                    && ClientMethods.mayWrite(gm, gm.effectDecisions().ownCall(sender), JsonFields.string(params, "name"));
-            default -> false;
-        };
-    }
-
-    /** Whether {@code params} has nothing but these and what every call may have. */
-    private static boolean only(JsonObject params, String... keys) {
-        Set<String> known = new java.util.HashSet<>(List.of(keys));
-        known.add(Summary.PARAM);
-        return known.containsAll(params.keySet());
     }
 
     /** The click is the player's own line: {@code player/<p>}, type {@code click}, for the caller that sent it. */
@@ -244,7 +236,7 @@ public final class ChatActions {
     }
 
     /**
-     * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, above_sender, refused, refused_who,
+     * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, refused, refused_who,
      * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo; of a bot's press server_bot): a {@code click} event with {@code refused} on the clicker's
      * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button (not a second click or one
      * while its game is paused), a note on that mind's inbox,
@@ -284,11 +276,8 @@ public final class ChatActions {
     /** Turns a click down before anything ran: the clicker is told ({@code almighty.markup.<reason>}) and it is recorded ({@link #refusedClick}). */
     private static void refuse(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String reason) {
         source.sendFailure(GmMessages.get("almighty.markup." + reason, player));
-        refusedClick(gm, action, player, reason, false, reason.equals("above_sender") ? ABOVE : null);
+        refusedClick(gm, action, player, reason, false, null);
     }
-
-    /** What the sender of a button refused as {@code above_sender} reads: why, and the way. */
-    private static final String ABOVE = "they may do more than you, and what this call does would be done by their rights alone; they can ask the game master for it themselves (/gm)";
 
     /** Undo the newest change made for the clicking player before the button was sent (as {@code /almighty undo}). */
     static final Kind UNDO = new Kind() {
@@ -437,8 +426,8 @@ public final class ChatActions {
 
     /**
      * The call of a bot's press: its driver's own, as if they made it directly, so nobody gets by a press what they are refused. The bot is
-     * only the body: a command runs as it and where it is, by the {@code execute as} its driver would write, and is judged as that. Its
-     * driver's request is fixed as a script's is ({@link Caller#acts}): the program may outlive the ticket it was asked with. It has no ticket of a
+     * only the body: a command runs as it and where it is, by the {@code execute as} its driver would write, and is judged as that. Whom it is for
+     * is fixed as a script's is ({@link Caller#acts}): the program may outlive the ticket it was asked with. It has no ticket of a
      * click, so it is nobody's consent ({@code policy/Grants}).
      */
     private static Caller pressed(GmServer gm, Caller driver, ServerPlayer bot, String method, JsonObject params) {
@@ -452,19 +441,22 @@ public final class ChatActions {
             params.add(method.equals("command") ? "commands" : "lines", lines);
             params.remove("args");
         }
-        if (driver.acts() != null || driver.requester() == null) return driver;
-        return driver.withActs(List.of(new Gate.Actor(driver.requester(), gm.people().nameOf(driver.requester()))), driver.requester());
+        return gm.effectDecisions().ownCall(driver);
     }
 
-    /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
-    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params) {
+    /**
+     * Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click; {@code own}: as this call of the
+     * sender's instead, without one, as a bot's press is its driver's.
+     */
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, Caller own) {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
         Caller driver = driver(gm, player);
-        Caller caller = driver != null ? pressed(gm, driver, player, method, params)
+        boolean press = own == null && driver != null;
+        Caller caller = own != null ? own : press ? pressed(gm, driver, player, method, params)
                 : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
-        Tickets.Ticket t = driver != null ? null : gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
+        Tickets.Ticket t = own != null || press ? null : gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.name(), 0, Identity.verified(player.getUUID()));
         if (t != null) {
             // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).
@@ -478,19 +470,21 @@ public final class ChatActions {
         try {
             // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one;
             // a bot's press in its program's.
-            Scopes.within(driver != null ? gm.bots().of(player).programScope() : action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
+            Scopes.within(press ? gm.bots().of(player).programScope() : action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
                 Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
                 // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
                 // while the call waits for a confirmation, which runs it later with the same ticket.
                 if (t != null && !(cause instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
                 if (cause != null) {
-                    String why = refused(cause, source, lang);
+                    String why = refused(cause, source, lang, own != null);
                     if (why != null) refusedClick(gm, action, player, why, true, why(cause));
                 } else if (Decisions.failed(result)) {
                     boolean level = result instanceof JsonArray list && list.size() > 0 && list.get(0).getAsJsonObject().has("needs_level");
                     source.sendFailure(GmMessages.get(level ? "almighty.markup.no_level" : "almighty.markup.failed", lang));
                     refusedClick(gm, action, player, level ? "no_level" : "failed", true, null);
                 }
+                // Somebody else's call answers them; whoever clicked hears that it was done, and has nothing of it to undo.
+                else if (t == null) gm.receipts().clicked(Tickets.newId(), player.getUUID(), method, params, gm.dispatch().readOnly(method, params) ? null : result, 0);
                 // Done: the server's receipt says so (one line, as for any request); of an undo also what it left, as [Undo] does.
                 else if (method.equals("undo") && result instanceof JsonObject undone && params.has("change")) {
                     UndoCommands.tellLeft(source, lang, undone);
@@ -498,7 +492,7 @@ public final class ChatActions {
             }));
         } catch (RpcException | RuntimeException e) {
             if (t != null && !(e instanceof RpcException r && r.status() == 202)) gm.tickets().forget(t.id());
-            String why = refused(e, source, lang);
+            String why = refused(e, source, lang, own != null);
             if (why != null) refusedClick(gm, action, player, why, true, why(e));
         }
     }
@@ -509,16 +503,26 @@ public final class ChatActions {
         return r.details() != null && r.details().get("plain") instanceof JsonPrimitive p ? p.getAsString() : r.getMessage();
     }
 
-    /** Tell the clicker why their click did not run; the reason's key, or null while it waits for a confirmation. */
-    private static String refused(Throwable e, CommandSourceStack source, String lang) {
-        // Waiting for a confirmation: the server's own question is already on its way.
-        if (e instanceof RpcException r && r.status() == 202) return null;
+    /**
+     * Tell the clicker why their click did not run; the reason's key, or null while it waits for a confirmation. {@code senders}: it was the
+     * sender's own call ({@link #sendersOwn}), so it is the sender who may not, or whom the server asks.
+     */
+    private static String refused(Throwable e, CommandSourceStack source, String lang, boolean senders) {
+        // Waiting for a confirmation: the server's own question is already on its way, here to somebody else.
+        if (e instanceof RpcException r && r.status() == 202) {
+            if (senders || source.getPlayer() instanceof BotPlayer) source.sendSystemMessage(GmMessages.get("almighty.markup.waits", lang));
+            return null;
+        }
         // Whoever drives a bot reads the refusal as their own call would have it.
         if (source.getPlayer() instanceof BotPlayer && why(e) instanceof String words) {
             source.sendFailure(Component.literal(words));
             return "refused";
         }
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
+        if (senders) {
+            source.sendFailure(GmMessages.get(policy ? "almighty.markup.beyond_sender" : "almighty.markup.failed", lang));
+            return policy ? "beyond_sender" : "failed";
+        }
         // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
         JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new JsonObject();
         // A right the clicker lacks: who could allow it, in one line (the refusal's own who_can_allow); when the

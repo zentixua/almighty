@@ -183,9 +183,10 @@ again (a new click for `attack`/`use`).
   (deny list, content limits, drops), a custom click to the server, a link or a text only into the result.
   The game master's own button (`almighty act <id>`, `ChatActions.pressed`) is the call of whoever drives the bot, as if they made it
   directly: their caller unchanged, so nobody gets by a press what they are refused, and what it leaves (a rule, a mind) is theirs. The
-  button's sender bounds it as in a person's click. The bot is only the body: a command runs by `execute as <bot> at @s run …`, judged as the
+  button's sender bounds it as in a person's click, the driver being the one who clicks: where the driver may do more than the sender, a call that is no
+  command is the sender's own ([Feed and chat](architecture/feed-and-chat.md)). The bot is only the body: a command runs by `execute as <bot> at @s run …`, judged as the
   driver's own: below the owner it is refused where zones or claims protect places (`CommandZones`), as any `execute as` is, and where
-  the driver's level does not reach `execute` (a member in the `public` profile, whose bot presses such buttons only for what is no command). The bot's role plays no part, since the driver could do it all without the bot. The audit has a `click` with the bot, the button
+  the driver's level does not reach `execute` (a member in the `public` profile, whose bot presses such buttons only for what is no command). The bot's role plays no part, since the driver could do it all without the bot. The bot hears that it was done, or why not. The audit has a `click` with the bot, the button
   and its `driver` just before the call. A bot the server itself drives (a script's or the console's program) is refused and told the way: call the
   method (`GmBotButtonGameTests.aPressIsItsDriversOwnCall`).
   A press answers no question: `Decisions` takes no answer from a bot and `/gm adopt` moves nothing to one, whatever way it came. It is no click of a person either

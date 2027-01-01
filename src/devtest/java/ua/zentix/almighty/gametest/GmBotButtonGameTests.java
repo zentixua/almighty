@@ -174,7 +174,7 @@ public final class GmBotButtonGameTests {
                     check(mode[0] == GameType.SURVIVAL && told.contains("calls the method itself"), "the server's hand: " + mode[0] + told);
                     check(told.contains("hold the server for the whole reload"), "a refusal's own words: " + told);
                     check(then == GameType.CREATIVE && stood.equals(there), "the driver's: " + then + stood + told);
-                    check(audited.contains("\"driver\":\"agent:gm\",\"outcome\":\"pressed\"") && audited.contains("execute as GmTestOwn at @s run gamemode creative @s"), "the audit: " + audited);
+                    check(audited.contains("\"driver\":\"agent:gm\",\"outcome\":\"clicked\"") && audited.contains("execute as GmTestOwn at @s run gamemode creative @s"), "the audit: " + audited);
                 })
                 .thenSucceed();
     }
@@ -374,7 +374,7 @@ public final class GmBotButtonGameTests {
                 new Press("a rule for a builder's floor, sent for an admin", held.withRequester(ann.getUUID()), mid, null, "rule", looks, rule, false),
                 new Press("a mind for a builder's floor, sent for an admin", held.withRequester(ann.getUUID()), mid, null, "mind", opens, mind, true),
                 new Press("a world setting denied to the driver", high, strong, null, "command", commands(border), warns, false),
-                new Press("a mind denied to the driver", build, strong, null, "mind", opens, mind, false),
+                new Press("a mind denied to the driver", high, strong, null, "mind", opens, mind, false),
                 new Press("a rule denied to the driver", high, strong, null, "rule", ruleOf(border), rule, false),
                 // The bot itself may nothing: its driver could do it without it.
                 new Press("the bot's own mode, by who may", high, high, null, "command", commands("gamemode creative @s"), creative, true),
@@ -423,18 +423,20 @@ public final class GmBotButtonGameTests {
                 if (!by.equals(direct[0])) wrong.add(row.what + (operator ? " (an operator bot)" : "") + ": directly \"" + direct[0] + "\", by a press \"" + by + "\" " + told(f.get()) + bot.describe(0).get("inbox"));
             });
         }
-        // The sender bounds it too, as in a person's click: by its own right, and where its driver may do more, by what is judged for the sender.
+        // The sender bounds it too, as in a person's click: a command by its own right, and where the driver may do more, any other call is the sender's own.
         seq = seq.thenExecute(() -> {
             clean.run();
-            sends(gm, low, "GmTestBy_gm", "Open", "mind", quoted(opens));
+            sends(gm, build, "GmTestBy_gm", "Open", "mind", quoted(opens));
+            sends(gm, build, "GmTestBy_gm", "Looks", "rule", quoted(looks));
             sends(gm, low, "GmTestBy_gm", "Row", "command", quoted(commands("gamemode creative bl_other")));
-            f.set(as(gm, high, "bot.act", quoted("{'name':'GmTestBy_gm','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'press_button':'Open'},{'wait':4}]}")));
+            f.set(as(gm, high, "bot.act", quoted("{'name':'GmTestBy_gm','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'press_button':'Open'},{'press_button':'Looks'},{'wait':25}]}")));
         }).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "pressed")).thenIdle(4);
         seq.thenExecute(() -> {
             if (other.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("beyond the button's sender");
-            if (gm.minds().isLive("bl-mind")) wrong.add("a stronger driver lent the sender their rights");
+            if (!mind.get().equals("for null by build")) wrong.add("the mind is the sender's: " + mind.get());
+            if (!rule.get().isEmpty()) wrong.add("a stronger driver lent the sender their rights: " + rule.get());
             String inbox = bots.get("gm").describe(0).get("inbox").toString();
-            if (!inbox.contains("as your own request") || !inbox.contains("Ask the game master for it yourself")) wrong.add("what the button does, and why not: " + inbox);
+            if (!inbox.contains("as your own request") || !inbox.contains("Done for you") || !inbox.contains("others.observe")) wrong.add("what the button does, what became of it, and why not: " + inbox);
             clean.run();
             for (ServerPlayer who : List.of(builder, ann)) gm.roles().set(who.getUUID(), Mc.name(who.getGameProfile()), null, null, Role.OWNER, "test");
             for (Bot b : bots.values()) {

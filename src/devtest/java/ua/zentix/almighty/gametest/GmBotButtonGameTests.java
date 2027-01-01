@@ -348,7 +348,7 @@ public final class GmBotButtonGameTests {
         Nodes.refresh(server);
         java.util.function.Supplier<String> mind = () -> gm.minds().isLive("bl-mind") ? "for " + gm.minds().person("bl-mind") + " by " + gm.minds().caps("bl-mind").capAgent() : "",
                 rule = () -> rule(gm, "bl-rule") instanceof JsonObject r ? "rule of " + r.get("creator") : "",
-                creative = () -> who(server, p -> p.gameMode.getGameModeForPlayer() == GameType.CREATIVE), tagged = () -> who(server, p -> p.getTags().contains("bl_pressed")),
+                creative = () -> who(server, p -> p.gameMode.getGameModeForPlayer() == GameType.CREATIVE), tagged = () -> who(server, p -> Mc.tags(p).contains("bl_pressed")),
                 warns = () -> server.overworld().getWorldBorder().getWarningBlocks() == 7 ? "warns" : "";
         String opens = "{'action':'open','name':'bl-mind','brief':'You wait.'}", looks = ruleOf("data get entity bl_other Pos"), border = "worldborder warning distance 7",
                 turns = "{'action':'act','name':'GmTestBy_low','wait':0,'actions':[{'press_button':'Inner'},{'wait':2}]}";

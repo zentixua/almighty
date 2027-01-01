@@ -71,6 +71,19 @@ test('a host that stops sends the ack that is on its way, and ends after it', as
   await stopAll();
 });
 
+test('a host that stops before a mind has rested says nothing of its rest once its log is closed', async () => {
+  const { bridge, store, halt, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await pause(50);
+  await halt();
+  const said: string[] = [];
+  store.ev = kind => { said.push(kind); };
+  await pause(timing.restMs + 100);
+  assert.deepEqual(said, []);
+  await stopAll();
+});
+
 test('lines reach the mind in order, enveloped; each is acked only after the turn that read it', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

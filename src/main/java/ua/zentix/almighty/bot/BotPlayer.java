@@ -27,6 +27,12 @@ public final class BotPlayer extends ServerPlayer {
         return players.stream().filter(player -> !(player instanceof BotPlayer)).toList();
     }
 
+    /** Two bots in flight slip by each other, as if their team said so ({@code collisionRule}): head on in a doorway neither key is stronger than the push. */
+    @Override
+    public void push(net.minecraft.world.entity.Entity other) {
+        if (!(other instanceof BotPlayer bot && (getAbilities().flying || bot.getAbilities().flying))) super.push(other);
+    }
+
     @Override
     public boolean isLocalPlayer() {
         return Vehicles.local(this);

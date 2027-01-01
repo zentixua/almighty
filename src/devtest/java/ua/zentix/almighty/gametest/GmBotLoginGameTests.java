@@ -576,6 +576,9 @@ public final class GmBotLoginGameTests {
                 .thenWaitUntil(() -> finished(first))
                 .thenExecute(() -> written(() -> {
                     joined(h, name, first);
+                    // Every write fails, a folder being in its place, the server's own save as well, which may come at any time.
+                    Files.deleteIfExists(file);
+                    Files.createDirectories(file);
                     award(h, name, "story/mine_stone");
                     // It dies before the next save: the new body has to write what the old one earned.
                     died.set(player(h, name));
@@ -587,8 +590,7 @@ public final class GmBotLoginGameTests {
                     GmGameTests.inRealTime(player(h, name) != died.get() && player(h, name).isAlive(), "not respawned yet");
                 })
                 .thenExecute(() -> written(() -> {
-                    // The first write fails, a folder being in its place; the next save has to make up for it.
-                    Files.createDirectories(file);
+                    // The next save has to make up for the one that failed.
                     players.saveAll();
                     Files.delete(file);
                     Files.writeString(file, "stale");

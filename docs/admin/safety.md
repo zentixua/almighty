@@ -84,6 +84,11 @@ search runs at the model's provider and is not); nothing outside the game is und
   own line; `stop` inside a function or under `execute` is refused, since vanilla would halt at once.
 - **Making someone an operator is yours too.** Operator status outlasts any role, so `op` is its own kind
   (`server.op`) that no template gives; an admin cannot op themselves or a bot.
+- **A large structure does not stop the server.** `place jigsaw` and `place structure` from the game master find their
+  pieces on a thread of their own and put them down over several ticks, within `work.ms_per_tick` plus at most one
+  piece, or one chunk of a structure. The chunks a jigsaw's pieces reach are loaded first; `place structure` still
+  needs its whole area loaded, as in the game. What the game runs itself still
+  happens in one tick: a player's own command, a data pack's function, and these two behind `execute store` or `return`.
 - **Crash-prone calls are refused for every agent**, whatever its rights: `forceload add`, `reload` and `datapack
   enable|disable` inside a function or behind `execute` (on their own line the server runs them safely: a reload off
   the tick, `forceload add` after loading its chunks in the background), `locate biome` and `locate structure` inside

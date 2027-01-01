@@ -52,6 +52,7 @@ import ua.zentix.almighty.gametest.GmProgramGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmRuleLifeGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
+import ua.zentix.almighty.gametest.GmPlaceGameTests;
 import ua.zentix.almighty.gametest.GmSearchGameTests;
 import ua.zentix.almighty.gametest.GmScriptGameTests;
 import ua.zentix.almighty.gametest.GmSetupGameTests;
@@ -99,7 +100,7 @@ public final class GmTestRegistry {
     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
     private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class, GmBotFlightGameTests.class, GmBotHandsGameTests.class, GmBotProgramGameTests.class, GmBotLoginGameTests.class, GmBotWalkGameTests.class, GmBotBodyGameTests.class,
             GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmSummonGameTests.class, GmPlayerUndoGameTests.class, GmAwayGameTests.class, GmGrantGameTests.class, GmIdleGameTests.class, GmProfileGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class, GmClientGameTests.class,
-            GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
+            GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmPlaceGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
             GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmNoteExamplesGameTests.class, GmProgramGameTests.class, GmRuleLifeGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
             GmProfileNamesGameTests.class, GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,

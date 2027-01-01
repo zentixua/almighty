@@ -159,7 +159,7 @@ public final class CommandRunner {
     private final boolean quiet;
     /** Whether the open change records what the lines do ({@code audit/CommandRecord}). */
     private final boolean records;
-    /** Takes the searches off the tick for a call that waits for them ({@link Searches}); null: they are refused. */
+    /** Takes off the tick what a call waits for ({@link Searches}); null: nobody waits, so searches are refused and structures answer with their job. */
     private final Searches.Call searches;
     /** Why a script may do no more, asked before a line that had to wait ({@link ProfileNames#later}) runs; null: nothing stops it. */
     private final Supplier<String> rests;
@@ -257,8 +257,9 @@ public final class CommandRunner {
         ForcedChunks.Box box = ForcedChunks.asked(parsed);
         if (box != null) return gm.forced().add(gm, box, command);
         // Scripts and rules reach here without the bridge's per-call check: the deny list holds for every GM command.
-        Searches.Line search = searches != null && Searches.asked(parsed) ? new Searches.Line(command, capture) : null;
-        String denied = search != null ? null : DenyList.command(CommandTree.of(server), command, parsed);
+        // A structure is put together off the tick whoever asks: a line that cannot wait for it is answered with the job.
+        Searches.Line search = (searches != null ? searches : gm.searches().places(gm)).takes(parsed, command, capture);
+        String denied = Searches.asked(parsed) && search != null ? null : DenyList.command(CommandTree.of(server), command, parsed);
         if (denied != null) {
             LOG.warn("GM: refused /{}: {}", text, denied);
             throw new IllegalArgumentException("denied: " + denied);
@@ -298,7 +299,7 @@ public final class CommandRunner {
             if (!ran(result) && capture.any) result.addProperty("partly", true);
             if (recording != null) recording.after(ran(result) || capture.any, capture.success != null);
         }
-        if (search != null && search.reached()) return searches.add(search);
+        if (search != null && search.reached()) return searches != null ? searches.add(search) : gm.searches().begin(gm, search);
         if (!ran(result)) hint(result, source, text);
         return result;
     }

@@ -82,6 +82,9 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   block` that reads it, a claimed container left out; a job, as 64 barrels of full shulker boxes took 482 ms at once), a place beside another or a template (`BlockCompare`), a map in numbers (`MapView`, `image: false`), PNG without AWT (`Png`). They read blocks through
   `world/Rays.Chunks`, which asks for each chunk and section once a step.
 
+- A structure of vanilla's (`place jigsaw|structure`) is found off the thread and written in vanilla's own steps as a job
+  ([levers](levers.md)).
+
 - Idle time (`Ticks.idle`, #823, #789): where the server would sleep until its next tick (`waitForTasks`, reached once its
   own tasks and chunk work are done; `mixin/MinecraftServerMixin`), waiting world calls, then jobs whose wait is over (`Job.due`) or that have work, take a turn
   of at most 2 ms, and the server looks at its own tasks again; no turn starts within 2 ms of the next tick (one call or

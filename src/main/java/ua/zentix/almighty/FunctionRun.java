@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import ua.zentix.almighty.act.Begun;
 import ua.zentix.almighty.act.CommandRunner;
 import ua.zentix.almighty.act.CommandVolume;
+import ua.zentix.almighty.act.Searches;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.CommandZones;
@@ -39,7 +40,8 @@ import java.util.concurrent.CompletableFuture;
  * earlier lines is refused (a yes would run them twice).
  *
  * <p>The lines run in the call's own tick for as long as the GM's share of a tick lasts, which is all of nearly every
- * function; what is left goes on as a job by the same share, in the same order, and the call answers when it is done.
+ * function; what is left goes on as a job by the same share, in the same order, and the call answers when it is done. A line that
+ * puts a structure down ({@link Searches}) is waited for before the next one, the owner's too.
  */
 final class FunctionRun extends Job {
     /** How long the call waits for the rest at most ({@code wait}), then it answers with the job: with the wait for its names, less than the bridge waits. */
@@ -66,18 +68,22 @@ final class FunctionRun extends Job {
     private final JsonArray failed = new JsonArray();
     private int ran;
     private long volume;
+    /** Takes its structures off the tick, and the one the next line waits for; null: none. */
+    private final Searches.Call placing;
+    private Job structure;
     /** What its {@code return} said, or null. */
     private JsonObject returned;
     /** The refusal that ended it, or null. */
     private JsonObject stopped;
 
-    private FunctionRun(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines, Whole whole) {
+    private FunctionRun(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines, Whole whole, Searches.Call placing) {
         super("function");
         this.gm = gm;
         this.begun = begun;
         this.a = a;
         this.r = r;
         this.whole = whole;
+        this.placing = placing;
         this.held = whole == null && gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
         this.lines = lines;
     }
@@ -85,8 +91,9 @@ final class FunctionRun extends Job {
     /** Runs {@code lines}, those of a function that run a command, for its caller. Server thread. */
     static CompletableFuture<JsonElement> run(GmServer gm, Begun begun, Args a, Gate.Rights r, List<String> lines) throws RpcException {
         int wait = Math.min(WAIT_SECONDS, a.integer("wait", WAIT_SECONDS, 0, Api.MAX_WAIT));
-        Whole whole = r == null || r.owner() && !r.kept() ? Whole.read(gm, a, r, lines) : null;
-        FunctionRun run = new FunctionRun(gm, begun, a, r, lines, whole);
+        Searches.Call placing = gm.searches().places(gm);
+        Whole whole = r == null || r.owner() && !r.kept() ? Whole.read(gm, a, r, lines, placing) : null;
+        FunctionRun run = new FunctionRun(gm, begun, a, r, lines, whole, placing);
         // A call made on the server thread (GameTest, gm.sync) could not wait for the next tick: it runs whole. An approved
         // one is begun there by the yes, and whoever asked hears of its end when it comes.
         boolean waits = whole == null && (begun.thread() != gm.server() || begun.approved() != null);
@@ -98,7 +105,7 @@ final class FunctionRun extends Job {
     }
 
     private boolean over() {
-        return stopped != null || returned != null || ran == lines.size();
+        return stopped != null || structure == null && (returned != null || ran == lines.size());
     }
 
     /** The next lines while {@code budget} lasts, one at least; throws only the first line's refusal. */
@@ -119,6 +126,12 @@ final class FunctionRun extends Job {
                 return;
             }
             ran++;
+            structure = placing.submit();
+            if (structure != null) {
+                // The function waits for it, so its end is no news.
+                structure.awaited(done());
+                return;
+            }
             if (!budget.left()) return;
         }
     }
@@ -136,7 +149,7 @@ final class FunctionRun extends Job {
      * start; the owner's own work is not refused by others'.
      */
     private record Whole(CommandRunner runner, List<CommandZones.Shape> shapes, List<List<Effect>> effects) {
-        static Whole read(GmServer gm, Args a, Gate.Rights r, List<String> lines) throws RpcException {
+        static Whole read(GmServer gm, Args a, Gate.Rights r, List<String> lines, Searches.Call placing) throws RpcException {
             EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
             CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
             CommandRunner.checkFunction(gm.server(), a, as);
@@ -155,7 +168,7 @@ final class FunctionRun extends Job {
                     i = at + 1;
                 }
             }
-            return new Whole(CommandRunner.call(gm.server(), a, as, null, true), shapes, effects);
+            return new Whole(CommandRunner.call(gm.server(), a, as, placing, true), shapes, effects);
         }
     }
 
@@ -173,7 +186,7 @@ final class FunctionRun extends Job {
         var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), r.owner());
         gm.effectDecisions().places().call(call, decided);
         ApiCommands.charge(gm, a, decided);
-        run(line, CommandRunner.call(gm.server(), call, decided.as(), null), shapes, decided.effects());
+        run(line, CommandRunner.call(gm.server(), call, decided.as(), placing), shapes, decided.effects());
     }
 
     private void run(String line, CommandRunner runner, List<CommandZones.Shape> shapes, List<Effect> effects) throws RpcException {
@@ -190,14 +203,26 @@ final class FunctionRun extends Job {
         ApiCommands.undoable(effects, one);
         for (JsonElement result : one) {
             results.add(result);
-            if (result.getAsJsonObject().get("ok").getAsBoolean()) continue;
-            ok = false;
-            if (failed.size() < FAILED) failed.add(result);
+            judge(result);
         }
     }
 
+    private void judge(JsonElement result) {
+        if (result.getAsJsonObject().get("ok").getAsBoolean()) return;
+        ok = false;
+        if (failed.size() < FAILED) failed.add(result);
+    }
+
+    /** The structure its last line put down stands, or does not: that line's result is known now. */
+    private void stands() {
+        placing.fill(results, structure.describe());
+        placing.clear();
+        structure = null;
+        judge(results.get(results.size() - 1));
+    }
+
     /** The call's parameters with {@code commands} set to one line (a function's line-by-line run): the rest is shared, not copied. */
-    private static Args oneLine(Args a, String line) {
+    static Args oneLine(Args a, String line) {
         JsonObject call = new JsonObject();
         for (var e : a.raw().entrySet()) if (!e.getKey().equals("lines") && !e.getKey().equals("args")) call.add(e.getKey(), e.getValue());
         JsonArray commands = new JsonArray();
@@ -217,13 +242,24 @@ final class FunctionRun extends Job {
     }
 
     @Override
+    protected boolean working() {
+        return structure == null || structure.state().finished();
+    }
+
+    @Override
     protected void step(Budget budget) {
         running();
+        if (!working()) return;
+        if (structure != null) stands();
+        if (over()) {
+            finish();
+            return;
+        }
         try {
             begun.within(() -> {
                 // Lost halfway, it ends: held for someone to adopt, its lines would still run as the caller.
                 if (held) gm.gate().require(a.caller(), a.raw(), Node.COMMAND, "the function's other lines");
-                r = gm.gate().rights(a.caller(), a.raw());
+                if (whole == null) r = gm.gate().rights(a.caller(), a.raw());
                 go(budget);
                 return null;
             });
@@ -241,6 +277,7 @@ final class FunctionRun extends Job {
 
     @Override
     protected void release() {
+        if (structure != null) gm.jobs().cancel(structure.id());
         if (!over()) stop(null, RpcException.conflict("Cancelled"));
         // Thousands of results are for the call that waits, not for the list of jobs or the feed.
         if (!unwatched()) answer = result();

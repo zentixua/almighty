@@ -91,7 +91,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - To stop the server: `gm.command('stop')`, with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they repeat
-  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
+  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. So one call into the
+  game's code holds the whole server until it returns: finding a village's pieces (`JigsawPlacement.addPieces`) takes seconds, at depth 20 up to a
+  minute. The commands `place structure` and `place jigsaw` find them off the tick (`building`). Commands are recorded in the
   change journal (`build {undo_change}` reverts them): block writes, container edits, what they did to online
   players (items, place, game mode, effects, tags, experience, health, food), entities spawned, global settings (time, weather,
   game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.

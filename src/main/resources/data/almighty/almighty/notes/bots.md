@@ -98,9 +98,10 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   or in by any opening its body fits through, doors and gates opened as on foot; it brakes with the opposite key and
   stops there, at most about 0.3 blocks off across and 0.2 in height. `{"fly": true}` and then `[x, y, z]` takes off
   by itself. `[x, z]` keeps the height the bot has when the step starts: from the ground, first `{"hold": "jump",
-  "ticks": 8}` and `{"wait": 30}`. Whole numbers mean the middle of that block. It breaks nothing on its way. Right
-  through a roof more than about 60 blocks wide it may end in `no way found in N places looked at`: name a point
-  beside the edge first.
+  "ticks": 8}` and `{"wait": 30}`. Whole numbers mean the middle of that block. It breaks nothing on its way. It
+  searches so far and no further, a big body less far: `no way found in N places looked at` means what is in the way
+  is too wide (a roof of 60 blocks; for `scale` 5 a wall of 30, for 8 one of 15, for 16 one of 8), so name a point
+  beside its edge first. It keeps out of portals unless the point is in one.
 - In flight the step is over as soon as the bot is within `within` and stays there without a key; it may still glide
   on, always inside `within`: a few tenths of a block at the usual 0.6, with a wide one up to about half of it (2.4 at
   5). A larger `within` stops it that much sooner, a smaller one brings it nearer; below 0.2 the step may end with

@@ -125,7 +125,8 @@ public final class Declarative {
         public String describe() {
             if (agent == null) return "the owner";
             String who = player == null ? "agent " + agent + " (unasked)" : name + " (through agent " + agent + ")";
-            return mind() != null ? who.replace("agent " + agent, "mind " + mind()) : who;
+            if (mind() != null) who = who.replace("agent " + agent, "mind " + mind());
+            return via.isEmpty() ? who : who + ", within what agent " + String.join(", ", via.stream().sorted().toList()) + " may";
         }
     }
 

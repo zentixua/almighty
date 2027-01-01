@@ -168,9 +168,9 @@ function, a mod's unknown command), laid structures, blocks with data of their o
 gives events values, and a redo. The lines of a call are read again each at its turn. What it summoned stays bound after it
 closed (`dropped` of the change, `SummonedDamage`); on the words of a mind kept from more than itself, a mind makes no rule, button or
 bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`). Words that came through other agents (`Gate.Actor.via`) are
-refused nothing for it: whatever is made on them keeps those agents (`PersonLines.limits`, `Mind.via`, `Creator.via`, `Journal.bounds`, over a restart too), each of
+refused nothing for it: whatever is made on them keeps those agents (`PersonLines.limits`, `Mind.via`, `Creator.via`, `Journal.bounds`, over a restart too; the calling agent among them where the thing names another as its own, as a rule of a mind another agent opened does), each of
 which bounds it with its ceiling and floor; a change of a rule adds those of the words that changed it. Only a mind's brief, which would not say whose words it is on, is
-written by nobody who may less than the mind (`MindMethods.instructs`): the way is a note, which does (`GmMindGameTests.theLimitsOfARequestGoWithWhatIsMade`).
+written by nobody who may less than the mind or is kept from something it is not (`MindMethods.instructs`): the way is a note, which does (`GmMindGameTests.theLimitsOfARequestGoWithWhatIsMade`).
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and

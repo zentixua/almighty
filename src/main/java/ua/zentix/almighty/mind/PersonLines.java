@@ -190,11 +190,15 @@ public final class PersonLines {
         return by.stream().map(a -> a.through(Set.of(c.name()), Set.of())).toList();
     }
 
-    /** The agents whose words a call is on besides its own: what bounds the lasting things it makes ({@code Doer.via}). */
-    public Set<String> limits(Caller c) {
+    /**
+     * The agents that bound a call, its own and those whose words it is on, for a lasting thing it makes ({@code Doer.via}): all but {@code carried}, the
+     * one that thing names as its agent itself (a rule's is the opener of the mind that made it, not the host).
+     */
+    public Set<String> limits(Caller c, String carried) {
         Set<String> out = new java.util.TreeSet<>();
         for (Gate.Actor a : actors(c)) out.addAll(a.via());
-        out.remove(c.name());
+        if (c.agent() != null) out.add(c.name());
+        out.remove(carried);
         return out;
     }
 }

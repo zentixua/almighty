@@ -811,7 +811,7 @@ public final class Gate implements Dispatch.Check {
      */
     public String unrestorableRefusal(Doer d, String kind) {
         Rights r = rights(d);
-        return r == null ? null : unrestorableRefusal(r, kind);
+        return r == null ? "not allowed: mind " + d.mind() + " is closed" : unrestorableRefusal(r, kind);
     }
 
     /** The same for a call's rights. */

@@ -402,7 +402,7 @@ public final class MindMethods {
                 // And what a mind whose words this is on is kept from.
                 for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) keptFrom(dropAll, k);
                 // The agents whose words this is on bound it as they bound this call.
-                via = gm.lines().limits(c);
+                via = gm.lines().limits(c, c.name());
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();
@@ -419,21 +419,24 @@ public final class MindMethods {
         return CompletableFuture.completedFuture(opened);
     }
 
+    /** A new brief is words the mind goes by from then on, as itself: written only by a call that may all it may and is kept from nothing it is not. */
+    private static void instructs(GmServer gm, Args a, String name) throws RpcException {
+        if (a.caller().agent() == null || !a.has("brief")) return;
+        Gate.Rights own = gm.gate().own(gm.minds().hostAgent(), name), call = gm.gate().rights(a.caller(), a.raw());
+        if (own == null) return;
+        Set<String> kept = new java.util.TreeSet<>(call.dropped());
+        kept.removeAll(own.dropped());
+        if (call.effective().atLeast(own.effective()) && kept.isEmpty()) return;
+        throw new RpcException(403, "policy", "Not allowed: mind " + name + " may do more than this call (" + (kept.isEmpty() ? own.effective().id() + ", this call " + call.effective().id()
+                : "this call is kept from " + String.join(", ", kept)) + "), and its brief would not say whose words it is on. Send it as a note (say to mind/" + name + "), which does");
+    }
+
     /**
      * Only the mind's opener changes or closes it, or someone who may act on others' work ({@code undo.any}). A change
      * says what the mind does with its owner's rights, so the opener makes it only for that same person ({@code for}),
      * never on the words of another it serves (#793). A close stops the mind's tree, so it asks whose that is as {@code
      * scope.stop} does (#755): a mind closes any helper of its own; an agent without one, unasked or for its person.
      */
-    /** A new brief is words the mind goes by from then on, as itself: only whoever may no less than it writes one. */
-    private static void instructs(GmServer gm, Args a, String name) throws RpcException {
-        if (a.caller().agent() == null || !a.has("brief")) return;
-        Gate.Rights own = gm.gate().own(gm.minds().hostAgent(), name), call = gm.gate().rights(a.caller(), a.raw());
-        if (own == null || call.effective().atLeast(own.effective())) return;
-        throw new RpcException(403, "policy", "Not allowed: mind " + name + " may do more (" + own.effective().id() + ") than this call (" + call.effective().id()
-                + "), and its brief would not say whose words it is on. Send it as a note (say to mind/" + name + "), which does");
-    }
-
     private static void mayChange(GmServer gm, Args a, String name, boolean close) throws RpcException {
         Caller c = a.caller();
         if (c.agent() == null) return;

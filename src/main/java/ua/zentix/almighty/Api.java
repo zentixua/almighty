@@ -384,7 +384,7 @@ public final class Api {
         if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER.in(scope);
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
         return (r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
-                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope).through(gm.lines().limits(a.caller()));
+                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope).through(gm.lines().limits(a.caller(), r.agent()));
     }
 
     /**
@@ -432,6 +432,9 @@ public final class Api {
             throw e;
         }
         ua.zentix.almighty.rules.Declarative.Creator mine = creator;
+        String narrower = from == null || owner || gm.gate().role(creator.doer()).atLeast(gm.gate().role(from.creator().doer())) ? null
+                : "from now on this rule does no more than agent " + String.join(", ", creator.via().stream().sorted().toList()) + " may, through which the change came;"
+                + " rule.add under the same name, asked for directly, gives it its person's own rights again";
         boolean admin = owner || gm.gate().holds(creator.doer(), ua.zentix.almighty.policy.Node.UNDO_ANY);
         java.util.List<String> templates = new java.util.ArrayList<>();
         // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
@@ -450,7 +453,8 @@ public final class Api {
             if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
             String unread = gm.ruleActions().mayAsk(spec);
             JsonObject out = from != null ? gm.rules().change(from, spec) : gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
-            if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
+            String notes = java.util.stream.Stream.of(note, unread, narrower).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("; "));
+            if (!notes.isEmpty()) out.addProperty("note", notes);
             return out;
         }).whenComplete((added, refused) -> {
             if (refused != null) spec.close();

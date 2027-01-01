@@ -42,7 +42,7 @@ public final class CallChanges implements Dispatch.Around {
         Journal.Change c = gm.journal().begin(caller.name(), method, caller.requester(), gm.scopes().acting(caller), caller.mind(), delivery);
         ua.zentix.almighty.mind.MindWiring.began(gm, caller, method, params, delivery, c);
         c.scopeSeq = seq;
-        if (caller.mind() != null) gm.journal().bounds(c, kept(caller, params), gm.lines().limits(caller));
+        if (caller.agent() != null) gm.journal().bounds(c, kept(caller, params), gm.lines().limits(caller, caller.name()));
         // A script declares no box first, so its commands meet other requests' holds one by one; the owner's
         // and in-process work pass (as a build's override does).
         c.guarded = script && caller.agent() != null && !owners(caller, params);

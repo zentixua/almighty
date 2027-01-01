@@ -33,6 +33,7 @@ final class Mind {
     UUID person;
     String personName;
     /** The agents its owner's words came through to whoever opened it (a note): each bounds all the mind does and makes. */
+    @com.google.gson.annotations.JsonAdapter(JsonFile.Names.class)
     Set<String> via = Set.of();
     /** The agent whose ceiling and floor also cap it (an agent other than the host opened it, or its opener mind's), or null. */
     String capAgent;

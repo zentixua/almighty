@@ -331,6 +331,7 @@ newest version when it changes.
   game's target after all, or Iris does not take them and they are not seen: there nothing of them clips, and an element with
   `opacity` is not drawn. The target takes 8 bytes a point of the screen (17 MB at full HD) while a page is shown, and a page in the world that is in sight two full-screen
   copies of the depth a frame; one out of sight costs nothing. It is used only where the game draws into its own target, or in Fabulous graphics into that of the translucent. From 26.1 a page is a picture of its own, with its own depth.
-  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them. Nor on 26.4.1 under OpenGL, on both loaders: the game has
-  the stencil in its pipelines and sets it up, but never switches the test on (`GlRenderPipeline.bind`). On 26.1, NeoForge, what has a layer of its own (`opacity`, a filter) is not clipped either.
+  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
+  On 26.4.1 the game's pipelines have one, and its OpenGL never switches the test on and clears by whatever mask was left: `StencilTestMixin`, `StencilClearMixin`.
+  Look at each new version whether the game does it itself. In the world nothing clips from 26.1 on: pages are drawn there straight into the game's target, which has no stencil. On 26.1, NeoForge, what has a layer of its own (`opacity`, a filter) is not clipped either.
 - Tests: `PageLoaderTest`, `PageShownTest` (what is painted, with the engine's own painting on a screen that draws nothing), `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

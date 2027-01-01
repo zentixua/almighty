@@ -216,6 +216,91 @@ public final class GmBotFlightWayGameTests {
         }).thenSucceed();
     }
 
+    /** Two bots and eight, half of them in a hut and half outside, change places three times through its one doorway: nobody hangs in it. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_doorway", timeoutTicks = 8000, skyAccess = true)
+    public static void fromBothSidesThroughOneDoorway(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        house(h, 20, 20);
+        place(h, 25, 2, 20, "minecraft:air");
+        place(h, 25, 3, 20, "minecraft:air");
+        List<String> wrong = new ArrayList<>();
+        GameTestSequence seq = h.startSequence();
+        for (int n : new int[] {2, 8}) {
+            List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+            int[] ticks = {0};
+            seq = seq.thenExecute(() -> {
+                for (int i = 0; i < n; i++) {
+                    Vec3 in = new Vec3(22.2 + i / 2 * 1.8, 3, 26), out = new Vec3(20.5 + i / 2 * 3, 3, 14);
+                    boolean inside = i % 2 == 0;
+                    Vec3 at = h.absoluteVec(inside ? in : out);
+                    Bot bot = spawn(h, "GmFlyDoor" + i, 5.5, 5.5 + i);
+                    bot.player().teleportTo(at.x, at.y, at.z);
+                    f.add(act(h, "GmFlyDoor" + i, "{\"fly\":true}," + walkTo(h, inside ? out : in, "") + "," + walkTo(h, inside ? in : out, "") + "," + walkTo(h, inside ? out : in, "")));
+                }
+            }).thenWaitUntil(() -> {
+                ticks[0]++;
+                f.forEach(GmBotFlightWayGameTests::done);
+            }).thenExecute(() -> {
+                LogUtils.getLogger().info("Almighty flight way doorway: {} bots, 3 trips each, in {} ticks", n, ticks[0]);
+                for (int i = 0; i < n; i++) {
+                    for (JsonElement step : done(f.get(i))) if (step.toString().contains("\"reached\":false")) wrong.add(n + " bots: " + step);
+                    leave(h, "GmFlyDoor" + i);
+                }
+                // Alone a bot needs about 200.
+                if (ticks[0] > 600) wrong.add(n + " bots took " + ticks[0] + " ticks");
+            }).thenIdle(5);
+        }
+        seq.thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
+    }
+
+    /** Only two bots, one of them in flight, do not push each other; anybody else is pushed as ever, and a team's rule against it still holds. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_pushes", timeoutTicks = 2000, skyAccess = true)
+    public static void onlyBotsInFlightSlipByEachOther(GameTestHelper h) {
+        record Pair(String what, boolean flies, boolean otherFlies, String other, String rule, boolean pushed) {}
+        List<Pair> all = List.of(new Pair("two bots in flight", true, true, "bot", null, false), new Pair("one in flight, one on foot", true, false, "bot", null, false),
+                new Pair("two bots on foot", false, false, "bot", null, true), new Pair("one in flight and a villager", true, false, "villager", null, true),
+                new Pair("one on foot and a villager", false, false, "villager", null, true), new Pair("one in flight and a player", true, false, "player", null, true),
+                new Pair("two on foot whose team does not push", false, false, "bot", "never", false), new Pair("one in flight and a villager, in a team that does not push", true, false, "villager", "never", false));
+        run(h, "team add fly_push");
+        run(h, "team modify fly_push collisionRule never");
+        List<String> wrong = new ArrayList<>();
+        GameTestSequence seq = h.startSequence();
+        for (Pair pair : all) {
+            Bot[] bot = new Bot[1];
+            seq = seq.thenExecute(() -> {
+                bot[0] = spawn(h, "GmFlyPush", 10.5, 10.5);
+                bot[0].player().getAbilities().flying = pair.flies;
+                Vec3 at = h.absoluteVec(new Vec3(10.8, 2, 10.5));
+                if (pair.other.equals("bot")) spawn(h, "GmFlyPushed", 10.8, 10.5).player().getAbilities().flying = pair.otherFlies;
+                if (pair.other.equals("villager")) run(h, String.format(Locale.ROOT, "summon minecraft:villager %.2f %.2f %.2f {NoAI:1b,Tags:[\"fly_push\"]}", at.x, at.y, at.z));
+                if (pair.rule != null) {
+                    run(h, "team join fly_push GmFlyPush");
+                    run(h, "team join fly_push " + (pair.other.equals("bot") ? "GmFlyPushed" : "@e[tag=fly_push]"));
+                }
+            }).thenIdle(20).thenExecute(() -> {
+                double off = bot[0].player().position().subtract(h.absoluteVec(new Vec3(10.5, 2, 10.5))).horizontalDistance();
+                if (pair.other.equals("player")) {
+                    // The server moves no body of a person's: what is asked is the push itself.
+                    var somebody = h.makeMockPlayer(GameType.SURVIVAL);
+                    Vec3 at = bot[0].player().position();
+                    somebody.setPos(at.x + 0.3, at.y, at.z);
+                    bot[0].player().push(somebody);
+                    off = Math.min(bot[0].player().getDeltaMovement().horizontalDistance(), somebody.getDeltaMovement().horizontalDistance()) * 10;
+                }
+                String line = String.format(Locale.ROOT, "%s: %.2f off", pair.what, off);
+                LogUtils.getLogger().info("Almighty flight way pushed: {}", line);
+                if (off > 0.05 != pair.pushed) wrong.add(line);
+                leave(h, "GmFlyPush");
+                if (pair.other.equals("bot")) leave(h, "GmFlyPushed");
+                run(h, "kill @e[tag=fly_push]");
+            }).thenIdle(2);
+        }
+        seq.thenExecute(() -> {
+            run(h, "team remove fly_push");
+            check(wrong.isEmpty(), wrong.toString());
+        }).thenSucceed();
+    }
+
     /** A wide body meets an opening hardly wider than itself in line with it, wherever it comes from. */
     @GameTest(template = "field", batch = "gm_bot_flight_way_big", timeoutTicks = 12000, skyAccess = true)
     public static void aBigBodyByANarrowGate(GameTestHelper h) {

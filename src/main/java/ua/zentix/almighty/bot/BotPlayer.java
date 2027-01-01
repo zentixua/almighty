@@ -27,7 +27,11 @@ public final class BotPlayer extends ServerPlayer {
         return players.stream().filter(player -> !(player instanceof BotPlayer)).toList();
     }
 
-    /** Two bots in flight slip by each other, as if their team said so ({@code collisionRule}): head on in a doorway neither key is stronger than the push. */
+    /**
+     * Two bots, one of them in flight, do not push each other, as if their team said so ({@code collisionRule}): head on in a doorway the push,
+     * twice a tick, is as strong as the key of flight, and both hung there. Who pushes at all is asked before, so a team's own rule still holds;
+     * people, mobs and bots on foot push and are pushed as ever.
+     */
     @Override
     public void push(net.minecraft.world.entity.Entity other) {
         if (!(other instanceof BotPlayer bot && (getAbilities().flying || bot.getAbilities().flying))) super.push(other);

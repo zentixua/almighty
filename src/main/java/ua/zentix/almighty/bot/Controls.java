@@ -131,6 +131,8 @@ final class Controls {
     private net.minecraft.world.level.block.Block lateBlock;
     private long lateUntil;
     private static final int LATE = 200;
+    /** Further than this in one tick nobody moves by himself, blocks. */
+    private static final double LEAP = 64;
 
     private void late(ServerPlayer p) {
         if (late == null) return;
@@ -544,6 +546,7 @@ final class Controls {
         // (chunk outside simulation distance) would fall out of place while still riding.
         if (riding) p.setDeltaMovement(Vec3.ZERO);
         Vec3 before = p.position();
+        var from = p.level();
         //? if >=26.1
         /*boolean level = p.getAbilities().flying && Math.abs(p.getDeltaMovement().y) < 0.003;*/
         p.doTick();
@@ -554,6 +557,9 @@ final class Controls {
         /*if (level && !riding) p.setOnGround(false);*/
         if (riding && p.isPassenger()) p.absMoveTo(before.x, before.y, before.z, p.getYRot(), p.getXRot());
         Vec3 d = p.position().subtract(before);
+        // A portal took it: a client sends no move for that. The server would count it as flown, and 26.4 looks at every block of such a way
+        // for a portal, loading its chunks: for hours, from far out.
+        if (p.level() != from || d.lengthSqr() > LEAP * LEAP) d = Vec3.ZERO;
         track(p, false);
         if (!riding && !p.isPassenger()) {
             //? if >=26.4 {

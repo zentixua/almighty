@@ -181,10 +181,10 @@ public final class GmBotFlightWayGameTests {
             trips.add(new Trip("down to the depth of what hurts", new Vec3(x, 14, 44.5), new Vec3(x, 3, 44.5), null));
             trips.add(new Trip("out over the rim of what hurts", new Vec3(x, 3, 44.5), new Vec3(x, 4, 36.5), null));
         }
-        // Past a portal and beside it, not through it; into it where that is what was asked.
+        // Past a portal and beside it, not through it; into it where that is what was asked. (A tenth of a block off: coming to rest it may sway by half of that.)
         trips.add(new Trip("PORTAL to where one stands in the line", new Vec3(12, 2, 1.5), new Vec3(12, 2.2, 9.5), null));
         trips.add(new Trip("PORTAL to right beside it from behind it", new Vec3(12, 2, 1.5), new Vec3(12, 2, 6.3), null));
-        trips.add(new Trip("PORTAL from right beside it to behind it", new Vec3(12, 2, 6.3), new Vec3(12, 2, 1.5), null));
+        trips.add(new Trip("PORTAL from right beside it to behind it", new Vec3(12, 2, 6.42), new Vec3(12, 2, 1.5), null));
         trips.add(new Trip("PORTAL a big one to the block before it from behind it", new Vec3(12, 2, 2.6), new Vec3(12, 2, 6.5), 2, 0.05F, false, null));
         trips.add(new Trip("PORTAL into it", new Vec3(12, 2, 9.5), new Vec3(12.5, 2, 5.5), "the bot is in another dimension"));
         fly(h, "GmFlyHarm", trips);

@@ -96,13 +96,22 @@ public final class EffectDecisions {
      * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
      */
     public String senderRefusal(Caller sender, CommandSourceStack source, String command) {
-        var policy = gm.policies().current();
-        String agent = sender.name();
-        UUID requester = sender.requester();
-        Role ceiling = policy.ceiling(agent);
-        Role role = requester == null ? policy.floor(agent)
-                : Role.min(Nodes.role(requester), ceiling);
+        Gate.Rights r;
+        boolean below;
+        try {
+            r = gm.gate().rights(ownCall(sender), new JsonObject());
+            below = source.getPlayer() instanceof ServerPlayer clicker && below(sender, clicker);
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+        String agent = r.agent();
+        UUID requester = r.ticket() == null ? null : r.ticket().player();
+        Role ceiling = r.ceiling(), role = r.effective();
         var lines = gm.effects().parse(source, List.of(command));
+        // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
+        if (!lines.stream().allMatch(CommandWalk::complete) && below) {
+            return "\"" + command + "\" is no command the server can read for whoever sent the button";
+        }
         try {
             undropped(gm.gate().dropped(sender.mind()), gm.effects().read(lines, requester));
         } catch (RpcException e) {
@@ -116,6 +125,18 @@ public final class EffectDecisions {
         var d = Decide.decide(list, allowance(gm.profile(), subject(role, requester, agent, ceiling, op, sender.mind()), list, gm.effects().levelNeeded(lines)));
         // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
         return d.outcome() == Decide.Outcome.REFUSE ? d.reason() : null;
+    }
+
+    /** A call of {@code sender}'s own: for everybody it would be for, under every limit it came through. */
+    public Caller ownCall(Caller sender) {
+        return sender.withActs(gm.lines().actors(sender), sender.requester());
+    }
+
+    /** Whether {@code clicker}, through the sender's agent and mind, may do more than a call of {@code sender}'s own; throws when that mind is closed. */
+    public boolean below(Caller sender, ServerPlayer clicker) throws RpcException {
+        Role theirs = gm.gate().rights(ownCall(sender), new JsonObject()).effective();
+        var click = gm.gate().subject(sender.name(), clicker.getUUID(), sender.mind());
+        return click != null && theirs.compareTo(click.role()) < 0;
     }
 
     /** Why one of {@code lines} fakes the server's words or the GM as a speaker ({@link Forgery}), or null. */

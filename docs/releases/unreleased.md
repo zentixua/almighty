@@ -46,3 +46,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - You get one answer: only the game master talks with you. A helper it hands long work to gives it the result, and no
   longer writes to you beside it. A result that came just as the game master's process ended is no longer lost, nor is
   the line it was reading.
+- **On 1.21.1, windows and labels of a program with rounded corners no longer disturb other mods' effects.** The first one
+  drawn changed the game's picture underneath, and smoke of Incoming, for one, was cut by an old picture until the window
+  was resized.

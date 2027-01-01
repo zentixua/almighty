@@ -93,6 +93,15 @@ public final class Compat {
         return null;
     }
 
+    /** Whether a shader pack draws the world: it takes what is drawn into the game's own target only, and puts its picture over the rest. */
+    public static boolean shaderPack() {
+        //? if iris {
+        return Platform.get().isModLoaded(ua.zentix.almighty.compat.iris.IrisShaders.MOD_ID) && ua.zentix.almighty.compat.iris.IrisShaders.inUse();
+        //?} else {
+        /*return false;
+        *///?}
+    }
+
     /** Physics-mod ships: Sable (Create Aeronautics); null without the mod (or on a game version Sable has no build for). */
     public static Ships.Source ships() {
         //? if sable {

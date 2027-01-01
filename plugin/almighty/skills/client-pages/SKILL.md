@@ -23,6 +23,7 @@ All of it is there as globals; there is nothing to import.
 - **Where:** `page.window()` takes the mouse and the keys; Esc closes it (`on('close', fn)`). `page.hud()` lies over the game.
   `page.world({at: [x, y, z], yaw, width: 320, height: 200, scale: 0.01})` stands in the world, before anything is rendered or a picture or canvas made (else on `page.create()`):
   `yaw` 0 faces south, `scale` is blocks a pixel, a click with the crosshair works. `page.hide()` takes the page away.
+  For a player with a shader pack on (1.21.1) a page in the world clips nothing at its edges or round corners, and what has `opacity` is not there at all: do without both.
   More pages beside it, 64 in all (one takes about 0.1 ms of each frame): `const board = page.create(); render(html`…`, board.body); board.hud()`, with the same words, `style` too.
 - **Live data:** `useData()` gives `data` and draws again when you write new `data`. No code is sent again.
 - **Items:** `<item count="3">minecraft:diamond</item>`, written as for `/give`. `Slot` is the game's slot with its tooltip:

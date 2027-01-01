@@ -158,7 +158,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   the safe way: the box leased through `Areas`, forced in one step once full, recorded per chunk as a journal global
   `forceload <dim> <x> <z>` that undo unforces while still forced, each chunk joined to the call's scope, a stop
   unforcing it; `GmUndoKindGameTests.forceloadLoadsFirstAndUndoRemovesOnlyItsOwn`, `GmScopeGameTests.stopUnforcesTheScopesChunks`), `gm` (a GM bot's own `/gm` chat is allowed), `almighty
-  …` (agents and policy are the owner's), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
+  …` (agents and policy are the owner's; a bot's `almighty act <id>`, a press on a button sent to it, is allowed), `reload` and `datapack enable|disable` (E6.2, but a plain line of a command
   call, which `act/Reloads` runs off the tick), `locate biome|structure` (but a line of a command call without `execute
   store`, which `act/Searches` runs off the tick); numbers saved in the world that would stop it at every start
   (G98: the game rules in `DenyList.RULE_CAPS` keyed by the folded name, so 1.21.1's `randomTickSpeed` and 26.x's

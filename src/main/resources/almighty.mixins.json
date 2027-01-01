@@ -18,6 +18,7 @@
     "HiddenEffectAccess",
     "IdDispatchCodecMixin",
     "ItemEntityAccess",
+    "MenuNumbersAccess",
     "ResourcePackMixin",
     "LastingModifiersAccess",
     "ScoreHolderSelectorAccess",

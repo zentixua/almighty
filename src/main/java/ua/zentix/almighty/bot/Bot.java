@@ -6,7 +6,6 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.logging.LogUtils;
 import io.netty.channel.embedded.EmbeddedChannel;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.ChatType;
 import net.minecraft.network.chat.Component;
@@ -34,11 +33,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.MenuType;
-import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.bridge.Caller;
@@ -59,7 +54,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -84,8 +78,6 @@ public final class Bot {
     private static final Logger LOG = LogUtils.getLogger();
     static final int INBOX = 200;
     static final int SOUNDS = 64;
-    /** Lines of an item's lore in a menu's description. */
-    private static final int MAX_LORE = 12;
     /** The client acknowledges signed chat messages above this count (otherwise the server disconnects at 4096). */
     static final int CHAT_ACK_AFTER = 64;
 
@@ -111,6 +103,10 @@ public final class Bot {
     private Program current, last;
     private long programIds;
     private final ArrayDeque<JsonObject> inbox = new ArrayDeque<>();
+    /** The buttons of the lines in the inbox that have any, by the line's number. */
+    private final java.util.LinkedHashMap<Long, List<Buttons.Button>> buttons = new java.util.LinkedHashMap<>();
+    //? if >=26.1
+    /*OpenDialog dialog;*/
     private volatile String controller = "internal";
     /** The agent whose call spawned this bot ({@code internal}: a script, a rule, a test); others need bots.admin to drive it. */
     public volatile String spawner = "internal";
@@ -264,7 +260,7 @@ public final class Bot {
         // Replace takes back only what this same request's player (or the agent unasked) started; another player's program
         // goes on and the new one waits its turn.
         if (replace) cancel(p -> Objects.equals(caller.requester(), p.requester), "replaced by a new program");
-        Program program = new Program(++programIds, this, steps, caller.requester(), by, bots.scopeHere());
+        Program program = new Program(++programIds, this, steps, caller, bots.scopeHere());
         programs.add(program);
         return program;
     }
@@ -311,6 +307,18 @@ public final class Bot {
     String mind() {
         Program p = current != null ? current : programs.peek();
         return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
+    }
+
+    /** Whose call gave the running (or next) program, or null: none runs. */
+    public Caller caller() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? null : p.caller;
+    }
+
+    /** The scope the running (or next) program joined, or null. */
+    public String programScope() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? null : p.scope;
     }
 
     /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
@@ -567,10 +575,22 @@ public final class Bot {
                 /*String text = chat.unsignedContent().map(Component::getString).orElse(chat.body().content());
                 *///?} else
                 String text = chat.unsignedContent() != null ? chat.unsignedContent().getString() : chat.body().content();
-                chat(chat.chatType(), text, chat.sender());
+                JsonObject line = chat(chat.chatType(), text, chat.sender());
+                //? if >=26.3 {
+                /*press(line, chat.unsignedContent().orElse(null));
+                *///?} else
+                press(line, chat.unsignedContent());
             }
-            case ClientboundDisguisedChatPacket chat -> chat(chat.chatType(), chat.message().getString(), null);
-            case ClientboundSystemChatPacket system -> mail(system.overlay() ? "actionbar" : "system", system.content().getString(), null);
+            case ClientboundDisguisedChatPacket chat -> press(chat(chat.chatType(), chat.message().getString(), null), chat.message());
+            case ClientboundSystemChatPacket system -> {
+                JsonObject m = mail(system.overlay() ? "actionbar" : "system", system.content().getString(), null);
+                // What stands over the hotbar cannot be clicked.
+                if (!system.overlay()) press(m, system.content());
+            }
+            //? if >=26.1 {
+            /*case net.minecraft.network.protocol.common.ClientboundShowDialogPacket show -> show(show.dialog().value());
+            case net.minecraft.network.protocol.common.ClientboundClearDialogPacket clear -> dialog = null;
+            *///?}
             case ClientboundSetActionBarTextPacket bar -> mail("actionbar", bar.text().getString(), null);
             case ClientboundSetTitleTextPacket title -> mail("title", title.text().getString(), null);
             case ClientboundSetSubtitleTextPacket title -> mail("subtitle", title.text().getString(), null);
@@ -637,7 +657,7 @@ public final class Bot {
      * A chat line the bot received. The sender's UUID goes with it, so an agent reads it only if that player may reach
      * the agent (its trust floor: {@code Api} filters the feed and the bot's inbox the same way).
      */
-    private void chat(ChatType.Bound type, String text, UUID sender) {
+    private JsonObject chat(ChatType.Bound type, String text, UUID sender) {
         String kind = type.chatType().unwrapKey().map(k -> Mc.id(k).getPath()).orElse("chat");
         JsonObject m = mail(kind.startsWith("msg_command") || kind.startsWith("team_msg") ? "whisper" : "chat", text, type.name().getString());
         m.addProperty("chat_type", kind);
@@ -655,7 +675,42 @@ public final class Bot {
             d.add("untrusted", untrusted);
             bots.feed("bot_chat", d);
         }
+        return m;
     }
+
+    /** Adds what can be clicked in {@code text} to its line {@code m}. */
+    private void press(JsonObject m, Component text) {
+        List<Buttons.Button> found = text == null ? List.of() : Buttons.of(text);
+        if (found.isEmpty()) return;
+        buttons.put(m.get("n").getAsLong(), found);
+        m.add("buttons", Buttons.describe(found));
+        List<String> untrusted = new ArrayList<>(List.of("text", "buttons"));
+        if (m.has("from")) untrusted.add("from");
+        m.add("untrusted", Inbox.untrusted(untrusted.toArray(String[]::new)));
+    }
+
+    /** The buttons of line {@code line} (0: of every line, the oldest first). */
+    List<Buttons.Button> buttons(long line) {
+        return line > 0 ? buttons.getOrDefault(line, List.of()) : buttons.values().stream().flatMap(List::stream).toList();
+    }
+
+    /** The button {@code wanted} names in line {@code line} (0: in the newest line that has it), or null. */
+    Buttons.Button button(long line, JsonElement wanted) {
+        for (long n : List.copyOf(buttons.keySet()).reversed()) {
+            if (line > 0 && n != line) continue;
+            List<Buttons.Button> of = buttons.get(n);
+            int at = Buttons.find(of.stream().map(Buttons.Button::label).toList(), wanted);
+            if (at >= 0) return of.get(at);
+        }
+        return null;
+    }
+
+    //? if >=26.1 {
+    /*void show(net.minecraft.server.dialog.Dialog opened) {
+        dialog = new OpenDialog(opened, player());
+        mail("dialog", dialog.title(), null);
+    }
+    *///?}
 
     /** The last act the rights refused, as the inbox has it, and why alone. */
     record Refusal(String text, String why) {}
@@ -692,7 +747,7 @@ public final class Bot {
         if (from != null) m.addProperty("from", from);
         m.addProperty("text", text);
         inbox.addLast(m);
-        while (inbox.size() > INBOX) inbox.removeFirst();
+        while (inbox.size() > INBOX) buttons.remove(inbox.removeFirst().get("n").getAsLong());
         return m;
     }
 
@@ -748,13 +803,13 @@ public final class Bot {
 
     /** Details: body (like {@code player}), open menu, keys, programs and inbox after {@code after}. */
     public JsonObject describe(long after) {
-        return describe(after, id -> true);
+        return describe(after, id -> true, true);
     }
 
     /** What {@link #describe} adds to a player's own details, and what of those is at hand without a look round or the whole bag. */
     static final Set<String> LIGHT = Set.of("health", "food", "gamemode", "dimension", "pos", "yaw", "pitch", "dead", "xp_level", "carries",
             "keys", "on_ground", "in_water", "on_fire", "using_item", "attack_strength", "vehicle");
-    static final Set<String> HEAVY = Set.of("name", "uuid", "op_level", "ping_ms", "selected_slot", "inventory", "effects", "respawn", "looking_at", "menu");
+    static final Set<String> HEAVY = Set.of("name", "uuid", "op_level", "ping_ms", "selected_slot", "inventory", "effects", "respawn", "looking_at", "menu", "dialog");
 
     /**
      * What the conditions of its program see of it: its state without programs, mail and what is written for a reader.
@@ -786,7 +841,9 @@ public final class Bot {
         ServerPlayer p = player();
         JsonObject o = Observe.details(Mc.server(p), p, true);
         now(p, o);
-        o.add("menu", menu(p.containerMenu));
+        o.add("menu", MenuView.of(p));
+        //? if >=26.1
+        /*if (dialog != null) o.add("dialog", dialog.describe());*/
         return o;
     }
 
@@ -816,8 +873,11 @@ public final class Bot {
         return bots.seesPlayers(agent(), requester(), p == null ? scope : p.scope);
     }
 
-    /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
-    public JsonObject describe(long after, Predicate<UUID> heard) {
+    /**
+     * The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear, and what a button calls (its {@code shows}, the
+     * words of whoever sent it) only with {@code lines}.
+     */
+    public JsonObject describe(long after, Predicate<UUID> heard, boolean lines) {
         JsonObject o = body();
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
@@ -833,7 +893,9 @@ public final class Bot {
         for (JsonObject m : inbox) {
             if (m.get("n").getAsLong() <= after) continue;
             if (m.has("uuid") && !heard.test(UUID.fromString(m.get("uuid").getAsString()))) continue;
-            mail.add(m.deepCopy());
+            JsonObject line = m.deepCopy();
+            if (!lines && line.get("buttons") instanceof JsonArray of) of.forEach(b -> b.getAsJsonObject().remove("shows"));
+            mail.add(line);
         }
         o.add("inbox", mail);
         o.addProperty("inbox_next", inboxSeq);
@@ -847,87 +909,5 @@ public final class Bot {
         JsonArray keys = new JsonArray();
         controls.held().forEach(k -> keys.add(k.id()));
         return keys;
-    }
-
-    /** Open menu: type, id, nonempty slots by index for the {@code menu} step, and item held by the mouse. */
-    static JsonObject menu(AbstractContainerMenu menu) {
-        JsonObject o = new JsonObject();
-        o.addProperty("container_id", menu.containerId);
-        MenuType<?> type = menu.containerId == 0 ? null : menuType(menu);
-        o.addProperty("type", type == null ? "inventory" : String.valueOf(BuiltInRegistries.MENU.getKey(type)));
-        o.addProperty("slots", menu.slots.size());
-        JsonArray items = new JsonArray();
-        for (Slot slot : menu.slots) {
-            if (!slot.hasItem()) continue;
-            JsonObject s = shown(slot.getItem());
-            s.addProperty("slot", slot.index);
-            s.addProperty("of", slot.container == null ? "?" : slot.container.getClass().getSimpleName().toLowerCase(Locale.ROOT));
-            items.add(s);
-        }
-        o.add("items", items);
-        o.add("carried", Steps.item(menu.getCarried()));
-        // What the screen says beside its slots, and a choice is made by.
-        if (menu instanceof net.minecraft.world.inventory.MerchantMenu trader) {
-            JsonArray offers = new JsonArray();
-            for (net.minecraft.world.item.trading.MerchantOffer offer : trader.getOffers()) {
-                JsonObject one = new JsonObject();
-                JsonArray wants = new JsonArray();
-                wants.add(shown(offer.getCostA()));
-                if (!offer.getCostB().isEmpty()) wants.add(shown(offer.getCostB()));
-                one.add("wants", wants);
-                one.add("gives", shown(offer.getResult()));
-                if (offer.isOutOfStock()) one.addProperty("out_of_stock", true);
-                offers.add(one);
-            }
-            o.add("offers", offers);
-        }
-        if (menu instanceof net.minecraft.world.inventory.AnvilMenu anvil) o.addProperty("cost", anvil.getCost());
-        if (menu instanceof net.minecraft.world.inventory.EnchantmentMenu table) {
-            JsonArray costs = new JsonArray();
-            for (int cost : table.costs) costs.add(cost);
-            o.add("costs", costs);
-        }
-        if (menu.containerId == 0) o.addProperty("layout", "0 crafting result, 1–4 crafting grid, 5–8 armor (head…feet), 9–35 main inventory, 36–44 hotbar, 45 offhand");
-        return o;
-    }
-
-    /** An item as whoever looks at it sees it: what is written on it, and its enchantments, which tell one book from another. */
-    private static JsonObject shown(ItemStack stack) {
-        JsonObject o = Steps.item(stack).getAsJsonObject();
-        worded(o, stack);
-        JsonObject levels = new JsonObject();
-        for (var kind : List.of(DataComponents.ENCHANTMENTS, DataComponents.STORED_ENCHANTMENTS)) {
-            var of = stack.get(kind);
-            if (of != null) for (var e : of.entrySet()) levels.addProperty(e.getKey().getRegisteredName(), e.getIntValue());
-        }
-        if (!levels.isEmpty()) o.add("enchantments", levels);
-        return o;
-    }
-
-    /** What is written on an item (its given name, its lore): in a menu a plugin or datapack makes of items, that is what each does. */
-    private static void worded(JsonObject o, ItemStack stack) {
-        List<String> untrusted = new ArrayList<>();
-        if (stack.has(DataComponents.CUSTOM_NAME) || stack.has(DataComponents.ITEM_NAME)
-                && !stack.getHoverName().equals(stack.getItem().getDefaultInstance().getHoverName())) {
-            o.addProperty("name", stack.getHoverName().getString());
-            // The other kind is the item's own, or a datapack's.
-            if (stack.has(DataComponents.CUSTOM_NAME)) untrusted.add("name");
-        }
-        ItemLore lore = stack.get(DataComponents.LORE);
-        if (lore != null && !lore.lines().isEmpty()) {
-            JsonArray lines = new JsonArray();
-            for (Component line : lore.lines()) if (lines.size() < MAX_LORE) lines.add(line.getString());
-            o.add("lore", lines);
-            untrusted.add("lore");
-        }
-        if (!untrusted.isEmpty()) o.add("untrusted", Inbox.untrusted(untrusted.toArray(String[]::new)));
-    }
-
-    private static MenuType<?> menuType(AbstractContainerMenu menu) {
-        try {
-            return menu.getType();
-        } catch (UnsupportedOperationException e) {
-            return null;
-        }
     }
 }

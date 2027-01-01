@@ -51,11 +51,16 @@ on a pig or on a strider the bot goes straight instead.
 A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
 zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
 It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
-move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book.
+move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book. It presses the buttons
+in its chat and, from 26.1, answers dialogs, with its own rights. A button of the game master's works for it as if
+whoever drives the bot had asked for the same, or, where they may do more than its sender, as if the sender had. A bot's
+press answers none of the server's questions and is no player's click: it gives no consent, save that an owner's own
+button, pressed by a bot the owner drives, may write the owner's.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu with what is written on its items, what a trader offers and what an anvil asks, and the chat,
-whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers, the menu's
+numbers (an anvil's price, how far a furnace is, a mod's too) and what its buttons choose between (the enchantments of a
+table, the cuts of a stonecutter), and the chat, whispers and titles it received.
 
 ### Vehicles
 

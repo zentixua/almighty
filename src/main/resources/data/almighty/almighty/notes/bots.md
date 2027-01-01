@@ -60,6 +60,17 @@ description: Driving Almighty player bots - spawning, key and mouse steps, menus
   counts the blocks that really broke. To write on a sign, `click use` it first.
 - A menu's items show their given `name` and `lore` in `state`: in a menu a plugin or datapack makes of items, that is
   what each one does. `inbox_dropped` counts mail older than the 200 lines a bot keeps.
+- What a line in the `inbox` lets a player click is its `buttons` (`label`, `does`, `value`). `{"press_button": "Join"}`
+  presses the newest one with those words (their case aside), `{"press_button": 1, "line": 12}` the second of line 12. On
+  26.x `state` has the open `dialog` (`text`, `inputs`, `buttons`): `press_button` is then one of its, with
+  `"with": {"<input's key>": value}` for what the inputs shall hold; `close` closes it as Escape does.
+  A button runs with the bot's own rights, whoever wrote it, and its command is checked as one typed with `chat`: read
+  `value` before you press a stranger's. A game master's own `say` button, pressed by your bot, is your call (for whoever
+  you act for), no more than its sender may either; `@s` and the place are the bot's (its command is
+  `execute as <bot> at @s run …`, refused as yours would be where zones or claims protect places or you lack command level 2, as a member
+  does in the profile `public`). `shows` says what it calls (of a bot made
+  for somebody else, only to who may read others' lines). A press answers no question of the server (`/almighty confirm`) and is
+  nobody's click: a player's grant needs their own. A link, a text to copy or a command to complete is only told (`only_shown`).
 - `{"cell": [x, y, z], "block": "minecraft:oak_stairs[facing=east]"}` is "this block, there", in one step: the bot
   takes the item, goes where it can be done, on foot or in flight, and clicks as a player until the block stands as
   named. You need no place to stand, no face, no `pick`. What you do not name does not matter; a whole state as
@@ -136,8 +147,12 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).
 - What a menu asks for beside clicks on its slots, `payload` sends too, by the game's own names and with the bots' ordinary
   right: `select_trade` (`state` lists a trader's `offers`; data is the number: `AA==` the first, `AQ==` the second, `Ag==` the
-  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows the
-  `cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
+  third; then take slot 2), `rename_item` in an anvil (one byte with the length of the name, then the name; `state` shows
+  `numbers.cost`), `set_beacon`, `place_recipe`, `container_slot_state_changed` (a crafter's slots), `edit_book` (its slot, the pages, a title to sign it with; at most 100 pages of 1024 characters and a title of 32, plain text). What a step sends (chat, clicks, creative items) goes by that step, and any other of the game's packets is refused.
+- `state` reads an open menu as its screen shows it: `numbers` (a furnace's `burn_left` and `cooked` of `cook_total`, a brewing
+  stand's `brew_left`, in ticks; a mod's by their place in its list) and `choices`, what `menu_button` picks by its place
+  from 0: the three offers of an enchanting table with `cost` (0: none), the enchantment it shows and its level, the
+  items of a stonecutter, the patterns of a loom.
 - Mod buttons that send their own packets: the `payload` step with the bytes after the packet id, from the mod's
   sources or its note.
 - See what a bot sees: `view {kind: "eye", who: "<bot>"}` - where it looks, the block or entity under the

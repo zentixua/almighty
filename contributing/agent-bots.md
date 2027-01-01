@@ -224,7 +224,24 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
-- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`offers`, `cost`, `costs`).
+- `press_button` (`Talk`, `Buttons`, `OpenDialog` on 26.x) does what the client does at a click: a command goes the way of the `chat` step
+  (deny list, content limits, drops), a custom click to the server, a link or a text only into the result.
+  The game master's own button (`almighty act <id>`, `ChatActions.pressed`) is the call of whoever drives the bot, as if they made it
+  directly: their caller unchanged, so nobody gets by a press what they are refused, and what it leaves (a rule, a mind) is theirs. The
+  button's sender bounds it as in a person's click, the driver being the one who clicks: where the driver may do more than the sender, a call that is no
+  command is the sender's own ([Feed and chat](architecture/feed-and-chat.md)). The bot is only the body: a command runs by `execute as <bot> at @s run …`, judged as the
+  driver's own: below the owner it is refused where zones or claims protect places (`CommandZones`), as any `execute as` is, and where
+  the driver's level does not reach `execute` (a member in the `public` profile, whose bot presses such buttons only for what is no command). The bot's role plays no part, since the driver could do it all without the bot. The bot hears that it was done, or why not. The audit has a `click` with the bot, the button
+  and its `driver` just before the call. A bot the server itself drives (a script's or the console's program) is refused and told the way: call the
+  method (`GmBotButtonGameTests.aPressIsItsDriversOwnCall`).
+  A press answers no question: `Decisions` takes no answer from a bot and `/gm adopt` moves nothing to one, whatever way it came. It is no click of a person either
+  (`Tickets.isOwn`), so below the owner it writes no grant; an owner's own call may write theirs, and so their own button pressed by their bot, never a weaker sender's
+  (`GmBotButtonGameTests.aBotsPressIsNobodysConsent`).
+  The bot's inbox has what a button shows on pointing at it (`shows`: of the game master's own, the call; only for whoever's bot it is
+  and for `observe.lines`, `GmBotButtonGameTests.whatAButtonCallsIsNotForEverybody`) and the refusal's own words.
+  A command an operator bot types or presses that it could not run without that level is bounded by its driver's kinds of effect as well
+  (`EffectDecisions.botCommand`, `GmBotButtonGameTests.anOperatorBotIsBoundByItsDriver`).
+- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`MenuView`): `offers`; `numbers`, every number the menu sends its screen, a mod's too, by name for the game's own menus and by its place for others; `choices`, what `menu_button` picks between.
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries
   and a NeoForge connection, like the network layer); handle with the mod's normal handler through the bot's

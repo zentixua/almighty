@@ -132,9 +132,15 @@ public final class EffectDecisions {
         return sender.withActs(gm.lines().actors(sender), sender.requester());
     }
 
-    /** Whether {@code clicker}, through the sender's agent and mind, may do more than a call of {@code sender}'s own; throws when that mind is closed. */
+    /**
+     * Whether whose call a click of {@code clicker} is may do more than a call of {@code sender}'s own: the person through the sender's agent and mind; of a
+     * bot's press, its driver. Throws when a mind of theirs is closed.
+     */
     public boolean below(Caller sender, ServerPlayer clicker) throws RpcException {
         Role theirs = gm.gate().rights(ownCall(sender), new JsonObject()).effective();
+        if (gm.bots().of(clicker) instanceof ua.zentix.almighty.bot.Bot bot && bot.caller() instanceof Caller driver && driver.agent() != null) {
+            return theirs.compareTo(gm.gate().rights(ownCall(driver), new JsonObject()).effective()) < 0;
+        }
         var click = gm.gate().subject(sender.name(), clicker.getUUID(), sender.mind());
         return click != null && theirs.compareTo(click.role()) < 0;
     }
@@ -757,7 +763,14 @@ public final class EffectDecisions {
             Set<String> dropped = gm.gate().dropped(mind);
             if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(source, List.of(command), requester));
             if (subject.role() == Role.OWNER) return null;
-            CommandContent.check(server, CommandWalk.parse(CommandTree.of(server), source, command), gm.effects().table())
+            var parsed = CommandWalk.parse(CommandTree.of(server), source, command);
+            // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
+            if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
+                String beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
+                        .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, command);
+                if (beyond != null) return beyond;
+            }
+            CommandContent.check(server, parsed, gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
             // How often, as a command of the game master's own; what it takes besides is the bot's own permission's to bound.
             gm.charges().chargeCounters(agent, requester, Taken.of(gm.effects().read(source, List.of(command), requester)).times());

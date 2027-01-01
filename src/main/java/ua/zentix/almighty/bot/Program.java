@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import net.minecraft.server.level.ServerPlayer;
 import ua.zentix.almighty.bridge.Args;
+import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.flow.Flow;
 import ua.zentix.almighty.flow.Run;
@@ -90,6 +91,8 @@ final class Program implements Run.Host<Program.Leaf> {
     /** The call already returned without waiting: completion emits {@code bot_done} to the feed. */
     volatile boolean detached;
 
+    /** Whose call gave this program: a button it presses is bound by what they may do. */
+    final Caller caller;
     /** The player whose request gave this program (the call's ticket), or null when the agent acted on its own. */
     final UUID requester;
     /** The agent whose call gave this program ({@code internal} for scripts and rules): its work is that agent's. */
@@ -97,12 +100,13 @@ final class Program implements Run.Host<Program.Leaf> {
     /** The scope it joined ({@code scope/Scopes}): a stop of it cancels the program, a pause holds it in place. */
     final String scope;
 
-    Program(long id, Bot bot, Flow<Leaf> flow, UUID requester, String agent, String scope) {
+    Program(long id, Bot bot, Flow<Leaf> flow, Caller caller, String scope) {
         this.id = id;
         this.bot = bot;
         this.flow = flow;
-        this.requester = requester;
-        this.agent = agent;
+        this.caller = caller;
+        requester = caller.requester();
+        agent = caller.name();
         this.scope = scope;
         run = new Run<>(flow, this);
         names = flow.kept();

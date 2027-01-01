@@ -351,7 +351,9 @@ public final class GmSafetyGameTests {
         String url = "tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://example.org\"}}";
         //?}
         for (String c : clicks) check(gm.effectDecisions().botCommand("gm", guest, null, source, c) != null, "a click below the owner: " + c);
-        check(gm.effectDecisions().botCommand("gm", guest, null, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", guest, null, source, url));
+        // Whom an operator bot serves bounds what that level opens to it: a guest speaks to nobody else by it.
+        check(gm.effectDecisions().botCommand("gm", guest, null, source, url) != null, "a guest's bot speaks to everyone");
+        check(gm.effectDecisions().botCommand("gm", null, null, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", null, null, source, url));
         check(gm.effectDecisions().botCommand(ua.zentix.almighty.bridge.Agents.RESERVED, null, null, source, clicks[0]) == null, "the console's own bot");
         h.succeed();
     }

@@ -49,7 +49,7 @@ public final class ClientPackets {
             Map.entry("pick_item_from_entity", "pick"), Map.entry("player_action", "hold, drop or swap_hands"), Map.entry("client_command", "respawn"),
             Map.entry("player_command", "player_command"), Map.entry("player_abilities", "fly"), Map.entry("player_input", "hold"), Map.entry("paddle_boat", "hold"),
             Map.entry("move_vehicle", "hold or walk_to"), Map.entry("move_player_pos", "hold or walk_to"), Map.entry("move_player_pos_rot", "hold or walk_to"),
-            Map.entry("move_player_rot", "look"));
+            Map.entry("move_player_rot", "look"), Map.entry("custom_click_action", "press_button"));
 
     private static String name(String id) {
         return id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id.contains(":") ? "" : id;

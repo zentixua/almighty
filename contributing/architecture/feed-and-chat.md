@@ -21,10 +21,11 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. Where whoever clicks may do more than the
   sender, a call that is no command only sets off the sender's own call, with the sender's rights as they are at the click (`ChatActions.sendersOwn`): they could make it without the click, so nobody gains by it, and
   every check of their own call holds (quotas, ownership, the server's own words, questions, undo). What it makes is theirs; the audit has a `click` with who clicked (outcome `clicked`) just before it, and the clicker
-  a receipt without [Undo]. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
+  a receipt without [Undo], or that it waits while the sender's person is asked. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
   sides and different rights in it (a permission plugin), the call is the clicker's, and the sender needs the call's node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
-  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A bot's press is its driver's own call
+  ([Bots and vision](../agent-bots.md)). A person's click is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
   another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its

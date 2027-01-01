@@ -792,7 +792,7 @@ public final class GmBotHandsGameTests {
                     check(results(f.get(0)).get(0).getAsJsonObject().get("ignored").getAsString().contains("trader"), "nobody to trade with: " + f.get(0).join());
                     check(menus[0].contains("\"wants\":[{") && menus[0].contains("minecraft:diamond"), "the offers: " + menus[0]);
                     check(carried(p, Items.DIAMOND) >= 1 && carried(p, Items.DIRT) == 0, "the second offer: " + f.get(1).join());
-                    check(named.equals("Excalibur") && menus[1].contains("\"cost\":1"), "named: " + named + " " + menus[1]);
+                    check(named.equals("Excalibur") && menus[1].contains("\"numbers\":{\"cost\":1}"), "named: " + named + " " + menus[1]);
                 })
                 .thenWaitUntil(() -> check(f.get(3).isDone(), "still running"))
                 .thenExecute(() -> {
@@ -800,6 +800,60 @@ public final class GmBotHandsGameTests {
                     leave(h, "GmTestTrades");
                     ((net.minecraft.world.entity.Entity) trader[0]).discard();
                     check(r.get("state").getAsString().equals("done"), "the owner's own bot writes what it likes: " + r);
+                })
+                .thenSucceed();
+    }
+
+    /** A menu tells its numbers and what its buttons choose between, the ones the press then takes. */
+    @GameTest(template = "field", batch = "gm_bot_menu_numbers", timeoutTicks = 200, skyAccess = true)
+    public static void aMenuTellsItsNumbersAndChoices(GameTestHelper h) {
+        Bot bot = spawn(h, "GmTestNumbers", 10.5, 10.5, "survival");
+        ServerPlayer p = bot.player();
+        BlockPos furnace = new BlockPos(11, GROUND, 11), table = new BlockPos(9, GROUND, 11), cutter = new BlockPos(10, GROUND, 12);
+        h.setBlock(furnace, Blocks.FURNACE);
+        h.setBlock(table, Blocks.ENCHANTING_TABLE);
+        h.setBlock(cutter, Blocks.STONECUTTER);
+        for (int x = 7; x <= 11; x++) h.setBlock(new BlockPos(x, GROUND, 13), Blocks.BOOKSHELF);
+        var oven = (net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity) h.getLevel().getBlockEntity(h.absolutePos(furnace));
+        oven.setItem(0, new ItemStack(Items.RAW_IRON, 2));
+        oven.setItem(1, new ItemStack(Items.COAL));
+        p.setExperienceLevels(30);
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        JsonObject[] menus = new JsonObject[4];
+        var where = net.minecraft.world.inventory.ContainerLevelAccess.create(h.getLevel(), h.absolutePos(table));
+        h.startSequence()
+                .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
+                .thenIdle(20)
+                .thenExecute(() -> {
+                    p.openMenu(oven);
+                    menus[0] = bot.describe(0).getAsJsonObject("menu");
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.EnchantmentMenu(id, inv, where), net.minecraft.network.chat.Component.literal("e")));
+                    p.containerMenu.getSlot(1).set(new ItemStack(Items.LAPIS_LAZULI, 3));
+                    p.containerMenu.getSlot(0).set(new ItemStack(Items.DIAMOND_SWORD));
+                    menus[1] = bot.describe(0).getAsJsonObject("menu");
+                    f.add(act(h, "GmTestNumbers", "[{\"menu_button\":0}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(0)))
+                .thenExecute(() -> {
+                    menus[2] = bot.describe(0).getAsJsonObject("menu");
+                    p.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, who) -> new net.minecraft.world.inventory.StonecutterMenu(id, inv, net.minecraft.world.inventory.ContainerLevelAccess.create(h.getLevel(), h.absolutePos(cutter))), net.minecraft.network.chat.Component.literal("s")));
+                    p.containerMenu.getSlot(0).set(new ItemStack(Items.STONE));
+                    menus[3] = bot.describe(0).getAsJsonObject("menu");
+                    f.add(act(h, "GmTestNumbers", "[{\"menu_button\":1}]"));
+                })
+                .thenWaitUntil(() -> results(f.get(1)))
+                .thenExecute(() -> {
+                    String cut = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(p.containerMenu.getSlot(1).getItem().getItem()).toString();
+                    leave(h, "GmTestNumbers");
+                    JsonObject n = menus[0].getAsJsonObject("numbers");
+                    check(n.get("cooked").getAsInt() > 0 && n.get("cook_total").getAsInt() == 200 && n.get("burn_left").getAsInt() > n.get("cook_total").getAsInt(), "the furnace: " + n);
+                    var offered = menus[1].getAsJsonArray("choices");
+                    JsonObject first = offered.get(0).getAsJsonObject();
+                    check(offered.size() == 3 && first.get("cost").getAsInt() > 0 && first.get("level").getAsInt() > 0, "the table: " + offered);
+                    JsonObject sword = menus[2].getAsJsonArray("items").get(0).getAsJsonObject();
+                    check(sword.getAsJsonObject("enchantments").get(first.get("enchantment").getAsString()).getAsInt() == first.get("level").getAsInt(), "it gave what it showed: " + first + " " + sword);
+                    var cuts = menus[3].getAsJsonArray("choices");
+                    check(cuts.size() > 1 && cuts.get(1).getAsJsonObject().get("item").getAsString().equals(cut), "the button of that place: " + cuts + " " + cut);
                 })
                 .thenSucceed();
     }

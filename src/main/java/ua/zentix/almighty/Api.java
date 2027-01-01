@@ -265,7 +265,13 @@ public final class Api {
             String name = a.string("name");
             long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
             java.util.function.Predicate<java.util.UUID> heard = ApiStreams.heardBy(gm, a.caller());
-            return gm.onMain(() -> gm.bots().get(name).describe(after, heard));
+            return gm.onMain(() -> {
+                Bot bot = gm.bots().get(name);
+                // What was sent to another's bot is another's lines.
+                boolean lines = ua.zentix.almighty.policy.Gate.own(a.caller(), bot.spawner, bot.spawnedFor, bot.scope)
+                        || gm.gate().holds(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES);
+                return bot.describe(after, heard, lines);
+            });
         });
         m.put("bot.spawn", a -> {
             BotLogin.Spec spec = BotLogin.Spec.parse(a);

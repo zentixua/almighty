@@ -8,6 +8,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Fallable;
+import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -55,16 +57,21 @@ final class Placing {
     private final List<Answer> imagined = new ArrayList<>();
     private boolean upright, fine, all;
 
-    /** Named, but every click leaves it the same: the neighbours or the game decide it. */
-    final Set<Property<?>> given = new HashSet<>();
-    /** Named, and only a further click on the block itself brings it. */
-    private final Set<Property<?>> later = new HashSet<>();
+    /**
+     * Named, but not the placer's choice: what the neighbours make of the wanted block as soon as it stands there (a fence's sides, the shape of
+     * stairs), and what no click of any kind brings (a lamp's light, a second slab, the bend of a rail). Whether it is so in the end is looked at
+     * after the click. What only a click brings that the place does not allow is a choice, and a reason not to place.
+     */
+    private final Set<Property<?>> given = new HashSet<>();
 
     Placing(ServerPlayer p, BlockPos cell, BlockState want, Set<Property<?>> named, Set<BlockPos> barred) {
         this.cell = cell;
         this.want = want;
         this.named = named;
         spots = spots(p, cell, want.getBlock(), barred);
+        BlockState stands = Block.updateFromNeighbourShapes(want, p.level(), cell);
+        // Half a door alone would be gone: that says nothing of the rest.
+        if (stands.is(want.getBlock())) for (Property<?> n : named) if (!stands.getValue(n).equals(want.getValue(n))) given.add(n);
         ask(WAYS, true);
     }
 
@@ -154,23 +161,34 @@ final class Placing {
 
     /** Whether to ask on: not sneaking (a chest joins its neighbour only so), then what is a choice at all, then for sixteen ways. */
     private boolean more() {
-        if (settle()) return false;
+        if (answers.stream().anyMatch(this::does)) return false;
         if (!upright) {
             upright = true;
             ask(WAYS, false);
-            return !open.isEmpty();
+            return true;
         }
         if (!all) {
             all = true;
             imagine();
             return true;
         }
-        if (!fine && !missed().isEmpty()) {
+        if (!fine && named.stream().anyMatch(this::turns)) {
             fine = true;
             ask(FINE, true);
-            return !open.isEmpty();
+            return true;
         }
+        for (Property<?> n : named) if (!brought(n)) given.add(n);
         return false;
+    }
+
+    /** Whether any click brings this property as wanted, one that can be made or one that the place does not allow. */
+    private boolean brought(Property<?> n) {
+        return java.util.stream.Stream.concat(answers.stream(), imagined.stream()).anyMatch(a -> a.state != null && a.state.is(want.getBlock()) && a.state.getValue(n).equals(want.getValue(n)));
+    }
+
+    /** Not brought so far, but it differs with the click: perhaps it turns in finer steps than were asked. */
+    private boolean turns(Property<?> n) {
+        return !given.contains(n) && !brought(n) && answers.stream().filter(a -> a.state != null && a.state.is(want.getBlock())).map(a -> a.state.getValue(n)).distinct().count() > 1;
     }
 
     /** What the game would place for a click from here with this look and the sneak key so; null for nothing into this cell. */
@@ -194,48 +212,6 @@ final class Placing {
         }
     }
 
-    private static boolean brings(List<Answer> of, BlockState want, Property<?> n) {
-        return of.stream().anyMatch(a -> a.state != null && a.state.is(want.getBlock()) && a.state.getValue(n).equals(want.getValue(n)));
-    }
-
-    /**
-     * Named properties no click brings as wanted, but that clicks do decide: they differ from click to click although all else is as wanted. The
-     * rest is not the placer's: a fence's sides, the shape of stairs, a lamp's light.
-     */
-    private Set<Property<?>> missed() {
-        Set<Property<?>> none = new HashSet<>(), out = new HashSet<>();
-        for (Property<?> n : named) if (!brings(answers, want, n)) none.add(n);
-        for (Property<?> n : none) {
-            Set<Object> values = new HashSet<>();
-            for (List<Answer> some : List.of(answers, imagined)) for (Answer a : some) {
-                if (a.state != null && a.state.is(want.getBlock()) && named.stream().allMatch(o -> none.contains(o) || a.state.getValue(o).equals(want.getValue(o)))) values.add(a.state.getValue(n));
-            }
-            if (values.size() > 1 && !later.contains(n)) out.add(n);
-        }
-        given.clear();
-        for (Property<?> n : none) if (!out.contains(n) && !later.contains(n)) given.add(n);
-        return out;
-    }
-
-    /** Whether some click brings all that was named. */
-    private boolean settle() {
-        given.clear();
-        return answers.stream().anyMatch(this::does);
-    }
-
-    /** The further clicks bring what they can (a double slab): asked of the block that a first click would leave. */
-    void later(ServerPlayer p) {
-        Set<Property<?>> missed = missed();
-        if (missed.isEmpty()) return;
-        for (Answer a : answers) {
-            if (a.state != null && a.state.is(want.getBlock()) && a.state.canBeReplaced(new BlockPlaceContext(p, InteractionHand.MAIN_HAND, p.getMainHandItem(),
-                    new BlockHitResult(a.asked.spot.at(), a.asked.spot.face(), a.asked.spot.on(), false)))) {
-                later.addAll(missed);
-                return;
-            }
-        }
-    }
-
     private boolean does(Answer a) {
         return a.state != null && fits(a.state);
     }
@@ -243,7 +219,7 @@ final class Placing {
     /** As wanted in all that a click decides. */
     boolean fits(BlockState state) {
         if (!state.is(want.getBlock())) return false;
-        for (Property<?> n : named) if (!given.contains(n) && !later.contains(n) && !state.getValue(n).equals(want.getValue(n))) return false;
+        for (Property<?> n : named) if (!given.contains(n) && !state.getValue(n).equals(want.getValue(n))) return false;
         return true;
     }
 
@@ -254,6 +230,24 @@ final class Placing {
         List<Sight.Spot> out = new ArrayList<>();
         looks.forEach((s, l) -> out.add(new Sight.Spot(s.on(), s.face(), s.at(), l)));
         return out;
+    }
+
+    private static boolean same(BlockState one, BlockState want, Set<Property<?>> named) {
+        for (Property<?> n : named) if (!one.getValue(n).equals(want.getValue(n))) return false;
+        return true;
+    }
+
+    /** Why the block, as far as it was named, cannot stay in the cell; null where it can. Before any click: some would leave it otherwise and call it done. */
+    static String falls(ServerPlayer p, BlockPos cell, BlockState want, Set<Property<?>> named) {
+        if (want.getBlock() instanceof Fallable && FallingBlock.isFree(BlockStateInterface.ready(p.level(), cell.below()))) return "it would fall: nothing is under the cell";
+        if (want.canSurvive(p.level(), cell)) return null;
+        // What was not named may be otherwise: a lever on the floor. A vine on two sides would not do for one that is to hang on the side without a wall.
+        for (BlockState one : want.getBlock().getStateDefinition().getPossibleStates()) {
+            if (!same(one, want, named) || !one.canSurvive(p.level(), cell)) continue;
+            BlockState stands = Block.updateFromNeighbourShapes(one, p.level(), cell);
+            if (stands.is(want.getBlock()) && same(stands, want, named)) return null;
+        }
+        return "it does not hold there so: what has to carry it is not beside the cell";
     }
 
     boolean nothingToHold() {

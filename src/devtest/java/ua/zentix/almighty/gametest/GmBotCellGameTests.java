@@ -78,7 +78,7 @@ public final class GmBotCellGameTests {
         all.add(new Case("oak_log[axis=x]", "oak_log[axis=x]", DONE, EAST));
         all.add(new Case("oak_log[axis=x]", "air", "no click places it so"));
         all.add(new Case("wall_torch[facing=west]", "wall_torch[facing=west]", DONE, EAST));
-        all.add(new Case("wall_torch[facing=east]", "air", "no click places it so"));
+        all.add(new Case("wall_torch[facing=east]", "air", "does not hold there so"));
         all.add(new Case("torch", "torch", DONE, EAST));
         all.add(new Case("oak_door[facing=east,half=lower,hinge=right,open=false]", "oak_door[facing=east,half=lower,hinge=right]", DONE));
         all.add(new Case("oak_door[facing=east,half=upper]", "air", "name the cell below"));
@@ -89,6 +89,30 @@ public final class GmBotCellGameTests {
         all.add(new Case("skeleton_skull[rotation=13]", "skeleton_skull[rotation=13]", DONE));
         all.add(new Case("oak_stairs[facing=east,half=top]", "air", "no click places it so"));
         all.add(new Case("redstone_lamp[lit=true]", "redstone_lamp[lit=false]", "\"differs\":[\"lit\"]"));
+        // What has to carry it is not there: a click would leave it otherwise, and that is not what was asked.
+        all.add(new Case("lever[face=ceiling,facing=east]", "air", "does not hold there so"));
+        all.add(new Case("lever[face=wall,facing=west]", "air", "does not hold there so"));
+        all.add(new Case("lantern[hanging=true]", "air", "does not hold there so"));
+        all.add(new Case("ladder[facing=west]", "air", "does not hold there so", NORTH));
+        all.add(new Case("bell[attachment=ceiling]", "air", "does not hold there so"));
+        all.add(new Case("stone_button[face=wall,facing=north]", "air", "does not hold there so"));
+        all.add(new Case("tripwire_hook[facing=west]", "air", "does not hold there so", NORTH));
+        all.add(new Case("soul_wall_torch[facing=west]", "air", "does not hold there so", NORTH));
+        all.add(new Case("vine[north=true]", "air", "does not hold there so", EAST));
+        all.add(new Case("pointed_dripstone[vertical_direction=down]", "air", "does not hold there so"));
+        all.add(new Case("amethyst_cluster[facing=down]", "air", "does not hold there so"));
+        all.add(new Case("ladder[facing=west]", "ladder[facing=west]", DONE, NORTH, EAST));
+        all.add(new Case("lever", "lever[face=floor]", DONE));
+        all.add(new Case("sand", "air", "it would fall", new Set(0, -1, 0, "air"), EAST));
+        all.add(new Case("sand", "sand", DONE));
+        // What the game itself makes of it once it stands.
+        all.add(new Case("rail[shape=south_east]", "rail[shape=south_east]", DONE, new Set(1, 0, 0, "rail[shape=east_west]"), new Set(0, 0, 1, "rail[shape=north_south]")));
+        all.add(new Case("rail[shape=ascending_east]", "rail[shape=ascending_east]", DONE, EAST, new Set(1, 1, 0, "rail[shape=east_west]")));
+        all.add(new Case("rail[shape=south_east]", "rail", "\"differs\":[\"shape\"]"));
+        all.add(new Case("repeater[delay=3,facing=north]", "repeater[facing=north,delay=1]", "\"differs\":[\"delay\"]"));
+        all.add(new Case("oak_stairs[facing=east,half=top,shape=outer_left]", "air", "no click places it so"));
+        all.add(new Case("chest[facing=north,type=left]", "chest[facing=north,type=single]", "\"differs\":[\"type\"]"));
+        all.add(new Case("dispenser[facing=up]", "dispenser[facing=up]", DONE));
         // Whole states as `blocks` gives them.
         all.add(new Case("oak_fence[east=true,north=true,south=false,waterlogged=false,west=false]", "oak_fence[east=true,north=false]", "\"differs\":[\"north\"]", EAST));
         all.add(new Case("oak_stairs[facing=east,half=bottom,shape=inner_left,waterlogged=false]", "oak_stairs[facing=east,shape=straight]", "\"differs\":[\"shape\"]"));
@@ -102,7 +126,7 @@ public final class GmBotCellGameTests {
         all.add(new Case("water", "air", "use a bucket"));
         all.add(new Case("piston_head", "air", "no item places"));
         all.add(new Case("stone", "air", "nothing beside the cell", new Set(0, -1, 0, "air")));
-        all.add(new Case("wheat", "air", "refuses every click"));
+        all.add(new Case("wheat", "air", "does not hold there so"));
         all.add(new Case("air", "air", DONE, new Set(0, 0, 0, "stone")));
         all.add(new Case("air", "air", "already"));
         all.add(new Case("air", "water", "\"is\":\"minecraft:water", new Set(0, 0, 0, "stone_slab[waterlogged=true]")));
@@ -133,7 +157,7 @@ public final class GmBotCellGameTests {
         for (int i = 0; i < cases.size(); i++) {
             Case c = cases.get(i);
             if (c.survival && flies) continue;
-            BlockPos cell = new BlockPos(5 + i % 8 * 7, 2, 5 + i / 8 * 7);
+            BlockPos cell = new BlockPos(5 + i % 10 * 6, 2, 5 + i / 10 * 6);
             CompletableFuture<JsonElement>[] f = one();
             int[] ticks = {0};
             seq = seq.thenExecute(() -> {
@@ -194,6 +218,7 @@ public final class GmBotCellGameTests {
                 new Try(false, new Vec3(24.5, 2, 16.5), new BlockPos(24, 2, 21), "oak_stairs[facing=west]", DONE),
                 new Try(true, new Vec3(24.5, 9, 24.5), new BlockPos(24, 5, 23), "stone_slab[type=top]", DONE),
                 new Try(false, new Vec3(24.5, 2, 16.5), new BlockPos(25, 5, 25), "lever[face=ceiling,facing=east]", DONE),
+                new Try(false, new Vec3(24.5, 2, 24.5), new BlockPos(23, 5, 25), "lantern[hanging=true]", DONE),
                 new Try(false, new Vec3(3.5, 2, 3.5), new BlockPos(58, 2, 58), "stone", DONE),
                 new Try(true, new Vec3(3.5, 2, 3.5), new BlockPos(50, 14, 11), "oak_stairs[facing=north,half=top]", DONE),
                 new Try(false, new Vec3(46.5, 2, 10.5), new BlockPos(49, 14, 10), "stone", "no way found to a place"),
@@ -221,6 +246,49 @@ public final class GmBotCellGameTests {
             command(h, "kill @e[tag=cell_test]");
             leave(h, "GmCellGoes");
             check(wrong.isEmpty(), wrong.size() + " of " + all.size() + ": " + wrong);
+        }).thenSucceed();
+    }
+
+    /** In a gap one high, where nobody can sneak; twenty broken, one a tick; and where the game lets nobody build. */
+    @GameTest(template = "field", batch = "gm_bot_cell_odd", timeoutTicks = 6000, skyAccess = true)
+    public static void inAGapAndOutsideTheBorder(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        for (int x = 8; x <= 20; x++) {
+            place(h, x, 3, 20, "stone");
+            place(h, x, 2, 19, "stone");
+            place(h, x, 2, 21, "stone");
+        }
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 20; i++) {
+            place(h, 40 + i % 5, 2 + i / 5 % 2, 40 + i / 10, "stone");
+            many.append(i == 0 ? "" : ",").append(cell(h, new BlockPos(40 + i % 5, 2 + i / 5 % 2, 40 + i / 10), "air", ""));
+        }
+        Bot bot = spawn(h, "GmCellOdd", 12.5, 20.5, "creative");
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        long[] at = {0};
+        var border = h.getLevel().getWorldBorder();
+        double size = border.getSize(), x = border.getCenterX(), z = border.getCenterZ();
+        h.startSequence().thenIdle(5).thenExecute(() -> f.add(act(h, "GmCellOdd", cell(h, new BlockPos(14, 2, 20), "stone", ",\"max_ticks\":100")))).thenWaitUntil(() -> done(f.get(0))).thenExecute(() -> {
+            Vec3 to = h.absoluteVec(new Vec3(42.5, 2, 37.5));
+            bot.player().teleportTo(to.x, to.y, to.z);
+        }).thenIdle(5).thenExecute(() -> {
+            at[0] = bot.ticks();
+            f.add(act(h, "GmCellOdd", many.toString()));
+        }).thenWaitUntil(() -> done(f.get(1))).thenExecute(() -> {
+            at[0] = bot.ticks() - at[0];
+            Vec3 v = h.absoluteVec(new Vec3(42.5, 2, 37.5));
+            border.setCenter(v.x - 9, v.z);
+            border.setSize(20);
+            f.add(act(h, "GmCellOdd", cell(h, new BlockPos(45, 2, 37), "stone", "") + "," + cell(h, new BlockPos(45, 1, 37), "air", "")));
+        }).thenWaitUntil(() -> done(f.get(2))).thenExecute(() -> {
+            border.setCenter(x, z);
+            border.setSize(size);
+            leave(h, "GmCellOdd");
+            LogUtils.getLogger().info("Almighty cell odd: {}; twenty in {} ticks; {}", done(f.get(0)), at[0], done(f.get(2)));
+            check(done(f.get(0)).get(0).toString().contains(DONE), "in a gap one high: " + done(f.get(0)));
+            for (JsonElement e : done(f.get(1))) check(e.toString().contains(DONE), "twenty broken: " + e);
+            check(at[0] >= 19, "one click a tick: twenty in " + at[0]);
+            for (JsonElement e : done(f.get(2))) check(e.toString().contains("outside the world border"), "beyond the border: " + e);
         }).thenSucceed();
     }
 

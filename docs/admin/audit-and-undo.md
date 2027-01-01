@@ -29,10 +29,11 @@ See what the game master did and for whom, undo it, and stop it at once.
   named, mounted or put on a lead since stays as it is, whole (a name the game master gave it in a later change counts
   too, until that is undone first); one led away stays where it is now, and one that died is not brought back. One that
   is not found may be in a part of the world that is not loaded: the answer counts it, the change counts as undone, and
-  undoing it again by its number looks for it once more. Changing another player's pet or a named mob still needs the owner's yes first. What they hold,
-  wear or ride and the rest of their data (`item replace entity`, `enchant`, `ride`) is not put back. Explosions, fire
-  and spreading fluids are not undone: what summoned TNT or a mod's strike blows up, what fire burns and what lava or
-  water floods stay after an undo (the block the command itself placed is undone). So below the owner, a command, a
+  undoing it again by its number looks for it once more. Changing another player's pet or a named mob still needs the
+  owner's yes first. What they hold, wear or ride and the rest of their data (`item replace entity`, `enchant`, `ride`)
+  is not put back. Explosions, fire and spreading fluids are not undone: what summoned TNT or a mod's strike blows up,
+  what fire burns and what lava or water floods stay after an undo (the block the command itself placed is undone). So
+  below the owner, a command, a
   build or a game master's bot that sets off explosives (summoned TNT, a mod's strike that a data table marks
   explosive), sets fire or pours a fluid needs the owner's yes first (minigame and single-player profiles lift this).
   The same holds for a `clone` whose source holds fire, a fluid or TNT, and for a summoned falling block that carries

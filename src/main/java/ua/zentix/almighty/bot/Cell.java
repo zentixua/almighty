@@ -30,6 +30,7 @@ import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.Sight;
 import ua.zentix.almighty.platform.Mc;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -71,6 +72,8 @@ final class Cell implements Steps.Walking {
     private boolean known;
     /** Whether the clicks that do it are made sneaking: all are, unless only a click without brings it. */
     private boolean sneak = true;
+    /** No place did for sneaking eyes: from here on it is done standing, on what does nothing when it is used. */
+    private boolean upright;
     /** Holds that open something instead. */
     private final Set<BlockPos> barred = new HashSet<>();
     private final Set<BlockPos> not = new HashSet<>();
@@ -102,6 +105,7 @@ final class Cell implements Steps.Walking {
             String why = approach.tick(bot, p, sight);
             if (why == null) return false;
             approach = null;
+            if (why.startsWith(Approach.NOWHERE) && rises(p)) return false;
             if (!why.isEmpty()) return end(bot, p, out, why);
         }
         if (cell.getY() < Mc.minBuildHeight(level) || cell.getY() >= Mc.maxBuildHeight(level)) return end(bot, p, out, "outside the world's height");
@@ -210,9 +214,10 @@ final class Cell implements Steps.Walking {
         List<Sight.Spot> further = List.of();
         if (there) {
             // The same block, not as wanted: does the game add to it (a second slab, a candle, a layer of snow)?
-            sneak = true;
-            further = clicks > CLICKS ? List.of() : Placing.further(p, cell, now, want, named, true);
-            if (further.isEmpty() && clicks <= CLICKS) {
+            sneak = !upright;
+            further = clicks > CLICKS ? new ArrayList<>() : Placing.further(p, cell, now, want, named, sneak);
+            boolean unseen = upright && further.removeIf(s -> !Placing.inert(p, s)) && further.isEmpty();
+            if (sneak && further.isEmpty() && clicks <= CLICKS) {
                 further = Placing.further(p, cell, now, want, named, false);
                 if (!further.isEmpty()) sneak = false;
             }
@@ -224,7 +229,7 @@ final class Cell implements Steps.Walking {
                     out.add("differs", list);
                     return end(bot, p, out, null);
                 }
-                return occupied(bot, p, out, now, acted ? "the game placed it otherwise" : "the block is there in another state, and no click changes that: break it first (block: air)");
+                return occupied(bot, p, out, now, unseen ? Approach.NOWHERE : acted ? "the game placed it otherwise" : "the block is there in another state, and no click changes that: break it first (block: air)");
             }
         }
         if (p.isPassenger()) sneak = false;
@@ -241,10 +246,11 @@ final class Cell implements Steps.Walking {
         if (!placing.asked(p, ASKS)) return false;
         known = true;
         for (boolean way : new boolean[] {true, false}) {
-            if (way && p.isPassenger() || placing.clicks(way).isEmpty()) continue;
+            if (way && (upright || p.isPassenger()) || placing.clicks(way).isEmpty()) continue;
             sneak = way;
             return false;
         }
+        if (upright) return end(bot, p, out, Approach.NOWHERE);
         if (placing.nothingToHold()) return end(bot, p, out, "nothing beside the cell to place it on");
         BlockState instead = placing.instead();
         if (instead != null) {
@@ -262,6 +268,21 @@ final class Cell implements Steps.Walking {
         String who = inside(p, want);
         if (who != null && !who.equals(ITSELF)) return end(bot, p, out, who);
         return go(bot, p, out, spots, sneak, cell, who != null ? who : "it was not to be clicked from where the bot came to stand");
+    }
+
+    /** Whether there is more to try standing: crouching eyes are a third of a block lower. Not in flight, where the key lowers nobody. */
+    private boolean rises(ServerPlayer p) {
+        if (want.isAir() || !sneak || upright || sight == null || p.isPassenger() || FlyTo.flying(p)) return false;
+        upright = true;
+        sneak = false;
+        sight = null;
+        places = 0;
+        not.clear();
+        if (placing != null) {
+            placing.standing(p);
+            known = false;
+        }
+        return true;
     }
 
     /** The first of the points the crosshair gets to from here whose click the game answers as wanted; the bot looks at it. */

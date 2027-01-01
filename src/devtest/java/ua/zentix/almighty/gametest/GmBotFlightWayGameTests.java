@@ -309,6 +309,10 @@ public final class GmBotFlightWayGameTests {
         for (double size : new double[] {1.6, 2, 3, 3.3}) for (double x : new double[] {31, 24.1, 26.5, 36.7, 38}) {
             trips.add(new Trip("size " + size + " by a gate 2 wide", new Vec3(x, 3, 22.5), new Vec3(34.5, 3, 40.5), size, 0.05F, false, null));
         }
+        // From other heights: it has to come down before the gate, and a corner a little too high would hold it at the lintel for good.
+        for (double x : new double[] {22, 29, 35.65, 39.5}) for (double y : new double[] {2.4, 4.2}) {
+            trips.add(new Trip("size 3.3 from " + y + " up by a gate 2 wide", new Vec3(x, y, 22), new Vec3(34.5, 3, 40.5), 3.3, 0.05F, false, null));
+        }
         // The same gate the only way out of a room: a way that is missed would be "proven" to be none.
         for (int x = 20; x <= 42; x++) for (int z = 14; z <= 30; z++) for (int y = 2; y <= 12; y++) {
             if (x == 20 || x == 42 || z == 14 || y == 12) h.setBlock(new BlockPos(x, y, z), Blocks.STONE);

@@ -190,6 +190,32 @@ public final class GmBotFlightWayGameTests {
         fly(h, "GmFlyHarm", trips);
     }
 
+    /** Somebody who stands right beside a portal is followed as anybody: with room between, so nobody is pushed through it. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_beside", timeoutTicks = 4000, skyAccess = true)
+    public static void keepsItsDistanceBesideAPortal(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        for (int y = 1; y < 7; y++) for (int x = 10; x < 14; x++) if (x == 10 || x == 13 || y == 1 || y == 6) place(h, x, y, 12, "minecraft:obsidian");
+        for (int y = 2; y < 6; y++) for (int x = 11; x < 13; x++) place(h, x, y, 12, "minecraft:nether_portal[axis=x]");
+        Bot whom = spawn(h, "GmFlyBeside", 12, 13.35), bot = spawn(h, "GmFlyFollows", 12, 24.5);
+        double[] least = {99, 0};
+        h.onEachTick(() -> {
+            if (bot.player().level() == whom.player().level()) least[0] = Math.min(least[0], bot.player().distanceTo(whom.player()));
+        });
+        // From before the portal, then from behind it.
+        CompletableFuture<JsonElement> f = act(h, "GmFlyFollows", "{\"fly\":true},{\"walk_to\":\"GmFlyBeside\",\"follow\":true,\"max_ticks\":200}," + walkTo(h, new Vec3(12, 2, 4.5), "")
+                + ",{\"walk_to\":\"GmFlyBeside\",\"follow\":true,\"max_ticks\":300}");
+        h.startSequence().thenWaitUntil(() -> done(f)).thenExecute(() -> {
+            String line = String.format(Locale.ROOT, "nearest %.2f; %s", least[0], done(f));
+            boolean here = whom.player().level() == h.getLevel() && bot.player().level() == h.getLevel();
+            LogUtils.getLogger().info("Almighty flight way beside a portal: {}", line);
+            leave(h, "GmFlyBeside");
+            leave(h, "GmFlyFollows");
+            check(here, "somebody went through the portal: " + line);
+            check(least[0] > 1.2, "it came too near: " + line);
+            check(done(f).get(1).getAsJsonObject().get("reached").getAsBoolean() && done(f).get(3).getAsJsonObject().get("reached").getAsBoolean(), "it stays with them: " + line);
+        }).thenSucceed();
+    }
+
     /** A wide body meets an opening hardly wider than itself in line with it, wherever it comes from. */
     @GameTest(template = "field", batch = "gm_bot_flight_way_big", timeoutTicks = 12000, skyAccess = true)
     public static void aBigBodyByANarrowGate(GameTestHelper h) {

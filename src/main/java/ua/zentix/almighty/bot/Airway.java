@@ -103,7 +103,7 @@ final class Airway {
         if (ticks == 1) into(room, here, goal);
         room.spare(room.hurting(here, true)).spare(spared).beside(here);
         // Right beside a portal it stops a little off the point.
-        end = room.brushes(goal) ? room.aside(goal, within) : null;
+        end = room.brushes(aim) ? room.aside(aim, goal, within) : null;
         if (end != null) aim = end;
         double far = Math.max(FAR_LEAST, FAR / Math.max(1, room.bulk() / 5)), left = here.distanceTo(goal);
         if (aimed != null && aimed.distanceTo(goal) > 1 && (last || !lookout.searching())) {

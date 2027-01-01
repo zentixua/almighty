@@ -116,6 +116,10 @@ The unit tests and GameTests behind the promises in the other architecture pages
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
   a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
+- Bot ways in flight GameTest: `GmBotFlightWayGameTests`: round a wall, over a house, in and out by a doorway, a hole in the roof, a window
+  two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
+  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, down from over the world's height.
+  It logs each trip (`Almighty flight way`).
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

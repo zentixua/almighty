@@ -96,22 +96,25 @@ bot {"action": "act", "name": "Watch", "wait": 0, "actions": [{"repeat": [
 ```
 - Rule autopilots hold keys with `ticks` (at least 2 for a rule running every tick): the key releases itself, so if
   the rule is turned off the controls return to neutral instead of staying held.
-- In creative flight `walk_to` goes in a straight line to `[x, y, z]`, the feet at `y`, brakes with the opposite key and
-  stops there, at most about 0.3 blocks off across and 0.2 in height. `{"fly": true}` and then `[x, y, z]` takes off by
-  itself. `[x, z]` keeps the height the bot has when the step starts: from the ground, first `{"hold": "jump", "ticks":
-  8}` and `{"wait": 30}`. Whole numbers mean the middle of that block. It does not fly round anything: name points on the
-  way.
-- In flight the step is over as soon as the bot is within `within` and stays there without a key; it may still glide on,
-  always inside `within`: a few tenths of a block at the usual 0.6, with a wide one up to about half of it (2.4 at 5). A
-  larger `within` stops it that much sooner, a smaller one brings it nearer; below 0.2 the step may end with `this is as
-  near as flight stops`, since one press up or down moves an ordinary bot 0.375 blocks. Other reasons: `stuck`
-  (something is in the way) and the time limit; then the bot first brakes to rest, and `distance_left` and `pos` are
-  read there. If the bot dies, stops flying or changes dimension, they are from that moment.
-  The movement keys are up after a flight, also ones held before it.
-- `{"walk_to": "Steve"}` in creative flight goes straight to them at their height, in the air too, and stops short of
-  them, on its own side; `within`, `follow` and `max_ticks` are as on foot. Name a point over a hill or a roof between
-  you first: it does not fly round anything, and one that something keeps from getting on for 3 seconds ends in `stuck`. With
-  `sprint` it keeps up with a player who flies.
+- In creative flight `walk_to` goes to `[x, y, z]`, the feet at `y`: straight when the way is free, else round, over
+  or in by any opening its body fits through, doors and gates opened as on foot; it brakes with the opposite key and
+  stops there, at most about 0.3 blocks off across and 0.2 in height. `{"fly": true}` and then `[x, y, z]` takes off
+  by itself. `[x, z]` keeps the height the bot has when the step starts: from the ground, first `{"hold": "jump",
+  "ticks": 8}` and `{"wait": 30}`. Whole numbers mean the middle of that block. It breaks nothing on its way. It
+  searches so far and no further, a big body less far: `no way found in N places looked at` means what is in the way
+  is too wide (a roof of 60 blocks; for `scale` 5 a wall of 30, for 8 one of 15, for 16 one of 8), so name a point
+  beside its edge first. It keeps out of portals unless the point is in one.
+- In flight the step is over as soon as the bot is within `within` and stays there without a key; it may still glide
+  on, always inside `within`: a few tenths of a block at the usual 0.6, with a wide one up to about half of it (2.4 at
+  5). A larger `within` stops it that much sooner, a smaller one brings it nearer; below 0.2 the step may end with
+  `this is as near as flight stops`, since one press up or down moves an ordinary bot 0.375 blocks. Other reasons: `no
+  way found` (closed in; `for a body 1.8 wide and 5.4 high` when the size decides; `the ground further on does not
+  load`), `the door at X Y Z stays closed: ...`, `stuck, against ...` (held up eight times) and the time limit; then
+  the bot first brakes to rest, and `distance_left` and `pos` are read there. If the bot dies, stops flying or changes
+  dimension, they are from that moment. The movement keys are up after a flight, also ones held before it.
+- `{"walk_to": "Steve"}` in creative flight goes to them at their height, in the air too, and stops short of them, on
+  its own side; `within`, `follow` and `max_ticks` are as on foot. Following, it gives up after five searches without
+  a way, 2 seconds apart. With `sprint` it keeps up with a player who flies.
 - Vehicles: get in with `click use` on it, out with `sneak`. Horses, boats, pigs and camels are driven with keys.
   A mod vehicle that reads rider input works once a datapack adds it to the entity tag `almighty:driven_by_rider`.
   A mod's own keys and quirks are in its note when the mod is installed (`file {action: "search", query: "<mod id>"}`).

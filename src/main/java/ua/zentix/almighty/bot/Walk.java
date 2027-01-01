@@ -296,13 +296,22 @@ final class Walk implements Steps.Walking {
     /** Click the door or gate the engine turned to; why it stays closed, or null. Nothing else is ever clicked. */
     private String door(Bot bot, ServerPlayer p) {
         if (p.isShiftKeyDown() || !(Controls.pick(p) instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) return null;
-        BlockPos pos = hit.getBlockPos();
-        BlockState before = BlockStateInterface.ready(level, pos);
-        if (!(before.getBlock() instanceof DoorBlock || before.getBlock() instanceof FenceGateBlock)) return null;
+        BlockState at = BlockStateInterface.ready(level, hit.getBlockPos());
+        if (!(at.getBlock() instanceof DoorBlock || at.getBlock() instanceof FenceGateBlock)) return null;
+        clickDelay = CLICK_DELAY;
+        return click(bot, p, hit.getBlockPos());
+    }
+
+    /** Turns to a door or gate and clicks it; why it stays closed, or null. Where the click cannot be made, {@code out} says why. */
+    static String open(Bot bot, ServerPlayer p, BlockPos pos, JsonObject out) {
+        return Aim.at(bot, p, new Steps.Target(Vec3.atCenterOf(pos), pos, null, null, 0), Aim.Click.USE, out) ? click(bot, p, pos) : null;
+    }
+
+    private static String click(Bot bot, ServerPlayer p, BlockPos pos) {
+        BlockState before = BlockStateInterface.ready(p.level(), pos);
         bot.takeRefusal();
         JsonObject click = bot.controls.use(p, false);
-        clickDelay = CLICK_DELAY;
-        BlockState after = BlockStateInterface.ready(level, pos);
+        BlockState after = BlockStateInterface.ready(p.level(), pos);
         // An ignored click was not made (an item is in use).
         if (click.has("ignored") || !after.equals(before)) return null;
         Bot.Refusal why = bot.takeRefusal();

@@ -13,9 +13,10 @@ walks up to a player and follows them, places and uses blocks and items, opens c
 drops items, and respawns after death (by default). Mods see a player, so their events, advancements and permissions
 work for it as for anyone. A mod's own keys and buttons that send the mod's packets work too.
 
-A bot in creative flies when told to, to a player and along with them too. Sent to a place in flight, it goes there in a
-straight line and stops where it was told, height included, at most about 0.3 blocks off. Something in the way stops it,
-and the game master is told so: a flying bot does not look for a way round.
+A bot in creative flies when told to, to a player and along with them too. Sent to a place in flight, it goes straight
+when the way is free, else round and over what is in the way, in by a doorway, a window or a hole in the roof its body fits
+through, and opens doors as on foot. It stops where it was told, height included, at most about 0.3 blocks off. Where no
+way leads, the game master is told so.
 
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.
@@ -124,7 +125,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - A body wider or taller than a player's keeps to the middle of the blocks it walks on or flush with a wall. It takes
   steps, single jumps up and drops, but does not leap over gaps; neither does a player-sized bot.
 - A bot follows or goes up to someone only in the same dimension, and not while it rides. On foot it follows someone who
-  flies or dives from below or from the surface; in flight it follows them in the air too, always in a straight line.
+  flies or dives from below or from the surface; in flight it follows them in the air too.
 - On foot a bot steps over low blocks, those of mods too, and cannot tell which of a mod's blocks hurt.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.

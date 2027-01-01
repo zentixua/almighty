@@ -26,7 +26,7 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.engine.behavior.PathingBehavior;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.mixin.ProfilesAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
@@ -155,7 +155,7 @@ public final class BotLogin {
                         check(spec, caller);
                         // A stop of its scope while the bot was on its way: it never logs in.
                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw Scopes.refusal(scope);
-                        PathingBehavior.warm();
+                        Lookout.warm();
                         place(bot, spec);
                         bot.spawner = by;
                         bot.spawnedFor = caller.requester();

@@ -1,6 +1,6 @@
 ---
 name: worker
-description: Does long world work for the game master in the background while the conversation stays free to answer people (a build, a scan, waves of mobs, watching for something, many commands in a row). Give it the person's words verbatim, the person it serves, everything already agreed (what must not start yet, where, the language), its scope, and what to report.
+description: A fresh helper for world work, on Opus at medium effort, for work that wants another model or more thought than yours. It knows only what you write, so give it the person's words verbatim, whom it serves, everything already agreed (what must not start yet, where), and what to report.
 model: opus
 effort: medium
 background: true

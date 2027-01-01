@@ -1,6 +1,7 @@
 // A mind: one stock Claude Code session (Agent SDK `query()` with streaming input) per mind the mod opened. The mind
 // knows nothing of routing: the host hands it SDK user messages in the order the mod delivered them, and it reports
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
+import { randomUUID } from 'node:crypto';
 import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -250,8 +251,6 @@ export class Mind {
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
-  /** Tasks that were live in this process: the word of their end may come after the list without them. */
-  private seen = new Map<string, Task>();
 
   /** Each subagent's bridge calls in a scope of its own, stopped with it. */
   private readonly subscopes: Subscopes;
@@ -479,7 +478,12 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) p.resumedBy = undefined;
+    for (const p of unanswered) {
+      p.resumedBy = undefined;
+      // Claude Code passes over, without a word, a message whose uuid its transcript has: what the ended turn had begun to read
+      // would never be read.
+      p.msg = { ...p.msg, uuid: randomUUID() };
+    }
     this.due = unanswered.find(p => p.kind === 'work') ?? this.due;
     this.backlog.unshift(...unanswered.filter(p => p.kind !== 'work'));
   }
@@ -535,14 +539,17 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-          else if (!m.reason && !m.skip_transcript) this.gaveBack(m.task_id, m.summary);
+          const st = this.store.mind(this.name);
+          if (m.status === 'stopped') st.ended = st.ended?.filter(t => t.id !== m.task_id);
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
-          for (const t of this.tasks) this.seen.set(t.id, t);
-          this.store.mind(this.name).tasks = tasks;
+          const st = this.store.mind(this.name);
+          const over = st.tasks.filter(t => !tasks.some(l => l.id === t.id));
+          if (over.length) st.ended = [...(st.ended ?? []), ...over];
+          st.tasks = tasks;
           this.store.save();
           this.events.tasks(this, tasks);
           this.busyChanged();
@@ -560,14 +567,6 @@ export class Mind {
     this.provider(m);
     const said = told(m);
     if (said) this.store.ev('claude_code', { mind: this.name, ...said });
-  }
-
-  /** A background task ended by itself, and a turn is to read what it gave back: kept by name until the mind rests (`MindState.ended`). */
-  private gaveBack(id: string, summary: string) {
-    const st = this.store.mind(this.name);
-    const known = st.tasks.find(t => t.id === id) ?? this.seen.get(id) ?? { id, description: summary };
-    st.ended = [...(st.ended ?? []).filter(t => t.id !== id), known];
-    this.store.save();
   }
 
   /** What Claude Code says of the provider: a limit, a refused account, a model it has not. */

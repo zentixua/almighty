@@ -310,7 +310,7 @@ test('after a restart of the server a session has the tools it now offers, in th
   await bridge.gap(() => bridge.tools.push('fresh'));
   bridge.push(line('d2', 'use the new one'));
   await acked('d2');
-  assert.deepEqual(model.requests.at(-1)!.tools!.map(t => t.name).filter(n => n.startsWith('mcp__')).sort(), ['mcp__almighty__fresh', 'mcp__almighty__say']);
+  assert.deepEqual(model.requests.at(-1)!.tools!.map(t => t.name).filter(n => n.startsWith('mcp__')).sort(), ['mcp__almighty__build', 'mcp__almighty__fresh', 'mcp__almighty__say']);
   assert.equal(bridge.of('tools/call')[0].name, 'fresh');
   assert.equal(log(dir).filter(e => e.kind === 'mind_start').length, 1);
 });
@@ -764,10 +764,13 @@ for (const how of ['ended with the host', 'killed']) {
     await waitFor(() => model.holding('delivery d2').length === 1, 'the line read', SLOW);
     await waitFor(() => !host.minds.get('alex')!.tasks.length, 'the fork done', SLOW);
     again = true;
-    if (how === 'killed') host.minds.get('alex')!.kill();
-    else await restart();
+    if (how === 'killed') {
+      host.minds.get('alex')!.kill();
+      bridge.push(line('d3', 'hello?'));
+    } else await restart();
     const mind = () => model.holding('TOWER-STANDS').filter(r => !said(r).includes('Your directive: Build it.'));
     await waitFor(() => mind().length, 'the result in the conversation', SLOW);
+    if (how === 'killed') await acked('d2');
   });
 }
 

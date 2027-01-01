@@ -542,13 +542,13 @@ test('gm in the shell calls the bridge as the mind, and from a subagent\'s shell
   const kinds: ((m: FakeModel) => Boxes)[] = [unwalled(auth)];
   if (real.ok) kinds.push(m => ({ ok: true, auth: modelAuth({ ...auth, ANTHROPIC_BASE_URL: m.url }), denyRead: [] }));
   for (const boxes of kinds) {
-    const gm = (text: string) => ({ tools: [{ name: 'Bash', input: { command: `gm say '{"text": "${text}"}'`, description: 'say' } }] });
+    const gm = (text: string) => ({ tools: [{ name: 'Bash', input: { command: `gm build '{"text": "${text}"}'`, description: 'build' } }] });
     const { model, bridge, acked } = await setup(r => {
       const done = results(r).length;
       if (!said(r).includes('delivery d1')) return done ? { text: 'helped' } : gm('helper');
       return [gm('mind'), { tools: [{ name: 'Agent', input: { description: 'h', prompt: 'help', subagent_type: 'general-purpose', run_in_background: false } }] }][done] ?? { text: 'ok' };
     }, {}, {}, ['workspace'], { boxes });
-    bridge.push(line('d1', 'say it both ways'));
+    bridge.push(line('d1', 'build it both ways'));
     await acked('d1');
     const calls = bridge.of('tools/call').map(c => c.arguments);
     assert.deepEqual(calls.map(c => c.text), ['mind', 'helper'], JSON.stringify(model.requests.map(results)));

@@ -15,9 +15,14 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
-  (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
-  player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
-  `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
+  (`ChatActions.beyond`): a command or function is refused when the sending agent's own call would be (for the
+  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.senderRefusal`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
+  sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node (`beyond_sender`). Where whoever clicks may do more than the sender, a call with effects runs only if all it does is
+  judged for the sender, or it would be done by the clicker's rights alone (`above_sender`, which tells them to ask for it themselves). The list is closed (`ChatActions.judged`), so a call
+  nobody thought of is refused: plain words to people, without markup or buttons; the clicker's own grant, by its own rules (`policy/Grants`); the `data` of a client program the sender's own
+  call may write (`Clients.mayWrite`, the checks that write meets). Another file would stand there as the clicker's word, and a rule or a brief would act for them
+  (`GmMarkupGameTests.aStrongerClickLendsTheSenderNothing`). A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
   `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A bot's press is its driver's own call
   ([Bots and vision](../agent-bots.md)). A person's click is a request of its own, keyed by the click's

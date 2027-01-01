@@ -96,13 +96,22 @@ public final class EffectDecisions {
      * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
      */
     public String senderRefusal(Caller sender, CommandSourceStack source, String command) {
-        var policy = gm.policies().current();
-        String agent = sender.name();
-        UUID requester = sender.requester();
-        Role ceiling = policy.ceiling(agent);
-        Role role = requester == null ? policy.floor(agent)
-                : Role.min(Nodes.role(requester), ceiling);
+        Gate.Rights r;
+        boolean below;
+        try {
+            r = senderRights(sender);
+            below = below(r, source);
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+        String agent = r.agent();
+        UUID requester = r.ticket() == null ? null : r.ticket().player();
+        Role ceiling = r.ceiling(), role = r.effective();
         var lines = gm.effects().parse(source, List.of(command));
+        // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
+        if (!lines.stream().allMatch(CommandWalk::complete) && below) {
+            return "\"" + command + "\" is no command the server can read for whoever sent the button";
+        }
         try {
             undropped(gm.gate().dropped(sender.mind()), gm.effects().read(lines, requester));
         } catch (RpcException e) {
@@ -116,6 +125,23 @@ public final class EffectDecisions {
         var d = Decide.decide(list, allowance(gm.profile(), subject(role, requester, agent, ceiling, op, sender.mind()), list, gm.effects().levelNeeded(lines)));
         // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
         return d.outcome() == Decide.Outcome.REFUSE ? d.reason() : null;
+    }
+
+    /** A call of {@code sender}'s own: for everybody it would be for, under every limit it came through. */
+    public Caller ownCall(Caller sender) {
+        return sender.withActs(gm.lines().actors(sender), sender.requester());
+    }
+
+    /** The rights that call would have now. */
+    public Gate.Rights senderRights(Caller sender) throws RpcException {
+        return gm.gate().rights(ownCall(sender), new JsonObject());
+    }
+
+    /** Whether whose call a click at {@code source} is may do more than these rights: the person through the same agent or mind; of a bot's press, its driver. */
+    public boolean below(Gate.Rights r, CommandSourceStack source) throws RpcException {
+        if (!(source.getPlayer() instanceof ServerPlayer p)) return false;
+        Caller driver = gm.bots().of(p) instanceof ua.zentix.almighty.bot.Bot bot ? bot.caller() : null;
+        return r.effective().compareTo(driver != null && driver.agent() != null ? senderRights(driver).effective() : Role.min(Nodes.role(p.getUUID()), r.ceiling())) < 0;
     }
 
     /** Why one of {@code lines} fakes the server's words or the GM as a speaker ({@link Forgery}), or null. */
@@ -739,7 +765,8 @@ public final class EffectDecisions {
             var parsed = CommandWalk.parse(CommandTree.of(server), source, command);
             // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
             if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
-                String beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind), source, command);
+                String beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
+                        .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, command);
                 if (beyond != null) return beyond;
             }
             CommandContent.check(server, parsed, gm.effects().table())

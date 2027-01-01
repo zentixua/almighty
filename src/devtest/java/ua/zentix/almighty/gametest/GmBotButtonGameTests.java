@@ -161,12 +161,18 @@ public final class GmBotButtonGameTests {
                 })
                 .thenWaitUntil(() -> results(f.get(1)))
                 .thenExecute(() -> {
+                    say(gm, high, "reload");
+                    f.add(act(h, high, "GmTestOwn", press));
+                })
+                .thenWaitUntil(() -> results(f.get(2)))
+                .thenExecute(() -> {
                     String told = bot.describe(0).get("inbox").toString(), audited = now(call(h, "audit", params("{\"limit\":20}"))).toString();
                     GameType then = p.gameMode.getGameModeForPlayer();
                     BlockPos stood = p.blockPosition();
                     now(call(h, "bot.remove", params("{\"name\":\"GmTestOwn\"}")));
                     gm.policies().set(before);
                     check(mode[0] == GameType.SURVIVAL && told.contains("calls the method itself"), "the server's hand: " + mode[0] + told);
+                    check(told.contains("hold the server for the whole reload"), "a refusal's own words: " + told);
                     check(then == GameType.CREATIVE && stood.equals(there), "the driver's: " + then + stood + told);
                     check(audited.contains("\"driver\":\"agent:gm\",\"outcome\":\"pressed\"") && audited.contains("execute as GmTestOwn at @s run gamemode creative @s"), "the audit: " + audited);
                 })
@@ -183,8 +189,8 @@ public final class GmBotButtonGameTests {
 
     /**
      * Nothing a bot presses or types is a person's own word, whoever drives it (the server, a person who asked for it, an owner who did), though
-     * the question was put to it: a yes to a question is not given (by the button, by the command however it came, by a dialog), and a button that
-     * would write the presser's consent writes none, its driver's neither, nor one of the server's own that would write somebody else's. The same button pressed by a person, and
+     * the question was put to it: a yes to a question is not given (by the button, by the command however it came, by a dialog). A press is no
+     * click of anybody's, so below the owner it writes no grant, the bot's, its driver's or another's; an owner's own call may write theirs, and so this. The same button pressed by a person, and
      * the same consent written by the server itself, are written: it is the hand that makes the difference.
      */
     @GameTest(template = "field", batch = "gm_bot_button_consent", timeoutTicks = 300, skyAccess = true)
@@ -211,7 +217,7 @@ public final class GmBotButtonGameTests {
         JsonObject sign = params("{\"deliveries\":[{\"to\":\"to/GmTestConsent\",\"text\":\"Sign?\",\"buttons\":[{\"label\":\"Sign\",\"call\":{\"tool\":\"file\"}}]}]}");
         sign.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("buttons").get(0).getAsJsonObject().getAsJsonObject("call").add("args", write);
         List<CompletableFuture<JsonElement>> typed = new ArrayList<>();
-        boolean[] wrote = new boolean[3];
+        boolean[] wrote = new boolean[4];
         JsonObject asked = params("{\"commands\":[\"say consented\"]}");
         Confirmations.Pending question = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, high, "command", asked, p.getUUID(), Node.COMMAND, p.getUUID(), "GmTestConsent");
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
@@ -219,17 +225,19 @@ public final class GmBotButtonGameTests {
                 .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
                 .thenExecute(() -> {
                     p.sendSystemMessage(button("Allow", Mc.runCommand("/almighty confirm " + question.nonce())));
-                    now(as(gm, high.withMind(judge), "say", params(join, "GmTestConsent")));
-                    check(ChatActions.newest().recipients().contains(p.getUUID()), "the bot was sent the button");
-                    now(as(gm, Caller.INTERNAL, "say", sign));
-                    // One after another, the owner's first, for a button works once: their own call may write their grant, a press of their bot not.
-                    for (Caller by : List.of(Caller.INTERNAL, high.withRequester(owner.getUUID()), high.withRequester(ann.getUUID()), high)) {
-                        f.add(act(h, by, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"press_button\":\"Sign\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
+                    // One after another, each with buttons of its own: one works once.
+                    for (Caller by : List.of(Caller.INTERNAL, high, high.withRequester(ann.getUUID()), high.withRequester(owner.getUUID()))) {
+                        int n = f.size();
+                        now(as(gm, high.withMind(judge), "say", params(join.replace("\"Join\"", "\"Join" + n + "\""), "GmTestConsent")));
+                        check(ChatActions.newest().recipients().contains(p.getUUID()), "the bot was sent the button");
+                        now(as(gm, Caller.INTERNAL, "say", com.google.gson.JsonParser.parseString(sign.toString().replace("\"Sign\"", "\"Sign" + n + "\"")).getAsJsonObject()));
+                        f.add(act(h, by, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join" + n + "\"},{\"press_button\":\"Sign" + n + "\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
                     }
                 })
                 .thenWaitUntil(() -> f.forEach(GmBotButtonGameTests::results))
                 .thenExecute(() -> {
-                    for (ServerPlayer who : List.of(p, ann, owner)) wrote[0] |= !gm.grants().of(who.getUUID()).isEmpty();
+                    for (ServerPlayer who : List.of(p, ann)) wrote[0] |= !gm.grants().of(who.getUUID()).isEmpty();
+                    wrote[3] = gm.grants().of(owner.getUUID()).size() == 1;
                     for (String as : List.of("", "execute as @s run ", "execute as bc_ann run ")) {
                         typed.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"chat\":\"/" + as + "almighty confirm " + question.nonce() + "\"}]"));
                     }
@@ -265,18 +273,19 @@ public final class GmBotButtonGameTests {
                     gm.decisions().decide(question.nonce(), null, false);
                     gm.roles().set(p.getUUID(), "GmTestConsent", null, null, Role.OWNER, "test");
                     List<String> audited = new ArrayList<>();
-                    for (JsonElement e : now(call(h, "audit", params("{\"limit\":50,\"method\":\"click\"}"))).getAsJsonArray()) if (e.toString().contains(p.getUUID().toString())) audited.add(e.toString());
-                    long turned = audited.stream().filter(e -> e.contains("persons_word")).count(), server = audited.stream().filter(e -> e.contains("server_bot")).count();
+                    for (JsonElement e : now(call(h, "audit", params("{\"limit\":100}"))).getAsJsonArray()) if (e.toString().contains("server_bot") || e.toString().contains("only by the person who grants it")) audited.add(e.toString());
+                    long turned = audited.stream().filter(e -> e.contains("rights/grants") && !e.contains("server_bot")).count(), server = audited.stream().filter(e -> e.contains("server_bot")).count();
                     now(call(h, "bot.remove", params("{\"name\":\"GmTestConsent\"}")));
                     gm.minds().close(judge, "test end");
                     gm.policies().set(before);
                     for (ServerPlayer who : List.of(ann, owner)) h.getLevel().getServer().getPlayerList().remove(who);
                     check(!wrote[0] && consents.isEmpty(), "no consent is written: " + consents);
-                    check(turned == 6 && server == 2, "each turned down as no person's own click: " + audited);
+                    check(turned == 4 && server == 2, "each turned down as no person's own click: " + audited);
+                    check(wrote[3], "an owner's own call writes theirs");
                     check(wrote[1] && wrote[2], "a person's click and the server's own word write it: " + java.util.Arrays.toString(wrote) + f.getLast());
                     for (var t : f.subList(0, 4)) {
                         JsonArray r = results(t);
-                        check(pressed(r, 1).equals("[Join]") && pressed(r, 2).equals("[Sign]") && at(r, 4).has("refused"), "not the button: " + r);
+                        check(pressed(r, 1).startsWith("[Join") && pressed(r, 2).startsWith("[Sign") && at(r, 4).has("refused"), "not the button: " + r);
                     }
                     for (var t : typed) check(t.isCompletedExceptionally() || at(results(t), 0).has("refused"), "nor the words: " + t);
                     if (f.size() > 5) check(at(results(f.get(4)), 1).has("refused"), "nor the dialog: " + results(f.get(4)));
@@ -414,14 +423,18 @@ public final class GmBotButtonGameTests {
                 if (!by.equals(direct[0])) wrong.add(row.what + (operator ? " (an operator bot)" : "") + ": directly \"" + direct[0] + "\", by a press \"" + by + "\" " + told(f.get()) + bot.describe(0).get("inbox"));
             });
         }
-        // The sender bounds it too, as in a person's click.
+        // The sender bounds it too, as in a person's click: by its own right, and where its driver may do more, by what is judged for the sender.
         seq = seq.thenExecute(() -> {
             clean.run();
+            sends(gm, low, "GmTestBy_gm", "Open", "mind", quoted(opens));
             sends(gm, low, "GmTestBy_gm", "Row", "command", quoted(commands("gamemode creative bl_other")));
-            f.set(as(gm, high, "bot.act", quoted("{'name':'GmTestBy_gm','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'wait':4}]}")));
+            f.set(as(gm, high, "bot.act", quoted("{'name':'GmTestBy_gm','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'press_button':'Open'},{'wait':4}]}")));
         }).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "pressed")).thenIdle(4);
         seq.thenExecute(() -> {
             if (other.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("beyond the button's sender");
+            if (gm.minds().isLive("bl-mind")) wrong.add("a stronger driver lent the sender their rights");
+            String inbox = bots.get("gm").describe(0).get("inbox").toString();
+            if (!inbox.contains("as your own request") || !inbox.contains("Ask the game master for it yourself")) wrong.add("what the button does, and why not: " + inbox);
             clean.run();
             for (ServerPlayer who : List.of(builder, ann)) gm.roles().set(who.getUUID(), Mc.name(who.getGameProfile()), null, null, Role.OWNER, "test");
             for (Bot b : bots.values()) {

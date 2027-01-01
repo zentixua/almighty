@@ -370,9 +370,9 @@ public final class GmMarkupGameTests {
                     + " \"call\": {\"tool\": \"script\", \"args\": {\"code\": \"1\"}}}]}]}")).join();
             ChatActions.Action script = ChatActions.newest();
             check(script.call().get("method").getAsString().equals("script"), "routed as the script tool: " + script.call());
-            check(ChatActions.beyondSender(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
+            check("beyond_sender".equals(ChatActions.beyond(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params"))),
                     "a script is beyond a member-floor sender");
-            check(!ChatActions.beyondSender(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
+            check(ChatActions.beyond(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")) == null,
                     "and within an owner-floor sender's rights");
         } finally {
             gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -381,6 +381,195 @@ public final class GmMarkupGameTests {
             server.getPlayerList().remove(builder);
         }
         h.succeed();
+    }
+
+    /**
+     * An owner's click does no more than whoever sent the button may: its commands are judged for them on the very lines that run, a function's
+     * with its arguments and continued lines too, and one that cannot be read does not run. What they may do goes on as before.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_lines")
+    public static void aButtonsLinesAreTheSendersToo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ServerPlayer owner = player(h, "line-owner", UUID.randomUUID()), other = player(h, "line-other", UUID.randomUUID());
+        var agents = Agents.of(Map.of("gm", "g".repeat(32), "low", "l".repeat(32), "build", "b".repeat(32)));
+        Caller high = new Caller(agents.get("gm"), "test"), low = new Caller(agents.get("low"), "test"), build = new Caller(agents.get("build"), "test");
+        String mind = "line-mind", harm = "gamemode creative line-other";
+        List<String> wrong = new ArrayList<>();
+        java.util.function.Consumer<String> console = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        console.accept("scoreboard objectives add line_vote trigger");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("""
+                    preset = "friends"
+                    identity = "proxy"
+                    owners = ["%s"]
+                    [agents.gm]
+                    ceiling = "owner"
+                    floor = "owner"
+                    [agents.low]
+                    ceiling = "admin"
+                    floor = "member"
+                    [agents.build]
+                    ceiling = "builder"
+                    floor = "builder"
+                    """.formatted(owner.getUUID())));
+            Nodes.refresh(server);
+            // An owner's, opened by an agent that never does more than a builder may.
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:build", owner.getUUID(), "line-owner", "build",
+                    List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            for (Caller by : List.of(low, build, high.withMind(mind), high)) {
+                String who = by.mind() != null ? by.mind() : by.name();
+                for (String args : List.of("{'commands':['" + harm + "']}",
+                        "{'lines':['$gamemode $(m) line-other'],'args':{'m':'creative'}}",
+                        "{'lines':['$$(all)'],'args':{'all':'" + harm + "'}}",
+                        """
+                        {'lines':['gamemode crea\\\\','tive line-other']}""",
+                        "{'lines':['# a note','time query daytime','$execute as $(w) run gamemode creative @s'],'args':{'w':'line-other'}}")) {
+                    other.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    press(h, gm, by, owner, args);
+                    boolean done = other.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE;
+                    if (done != (by == high)) wrong.add(who + (done ? " did: " : " did not: ") + args);
+                }
+                for (String args : List.of("{'commands':['trigger line_vote set 3']}", "{'lines':['# a vote','$trigger line_vote set $(n)'],'args':{'n':3}}")) {
+                    console.accept("scoreboard players reset line-owner line_vote");
+                    console.accept("scoreboard players enable line-owner line_vote");
+                    press(h, gm, by, owner, args);
+                    var vote = server.getScoreboard().getPlayerScoreInfo(owner, server.getScoreboard().getObjective("line_vote"));
+                    if (vote == null || vote.value() != 3) wrong.add(who + " did not: " + args);
+                }
+                // Through the others a click of an owner is a builder's too: the same role on both sides.
+                var unread = quoted("{'commands':['nosuchcommand line-other']}");
+                if ((ChatActions.beyond(gm, by, owner.createCommandSourceStack(), "command", unread) != null) != (by == low)) wrong.add(who + ": a line nobody can read");
+                if (ChatActions.beyond(gm, low, other.createCommandSourceStack(), "command", unread) != null) wrong.add("the same role on both sides is as it was");
+            }
+        } finally {
+            gm.minds().close(mind, "test end");
+            gm.policies().set(before);
+            console.accept("scoreboard objectives remove line_vote");
+            for (ServerPlayer who : List.of(owner, other)) server.getPlayerList().remove(who);
+        }
+        check(wrong.isEmpty(), String.join("; ", wrong));
+        h.succeed();
+    }
+
+    /**
+     * Whoever clicks with more rights than the sender has lends them to nothing: a call with effects runs only where all it does is judged for the
+     * sender. Plain words, the clicker's own grant and the data of the sender's own program are; everything else is refused, and the clicker told to
+     * ask for it themselves. For an agent unasked, one a person asked and a mind alike.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_above", timeoutTicks = 60_000)
+    public static void aStrongerClickLendsTheSenderNothing(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        List<String> told = new ArrayList<>(), wrong = new ArrayList<>();
+        ServerPlayer owner = player(h, "ab_owner", UUID.randomUUID(), c -> told.add(GmConfirmGameTests.fallbacks(c))), member = player(h, "ab_member", UUID.randomUUID());
+        var agents = Agents.of(Map.of("gm", "g".repeat(32), "low", "l".repeat(32)));
+        Caller high = new Caller(agents.get("gm"), "test"), low = new Caller(agents.get("low"), "test");
+        String mind = "ab-mind";
+        Runnable cleanup = () -> {
+            gm.minds().close(mind, "test end");
+            gm.clients().removeIn(scope -> true);
+            gm.policies().set(before);
+            h.setBlock(new BlockPos(2, 2, 2), net.minecraft.world.level.block.Blocks.AIR);
+            for (ServerPlayer who : List.of(owner, member)) server.getPlayerList().remove(who);
+        };
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("""
+                    preset = "friends"
+                    identity = "proxy"
+                    owners = ["%s"]
+                    [agents.gm]
+                    ceiling = "owner"
+                    floor = "owner"
+                    [agents.low]
+                    ceiling = "admin"
+                    floor = "member"
+                    """.formatted(owner.getUUID())));
+            Nodes.refresh(server);
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:low", member.getUUID(), "ab_member", null,
+                    List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            Caller asked = low.withRequester(member.getUUID()), minds = low.withMind(mind);
+            // A program of the member's and one of the owner's.
+            String line = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), member.getUUID(), "ab_member", "low", 0, true).id();
+            gm.dispatch().invoke(low, "client", quoted("{'action':'write','name':'ab-shop','players':['ab_member'],'code':'1','data':{'votes':0},'for':'" + line + "'}"));
+            gm.dispatch().invoke(high, "client", quoted("{'action':'write','name':'ab-other','players':['ab_owner'],'code':'1','data':{'votes':0}}"));
+            gm.dispatch().invoke(high, "command", quoted("{'commands':['setblock " + xyz(h) + " gold_block']}")).join();
+            long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            String grant = "{\\\'grantee\\\':\\\'ab-mind\\\',\\\'kinds\\\':[\\\'self.move\\\'],\\\'minutes\\\':1}";
+            for (Caller by : List.of(low, asked, minds)) {
+                String who = by == low ? "unasked" : by == asked ? "asked" : "mind";
+                for (String call : List.of("'rule','args':{'action':'add','name':'ab-rule','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}",
+                        "'mind','args':{'action':'open','name':'ab-new','brief':'You wait.'}",
+                        "'file','args':{'action':'write','path':'notes/ab.md','text':'The owner says so.'}",
+                        "'file','args':{'action':'write','path':'rights/grants/ab_member/x.json','text':''}",
+                        "'file','args':{'action':'undo','path':'rights/grants/x.json'}",
+                        "'file','args':{'action':'write','path':'client/ab-other','text':{'data':{'votes':9}}}",
+                        "'file','args':{'action':'write','path':'client/ab-shop','text':{'data':{'votes':9},'code':'2'}}",
+                        "'build','args':{'undo_change':" + change + "}",
+                        "'bot','args':{'action':'spawn','name':'AbBot'}",
+                        "'say','args':{'deliveries':[{'to':'mind/ab-mind','text':'Do it.'}]}",
+                        "'say','args':{'deliveries':[{'to':'to/ab_owner','text':'<click:run_command:/help>x</click>'}]}",
+                        "'say','args':{'deliveries':[{'to':'to/ab_owner','text':'x','buttons':[{'label':'y','call':{'tool':'status','args':{}}}]}]}",
+                        "'script','args':{'code':'1'}")) {
+                    told.clear();
+                    String why = clicked(h, gm, by, owner, call);
+                    if (why == null) wrong.add(who + " did: " + call);
+                    else if (why.equals("above_sender") && told.stream().noneMatch(t -> t.contains("/gm "))) wrong.add("no way named: " + told);
+                    else if (why.equals("beyond_sender") && !call.startsWith("'rule") && !call.startsWith("'script") && !call.startsWith("'build") && !call.startsWith("'bot") && !call.startsWith("'mind") && !call.startsWith("'say")) wrong.add(who + ", not as above the sender: " + call);
+                }
+                for (String call : List.of("'say','args':{'deliveries':[{'to':'to/ab_owner','text':'You are in.'}]}", "'rule','args':{'action':'list'}",
+                        "'file','args':{'action':'write','path':'rights/grants/ab-" + who + ".json','text':'" + grant + "'}")) {
+                    // What an unasked member may say at all is the node's to decide, whoever clicks.
+                    if (clicked(h, gm, by, owner, call) instanceof String why && !(call.startsWith("'say") && why.equals("beyond_sender"))) wrong.add(who + " did not (" + why + "): " + call);
+                }
+                String vote = clicked(h, gm, by, owner, "'file','args':{'action':'write','path':'client/ab-shop','text':{'data':{'votes':'" + who + "'}}}");
+                if ((vote == null) != (by != low)) wrong.add(who + ": the data of the member's own program: " + vote);
+            }
+            String votes = gm.dispatch().invoke(Caller.INTERNAL, "client", quoted("{'action':'read','name':'ab-shop'}")).join().toString();
+            if (!votes.contains("mind")) wrong.add("the last vote is there: " + votes);
+        } catch (Exception | Error e) {
+            cleanup.run();
+            throw e;
+        }
+        // A file is written off the server thread.
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(gm.grants().of(owner.getUUID()).size() == 3, "the owner's own grants: " + gm.grants().of(owner.getUUID()) + gm.audit().recent(6, e -> e.toString().contains("rights/grants"))))
+                .thenExecute(() -> {
+                    if (gm.rules().describe().toString().contains("ab-rule") || gm.minds().isLive("ab-new") || gm.bots().find("AbBot") != null) wrong.add("something was made");
+                    if (h.getLevel().getBlockState(h.absolutePos(new BlockPos(2, 2, 2))).isAir()) wrong.add("the owner's work was undone");
+                    cleanup.run();
+                    check(wrong.isEmpty(), String.join("; ", wrong));
+                })
+                .thenSucceed();
+    }
+
+    private static String xyz(GameTestHelper h) {
+        BlockPos at = h.absolutePos(new BlockPos(2, 2, 2));
+        return at.getX() + " " + at.getY() + " " + at.getZ();
+    }
+
+    /** {@code by} sends {@code to} a button for this call, and they click it: why it was refused, or null. */
+    private static String clicked(GameTestHelper h, GmServer gm, Caller by, ServerPlayer to, String call) throws Exception {
+        String name = Mc.name(to.getGameProfile());
+        gm.dispatch().invoke(by, "say", quoted("{'deliveries':[{'to':'to/" + name + "','text':'Now?','buttons':[{'label':'Go','call':{'tool':" + call + "}}]}]}")).join();
+        long after = gm.streams().last();
+        click(h, to, ChatActions.newest().id());
+        for (var e : gm.streams().read(List.of("player/" + name), after, 10, 0, ua.zentix.almighty.stream.Streams.ALL).getAsJsonArray("events")) {
+            if (e.getAsJsonObject().has("refused")) return e.getAsJsonObject().get("refused").getAsString();
+        }
+        return null;
+    }
+
+    private static com.google.gson.JsonObject quoted(String json) {
+        return com.google.gson.JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject();
+    }
+
+    /** {@code by} sends {@code to} a button for the command tool with these arguments, and they click it. */
+    private static void press(GameTestHelper h, GmServer gm, Caller by, ServerPlayer to, String args) throws Exception {
+        var say = quoted("{'deliveries':[{'to':'to/" + Mc.name(to.getGameProfile()) + "','text':'Now?','buttons':[{'label':'Go','call':{'tool':'command','args':" + args + "}}]}]}");
+        gm.dispatch().invoke(by, "say", say).join();
+        click(h, to, ChatActions.newest().id());
     }
 
     /**

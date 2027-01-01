@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import ua.zentix.almighty.platform.Mc;
 
 import java.util.ArrayList;
@@ -14,7 +15,8 @@ import java.util.List;
 final class Buttons {
     private Buttons() {}
 
-    record Button(String label, ClickEvent click) {}
+    /** {@code shows}: what its reader sees on pointing at it, or null. */
+    record Button(String label, ClickEvent click, String shows) {}
 
     static List<Button> of(Component text) {
         List<Button> out = new ArrayList<>();
@@ -25,11 +27,21 @@ final class Buttons {
             ClickEvent click = run.getStyle().getClickEvent();
             if (click != null && name(click)) click = null;
             // One button may be written in several parts, each in its own colour.
-            if (click != null && click.equals(before)) out.set(out.size() - 1, new Button(out.getLast().label + part, click));
-            else if (click != null) out.add(new Button(part, click));
+            if (click != null && click.equals(before)) out.set(out.size() - 1, new Button(out.getLast().label + part, click, out.getLast().shows));
+            else if (click != null) out.add(new Button(part, click, shows(run)));
             before = click;
         }
         return out;
+    }
+
+    private static String shows(Component run) {
+        HoverEvent hover = run.getStyle().getHoverEvent();
+        //? if >=26.1 {
+        /*return hover instanceof HoverEvent.ShowText text ? text.value().getString() : null;
+        *///?} else {
+        Component text = hover == null ? null : hover.getValue(HoverEvent.Action.SHOW_TEXT);
+        return text == null ? null : text.getString();
+        //?}
     }
 
     /** The click every player's name has: it writes {@code /tell <name>} into the chat box, and would stand under nearly every line. */
@@ -69,6 +81,7 @@ final class Buttons {
             o.addProperty("label", b.label.strip());
             o.addProperty("does", kind(b.click));
             o.addProperty("value", value(b.click));
+            if (b.shows != null) o.addProperty("shows", b.shows);
             out.add(o);
         }
         return out;

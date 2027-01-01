@@ -143,8 +143,8 @@ sign-in.
 
 **Who:** the player asked, admins who may decide it, the console.
 
-The exact call behind a question you were asked (the same as `[Details]`). A call longer than 1,000 characters comes
-page by page; the later pages can be read until the question ends.
+The exact call behind a question you were asked (the same as `[Details]`). A call longer than 1,000 characters comes page
+by page; the later pages can be read until the question ends.
 
 ### /almighty undo
 

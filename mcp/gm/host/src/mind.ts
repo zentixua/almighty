@@ -25,6 +25,8 @@ export interface Pending {
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
   msg: Msg;
+  /** The same message for a turn that may have begun on it before its process ended. */
+  again?: () => Msg;
   /** Read by a turn that failed at the provider, so nobody was answered: the uuid of the host's note that starts the next
    * one, whose turn takes it. */
   resumedBy?: string;
@@ -90,8 +92,8 @@ export interface MindEvents {
   accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
-  /** The host ended the process, and these background tasks with it: the note that tells the conversation. */
-  lost(mind: Mind, tasks: Task[]): void;
+  /** The host ends the process now; `told`: who asked for it tells the conversation what went with it. */
+  lost(mind: Mind, told: boolean): void;
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -282,8 +284,8 @@ export class Mind {
     const tell = () => {
       this.resting = undefined;
       this.wasBusy = this.working;
-      // At rest nothing is left to read, but for the host's word that names them after the process ended.
-      if (!this.wasBusy && !this.hasDue) this.store.mind(this.name).ended = undefined;
+      // At rest nothing is left to read.
+      if (!this.wasBusy) this.store.mind(this.name).unread = undefined;
       this.events.busy(this, this.wasBusy);
     };
     if (this.working) return tell();
@@ -479,10 +481,10 @@ export class Mind {
     this.outstanding.clear();
     this.input = [];
     for (const p of unanswered) {
+      const begun = !this.frames || this.reading.has(p) || this.done.includes(p) || !!p.resumedBy;
       p.resumedBy = undefined;
-      // Claude Code passes over, without a word, a message whose uuid its transcript has: what the ended turn had begun to read
-      // would never be read.
-      p.msg = { ...p.msg, uuid: randomUUID() };
+      // Under a new uuid: Claude Code passes over, without a word, a message whose uuid its transcript has.
+      p.msg = { ...(begun && p.again ? p.again() : p.msg), uuid: randomUUID() };
     }
     this.due = unanswered.find(p => p.kind === 'work') ?? this.due;
     this.backlog.unshift(...unanswered.filter(p => p.kind !== 'work'));
@@ -523,7 +525,7 @@ export class Mind {
       case 'system':
         if (m.subtype === 'init') {
           this.modelId = m.model;
-          this.inTurn = true;
+          this.beginTurn();
           this.standsIn = false;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
@@ -539,17 +541,20 @@ export class Mind {
         } else if (m.subtype === 'task_notification') {
           // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
           if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-          const st = this.store.mind(this.name);
-          if (m.status === 'stopped') st.ended = st.ended?.filter(t => t.id !== m.task_id);
+          else if (!m.reason && !m.ambient) {
+            const st = this.store.mind(this.name);
+            st.unread = [...(st.unread ?? []).filter(t => t.id !== m.task_id), { id: m.task_id, description: m.summary }];
+            this.store.save();
+          }
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
           const st = this.store.mind(this.name);
-          const over = st.tasks.filter(t => !tasks.some(l => l.id === t.id));
-          if (over.length) st.ended = [...(st.ended ?? []), ...over];
           st.tasks = tasks;
+          // One that works again will finish again.
+          st.unread = st.unread?.filter(t => !tasks.some(l => l.id === t.id));
           this.store.save();
           this.events.tasks(this, tasks);
           this.busyChanged();
@@ -559,7 +564,7 @@ export class Mind {
         this.onResult(m);
         break;
       case 'assistant':
-        if (m.parent_tool_use_id == null) this.inTurn = true;
+        if (m.parent_tool_use_id == null) this.beginTurn();
         break;
       default:
         break;
@@ -596,10 +601,17 @@ export class Mind {
   private became(uuid: string | undefined, state: string | undefined) {
     const p = uuid ? this.outstanding.get(uuid) : undefined;
     if (!p) return;
-    if (state === 'started') { this.inTurn = true; this.reading.add(p); return; }
+    if (state === 'started') { this.beginTurn(); this.reading.add(p); return; }
     if (state === 'queued' || !this.reading.delete(p)) return;
     this.done.push(p);
     this.endTurn();
+  }
+
+  /** A turn runs: what had finished before it is in front of it. */
+  private beginTurn() {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    for (const t of this.store.mind(this.name).unread ?? []) t.turn = true;
   }
 
   private onResult(r: SDKResultMessage) {
@@ -654,6 +666,7 @@ export class Mind {
       return;
     }
     this.failures = 0;
+    if (r.subtype === 'success') st.unread = st.unread?.filter(t => !t.turn);
     for (const p of read) this.outstanding.delete(p.msg.uuid);
     this.events.result(this, read, spend, r);
   }
@@ -695,11 +708,8 @@ export class Mind {
   kill(told = false) {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
-    const tasks = [...this.tasks];
     this.takeBack();
-    if (!told) this.events.lost(this, tasks);
-    this.store.mind(this.name).tasks = [];
-    this.store.save();
+    this.events.lost(this, told);
     this.stopProcess();
     this.forgetTurn();
     this.busyChanged();

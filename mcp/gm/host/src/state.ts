@@ -16,11 +16,12 @@ export interface MindState {
   opened?: number;
   /** Live background tasks as last reported by the process. */
   tasks: Task[];
-  /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
-  lost: Task[];
-  /** Tasks that ended by themselves since the mind last rested: Claude Code keeps what they gave back in the process's memory until a
-   * turn reads it, so a process that ends first takes it along. */
-  ended?: Task[];
+  /** What the mind has not read when its process ends is told to it once. Here: tasks that finished in the running process, whose word
+   * to the mind Claude Code keeps in that process's memory; `turn`: a turn has begun since, which reads it. */
+  unread?: (Task & { turn?: boolean })[];
+  /** What the process took with it when it ended: its live tasks and what was `unread` (`finished`). Kept until the turn that
+   * read the host's note of it, or the stop line, ends. */
+  lost: (Task & { finished?: boolean })[];
   /** Its work was not over when last seen: it was busy, or a note of the host waited to send it on. */
   working?: boolean;
   /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */

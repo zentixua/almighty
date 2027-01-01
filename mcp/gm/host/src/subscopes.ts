@@ -22,7 +22,7 @@ const TOOL_PREFIX = 'mcp__almighty__';
 const VOICE = `${TOOL_PREFIX}say`;
 /** What a helper that speaks is told: where its words go instead. */
 const ONE_VOICE = 'Only the conversation you work for speaks, to people and to other minds: put this in your report, or send it to ' +
-  '`main` with SendMessage while you go on, and it tells them. What a rule or a script says for a game is not held.';
+  '`main` with SendMessage while you go on, and it tells them. A game\'s own announcements belong in its rule or script.';
 /** The tools that run a shell command (`command`). */
 const SHELLS = ['Bash', 'Monitor'];
 

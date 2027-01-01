@@ -753,16 +753,16 @@ test('a helper\'s result that comes while the mind is in a long step is read at 
 for (const how of ['ended with the host', 'killed']) {
   test(`a helper's result the mind had not read when its process was ${how}: the mind is told whose, and the helper tells it again`, async () => {
     let again = false;
-    const { model, bridge, host, acked, restart } = await setup(helped('fork', () => ({ text: 'TOWER-STANDS', delay: 1500 }), r => {
+    const { model, bridge, host, dir, acked, restart } = await setup(helped('fork', () => ({ text: 'TOWER-STANDS', delay: 1500 }), r => {
       if (!again) return said(r).includes('delivery d2') ? { text: 'cut', delay: 30_000 } : { text: 'ok' };
-      const id = /may not have read what it gave back: a tower \((a[0-9a-f]{16})\)/.exec(said(r))?.[1];
+      const id = /may not have read its result: Agent "a tower" finished \((a[0-9a-f]{16})\)/.exec(said(r))?.[1];
       return id && results(r).length === 1 ? { tools: [{ name: 'SendMessage', input: { to: id, summary: 's', message: 'What came of it?' } }] } : { text: 'ok' };
     }));
     bridge.push(line('d1', 'a tower of birch'));
     await acked('d1');
     bridge.push(line('d2', 'and a riddle'));
     await waitFor(() => model.holding('delivery d2').length === 1, 'the line read', SLOW);
-    await waitFor(() => !host.minds.get('alex')!.tasks.length, 'the fork done', SLOW);
+    await waitFor(() => /"unread":\[\{/.test(fs.readFileSync(path.join(dir, 'state', 'host-state.json'), 'utf8')), 'the fork done', SLOW);
     again = true;
     if (how === 'killed') {
       host.minds.get('alex')!.kill();
@@ -770,9 +770,30 @@ for (const how of ['ended with the host', 'killed']) {
     } else await restart();
     const mind = () => model.holding('TOWER-STANDS').filter(r => !said(r).includes('Your directive: Build it.'));
     await waitFor(() => mind().length, 'the result in the conversation', SLOW);
-    if (how === 'killed') await acked('d2');
+    if (how === 'killed') {
+      await acked('d2');
+      assert.ok(model.holding('delivery d2 · handed over again: the process ended while you were on it').length, 'its line says it was begun');
+    }
   });
 }
+
+test('a helper the mind stopped is not told as finished after its process was killed', async () => {
+  const { model, bridge, host, acked } = await setup(helped('fork', () => ({ text: 'half', delay: 30_000 }), r => {
+    const id = /agentId: (\w+)/.exec(results(r).join())?.[1];
+    if (!said(r).includes('delivery d2') || said(r).includes('delivery d3')) return { text: 'ok' };
+    return results(r).length === 1 ? { tools: [{ name: 'TaskStop', input: { task_id: id } }] } : { text: 'cut', delay: 30_000 };
+  }));
+  bridge.push(line('d1', 'a tower of birch'));
+  await acked('d1');
+  bridge.push(line('d2', 'no, leave it'));
+  await waitFor(() => model.holding('delivery d2').some(r => results(r).length === 2), 'the helper stopped', SLOW);
+  host.minds.get('alex')!.kill();
+  bridge.push(line('d3', 'hello?'));
+  await acked('d3');
+  await waitFor(() => !host.minds.get('alex')!.busy, 'rest', SLOW);
+  assert.equal(model.holding('may not have read its result').length, 0);
+  assert.equal(model.holding('Stopped with it, unfinished').length, 0);
+});
 
 test('a restart of the host ends a fork: its mind is told, and the fork goes on from where it was', async () => {
   let restarted = false;

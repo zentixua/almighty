@@ -25,7 +25,11 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
     private static final String RULE = "rule:";
 
     public Caller(Agent agent, String address, UUID requester, String mind) {
-        this(agent, address, requester, mind, null, null, null);
+        this(agent, address, requester, mind, null, null);
+    }
+
+    public Caller(Agent agent, String address, UUID requester, String mind, String scope, java.util.List<Actor> acts) {
+        this(agent, address, requester, mind, scope, acts, null);
     }
 
     public Caller(Agent agent, String address) {

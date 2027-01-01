@@ -71,6 +71,19 @@ test('a host that stops sends the ack that is on its way, and ends after it', as
   await stopAll();
 });
 
+test('a host that stops before a mind has rested says nothing of its rest once its log is closed', async () => {
+  const { bridge, host, store } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await pause(50);
+  await host.shutdown();
+  const closed = store.close();
+  // The rest falls due while the log's last bytes are on their way: a word then would end the process with an error.
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, timing.restMs + 50);
+  await closed;
+  await pause(50);
+});
+
 test('lines reach the mind in order, enveloped; each is acked only after the turn that read it', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;

@@ -708,6 +708,9 @@ export class Mind {
 
   close() {
     this.closed = true;
+    // Its rest is not told any more: the host may be gone by then, its log closed.
+    clearTimeout(this.resting);
+    this.resting = undefined;
     this.stopProcess();
   }
 

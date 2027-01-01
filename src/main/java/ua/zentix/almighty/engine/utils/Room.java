@@ -361,11 +361,11 @@ public final class Room {
         return within(feet, half + BERTH, false) && !clear(feet.x - half, feet.y, feet.z - half, feet.x + half, feet.y + body.height(), feet.z + half);
     }
 
-    /** The nearest point straight to a side of this one where the body is clear; null for none so near. */
-    public Vec3 aside(Vec3 feet, double most) {
-        for (double off = BERTH / 2; off < most; off += BERTH / 2) for (Direction side : Direction.Plane.HORIZONTAL) {
+    /** The nearest point straight to a side of this one where the body is clear and still within so much of the goal; null for none. */
+    public Vec3 aside(Vec3 feet, Vec3 goal, double within) {
+        for (double off = BERTH / 2; off < within; off += BERTH / 2) for (Direction side : Direction.Plane.HORIZONTAL) {
             Vec3 at = feet.add(side.getStepX() * off, 0, side.getStepZ() * off);
-            if (between(at, at, 0, 0, 0)) return at;
+            if (at.distanceTo(goal) <= within && between(at, at, 0, 0, 0)) return at;
         }
         return null;
     }

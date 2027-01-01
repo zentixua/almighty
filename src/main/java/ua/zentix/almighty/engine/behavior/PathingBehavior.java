@@ -107,6 +107,7 @@ public final class PathingBehavior {
     private boolean renew;
     /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
     private boolean close, wide, small;
+    private boolean whole;
     /** The search under way began while the bot walked, for a goal and a place it may have left since. */
     private boolean early;
     /** The goal moved since the last lost path. */
@@ -120,6 +121,16 @@ public final class PathingBehavior {
     public PathingBehavior(Baritone baritone) {
         this.baritone = baritone;
         this.ctx = baritone.getPlayerContext();
+    }
+
+    /** A goal that looks at the blocks itself: a search asks the copy it searches. */
+    public interface Seeing extends Goal {
+        Goal over(BlockStateInterface blocks);
+    }
+
+    /** A way to the goal or none: not the best so far, to go on from there. */
+    public void wholeOnly() {
+        whole = true;
     }
 
     public void setGoal(Goal goal, boolean close) {
@@ -446,9 +457,10 @@ public final class PathingBehavior {
         BetterBlockPos start = body.ordinary() ? pathStart() : roomStart();
         if (start == null) start = ctx.playerFeet();
         CalculationContext searched = new CalculationContext(baritone, true);
+        Goal sought = goal instanceof Seeing seeing ? seeing.over(new BlockStateInterface(ctx.level(), copy)) : goal;
         ctx.copy = null;
         context = searched;
-        AStarPathFinder finder = new AStarPathFinder(start, start.x, start.y, start.z, goal, new Favoring(ctx, null, searched), searched);
+        AStarPathFinder finder = new AStarPathFinder(start, start.x, start.y, start.z, sought, new Favoring(ctx, null, searched), searched);
         searches++;
         lookout.search(() -> finder.calculate(SEARCH_MS, SEARCH_LIMIT_MS), finder::cancel);
     }
@@ -478,7 +490,7 @@ public final class PathingBehavior {
             renew = path != null;
             return null;
         }
-        if (path == null || path.length() < 2) return noWay();
+        if (path == null || path.length() < 2 || whole && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) return noWay();
         // A body pressed against something stays so on a new way.
         if (current == null) stalled = 0;
         current = new PathExecutor(this, path);

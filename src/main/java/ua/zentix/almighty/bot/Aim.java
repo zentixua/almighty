@@ -19,6 +19,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.CollisionContext;
+import ua.zentix.almighty.engine.utils.Sight;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
 import ua.zentix.almighty.world.Rays;
@@ -126,6 +127,20 @@ final class Aim {
         double distance = named != null ? touches.stream().mapToDouble(t -> Math.sqrt(t.box().distanceToSqr(eye))).min().orElseThrow() : at.distanceTo(eye);
         if (distance >= range - NEAR) return tooFar(named != null ? what : "the point on " + what, distance, range);
         return hidden(what, under(p));
+    }
+
+    /** The points of a block, or the one point named, at which a click lands on what is meant: for the search of a place to click it from. */
+    static List<Sight.Spot> spots(ServerPlayer p, Steps.Target target) {
+        List<Touch> touches = target.block() != null ? shape(p, target.block(), null, 0) : touching(p, target.point(), ON);
+        if (touches.isEmpty() && target.block() == null) touches = touching(p, target.point(), NEAR);
+        List<Sight.Spot> out = new ArrayList<>();
+        for (Touch t : touches) {
+            boolean on = !t.faces().isEmpty();
+            for (Direction f : on ? t.faces() : EnumSet.allOf(Direction.class)) {
+                if (out.size() < MAX_TRIES) out.add(new Sight.Spot(t.pos(), f, onFace(t.box(), f, on ? target.point() : t.box().getCenter()), null));
+            }
+        }
+        return out;
     }
 
     private static String hidden(String what, String under) {

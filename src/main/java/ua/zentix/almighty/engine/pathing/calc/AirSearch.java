@@ -12,6 +12,7 @@ import ua.zentix.almighty.engine.utils.Room;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Predicate;
 
 /**
  * The way of a body in flight, on the worker (written for Almighty). Of the core it takes the nodes, the open set and, by {@link Room},
@@ -72,6 +73,7 @@ public final class AirSearch {
     private final Room room;
     private final Vec3 from, to;
     private final double within;
+    private final Predicate<Vec3> fits;
     private final Wings wings;
     private final Vec3 rough;
     private final int bottom, top;
@@ -86,6 +88,12 @@ public final class AirSearch {
      * @param rough where a straightened way did not work: round there it goes from cell to cell, coming to rest in each; null: nowhere
      */
     public AirSearch(Room room, Vec3 from, Vec3 to, double within, Wings wings, Vec3 rough, int minY, int maxY) {
+        this(room, from, to, within, null, wings, rough, minY, maxY);
+    }
+
+    /** @param fits which of the places near enough will do, asked on the worker; null: all */
+    public AirSearch(Room room, Vec3 from, Vec3 to, double within, Predicate<Vec3> fits, Wings wings, Vec3 rough, int minY, int maxY) {
+        this.fits = fits;
         this.room = room;
         this.from = from;
         this.to = to;
@@ -243,7 +251,7 @@ public final class AirSearch {
         Side out = new Side(to), back = new Side(from);
         int fx = Mth.floor(from.x), fy = Mth.floor(from.y + 0.001), fz = Mth.floor(from.z);
         int tx = Mth.floor(to.x), ty = Mth.floor(to.y + 0.001), tz = Mth.floor(to.z);
-        if (room.known(tx, tz) && room.between(to, to, 0, 0, 0)) own.put(BetterBlockPos.longHash(tx, ty, tz), to);
+        if (fits == null && room.known(tx, tz) && room.between(to, to, 0, 0, 0)) own.put(BetterBlockPos.longHash(tx, ty, tz), to);
         own.put(BetterBlockPos.longHash(fx, fy, fz), from);
         out.begin(fx, fy, fz);
         // All places that are near enough; ones that cannot be read are where the search from the goal knows nothing.
@@ -251,7 +259,8 @@ public final class AirSearch {
         for (int x = tx - reach; x <= tx + reach; x++) for (int z = tz - reach; z <= tz + reach; z++) {
             boolean known = room.known(x, z);
             for (int y = Math.max(bottom, ty - reach); y <= Math.min(top, ty + reach); y++) {
-                if (known ? there(place(x, y, z)) : there(new Vec3(x + 0.5, y, z + 0.5))) {
+                if (new Vec3(x + 0.5, y, z + 0.5).distanceTo(to) > within + 1) continue;
+                if (known ? there(place(x, y, z)) : new Vec3(x + 0.5, y, z + 0.5).distanceTo(to) <= within) {
                     if (known) back.begin(x, y, z);
                     else back.unknown = true;
                 }
@@ -283,7 +292,7 @@ public final class AirSearch {
     }
 
     private boolean there(Vec3 place) {
-        return place != null && place.distanceTo(to) <= within;
+        return place != null && place.distanceTo(to) <= within && (fits == null || fits.test(place));
     }
 
     private List<Vec3> joined(Side out, Side back, PathNode at) {

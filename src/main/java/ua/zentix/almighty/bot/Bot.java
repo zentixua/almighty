@@ -104,6 +104,8 @@ public final class Bot {
     boolean autoRespawn;
     /** Creatures its program looked at in this tick ({@link Eye#nearest}). */
     int looked;
+    /** The tick of its last click for a {@link Cell}. */
+    long cellAt = -1;
 
     private final ArrayDeque<Program> programs = new ArrayDeque<>();
     private Program current, last;

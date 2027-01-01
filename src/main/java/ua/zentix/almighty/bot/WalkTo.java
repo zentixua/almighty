@@ -37,20 +37,29 @@ final class WalkTo implements Steps.Walking {
     private Order order;
     private Steps.Walking way;
 
-    private WalkTo(Order order) {
+    WalkTo(Order order) {
         this.order = order;
     }
 
-    static WalkTo parse(Args a) throws RpcException {
+    static Steps.Walking parse(Args a) throws RpcException {
         boolean follow = a.bool("follow", false), sprint = a.bool("sprint", false);
         int maxTicks = a.integer("max_ticks", 1200, 1, Steps.MAX_WAIT);
         JsonElement goal = a.raw().get("walk_to");
+        if (goal instanceof JsonObject o && o.has("reach")) {
+            Args of = new Args(o);
+            Steps.Target point = Steps.Target.parse(of, "reach");
+            of.has("reach");
+            of.nothingElse("walk_to: ", "{\"reach\": [x, y, z]} is all");
+            if (point.point() == null) throw RpcException.badRequest("walk_to: reach is a point: [x, y, z], whole numbers for a block; to somebody walk_to goes by name");
+            if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
+            return new Reach(point, sprint, maxTicks);
+        }
         if (goal.isJsonObject() || goal.isJsonPrimitive() && goal.getAsJsonPrimitive().isString()) {
             return new WalkTo(new Order(null, Steps.Target.parse(a, "walk_to"), follow, sprint, a.number("within", 2, 1, 8), maxTicks));
         }
         if (follow) throw RpcException.badRequest("follow: walk_to names whom, a player's name or an entity's UUID");
         JsonArray to = a.array("walk_to");
-        if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name, an entity's UUID or {\"nearest\": condition}");
+        if (to.size() != 2 && to.size() != 3) throw RpcException.badRequest("walk_to: [x, z], [x, y, z], a player's name, an entity's UUID, {\"nearest\": condition} or {\"reach\": [x, y, z]}");
         double[] v = Steps.numbers(a, "walk_to", to.size());
         // All whole numbers name a block: its middle is meant, as in the other steps.
         double half = Arrays.stream(v).allMatch(n -> n == Math.rint(n)) ? 0.5 : 0;

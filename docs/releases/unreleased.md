@@ -20,3 +20,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   one led away stays where it is, and a dead one is not brought back. One that is not found can be looked for by
   undoing the same change again. Players get their attributes back too ([Building and
   undo](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
+- A bot puts a certain block in a certain place, or breaks it, in one step: it takes the item, goes where it can reach
+  and see the spot, and places the block turned as asked. It can also go to where a chest, a lever or a sign can be
+  clicked. What keeps it from that, it says ([Bots](../features/bots.md)).

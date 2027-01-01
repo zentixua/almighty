@@ -25,6 +25,7 @@ import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
+import ua.zentix.almighty.engine.utils.Sight;
 import ua.zentix.almighty.engine.utils.Tread;
 import ua.zentix.almighty.platform.Mc;
 
@@ -70,6 +71,8 @@ final class Walk implements Steps.Walking {
     private static final double EASE = 1;
 
     private final WalkTo.Order order;
+    /** Any place from which something can be clicked will do; null: the point itself, or whom. */
+    private final Sight sight;
     private final Baritone engine;
     /** The point, or where they stand now whom it goes to. */
     private double x, z;
@@ -93,9 +96,16 @@ final class Walk implements Steps.Walking {
     private BlockPos under;
 
     Walk(WalkTo.Order order, Bot bot) {
+        this(order, bot, null);
+    }
+
+    /** @param sight a place from which it holds is the goal, and the middle of that cell is where the bot stops */
+    Walk(WalkTo.Order order, Bot bot, Sight sight) {
         this.order = order;
+        this.sight = sight;
         engine = new Baritone(bot::player);
         level = bot.player().level();
+        if (sight != null) engine.getPathingBehavior().wholeOnly();
         if (order.point() == null) return;
         x = order.point().x;
         y = order.point().y;
@@ -167,6 +177,11 @@ final class Walk implements Steps.Walking {
             double up = target == null ? 0 : y - under.getY();
             if (up > order.within() + 1) return end(bot, p, out, "right below them: they are " + Math.round(up) + " blocks up in the air");
             if (-up > order.within() + 1) return end(bot, p, out, "right above them: they are " + Math.round(-up) + " blocks under water");
+            if (sight != null) {
+                x = p.getBlockX() + 0.5;
+                y = p.getY();
+                z = p.getBlockZ() + 0.5;
+            }
             settling = 0;
             return settle(bot, p, out);
         }
@@ -324,6 +339,7 @@ final class Walk implements Steps.Walking {
      */
     private Goal goal(ServerPlayer p) {
         Vec3 now = new Vec3(x, y, z);
+        if (sight != null) return new Seen(sight, now, new BlockStateInterface(Mc.level(p), null));
         if (under == null) return new Near(x, z, Double.isNaN(y) ? null : feet(p.level(), x, y, z), order.within(), now);
         double pace = step.horizontalDistance();
         // Faster than any walk: a teleport.
@@ -386,6 +402,28 @@ final class Walk implements Steps.Walking {
         public double heuristic(int px, int py, int pz) {
             if (feet == null) return GoalXZ.calculate(px - Mth.floor(x), pz - Mth.floor(z));
             return GoalBlock.calculate(px - feet.getX(), py - feet.getY(), pz - feet.getZ());
+        }
+    }
+
+    /** The cells from whose middle something can be clicked. */
+    private record Seen(Sight sight, Vec3 point, BlockStateInterface blocks) implements PathingBehavior.Seeing {
+        @Override
+        public Goal over(BlockStateInterface copy) {
+            return new Seen(sight, point, copy);
+        }
+
+        @Override
+        public boolean isInGoal(int px, int py, int pz) {
+            // On a slab the feet are in the cell above it.
+            BlockState on = blocks.get0(px, py - 1, pz);
+            double low = on.isAir() || !BlockStateInterface.low(on) ? 0 : 1 - BlockStateInterface.footing(on).height();
+            Vec3 feet = new Vec3(px + 0.5, py - low, pz + 0.5);
+            return feet.distanceTo(point) <= sight.within() && sight.from(blocks, feet);
+        }
+
+        @Override
+        public double heuristic(int px, int py, int pz) {
+            return GoalBlock.calculate(px - Mth.floor(point.x), py - Mth.floor(point.y), pz - Mth.floor(point.z));
         }
     }
 

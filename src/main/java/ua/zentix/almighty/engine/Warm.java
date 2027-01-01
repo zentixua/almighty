@@ -74,6 +74,7 @@ public final class Warm {
             "utils.Body",
             "utils.InputOverrideHandler",
             "utils.Room",
+            "utils.Sight",
             "utils.Tread",
             "utils.accessor.IBlockStateFlags",
             "utils.pathing.BetterWorldBorder",

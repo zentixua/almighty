@@ -16,7 +16,8 @@ work for it as for anyone. A mod's own keys and buttons that send the mod's pack
 A bot in creative flies when told to, to a player and along with them too. Sent to a place in flight, it goes straight
 when the way is free, else round and over what is in the way, in by a doorway, a window or a hole in the roof its body fits
 through, and opens doors as on foot. It stops where it was told, height included, at most about 0.3 blocks off. Where no
-way leads, the game master is told so.
+way leads, the game master is told so. Bots in flight do not push each other, so that many can use one door; players, mobs
+and bots on foot are pushed as usual, and a team's `collisionRule` against pushing holds for bots too.
 
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.

@@ -23,3 +23,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - A bot puts a certain block in a certain place, or breaks it, in one step: it takes the item, goes where it can reach
   and see the spot, and places the block turned as asked. It can also go to where a chest, a lever or a sign can be
   clicked. What keeps it from that, it says ([Bots](../features/bots.md)).
+- Bots in flight no longer block each other in a doorway: they do not push each other. Players, mobs and bots on foot
+  are pushed as before ([Bots](../features/bots.md)).

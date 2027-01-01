@@ -455,7 +455,8 @@ public final class GmBotFlightGameTests {
             double off = friend.player().position().distanceTo(lead.player().position());
             LogUtils.getLogger().info("Almighty #770 flight: {} ticks, between {} and {} off, caught after {}, at the end {} off; {}", ticks[0], range[0], range[1], ticks[1], off, results(met));
             // As fast as each other, two that sprint never close the gap they had at the start.
-            check(range[0] > 0.8 && range[1] < 7, "stays close, not in them: " + range[0] + " to " + range[1]);
+            // Where the leader brakes hard the one behind comes nearest; two bodies are 0.6 wide, so they do not touch.
+            check(range[0] > 0.6 && range[1] < 7, "stays close, not in them: " + range[0] + " to " + range[1]);
             check(off <= 2 && friend.player().getDeltaMovement().horizontalDistance() < 0.01, "at rest beside them: " + off + ", " + friend.player().getDeltaMovement());
             check(ticks[1] > 0, "caught while they moved");
             JsonArray caught = results(met);

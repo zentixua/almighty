@@ -138,6 +138,8 @@ again (a new click for `attack`/`use`).
       lava lake (`Room.spare`, `spread`). A portal only when the body is in it at the start or its point is: beside one it stops
       a little off (`Room.aside`).
     - A way is left for the straight line only where that is seen free to its end, or past what shut it (`Airway.past`).
+    - Two bots, one of them in flight, do not push each other (`BotPlayer.push`): of 48 trips of 8 bots from both sides of one doorway all
+      arrived in 453 ticks, before 46 in 1847. Standing aside for who comes was tried and was worse.
     - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
       the second time on without joined steps round that place; after eight times it says `stuck`.
   - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the

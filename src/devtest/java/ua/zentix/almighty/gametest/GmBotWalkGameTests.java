@@ -893,6 +893,20 @@ public final class GmBotWalkGameTests {
         }).thenSucceed();
     }
 
+    /** What a bot walks and flies counts once, as a player's: the statistics name the blocks it went, and it tires by them. */
+    @GameTest(template = "field", batch = "gm_bot_walk_counted", timeoutTicks = 4000, skyAccess = true)
+    public static void itsWayCountsOnce(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkCounted", 5.5, 2, 10.5, "creative");
+        var f = act(h, "GmWalkCounted", to(h, 35, 2, 10, "") + ",{\"fly\":true}," + to(h, 5, 2, 10, ""));
+        h.startSequence().thenWaitUntil(() -> results(f, bot)).thenExecute(() -> {
+            int walked = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.WALK_ONE_CM)), flown = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.FLY_ONE_CM));
+            LogUtils.getLogger().info("Almighty way counted: 30 blocks each: {} cm walked, {} cm flown", walked, flown);
+            leave(h, "GmWalkCounted");
+            check(walked > 2700 && walked < 3600, "walked 30 blocks: " + walked + " cm");
+            check(flown > 2700 && flown < 3600, "flew 30 blocks: " + flown + " cm");
+        }).thenSucceed();
+    }
+
     /** In a saddle a key held before the step stays down after it; the way itself is the mount's ({@link GmBotBodyGameTests#ridesRound}). */
     @GameTest(template = "field", batch = "gm_bot_walk_ride", timeoutTicks = 2000, skyAccess = true)
     public static void keepsAKeyInTheSaddle(GameTestHelper h) {

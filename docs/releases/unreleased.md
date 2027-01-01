@@ -25,3 +25,4 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   clicked. What keeps it from that, it says ([Bots](../features/bots.md)).
 - Bots in flight no longer block each other in a doorway: they do not push each other. Players, mobs and bots on foot
   are pushed as before ([Bots](../features/bots.md)).
+- On 1.21.1 a bot's way counts once in its statistics and for its hunger, no longer twice.

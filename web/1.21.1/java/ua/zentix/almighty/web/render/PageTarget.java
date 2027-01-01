@@ -45,7 +45,7 @@ public final class PageTarget extends RenderTarget {
         RenderTarget game = Minecraft.getInstance().getMainRenderTarget();
         int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
         // Without a stencil the corners do not clip; the page is there all the same. So it is where somebody has the game drawn into a target of theirs.
-        if (!FilterRenderer.isStencilAvailable() || world && copy == null || draw != game.frameBufferId) return () -> { };
+        if (!FilterRenderer.isStencilAvailable() || world && copy == null || !games(draw, game)) return () -> { };
         int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] view = new int[4];
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, view);
@@ -79,6 +79,12 @@ public final class PageTarget extends RenderTarget {
                 GlStateManager._viewport(view[0], view[1], view[2], view[3]);
             }
         };
+    }
+
+    /** The game draws into its own target now, or, in Fabulous graphics, into the one of what is translucent, which it lays over that. */
+    private static boolean games(int draw, RenderTarget game) {
+        RenderTarget translucent = Minecraft.getInstance().levelRenderer.getTranslucentTarget();
+        return draw == game.frameBufferId || translucent != null && draw == translucent.frameBufferId;
     }
 
     /** No page is shown: its depth, 8 bytes a point of the screen, goes back to the card. */

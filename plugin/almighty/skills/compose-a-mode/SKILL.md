@@ -29,7 +29,7 @@ command {"commands": ["bossbar remove war", "tag @a[tag=war] remove war"]}
 5. **What is kept?** `file`: the game's state in `games/<name>/`, private with `readers`; a saved mode in
    `skills/<name>.md` that any mind finds and runs later.
 6. **What belongs together?** A `scope`: open it when the mode is planned; everything made after joins it, so one
-   `scope stop` ends it all and `scope undo` takes its changes back.
+   `scope stop` ends it all and `scope undo` takes its changes back (a death and its drops stay).
 
 Joining: a person's own words to the game master ("count me in") or their click on a join button join them. A
 button's call can also write their grant to the game's mind (`rights/grants/<name>.json`, the `file` note): `lines`

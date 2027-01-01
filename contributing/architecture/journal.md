@@ -72,7 +72,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   new ones after (type 7; nothing ticks between); `PLAYERS` (an entry whose kind acts on players and whose table says some of it
   comes back: `give`, `clear`, `item … entity`, `loot give|replace entity`, `enchant`, `teleport`, `spreadplayers`, `rotate`, `gamemode`, `effect`,
   `experience`, `damage`) copies the online non-bot players its selectors match and who runs it (all online players for a
-  random selector) before and after (type 5), and the other creatures they match (type 12, below); `SETTINGS` are the shared settings (below) and, where a score holder argument names
+  random selector) before and after (type 5), and the other creatures they match (type 14, below); `SETTINGS` are the shared settings (below) and, where a score holder argument names
   someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
   (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise (`Globals.then`: a time set again and again too, the ticks the clock ran in between kept); an undo that finds the last of them changed since leaves the older ones; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
   before the objectives they are in; over 1000 scores (`Journal.SETTINGS_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
@@ -190,17 +190,23 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).
-  Creatures (`audit/CreatureState`, record type 12): what a command matched that is no player is read before and after it by the
-  fields of `PlayerState` that are of it (place, tags, effects, attributes, name, health), at most 1000 to a command, and undone by the
+  Creatures (`audit/CreatureState`, record type 14): what a command matched that is no player is read before and after it by the
+  fields of `PlayerState` that are of it (place, tags, effects, attributes, name, health), however many a command reaches, and undone by the
   same `Part.restore`; the entry's `undoable.entities` says how much of it that is: journal (`tag`, `effect`), partial (`tp`, `rotate`,
   `spreadplayers`, `attribute`, `damage`, `data … entity`) or none (`kill`, `enchant`, `item|loot replace entity`, `ride`: nothing is read). One that died is not
   found again, and one that somebody has since (its owner, whoever leads or rides it, its name: `CreatureState.people`) stays whole
-  (`GmCreatureUndoGameTests.neverOneThatDiedOrIsSomebodys`); one in a chunk that is not loaded is missed. An effect's time runs only while the
+  (`GmCreatureUndoGameTests.neverOneThatDiedOrIsSomebodys`), one led away over 16 blocks stays where it is. The fields are read without saving the creature
+  (`AttributesAccess`, `LastingModifiersAccess`, `HiddenEffectAccess`) and the records written out on the disk's thread (`Journal.Change.written`): an
+  effect on 1000 creatures records in 12 to 20 ms of a call of 25 to 40, on 5000 in 48 of 64 (`aHerdIsUndoneOverTicks`); past the journal's size bound the
+  change is `truncated`. The undo is a job within the tick budget (`CreaturesBack`; `creatures` in its description, `left` while it runs). It waits for the
+  change's blocks before it sends anybody back; a chunk that is not loaded, where a creature was left or came from, it leases through `Areas`, in the
+  background (`oneGoesBackToAPlaceThatIsNotLoaded`). Once one has not come within `ChunkWait` no other is waited for: the job fails, naming how many it did not
+  reach, and the change stays revertible, without what is back already (`taken`). An effect's time runs only while the
   creature's chunk ticks, so its clock is read loosely (`Running.loose`). A command that changes such a target (`EffectReader`'s
   `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
   source) reads no more than that, a GM bot `none`. Below the owner a mob's kill or move still runs without
   asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
-  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsGoBack`). A command call that ran one marks its change partial (`effects`, below). What the change
+  (target `others`) asks the owner whatever of it comes back (`Effect.creature`) (`GmUndoKindGameTests.movedAndRewrittenMobsGoBack`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a command the effect tables name a shared setting of (time, weather, a game rule,

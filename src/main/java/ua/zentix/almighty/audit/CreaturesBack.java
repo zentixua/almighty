@@ -22,7 +22,9 @@ import java.util.function.Consumer;
 /**
  * Gives the creatures of an undone change back what it changed of them ({@link CreatureState}), as many a tick as the budget has room for: a
  * command reaches a whole herd. Whoever goes somewhere waits, with the rest of their state, until the change's blocks are back; a chunk that
- * is not loaded, where one was left or where one goes back to, is loaded for it. One found nowhere then is dead or gone, and said to be.
+ * is not loaded, where one was left or where one goes back to, is loaded for it in the background ({@link Areas}), never on the spot. When
+ * one does not come in time, nobody waits for another: whoever is still to be looked for is left, and a later undo finds them. One found nowhere
+ * though its chunk is there is dead or gone, and said to be.
  */
 final class CreaturesBack extends Job {
     private final GmServer gm;
@@ -42,6 +44,8 @@ final class CreaturesBack extends Job {
     private Areas.Lease lease;
     private boolean toPlace;
     private ChunkWait wait;
+    /** A chunk did not come: no more are waited for. */
+    private boolean over;
     /** Those whose chunk did not load: another undo may find them. */
     private int unreached;
 
@@ -112,13 +116,19 @@ final class CreaturesBack extends Job {
                 later.poll();
                 return true;
             }
+            if (over) {
+                later.poll();
+                unreached++;
+                return true;
+            }
             waiting = d;
             hold(d);
         }
-        if (lease != null && lease.refusal() == null && !lease.released() && !(lease.isReady() && lease.hasEntities()) && !wait.over()) return false;
+        over |= wait.over();
+        if (lease != null && lease.refusal() == null && !lease.released() && !(lease.isReady() && lease.hasEntities()) && !over) return false;
         if (back(d)) later.poll();
         // Found now, it still has to go to a place that is not loaded either.
-        else if (!toPlace && CreatureState.find(server, d.id()) != null) {
+        else if (!over && !toPlace && CreatureState.find(server, d.id()) != null) {
             hold(d);
             return false;
         } else {
@@ -155,11 +165,18 @@ final class CreaturesBack extends Job {
         ServerLevel level = PlayerSnapshot.level(server, at.dim());
         if (level == null) return;
         int x = BlockPos.getX(at.pos()), z = BlockPos.getZ(at.pos());
-        try {
-            // Their body may reach over a chunk's edge.
-            leases.add(lease = gm.areas().acquire(level, "undo", x - 1, z - 1, x + 1, z + 1, 0));
-        } catch (RpcException e) {
-            // No room for one more area: they are not reached, and it is said so.
+        for (boolean again = true; lease == null; again = false) {
+            try {
+                // Their body may reach over a chunk's edge.
+                leases.add(lease = gm.areas().acquire(level, "undo", x - 1, z - 1, x + 1, z + 1, 0));
+            } catch (RpcException e) {
+                // No room for one more area: those held for others make some; else it is not reached, and said so.
+                if (!again) return;
+                Areas.Lease own = toPlace && !leases.isEmpty() ? leases.removeLast() : null;
+                leases.forEach(Areas.Lease::release);
+                leases.clear();
+                if (own != null) leases.add(own);
+            }
         }
     }
 

@@ -15,7 +15,10 @@ import ua.zentix.almighty.world.Areas;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -24,7 +27,7 @@ import java.util.function.Consumer;
  * command reaches a whole herd. Whoever goes somewhere waits, with the rest of their state, until the change's blocks are back; a chunk that
  * is not loaded, where one was left or where one goes back to, is loaded for it in the background ({@link Areas}), never on the spot. When
  * one does not come in time, nobody waits for another: whoever is still to be looked for is left, and a later undo finds them. One found nowhere
- * though its chunk is there is dead or gone, and said to be.
+ * though its chunk is there is dead, or has gone on into a chunk that is not loaded: it ends this undo no less, and another one looks for it again.
  */
 final class CreaturesBack extends Job {
     private final GmServer gm;
@@ -36,9 +39,12 @@ final class CreaturesBack extends Job {
     private final List<UUID> ended = new ArrayList<>();
     private final int all;
     /** Those to look at now, and those that wait for the blocks or a chunk. */
-    private final ArrayDeque<CreatureState.Delta> now, later = new ArrayDeque<>();
+    private final ArrayDeque<CreatureState.Delta> now;
+    private ArrayDeque<CreatureState.Delta> later = new ArrayDeque<>();
+    /** Those that wait are in the order of their chunks: one is held for all who need it, and no longer. */
+    private boolean sorted;
     private final CreatureState.Outcome done = new CreatureState.Outcome();
-    private final List<Areas.Lease> leases = new ArrayList<>();
+    private final Map<String, Areas.Lease> leases = new HashMap<>();
     /** Whoever waits for the chunk being loaded ({@code toPlace}: where it goes, else where it was left). */
     private CreatureState.Delta waiting;
     private Areas.Lease lease;
@@ -49,14 +55,15 @@ final class CreaturesBack extends Job {
     /** Those whose chunk did not load: another undo may find them. */
     private int unreached;
 
-    /** {@code into}: the undo's own change, which records what it takes back; {@code settled}: told of each that needs no other undo. */
-    CreaturesBack(GmServer gm, Journal.Change into, List<Job> blocks, Collection<CreatureState.Delta> deltas, Consumer<Collection<UUID>> settled) {
+    /** {@code into}: the undo's own change, which records what it takes back; {@code unread}: records it has nothing of; {@code settled}: told of each that needs no other undo. */
+    CreaturesBack(GmServer gm, Journal.Change into, List<Job> blocks, CreatureState.Read what, Consumer<Collection<UUID>> settled) {
         super("revert");
         this.gm = gm;
         this.server = gm.server();
         this.into = into;
         this.blocks = List.copyOf(blocks);
-        this.now = new ArrayDeque<>(deltas);
+        this.now = new ArrayDeque<>(what.deltas());
+        this.done.lost = what.unread();
         this.all = now.size();
         this.settled = settled;
     }
@@ -110,6 +117,10 @@ final class CreaturesBack extends Job {
             fail("the blocks were not all put back, so " + later.size() + " creatures were not sent there: undo the change again");
             return false;
         }
+        if (!sorted) {
+            sorted = true;
+            later = new ArrayDeque<>(later.stream().sorted(Comparator.comparing((CreatureState.Delta d) -> chunk(d.from())).thenComparing(d -> chunk(d.at()))).toList());
+        }
         CreatureState.Delta d = later.peek();
         if (waiting == null) {
             if (back(d)) {
@@ -122,6 +133,12 @@ final class CreaturesBack extends Job {
                 return true;
             }
             waiting = d;
+            var needed = List.of(chunk(d.from()), chunk(d.at()));
+            leases.entrySet().removeIf(l -> {
+                if (needed.contains(l.getKey())) return false;
+                l.getValue().release();
+                return true;
+            });
             hold(d);
         }
         over |= wait.over();
@@ -142,16 +159,29 @@ final class CreaturesBack extends Job {
     /** What is {@code d}'s goes back; false: it, its place or the blocks there are not ready. */
     private boolean back(CreatureState.Delta d) {
         Entity e = CreatureState.find(server, d.id());
-        if (e == null && !gone(d)) return false;
+        if (e == null) {
+            if (!looked(d)) return false;
+            done.lost++;
+            return true;
+        }
         boolean ready = blocks.stream().allMatch(b -> b.state() == State.DONE);
-        if (e != null && !CreatureState.around(server, into, List.of(e), () -> CreatureState.restore(e, d, ready, done))) return false;
-        if (e == null) done.missing++;
+        if (!e.isAlive()) done.dead++;
+        else if (!CreatureState.around(server, into, List.of(e), () -> CreatureState.restore(e, d, ready, done))) return false;
         ended.add(d.id());
         return true;
     }
 
-    /** Whether it is not there though every creature is where the change left it. */
-    private boolean gone(CreatureState.Delta d) {
+    /** How many it did not find or could not read: another undo may. */
+    int lost() {
+        return done.lost;
+    }
+
+    private static String chunk(JournalFiles.At at) {
+        return at.dim() + " " + (BlockPos.getX(at.pos()) >> 4) + " " + (BlockPos.getZ(at.pos()) >> 4);
+    }
+
+    /** Whether all who are where the change left it are there to be found. */
+    private boolean looked(CreatureState.Delta d) {
         ServerLevel level = PlayerSnapshot.level(server, d.at().dim());
         return level == null || level.areEntitiesLoaded(Mc.chunkKey(BlockPos.getX(d.at().pos()) >> 4, BlockPos.getZ(d.at().pos()) >> 4));
     }
@@ -165,30 +195,25 @@ final class CreaturesBack extends Job {
         ServerLevel level = PlayerSnapshot.level(server, at.dim());
         if (level == null) return;
         int x = BlockPos.getX(at.pos()), z = BlockPos.getZ(at.pos());
-        for (boolean again = true; lease == null; again = false) {
-            try {
-                // Their body may reach over a chunk's edge.
-                leases.add(lease = gm.areas().acquire(level, "undo", x - 1, z - 1, x + 1, z + 1, 0));
-            } catch (RpcException e) {
-                // No room for one more area: those held for others make some; else it is not reached, and said so.
-                if (!again) return;
-                Areas.Lease own = toPlace && !leases.isEmpty() ? leases.removeLast() : null;
-                leases.forEach(Areas.Lease::release);
-                leases.clear();
-                if (own != null) leases.add(own);
-            }
+        try {
+            // Their body may reach over a chunk's edge.
+            lease = gm.areas().acquire(level, "undo", x - 1, z - 1, x + 1, z + 1, 0);
+            Areas.Lease held = leases.put(chunk(at), lease);
+            if (held != null) held.release();
+        } catch (RpcException e) {
+            // No room for one more area: it is not reached, and said so.
         }
     }
 
     @Override
     protected void release() {
-        leases.forEach(Areas.Lease::release);
+        leases.values().forEach(Areas.Lease::release);
     }
 
     @Override
     protected void details(JsonObject out) {
         JsonObject o = done.json();
-        if (unreached > 0) o.addProperty("missing", done.missing + unreached);
+        if (unreached > 0) o.addProperty("not_reached", unreached);
         if (left() > 0) o.addProperty("left", left());
         out.add("creatures", o);
     }

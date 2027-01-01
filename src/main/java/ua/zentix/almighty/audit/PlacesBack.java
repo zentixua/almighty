@@ -78,7 +78,7 @@ final class PlacesBack extends Job {
         int missed = 0;
         for (var en : waiting.entrySet()) {
             ServerPlayer p = server.getPlayerList().getPlayer(en.getKey());
-            Map<PlayerState.Part<?>, PlayerState.Back> state = p == null || p.isDeadOrDying() ? Map.of()
+            var state = p == null || p.isDeadOrDying() ? java.util.Optional.<Map<PlayerState.Part<?>, PlayerState.Back>>empty()
                     : PlayerSnapshot.around(server, into, List.of(p), () -> PlayerState.restore(p, en.getValue(), true, creative));
             if (state.isEmpty()) {
                 missed++;
@@ -86,7 +86,7 @@ final class PlacesBack extends Job {
             }
             settled.accept(en.getKey());
             List<String> back = new ArrayList<>(), kept = new ArrayList<>();
-            state.forEach((part, how) -> (how == PlayerState.Back.DONE ? back : kept).add(part.name()));
+            state.get().forEach((part, how) -> (how == PlayerState.Back.DONE ? back : kept).add(part.name()));
             players.add(new PlayerSnapshot.Restored(p.getUUID(), Mc.name(p.getGameProfile()), true, back.size(), kept.size(), 0, back, kept).json());
         }
         if (missed == 0) finish();

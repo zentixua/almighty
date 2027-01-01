@@ -74,7 +74,7 @@ public final class PlayerState {
         DONE,
         /** Changed since: left as it is. */
         KEPT,
-        /** Where the player goes back to is not loaded, or its blocks are still being put back: all of theirs waits ({@link PlacesBack}). */
+        /** Where the player goes back to is not loaded, or its blocks are still being put back: all of theirs waits ({@link #restore} tells so for the whole). */
         LATER
     }
 
@@ -157,14 +157,34 @@ public final class PlayerState {
         }
     }
 
-    record Place(String dimension, double x, double y, double z, float yaw, float pitch) {
+    /** {@code within}: the blocks they stood in the way of there ({@link #obstruction}), for whoever does not need the place free: 0 for none. */
+    record Place(String dimension, double x, double y, double z, float yaw, float pitch, int within) {
         static final Codec<Place> CODEC = RecordCodecBuilder.create(i -> i.group(
                 Codec.STRING.fieldOf("dimension").forGetter(Place::dimension),
                 Codec.DOUBLE.fieldOf("x").forGetter(Place::x), Codec.DOUBLE.fieldOf("y").forGetter(Place::y), Codec.DOUBLE.fieldOf("z").forGetter(Place::z),
-                Codec.FLOAT.fieldOf("yaw").forGetter(Place::yaw), Codec.FLOAT.fieldOf("pitch").forGetter(Place::pitch)).apply(i, Place::new));
+                Codec.FLOAT.fieldOf("yaw").forGetter(Place::yaw), Codec.FLOAT.fieldOf("pitch").forGetter(Place::pitch),
+                Codec.INT.optionalFieldOf("within", 0).forGetter(Place::within)).apply(i, Place::new));
 
         static Place of(Entity p) {
-            return new Place(Mc.id(p.level().dimension()).toString(), p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot());
+            return new Place(Mc.id(p.level().dimension()).toString(), p.getX(), p.getY(), p.getZ(), p.getYRot(), p.getXRot(), 0);
+        }
+
+        /** The same with what {@code p} stood in there, read while that is still as it was. */
+        Place seen(Entity p) {
+            ServerLevel level = PlayerSnapshot.level(p.level().getServer(), dimension);
+            Integer now = level == null ? null : obstruction(p, level, this);
+            return now == null ? this : new Place(dimension, x, y, z, yaw, pitch, now);
+        }
+
+        /** Whether two are one and the same: what stood there is beside it. */
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Place p && at(p) && yaw == p.yaw && pitch == p.pitch;
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(dimension, x, y, z, yaw, pitch);
         }
 
         boolean at(Place o) {
@@ -211,34 +231,38 @@ public final class PlayerState {
             if (!blocksDone) return Back.LATER;
             // Whoever rides something goes where that goes.
             if (!(p instanceof ServerPlayer) && p.isPassenger()) return Back.KEPT;
-            // Somebody built there since: they would stand in the blocks. A teleport loads its chunk on the spot where it is not
-            // there yet: never from here.
-            Boolean room = room(p, level, before);
-            if (room == null) return Back.LATER;
-            if (!room) return Back.KEPT;
+            // Somebody built there since: they would stand in the blocks. Those they stood in before are no reason. A teleport loads
+            // its chunk on the spot where it is not there yet: never from here.
+            Integer blocks = obstruction(p, level, before);
+            if (blocks == null) return Back.LATER;
+            if (blocks != 0 && blocks != before.within) return Back.KEPT;
             // A fall they are in ends here, not on that floor.
             p.resetFallDistance();
             Mc.teleport(p, level, before.x, before.y, before.z, before.yaw, before.pitch);
-            return Back.DONE;
+            // A mod may refuse the way to another dimension, where a creature is a new body.
+            Entity there = p.isRemoved() ? CreatureState.find(level.getServer(), p.getUUID()) : p;
+            return there != null && there.level() == level ? Back.DONE : Back.KEPT;
         }
     };
 
     /**
-     * Whether the blocks leave {@code p} room at {@code at}: of a player that of someone crawling, the least they need. Null while a chunk it touches
-     * is not ready; read from ready chunks only (vanilla's own look at collisions waits for one that is loading).
+     * The blocks that leave {@code p} no room at {@code at}, as one number, 0 where they leave it: of a player that of someone crawling, the least they
+     * need. Null while a chunk it touches is not ready; read from ready chunks only (vanilla's own look at collisions waits for one that is loading).
      */
-    private static Boolean room(Entity p, ServerLevel level, Place at) {
+    private static Integer obstruction(Entity p, ServerLevel level, Place at) {
         AABB box = p.getDimensions(p instanceof ServerPlayer ? Pose.SWIMMING : p.getPose()).makeBoundingBox(at.x, at.y, at.z).deflate(1.0E-5);
         var body = Shapes.create(box);
-        boolean free = true;
+        int found = 0;
         // From one below: a fence or a wall reaches up out of its block.
         for (BlockPos pos : BlockPos.betweenClosed(Mth.floor(box.minX), Mth.floor(box.minY) - 1, Mth.floor(box.minZ), Mth.floor(box.maxX), Mth.floor(box.maxY), Mth.floor(box.maxZ))) {
             var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
             if (chunk == null) return null;
-            var shape = chunk.getBlockState(pos).getCollisionShape(chunk, pos, CollisionContext.of(p));
-            free &= shape.isEmpty() || !Shapes.joinIsNotEmpty(shape.move(pos.getX(), pos.getY(), pos.getZ()), body, BooleanOp.AND);
+            var state = chunk.getBlockState(pos);
+            var shape = state.getCollisionShape(chunk, pos, CollisionContext.of(p));
+            // By its words: a state's number is another one after a mod came or went.
+            if (!shape.isEmpty() && Shapes.joinIsNotEmpty(shape.move(pos.getX(), pos.getY(), pos.getZ()), body, BooleanOp.AND)) found = 31 * found + Objects.hash(pos.asLong(), state.toString()) | 1;
         }
-        return free;
+        return found;
     }
 
     private static final Field<GameType> MODE = new Field<>("game mode", GameType.CODEC) {
@@ -669,10 +693,13 @@ public final class PlayerState {
         return out;
     }
 
-    /** What differs between two reads of one body. */
-    static List<Part<?>> diff(Map<Field<?>, Map<String, Object>> a, Map<Field<?>, Map<String, Object>> b) {
+    /** What differs between two reads of {@code body}, the second of them now. */
+    static List<Part<?>> diff(Entity body, Map<Field<?>, Map<String, Object>> a, Map<Field<?>, Map<String, Object>> b) {
         List<Part<?>> out = new ArrayList<>();
         for (Field<?> f : a.keySet()) diff(f, a.get(f), b.get(f), out);
+        if (!out.isEmpty() && out.getFirst().before().orElse(null) instanceof Place was && out.getFirst().after().orElse(null) instanceof Place now && !was.at(now)) {
+            out.set(0, new Part<>(PLACE, "", Optional.of(was.seen(body)), Optional.of(now)));
+        }
         return out;
     }
 
@@ -697,18 +724,22 @@ public final class PlayerState {
     }
 
     /**
-     * What became of each part, in order. The first is the place, if it is among them: until it is ready ({@link Back#LATER}) nothing goes back.
+     * What became of each part, in order; empty: later. The first is the place, if it is among them: until it is ready ({@link Back#LATER}) nothing goes back.
      * {@code creative}: who may be put back into creative or spectator mode by this undo: a right they lost since stays lost.
      */
-    static Map<Part<?>, Back> restore(Entity p, List<Part<?>> parts, boolean blocksDone, Predicate<UUID> creative) {
+    static Optional<Map<Part<?>, Back>> restore(Entity p, List<Part<?>> parts, boolean blocksDone, Predicate<UUID> creative) {
         Map<Part<?>, Back> out = new LinkedHashMap<>();
+        var server = p.level().getServer();
+        Entity body = p;
         for (Part<?> part : parts) {
             boolean lost = part.field() == MODE && part.before().orElse(null) instanceof GameType mode && !mode.isSurvival() && mode != GameType.ADVENTURE
                     && !creative.test(p.getUUID());
-            Back back = lost ? Back.KEPT : part.restore(p, blocksDone);
-            if (back == Back.LATER) return Map.of();
+            // A creature is a new body in another dimension.
+            if (body != null && body.isRemoved()) body = CreatureState.find(server, p.getUUID());
+            Back back = lost || body == null ? Back.KEPT : part.restore(body, blocksDone);
+            if (back == Back.LATER) return Optional.empty();
             out.put(part, back);
         }
-        return out;
+        return Optional.of(out);
     }
 }

@@ -22,9 +22,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Function;
@@ -36,7 +38,8 @@ import java.util.function.Function;
  * <p>Record types: 0 a block state of the palette, 1 a dimension, 2 a block write, 3 a block write with block entity data
  * before, 4 a rule the change added or removed, 5 a player delta, 7 a summoned entity with the player it was summoned at, 8 what
  * a build write left in a container, 9 a global setting, 10 a block entity's data before an edit, 11 its data after the last one,
- * 12 where it summoned or changed a creature, 13 where a player it changed stood, 14 what it changed of a creature that is no player ({@link CreatureState.Delta}).
+ * 12 where it summoned or changed a creature, 13 where a player it changed stood, 14 what it changed of a creature that is no player ({@link CreatureState.Delta}),
+ * 15 a creature whose part an undo has settled: what it changed of that one is read no more.
  * A plain block write takes about 12 bytes.
  */
 public final class JournalFiles {
@@ -75,6 +78,11 @@ public final class JournalFiles {
         /** Of a change that recorded nothing. */
         static final Records NONE = new Records(List.of(), new int[0], new long[0], new BlockState[0], new BlockState[0], new CompoundTag[0], 0,
                 List.of(), List.of(), List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+
+        /** What it did to creatures alone. */
+        Records ofCreatures() {
+            return new Records(NONE.dims, NONE.dim, NONE.pos, NONE.before, NONE.after, NONE.tag, 0, List.of(), creatures, List.of(), Map.of(), Map.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+        }
 
         /** Whether anything in it can be undone. */
         public boolean empty() {
@@ -162,6 +170,11 @@ public final class JournalFiles {
             out.writeByte(14).writeNbt(encoded);
         }
 
+        /** An undo needs no more of what was done to this creature. */
+        void settled(UUID creature) {
+            out.writeByte(15).writeUUID(creature);
+        }
+
         /** A summoned entity: its UUID, what it held, and the player it was summoned at (null: none). */
         void summoned(String dim, UUID id, int held, UUID at) {
             int d = dim(dim);
@@ -216,6 +229,7 @@ public final class JournalFiles {
         IntArrayList dim = new IntArrayList();
         LongArrayList pos = new LongArrayList();
         List<CompoundTag> tags = new ArrayList<>(), players = new ArrayList<>(), creatures = new ArrayList<>();
+        Set<String> settled = new HashSet<>();
         List<Summoned> entities = new ArrayList<>();
         Map<String, Integer> missing = new TreeMap<>();
         Map<String, Long2IntOpenHashMap> contents = new HashMap<>();
@@ -256,6 +270,7 @@ public final class JournalFiles {
                     case 4 -> rules.add(JsonParser.parseString(in.readUtf(TEXT)).getAsJsonObject());
                     case 5 -> players.add(nbt(in));
                     case 14 -> creatures.add(nbt(in));
+                    case 15 -> settled.add(in.readUUID().toString());
                     case 7 -> entities.add(new Summoned(dims.get(in.readVarInt()), in.readUUID(), in.readInt(),
                             in.readNullable(o -> new UUID(o.readLong(), o.readLong()))));
                     case 8 -> {
@@ -288,6 +303,7 @@ public final class JournalFiles {
         } catch (IndexOutOfBoundsException | CodecException | ReportedException cut) {
             // The record a crash cut.
         }
+        if (!settled.isEmpty()) creatures.removeIf(t -> settled.contains(CreatureState.id(t)));
         return new Records(dims, dim.toIntArray(), pos.toLongArray(), before.toArray(BlockState[]::new), after.toArray(BlockState[]::new),
                 tags.toArray(CompoundTag[]::new), pos.size(), players, creatures, entities, missing, contents, List.copyOf(edits.values()), globals, rules, acted, stood);
     }

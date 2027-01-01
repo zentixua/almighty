@@ -1230,7 +1230,7 @@ public final class Journal {
     }
 
     /** Of an entry, what is for the server's own lookups and not for agents' listings: where it wrote, where players stood, who was near what it summoned, whom it named. */
-    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "near", "named");
+    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "near", "named", "taken");
 
     /** The newest changes that {@code which} keeps, newest first. */
     public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {
@@ -1368,12 +1368,39 @@ public final class Journal {
     }
 
     /** Mark a change undone (its undo is a change of its own). */
-    public synchronized void undone(long id, long by) {
+    public void undone(long id, long by) {
+        undone(id, by, 0);
+    }
+
+    /**
+     * The same where {@code lost} creatures were not found ({@link CreaturesBack}): they are dead, or in a chunk that is not loaded, and nobody can
+     * tell which. So it is undone for every list and every "undo the last", and may be undone again by its number, for them alone.
+     */
+    synchronized void undone(long id, long by, int lost) {
         JsonObject e = index.get(id);
-        if (e != null) {
-            e.addProperty("undone_by", by);
-            store.index(e);
-        }
+        if (e == null) return;
+        if (e.has("undone_by")) {
+            if (!e.has("undone_rest_by")) e.add("undone_rest_by", new JsonArray());
+            e.getAsJsonArray("undone_rest_by").add(by);
+        } else e.addProperty("undone_by", by);
+        if (lost > 0) e.addProperty("creatures_not_found", lost);
+        else e.remove("creatures_not_found");
+        store.index(e);
+    }
+
+    /** Whether nothing of a listed change is left to undo. */
+    static boolean done(JsonObject e) {
+        return e.has("undone_by") && !e.has("creatures_not_found");
+    }
+
+    /** An undo of change {@code id} needs these creatures no more: kept with its records, for a herd is too many for its line in the index. */
+    synchronized void settled(long id, java.util.Collection<UUID> creatures) {
+        if (!index.containsKey(id)) return;
+        store.records(id, () -> {
+            JournalFiles.Writer w = new JournalFiles.Writer();
+            creatures.forEach(w::settled);
+            return w.take();
+        }, e -> LOG.warn("Almighty journal: which creatures of change {} are as they were cannot be written: {}", id, e.toString()));
     }
 
     /**

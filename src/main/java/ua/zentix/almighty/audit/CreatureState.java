@@ -36,9 +36,11 @@ import java.util.function.Supplier;
  * same fields as a player ({@link PlayerState}), and what differs is kept as one delta each. Undo puts a value back only while it is
  * what the change left.
  *
- * <p>Never one that died or was removed: it is not found again, and nothing makes it anew. Never one that somebody else has
- * since ({@link #people}): tamed, taken on a lead, mounted or named by a person after the change, it stays as they have it, whole. One
- * whose chunk is not loaded is missed, and said to be.
+ * <p>Never one that died: one rule says who lives ({@link Entity#isAlive}: not one in its last moments either), when a change is recorded and
+ * when it is undone, and nothing makes the dead anew. Never one that somebody has since ({@link #people}): tamed, taken on a lead, mounted
+ * or named after the change, it stays as they have it, whole; a name tells not who gave it, so one the game master gave in a later change
+ * counts as well, until that is undone. One that is not found may live in a chunk that is not loaded: it is missed, said to be, and looked for
+ * again by another undo.
  *
  * <p>Not kept: what it holds or wears, whom it rides, and all else in its data that no field reads.
  */
@@ -84,7 +86,7 @@ public final class CreatureState {
 
     static List<Live> capture(Collection<? extends Entity> bodies) {
         List<Live> out = new ArrayList<>();
-        for (Entity e : bodies) if (of(e) && !e.isRemoved()) out.add(new Live(e, PlayerState.read(e)));
+        for (Entity e : bodies) if (of(e) && e.isAlive()) out.add(new Live(e, PlayerState.read(e)));
         return out;
     }
 
@@ -95,7 +97,7 @@ public final class CreatureState {
             // A body that went to another dimension is a new one with the same id.
             Entity now = was.body.isRemoved() ? find(server, was.body.getUUID()) : was.body;
             if (now == null || !now.isAlive()) continue;
-            List<PlayerState.Part<?>> state = PlayerState.diff(was.state, PlayerState.read(now));
+            List<PlayerState.Part<?>> state = PlayerState.diff(now, was.state, PlayerState.read(now));
             if (!state.isEmpty()) change.creature(server, new Delta(now.getUUID(), EntityType.getKey(now.getType()).toString(), people(now),
                     new JournalFiles.At(Mc.id(now.level().dimension()).toString(), now.blockPosition().asLong()), state));
         }
@@ -109,6 +111,7 @@ public final class CreatureState {
         return out;
     }
 
+    /** Its body, dying or not; null: dead and gone, or in a chunk that is not loaded. */
     static Entity find(MinecraftServer server, UUID id) {
         for (ServerLevel level : server.getAllLevels()) if (level.getEntity(id) instanceof Entity e && !e.isRemoved()) return e;
         return null;
@@ -119,20 +122,28 @@ public final class CreatureState {
         return server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
     }
 
+    /** Whom an encoded record is of. */
+    static String id(CompoundTag encoded) {
+        return Mc.string(encoded, "creature");
+    }
+
     static CompoundTag encoded(RegistryOps<Tag> ops, Delta d) {
         return (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow();
     }
 
-    /** One delta for each creature, in the order the change came to them; one that cannot be read any more (a mod is gone) is left out. */
-    static List<Delta> read(MinecraftServer server, List<CompoundTag> tags) {
+    /** What a change did to creatures, one delta for each that is not as it was, in the order it came to them; {@code unread}: records that cannot be read (a mod is gone). */
+    record Read(List<Delta> deltas, int unread) {}
+
+    static Read read(MinecraftServer server, List<CompoundTag> tags) {
         Map<UUID, List<Delta>> by = new LinkedHashMap<>();
         RegistryOps<Tag> ops = ops(server);
+        int unread = 0;
         for (CompoundTag t : tags) {
-            Delta.CODEC.parse(ops, t)
-                    .resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e))
-                    .ifPresent(d -> by.computeIfAbsent(d.id, k -> new ArrayList<>()).add(d));
+            var d = Delta.CODEC.parse(ops, t).resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e));
+            if (d.isPresent()) by.computeIfAbsent(d.get().id, k -> new ArrayList<>()).add(d.get());
+            else unread++;
         }
-        return by.values().stream().map(CreatureState::merge).toList();
+        return new Read(by.values().stream().map(CreatureState::merge).filter(d -> !d.state.isEmpty()).toList(), unread);
     }
 
     /** Several writes of one change to one creature as one. */
@@ -143,15 +154,16 @@ public final class CreatureState {
 
     /** What one undo did for creatures. */
     static final class Outcome {
-        int restored, kept, missing, theirs;
+        int restored, kept, dead, lost, theirs;
 
         JsonObject json() {
             JsonObject o = new JsonObject();
             o.addProperty("restored", restored);
-            // Values changed since; creatures somebody has since; those that died or are not loaded.
+            // Values changed since; creatures somebody has since; those dying as it came; those not found, dead or in a chunk that is not loaded.
             if (kept > 0) o.addProperty("conflicts", kept);
             if (theirs > 0) o.addProperty("kept", theirs);
-            if (missing > 0) o.addProperty("missing", missing);
+            if (dead > 0) o.addProperty("dead", dead);
+            if (lost > 0) o.addProperty("not_found", lost);
             return o;
         }
     }
@@ -164,7 +176,7 @@ public final class CreatureState {
         }
         var done = PlayerState.restore(e, d.state, blocksDone, p -> false);
         if (done.isEmpty()) return false;
-        for (var how : done.values()) if (how == PlayerState.Back.DONE) out.restored++;
+        for (var how : done.get().values()) if (how == PlayerState.Back.DONE) out.restored++;
         else out.kept++;
         return true;
     }

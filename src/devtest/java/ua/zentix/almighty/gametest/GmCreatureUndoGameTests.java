@@ -172,7 +172,7 @@ public final class GmCreatureUndoGameTests {
                     check(others, "its tag went, the effect given since stays: " + r);
                     check(stays, "led away, it stays there; its tag went: " + away.position() + r);
                     check(stillDead, "the dead stay dead");
-                    check(part(r, "kept", "creatures") == 4 && part(r, "missed", "creatures") == 1 && part(r, "kept", "creature_parts") == 2 && part(r, "restored", "creature_parts") == 3, "each said: " + r);
+                    check(part(r, "kept", "creatures") == 4 && part(r, "missed", "creatures_not_found") == 1 && part(r, "kept", "creature_parts") == 2 && part(r, "restored", "creature_parts") == 3, "each said: " + r);
                 })
                 .thenSucceed();
     }
@@ -212,6 +212,169 @@ public final class GmCreatureUndoGameTests {
                 .thenSucceed();
     }
 
+    /** In another dimension a creature is a new body: all that is its goes back on that one, and it stands at home again. */
+    @GameTest(template = "floor", batch = "gm_creature_undo_dimension", timeoutTicks = 120_000)
+    public static void oneComesBackFromAnotherDimensionWhole(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var nether = h.getLevel().getServer().getLevel(net.minecraft.world.level.Level.NETHER);
+        BlockPos home = h.absolutePos(new BlockPos(2, 2, 2)), there = new BlockPos(3000, 100, 3000);
+        Areas.Lease lease = gm.areas().acquire(nether, "test", there.getX() - 1, there.getZ() - 1, there.getX() + 1, there.getZ() + 1, 0);
+        UUID[] id = new UUID[1];
+        boolean[] left = new boolean[1];
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(lease.isReady() && lease.hasEntities(), "the other dimension is loaded"))
+                .thenExecute(() -> {
+                    Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_dim");
+                    cow.setNoGravity(true);
+                    id[0] = cow.getUUID();
+                    try {
+                        long change = command(gm, "execute in minecraft:the_nether run tp " + id[0] + " " + xyz(there), "tag " + id[0] + " add cu_mark", "effect give " + id[0] + " minecraft:speed 60");
+                        left[0] = h.getLevel().getEntity(id[0]) == null && nether.getEntity(id[0]) != null;
+                        f.set(undo(gm, GM, change));
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    Entity now = h.getLevel().getEntity(id[0]);
+                    String all = r + " " + now + (now == null ? "" : Mc.tags(now));
+                    boolean whole = now != null && now.blockPosition().equals(home) && !Mc.tags(now).contains("cu_mark") && !((LivingEntity) now).hasEffect(Gt.SPEED);
+                    if (now != null) now.discard();
+                    lease.release();
+                    check(left[0], "it went there first");
+                    check(whole && part(r, "restored", "creature_parts") == 3 && part(r, "kept", "creature_parts") == 0, "home, with nothing of it left: " + all);
+                })
+                .thenSucceed();
+    }
+
+    /** One in its last moments is as dead as one that is gone: the undo gives it no health back. */
+    @GameTest(template = "floor", batch = "gm_creature_undo_dying", timeoutTicks = 60_000)
+    public static void aDyingOneStaysDead(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_dying");
+        long change = command(gm, "damage " + cow.getUUID() + " 4", "tag " + cow.getUUID() + " add cu_mark");
+        cow.setHealth(0);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(undo(gm, GM, change));
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenIdle(25)
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    boolean dead = !cow.isAlive() && cow.getHealth() <= 0;
+                    cow.discard();
+                    check(dead && part(r, "restored", "creature_parts") == 0 && part(r, "missed", "creatures_dead") + part(r, "missed", "creatures_not_found") == 1, "it stays dead: " + r);
+                    check(gm.journal().describe(change).has("undone_by"), "and the change is undone");
+                })
+                .thenSucceed();
+    }
+
+    /** What a change did and took back itself leaves nothing to undo, and what it summoned goes whole: neither is missed by anybody. */
+    @GameTest(template = "floor", batch = "gm_creature_undo_nothing", timeoutTicks = 60_000)
+    public static void nothingLeftIsUndone(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_none");
+        String who = "tag " + cow.getUUID();
+        long change = command(gm, who + " add cu_mark", who + " remove cu_mark");
+        cow.discard();
+        long made = command(gm, "summon pig " + xyz(h.absolutePos(new BlockPos(5, 2, 5))) + " {Tags:[\"cu_made\"],NoAI:1b}", "tag @e[tag=cu_made] add cu_mark", "effect give @e[tag=cu_made] minecraft:speed 60");
+        List<CompletableFuture<JsonElement>> f = List.of(undo(gm, GM, change), undo(gm, GM, made));
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.stream().allMatch(CompletableFuture::isDone), "undone"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    for (var one : f) check(one.join().getAsJsonObject().getAsJsonObject("report").getAsJsonObject("missed").entrySet().stream().noneMatch(e -> e.getKey().startsWith("creatures")), "nobody is missed: " + one.join());
+                    for (long id : new long[] {change, made}) check(gm.journal().describe(id).has("undone_by"), "undone: " + gm.journal().describe(id));
+                })
+                .thenSucceed();
+    }
+
+    /**
+     * One that went on into a chunk that is not loaded is not taken for dead: the change counts as undone, so nothing stumbles over it again, and
+     * undoing it once more finds that one alone.
+     */
+    @GameTest(template = "floor", batch = "gm_creature_undo_lost", timeoutTicks = 120_000)
+    public static void oneThatIsNotFoundIsLookedForAgain(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        BlockPos home = h.absolutePos(new BlockPos(2, 2, 2)), far = home.offset(3000, 20, 0);
+        BlockPos[] stone = {h.absolutePos(new BlockPos(8, 3, 8))};
+        List<Areas.Lease> leases = new ArrayList<>(List.of(gm.areas().acquire(h.getLevel(), "test", far.getX(), far.getZ(), far.getX(), far.getZ(), 0)));
+        Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_lost");
+        cow.setNoGravity(true);
+        UUID id = cow.getUUID();
+        long change = command(gm, "tag " + id + " add cu_mark", "setblock " + xyz(stone[0]) + " stone");
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(leases.getFirst().isReady() && leases.getFirst().hasEntities(), "where it goes is loaded"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    Mc.snapTo(cow, net.minecraft.world.phys.Vec3.atBottomCenterOf(far), 0, 0);
+                    leases.getFirst().release();
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getEntity(id) == null, "it is not loaded"))
+                .thenExecute(() -> f.add(undo(gm, GM, change)))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.getFirst().isDone(), "undone"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    JsonObject r = f.getFirst().join().getAsJsonObject(), e = gm.journal().describe(change);
+                    check(part(r, "missed", "creatures_not_found") == 1 && e.has("undone_by") && h.getLevel().getBlockState(stone[0]).isAir(), "undone but for it: " + r + e);
+                    // Somebody's own since: the second undo is for the creature alone.
+                    h.getLevel().setBlockAndUpdate(stone[0], net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+                    try {
+                        leases.add(gm.areas().acquire(h.getLevel(), "test", far.getX(), far.getZ(), far.getX(), far.getZ(), 0));
+                    } catch (RpcException x) {
+                        throw new IllegalStateException(x);
+                    }
+                })
+                .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getEntity(id) != null, "it is back"))
+                .thenExecute(() -> f.add(undo(gm, GM, change)))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.getLast().isDone(), "undone again"))
+                .thenIdle(2)
+                .thenExecute(() -> {
+                    JsonObject r = f.getLast().join().getAsJsonObject();
+                    Entity now = h.getLevel().getEntity(id);
+                    boolean clean = now != null && !Mc.tags(now).contains("cu_mark"), stands = !h.getLevel().getBlockState(stone[0]).isAir();
+                    if (now != null) now.discard();
+                    leases.getLast().release();
+                    check(clean && part(r, "restored", "creature_parts") == 1, "found, and as it was: " + r);
+                    check(stands, "nothing else is undone twice");
+                    check(undo(gm, GM, change).isCompletedExceptionally(), "then nothing is left");
+                })
+                .thenSucceed();
+    }
+
+    /** One that stood partly in a block goes back into it; where somebody has built another since, it stays. */
+    @GameTest(template = "floor", batch = "gm_creature_undo_within", timeoutTicks = 60_000)
+    public static void oneGoesBackIntoTheBlockItStoodIn(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        List<BlockPos> homes = List.of(new BlockPos(2, 2, 2), new BlockPos(5, 2, 2));
+        List<Entity> stands = new ArrayList<>();
+        for (BlockPos b : homes) {
+            h.setBlock(b, net.minecraft.world.level.block.Blocks.STONE);
+            Entity stand = h.spawn(Mc.holder(BuiltInRegistries.ENTITY_TYPE, ResourceLocation.withDefaultNamespace("armor_stand")).value(), b);
+            stand.setNoGravity(true);
+            stand.addTag("cu_within");
+            stands.add(stand);
+        }
+        List<BlockPos> at = stands.stream().map(Entity::blockPosition).toList();
+        BlockPos to = h.absolutePos(new BlockPos(9, 2, 9));
+        long change = command(gm, "tp @e[tag=cu_within] " + xyz(to));
+        h.setBlock(homes.get(1), net.minecraft.world.level.block.Blocks.BRICKS);
+        AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>(undo(gm, GM, change));
+        h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
+                .thenExecute(() -> {
+                    JsonObject r = undone(f);
+                    List<BlockPos> now = stands.stream().map(Entity::blockPosition).toList();
+                    stands.forEach(Entity::discard);
+                    homes.forEach(b -> h.setBlock(b, net.minecraft.world.level.block.Blocks.AIR));
+                    check(now.equals(List.of(at.get(0), to)), "one back, one where it is: " + now + r);
+                })
+                .thenSucceed();
+    }
+
     /** One command on a herd, and its undo: what recording costs the tick is logged; the undo goes on over ticks within the jobs' budget. */
     @GameTest(template = "field", batch = "gm_creature_undo_cost", timeoutTicks = 120_000)
     public static void aHerdIsUndoneOverTicks(GameTestHelper h) throws Exception {
@@ -241,6 +404,8 @@ public final class GmCreatureUndoGameTests {
                     LogUtils.getLogger().info("COST undo of {} took {} ms over {} ticks", many, (System.nanoTime() - at[0]) / 1_000_000, h.getLevel().getServer().getTickCount() - at[1]);
                     herd.forEach(Entity::discard);
                     check(part(r, "restored", "creature_parts") == many, "each of them: " + r);
+                    int line = gm.journal().describe(change).toString().length();
+                    check(line < 2000, "its line in the index is short: " + line);
                 })
                 .thenSucceed();
     }

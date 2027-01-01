@@ -96,6 +96,7 @@ public final class Undo {
         Set<Long> cancelling = new HashSet<>();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by") && whose.test(x))) {
             cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
+            if (e.getAsJsonObject().get("undone_rest_by") instanceof JsonArray more) for (JsonElement by : more) cancelling.add(by.getAsLong());
         }
         Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
@@ -319,7 +320,7 @@ public final class Undo {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
-        if (meta.has("undone_by")) {
+        if (Journal.done(meta)) {
             long by = meta.get("undone_by").getAsLong();
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
         }
@@ -345,7 +346,7 @@ public final class Undo {
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);
             // Checked again now that this revert holds the id: another may have finished while the file was read.
             JsonObject again = journal.describe(id);
-            if (again == null || again.has("undone_by")) throw RpcException.conflict("Change " + id + " was already undone");
+            if (again == null || Journal.done(again)) throw RpcException.conflict("Change " + id + " was already undone");
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
             throw e;
@@ -368,7 +369,7 @@ public final class Undo {
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(revert.jobs().stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (revert.history() == null) {
-                    if (revert.reached()) journal.undone(id, by);
+                    if (revert.reached()) journal.undone(id, by, revert.lost());
                     reverting.remove(id);
                     return;
                 }

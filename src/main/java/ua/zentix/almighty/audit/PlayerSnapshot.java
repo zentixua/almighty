@@ -142,7 +142,7 @@ public final class PlayerSnapshot {
         b.lying.forEach((id, stack) -> {
             if (!a.lying.containsKey(id)) slots.add(new Slot(DROPPED, ItemStack.EMPTY, stack, Optional.of(id)));
         });
-        List<PlayerState.Part<?>> state = PlayerState.diff(a.state, b.state);
+        List<PlayerState.Part<?>> state = PlayerState.diff(b.player, a.state, b.state);
         if (slots.isEmpty() && state.isEmpty()) return null;
         return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots, state);
     }
@@ -365,9 +365,9 @@ public final class PlayerSnapshot {
             }
             List<PlayerState.Part<?>> rest = state.stream().<PlayerState.Part<?>>filter(x -> !x.amount()).toList();
             if (rest.isEmpty()) continue;
-            Map<PlayerState.Part<?>, PlayerState.Back> done = PlayerState.restore(p, rest, blocksDone, creative);
+            var done = PlayerState.restore(p, rest, blocksDone, creative);
             if (done.isEmpty()) later.put(d.player(), rest);
-            done.forEach((part, how) -> {
+            done.orElse(Map.of()).forEach((part, how) -> {
                 boolean ok = how == PlayerState.Back.DONE;
                 c[ok ? 0 : 1]++;
                 (ok ? back : kept).computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());

@@ -34,3 +34,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   had. Its press answers none of the server's questions, is no click of a player's own and takes over nobody's held work.
 - What only an operator's level opens to a bot is bounded by whoever drives it: such a command, typed or pressed, does
   no more than they could ask of the game master themselves.
+- The instruction every game master reads first is half as long: it says how things are here, not a rule for each case.
+  A new conversation costs a little less.

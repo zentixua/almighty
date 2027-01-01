@@ -249,6 +249,16 @@ public final class GmGameTests {
     }
 
     /**
+     * Takes away what a test built above its site, from its corner to there: the game clears only the site itself before the next test
+     * (on 1.21.1 also 20 blocks above it), which may be a map read from above.
+     */
+    static void clearAbove(GameTestHelper h, int x, int y, int z) {
+        for (BlockPos p : BlockPos.betweenClosed(h.absolutePos(new BlockPos(0, 12, 0)), h.absolutePos(new BlockPos(x, y, z)))) {
+            if (!h.getLevel().getBlockState(p).isAir()) h.getLevel().setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    /**
      * This tick takes {@code ms} at least: for work in real time measured in ticks (a follower's search while the one it
      * follows walks on), or a script's seconds. Other threads run meanwhile; only the test's ticks slow down.
      */

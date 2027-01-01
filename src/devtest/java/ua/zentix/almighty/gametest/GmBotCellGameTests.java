@@ -31,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.clearAbove;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
@@ -269,6 +270,7 @@ public final class GmBotCellGameTests {
         seq.thenExecute(() -> {
             command(h, "kill @e[tag=cell_test]");
             leave(h, "GmCellGoes");
+            clearAbove(h, 51, 15, 12);
             check(wrong.isEmpty(), wrong.size() + " of " + all.size() + ": " + wrong);
         }).thenSucceed();
     }

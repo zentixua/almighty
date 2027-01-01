@@ -32,6 +32,7 @@ import java.util.concurrent.CompletableFuture;
 
 import static ua.zentix.almighty.gametest.GmGameTests.call;
 import static ua.zentix.almighty.gametest.GmGameTests.check;
+import static ua.zentix.almighty.gametest.GmGameTests.clearAbove;
 import static ua.zentix.almighty.gametest.GmGameTests.gm;
 import static ua.zentix.almighty.gametest.GmGameTests.now;
 import static ua.zentix.almighty.gametest.GmGameTests.params;
@@ -139,6 +140,7 @@ public final class GmBotFlightWayGameTests {
         }
         seq.thenExecute(() -> {
             leave(h, name);
+            clearAbove(h, 62, 24, 62);
             check(wrong.isEmpty(), wrong.size() + " of " + trips.size() + ": " + wrong);
         }).thenSucceed();
     }
@@ -340,6 +342,7 @@ public final class GmBotFlightWayGameTests {
                     JsonObject r = done(f[0]).get(0).getAsJsonObject();
                     LogUtils.getLogger().info("Almighty flight way hall: {}", r);
                     leave(h, "GmFlyHall");
+                    clearAbove(h, 90, 66, 6);
                     // In to where the end is seen and out again, 30 blocks each way, then 120 along the outside.
                     check(r.get("reached").getAsBoolean() && r.get("ticks").getAsInt() < 900, "a hall 90 long: " + r);
                 }).thenSucceed();
@@ -393,6 +396,7 @@ public final class GmBotFlightWayGameTests {
         }).thenWaitUntil(() -> done(f)).thenExecute(() -> {
             JsonObject r = done(f).get(1).getAsJsonObject();
             leave(h, "GmFlyShut");
+            clearAbove(h, 30, 30, 62);
             LogUtils.getLogger().info("Almighty flight way shut: {}", r);
             check(r.get("reached").getAsBoolean(), "by the other gate: " + r);
         }).thenSucceed();
@@ -437,6 +441,7 @@ public final class GmBotFlightWayGameTests {
         }).thenIdle(2).thenExecute(() -> f[0] = act(h, "GmFlyHigh", walkTo(h, new Vec3(30.5, 4, 30.5), ",\"max_ticks\":2400"))).thenWaitUntil(() -> done(f[0])).thenExecute(() -> {
             JsonObject r = done(f[0]).get(0).getAsJsonObject();
             leave(h, "GmFlyHigh");
+            clearAbove(h, 40, 12, 40);
             LogUtils.getLogger().info("Almighty flight way high: {}", r);
             check(r.get("reached").getAsBoolean(), "under the roof from over the world: " + r);
         }).thenSucceed();

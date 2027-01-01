@@ -18,9 +18,6 @@ import java.util.List;
  * Respawn recreates the player with the same class ({@code mixin/PlayerListMixin}).
  */
 public final class BotPlayer extends ServerPlayer {
-    /** Whom it flies to or along with now: the push between them keeps it out of a body that turns back. Null: nobody. */
-    net.minecraft.world.entity.Entity company;
-
     public BotPlayer(MinecraftServer server, ServerLevel level, GameProfile profile, ClientInformation info) {
         super(server, level, profile, info);
     }
@@ -33,12 +30,11 @@ public final class BotPlayer extends ServerPlayer {
     /**
      * Two bots, one of them in flight, do not push each other, as if their team said so ({@code collisionRule}): head on in a doorway the push,
      * twice a tick, is as strong as the key of flight, and both hung there. Who pushes at all is asked before, so a team's own rule still holds;
-     * people, mobs and bots on foot push and are pushed as ever, and so are a bot and the one it goes to ({@link #company}).
+     * people, mobs and bots on foot push and are pushed as ever.
      */
     @Override
     public void push(net.minecraft.world.entity.Entity other) {
-        boolean slips = other instanceof BotPlayer bot && (getAbilities().flying || bot.getAbilities().flying) && company != bot && bot.company != this;
-        if (!slips) super.push(other);
+        if (!(other instanceof BotPlayer bot && (getAbilities().flying || bot.getAbilities().flying))) super.push(other);
     }
 
     @Override

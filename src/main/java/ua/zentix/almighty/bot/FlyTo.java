@@ -326,7 +326,6 @@ final class FlyTo implements Steps.Walking {
 
     /** Names the place beside them anew: at their height, on the side the bot comes from, so that it does not fly into them. */
     private void beside(ServerPlayer p, Entity target) {
-        if (p instanceof BotPlayer bot) bot.company = target;
         Vec3 at = target.position(), moved = them == null ? Vec3.ZERO : at.subtract(them);
         pace = moved.length() > LEAP ? Vec3.ZERO : pace.lerp(new Vec3(moved.x, 0, moved.z), FRESH);
         them = at;
@@ -345,7 +344,6 @@ final class FlyTo implements Steps.Walking {
     @Override
     public void cancel(Bot bot, ServerPlayer p) {
         airway.forget();
-        if (p instanceof BotPlayer one) one.company = null;
         bot.controls.steer(p, Set.of());
     }
 }

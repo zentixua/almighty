@@ -7,6 +7,8 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -112,15 +114,21 @@ public final class CreatureState {
         return null;
     }
 
-    static CompoundTag encoded(MinecraftServer server, Delta d) {
-        return (CompoundTag) Delta.CODEC.encodeStart(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), d).getOrThrow();
+    /** How records are written and read: one for all of a change, since making one costs as much as a creature. */
+    static RegistryOps<Tag> ops(MinecraftServer server) {
+        return server.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+    }
+
+    static CompoundTag encoded(RegistryOps<Tag> ops, Delta d) {
+        return (CompoundTag) Delta.CODEC.encodeStart(ops, d).getOrThrow();
     }
 
     /** One delta for each creature, in the order the change came to them; one that cannot be read any more (a mod is gone) is left out. */
     static List<Delta> read(MinecraftServer server, List<CompoundTag> tags) {
         Map<UUID, List<Delta>> by = new LinkedHashMap<>();
+        RegistryOps<Tag> ops = ops(server);
         for (CompoundTag t : tags) {
-            Delta.CODEC.parse(server.registryAccess().createSerializationContext(NbtOps.INSTANCE), t)
+            Delta.CODEC.parse(ops, t)
                     .resultOrPartial(e -> LOG.warn("Almighty journal: what a change did to a creature cannot be read: {}", e))
                     .ifPresent(d -> by.computeIfAbsent(d.id, k -> new ArrayList<>()).add(d));
         }

@@ -228,7 +228,7 @@ public final class Journal {
          */
         private boolean truncated;
         /** It changed what the journal does not record ({@link #unrecorded}). */
-        private boolean unrecorded;
+        private volatile boolean unrecorded;
         /** Block entities it saved before an edit. */
         private int editedCount;
 
@@ -271,7 +271,7 @@ public final class Journal {
 
         /** A global setting this change set: recorded so its undo puts the value before back (record type 9). */
         public void global(String kind, String after, List<String> restore) {
-            if (out.size() >= maxBytes / 2) truncated = true;
+            if (size() >= maxBytes / 2) truncated = true;
             else if (recording()) out.global(kind, after, restore);
         }
 
@@ -458,7 +458,7 @@ public final class Journal {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
             for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
-            for (var d : sinceCreatures.values()) if (!d.state().isEmpty()) write(server, d);
+            for (var d : sinceCreatures.values()) if (!d.state().isEmpty()) write(d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -496,9 +496,9 @@ public final class Journal {
             if (closed || failed) return;
             // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
             // the next small change evicts.
-            if (blocks >= budget / 2 || out.size() >= maxBytes / 2) {
+            if (blocks >= budget / 2 || size() >= maxBytes / 2) {
                 if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions ({} bytes); the rest is not recorded and its undo is partial",
-                        id, blocks, out.size());
+                        id, blocks, size());
                 truncated = true;
                 return;
             }
@@ -567,21 +567,56 @@ public final class Journal {
 
         /** What this change's call did to one creature that is no player ({@link CreatureState}), written as a player's is. Server thread. */
         public void creature(MinecraftServer server, CreatureState.Delta delta) {
-            if (!recording()) return;
+            if (size() >= maxBytes / 2) truncated = true;
+            if (truncated || !recording()) return;
             this.server = server;
             creatures.add(delta.id());
             for (JournalFiles.At at : List.of(delta.from(), delta.at())) acted(at.dim(), BlockPos.of(at.pos()));
-            if (times.merge(delta.id(), 1, Integer::sum) <= AT_ONCE) write(server, delta);
+            if (times.merge(delta.id(), 1, Integer::sum) <= AT_ONCE) write(delta);
             else sinceCreatures.merge(delta.id(), delta, (held, next) -> CreatureState.merge(List.of(held, next)));
         }
 
-        private void write(MinecraftServer server, CreatureState.Delta delta) {
-            try {
-                out.creature(CreatureState.encoded(server, delta));
-            } catch (RuntimeException e) {
-                unrecorded();
-                LOG.warn("Almighty journal: what change {} did to a {} cannot be written: {}", id, delta.kind(), e.toString());
+        /**
+         * What it did to creatures and has not handed over: written out on the disk's own thread, for that costs several times what
+         * reading them does and a herd is many. Nothing in it changes any more.
+         */
+        private List<CreatureState.Delta> herd = new ArrayList<>();
+        private long herdSize;
+
+        private void write(CreatureState.Delta delta) {
+            herd.add(delta);
+            // About what one takes in the file.
+            herdSize += 200 + 150L * delta.state().size();
+        }
+
+        /** Bytes of all it recorded, near enough for the journal's bounds. */
+        private long size() {
+            return out.size() + herdSize;
+        }
+
+        /** {@code records} and, after them, what was done to {@code creatures}. The disk's thread. */
+        private byte[] written(byte[] records, List<CreatureState.Delta> creatures) {
+            if (creatures.isEmpty()) return records;
+            JournalFiles.Writer w = new JournalFiles.Writer();
+            var ops = CreatureState.ops(server);
+            boolean lost = false;
+            for (CreatureState.Delta d : creatures) {
+                try {
+                    w.creature(CreatureState.encoded(ops, d));
+                } catch (RuntimeException e) {
+                    lost = true;
+                    LOG.warn("Almighty journal: what change {} did to a {} cannot be written: {}", id, d.kind(), e.toString());
+                }
             }
+            if (lost) {
+                unrecorded = true;
+                failedToDisk(this);
+            }
+            byte[] more = w.take();
+            if (records == null || more == null) return records == null ? more == null ? new byte[0] : more : records;
+            byte[] all = java.util.Arrays.copyOf(records, records.length + more.length);
+            System.arraycopy(more, 0, all, records.length, more.length);
+            return all;
         }
 
         /** An item that cannot be written (a mod's) leaves the change partial, never open. */
@@ -615,11 +650,14 @@ public final class Journal {
         /** Hand what was recorded since the last time to the disk, the change's line in the index before it. */
         private void hand(JsonObject entry) {
             byte[] records = out.take();
-            if (!listed && (records != null || keep)) {
+            List<CreatureState.Delta> creatures = herd;
+            boolean any = records != null || !creatures.isEmpty();
+            if (!creatures.isEmpty()) herd = new ArrayList<>();
+            if (!listed && (any || keep)) {
                 store.index(entry);
                 listed = true;
             }
-            if (records != null && !failed) store.records(id, records, this::failed);
+            if (any && !failed) store.records(id, () -> written(records, creatures), this::failed);
         }
     }
 
@@ -972,7 +1010,7 @@ public final class Journal {
             return;
         }
         // Before its last line: a crash between the two leaves it interrupted, never whole with records missing.
-        if (c.out.waiting()) c.hand(e);
+        if (c.out.waiting() || !c.herd.isEmpty()) c.hand(e);
         e.remove("open");
         e.addProperty("positions", c.blocks);
         flagPartial(e, c);
@@ -1000,7 +1038,7 @@ public final class Journal {
             e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
-        e.addProperty("bytes", c.out.size() + e.toString().length());
+        e.addProperty("bytes", c.size() + e.toString().length());
         tally(e, 1);
         store.index(e);
         trim(c.id);

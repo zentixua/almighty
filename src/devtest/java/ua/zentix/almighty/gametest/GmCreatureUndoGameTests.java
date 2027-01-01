@@ -27,6 +27,7 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.world.Areas;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -118,7 +119,7 @@ public final class GmCreatureUndoGameTests {
                     check(cow.getAttributeBaseValue(Attributes.MAX_HEALTH) != 40 && cow.getAttribute(Attributes.MOVEMENT_SPEED).getModifiers().isEmpty()
                             && cow.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) == fast, "its attributes: " + all);
                     check(!cow.hasCustomName() && !cow.isCustomNameVisible() && cow.getHealth() == health, "its name and health: " + cow.getHealth() + all);
-                    check(part(r, "restored", "creature_parts") == 8 && part(r, "kept", "creature_parts") == 0, "said so: " + r);
+                    check(part(r, "restored", "creature_parts") == 9 && part(r, "kept", "creature_parts") == 0, "said so: " + r);
                 })
                 .thenWaitUntil(() -> check(gm.journal().describe(change).has("undone_by"), "marked undone"))
                 .thenExecute(() -> again.set(undo(gm, Caller.INTERNAL, gm.journal().describe(change).get("undone_by").getAsLong())))
@@ -150,8 +151,8 @@ public final class GmCreatureUndoGameTests {
         tamed.tame(p);
         led.setLeashedTo(p, true);
         named.setCustomName(Component.literal("Napoleon"));
-        rider.startRiding(ridden, true);
-        away.moveTo(far.getX() + 0.5, far.getY(), far.getZ() + 0.5);
+        Gt.ride(rider, ridden);
+        Mc.snapTo(away, net.minecraft.world.phys.Vec3.atBottomCenterOf(far), 0, 0);
         UUID dead = gone.getUUID();
         gone.discard();
         other.removeAllEffects();
@@ -180,23 +181,33 @@ public final class GmCreatureUndoGameTests {
     @GameTest(template = "floor", batch = "gm_creature_undo_far", timeoutTicks = 120_000)
     public static void oneGoesBackToAPlaceThatIsNotLoaded(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
-        Mob cow = still(h, "cow", new BlockPos(2, 2, 2), "cu_far");
-        cow.setNoGravity(true);
-        BlockPos home = cow.blockPosition(), far = home.offset(2000, 20, 0);
-        h.getLevel().getChunk(far.getX() >> 4, far.getZ() >> 4);
-        cow.moveTo(far.getX() + 0.5, far.getY(), far.getZ() + 0.5);
-        long change = command(gm, "tp " + cow.getUUID() + " " + xyz(home), "tag " + cow.getUUID() + " add cu_mark");
-        check(h.getLevel().getEntity(cow.getUUID()) != null, "it came here");
+        BlockPos home = h.absolutePos(new BlockPos(2, 2, 2)), far = home.offset(2000, 20, 0);
+        Areas.Lease lease = gm.areas().acquire(h.getLevel(), "test", far.getX(), far.getZ(), far.getX(), far.getZ(), 0);
+        Mob[] body = new Mob[1];
+        long[] made = new long[1];
         AtomicReference<CompletableFuture<JsonElement>> f = new AtomicReference<>();
         h.startSequence()
+                .thenWaitUntil(() -> GmGameTests.inRealTime(lease.isReady() && lease.hasEntities(), "its old place is loaded"))
+                .thenIdle(5)
+                .thenExecute(() -> {
+                    body[0] = still(h, "cow", new BlockPos(2, 2, 2).offset(2000, 20, 0), "cu_far");
+                    body[0].setNoGravity(true);
+                    try {
+                        made[0] = command(gm, "tp @e[tag=cu_far] " + xyz(home), "tag @e[tag=cu_far] add cu_mark");
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    lease.release();
+                })
                 .thenWaitUntil(() -> GmGameTests.inRealTime(h.getLevel().getChunkSource().getChunkNow(far.getX() >> 4, far.getZ() >> 4) == null, "its old place is not loaded"))
-                .thenExecute(() -> f.set(undo(gm, GM, change)))
+                .thenExecute(() -> f.set(undo(gm, GM, made[0])))
                 .thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "undone"))
                 .thenExecute(() -> {
                     JsonObject r = undone(f);
-                    boolean there = cow.blockPosition().equals(far) && !Mc.tags(cow).contains("cu_mark");
-                    cow.discard();
-                    check(there && part(r, "restored", "creature_parts") == 2 && part(r, "missed", "creatures") == 0, "back there: " + cow.position() + r);
+                    Mob now = body[0];
+                    boolean there = now.blockPosition().equals(far) && !Mc.tags(now).contains("cu_mark");
+                    now.discard();
+                    check(there && part(r, "restored", "creature_parts") == 2 && part(r, "missed", "creatures") == 0, "back there: " + now.position() + r);
                 })
                 .thenSucceed();
     }

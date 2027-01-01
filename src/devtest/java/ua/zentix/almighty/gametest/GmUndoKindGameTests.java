@@ -140,8 +140,8 @@ public final class GmUndoKindGameTests {
             CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(at));
             Map<String, String> expected = new java.util.LinkedHashMap<>();
             expected.put("tp e38not ~ ~ ~", "partial");
-            // A mob moved is not put back: the journal records no entity's before.
-            expected.put("tp @e[tag=e38rex] ~ ~ ~", "none");
+            // A mob moved goes back while it is still there; what it did meanwhile stays.
+            expected.put("tp @e[tag=e38rex] ~ ~ ~", "partial");
             // 26.3's item command takes a slot source, which the reader does not resolve: partial there.
             //? if >=26.3 {
             /*expected.put("item replace entity e38not hotbar.0 with minecraft:stone", "partial");
@@ -154,7 +154,7 @@ public final class GmUndoKindGameTests {
             expected.put("effect clear e38not", "none");
             expected.put("xp add e38not 7 levels", "journal");
             expected.put("effect give e38not minecraft:speed 10", "none");
-            expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "none");
+            expected.put("effect give @e[tag=e38rex] minecraft:speed 10", "journal");
             expected.put("give e38not minecraft:diamond", "journal");
             expected.put("effect give e38not minecraft:wither 60 2", "none");
             expected.put("worldborder damage amount 5", "none");
@@ -193,7 +193,7 @@ public final class GmUndoKindGameTests {
         BlockPos to = h.absolutePos(new BlockPos(9, 2, 2)), from = a.blockPosition();
         long change;
         try {
-            CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel());
+            CommandSourceStack source = h.getLevel().getServer().createCommandSourceStack().withLevel(h.getLevel()).withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4))));
             for (var c : java.util.Map.of("tp @e[tag=g53a] ~ ~ ~", "partial", "data merge entity @e[tag=g53a,limit=1] {Silent:1b}", "partial", "tag @e[tag=g53a] add x", "journal",
                     "kill @e[tag=g53a]", "none", "effect give @e[tag=g53a] minecraft:slowness 10", "journal", "ride @e[tag=g53a,limit=1] dismount", "none").entrySet()) {
                 Effect e = gm.effects().read(source, List.of(c.getKey()), null).get(0);
@@ -217,7 +217,7 @@ public final class GmUndoKindGameTests {
                 for (String c : List.of("tp @e[type=minecraft:pig,name=g53rex] ~ ~ ~", "effect give @e[tag=g53wolf] minecraft:speed 10",
                         "tp @e[tag=g53wolf] ~ ~ ~", "tag @e[tag=g53wolf] add x", "kill @e[tag=g53wolf]")) {
                     Effect e = gm.effects().read(source, List.of(c), null).get(0);
-                    check(e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.undoable().equals(c.startsWith("kill") ? "none" : c.startsWith("tp") ? "partial" : "journal")
+                    check(e.target() == ua.zentix.almighty.policy.effect.EffectTable.Target.OTHERS && e.undoable().equals(c.startsWith("kill") || c.startsWith("effect") ? "none" : c.startsWith("tp") ? "partial" : "journal")
                             && e.unrestorable(), c + " → " + e.plain() + ": undoable " + e.undoable() + ", owner asked " + e.unrestorable());
                 }
                 Effect moved = gm.effects().read(source.withPosition(Vec3.atBottomCenterOf(h.absolutePos(new BlockPos(4, 2, 4)))),

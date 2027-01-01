@@ -61,6 +61,7 @@ final class Revert {
     /** Whom it may put back into creative or spectator mode. */
     private final Predicate<UUID> creative;
     private JournalFiles.Records rec;
+    private List<CreatureState.Delta> creatures = List.of();
     private final List<Piece> pieces = new ArrayList<>();
     /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
     private int skipped;
@@ -109,6 +110,8 @@ final class Revert {
         } catch (IOException e) {
             throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
         }
+        // Read here, not on the server thread: a herd's take their time.
+        if (only == null) creatures = CreatureState.read(server, rec.creatures());
         // A change that wrote only documents has those to put back and no record.
         if (rec.empty() && (only != null || !documents.has(id) && history == null)) {
             throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
@@ -127,7 +130,7 @@ final class Revert {
             if (rec.before()[i] == null || rec.after()[i] == null && !force) skipped++;
             else if (only == null || only.block(dim(i), rec.pos()[i])) kept.add(i);
         }
-        if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
+        if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.creatures().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
                 && rec.rules().isEmpty()) {
             throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
         }
@@ -422,7 +425,7 @@ final class Revert {
             });
         }
         Set<String> taken = journal.takenSlots(id);
-        List<CreatureState.Delta> creatures = CreatureState.read(server, rec.creatures()).stream().filter(d -> !taken.contains(PlayerSnapshot.stateOf(d.id()))).toList();
+        List<CreatureState.Delta> creatures = this.creatures.stream().filter(d -> !taken.contains(PlayerSnapshot.stateOf(d.id()))).toList();
         List<PlayerSnapshot.Delta> deltas = new ArrayList<>();
         for (var d : deltas(p -> true)) {
             if (!journal.restored(id, d.player())) deltas.add(d);

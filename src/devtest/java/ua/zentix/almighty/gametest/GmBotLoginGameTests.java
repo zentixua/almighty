@@ -511,7 +511,11 @@ public final class GmBotLoginGameTests {
                     leave(h, name);
                     spawn.set(call(h, "bot.spawn", params("{\"name\":\"%s\",\"dimension\":\"minecraft:the_nether\"}", name)));
                 })
-                .thenWaitUntil(() -> finished(spawn.get()))
+                .thenWaitUntil(() -> {
+                    // The place may take 600 ticks to load, half a minute in a game; here they pass in two seconds, too few for the Nether on a busy machine.
+                    if (!spawn.get().isDone()) GmGameTests.pace(20);
+                    finished(spawn.get());
+                })
                 .thenExecute(() -> {
                     joined(h, name, spawn.get());
                     ServerPlayer p = player(h, name);

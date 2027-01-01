@@ -20,6 +20,8 @@ command {"commands": ["bossbar remove war", "tag @a[tag=war] remove war"]}
    Who wants none of it for good ("never show her this") is a line in the house norms (the owner's to write; else in their `memory/`), and a `say` to each open mind.
 3. **What happens without a model?** A `rule`: on a stream, a game event, a time (`clock:at +10m`) or ticks, it
    calls your tools, looks, decides, waits and repeats, while every mind is busy or gone (note `scripts_and_rules`).
+   What the game announces, its rules do: who is out is out of play, a time limit counts from the start signal, a
+   deadline closes the entries.
 4. **Who judges?** A `mind`: its own Claude Code session with a brief, a model and a budget, for a role that must
    think apart (a judge, an NPC, the game's host). `drop` keeps a secret from it structurally.
 5. **What is kept?** `file`: the game's state in `games/<name>/`, private with `readers`; a saved mode in

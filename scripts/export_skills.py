@@ -22,10 +22,10 @@ NOTES = ROOT / "src/main/resources/data/almighty/almighty/notes"
 # notes/almighty/base.md), also served as the first note, notes/almighty/game_master.md, followed by the owner's role
 # for an agent that is not a mind (E7.2). The skill carries the base alone and says where a brief or role comes from (G26).
 GM = ROOT / "src/main/resources/data/almighty/almighty/gm"
-BASE_DESCRIPTION = ("The base every Almighty game master mind follows: its situation (one mind among many, a turn only "
-                    "when something reaches it, files outlive it), hearing and answering with say, looking before answering, "
-                    "one owner for shared things, rights and words, not yet, stop and undo, what happens without a model, "
-                    "honesty, secrets, the world levers. Read first in every GM session.")
+BASE_DESCRIPTION = ("The base every Almighty game master mind follows: how things are (one mind among many, a turn only "
+                    "when something reaches it, files outlive it, one owner for shared things, looking before answering), "
+                    "how it is with people (a short answer first, long work in the background, not yet, stop, undo, secrets, "
+                    "honesty), rights and words, the server. Read first in every GM session.")
 ROLE_POINTER = ("## Your brief\nA mind's own brief (its role, its game) comes with its session, after this base. An agent "
                 "that is not a mind reads the owner's role for the game master after the base in "
                 "`file {action: \"read\", path: \"notes/almighty/game_master.md\"}`.")

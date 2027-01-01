@@ -149,6 +149,8 @@ public final class GmCreatureUndoGameTests {
         BlockPos to = h.absolutePos(new BlockPos(6, 2, 6)), far = h.absolutePos(new BlockPos(50, 2, 6));
         long change = command(gm, "tag @e[tag=cu_since] add cu_mark", "effect give @e[tag=cu_since] minecraft:speed 60", "tp " + away.getUUID() + " " + xyz(to));
         tamed.tame(p);
+        // Beside it: the game breaks a lead longer than some blocks at the next tick.
+        Mc.snapTo(p, led.position().add(1, 0, 0), 0, 0);
         led.setLeashedTo(p, true);
         named.setCustomName(Component.literal("Napoleon"));
         Gt.ride(rider, ridden);
@@ -385,7 +387,11 @@ public final class GmCreatureUndoGameTests {
             Mob cow = still(h, "cow", new BlockPos(1 + i % 60, 2, 1 + i / 60 % 60), i < 1000 ? "cu_many" : "cu_more");
             cow.addTag("cu_all_many");
             // A thousand at one point: the game's own crowding kills them from the eleventh tick on, and the undo may take longer.
+            //? if >=26.3 {
+            /*cow.setPermanentlyInvulnerable(true);
+            *///?} else {
             cow.setInvulnerable(true);
+            //?}
             herd.add(cow);
         }
         BlockPos to = h.absolutePos(new BlockPos(30, 2, 30));

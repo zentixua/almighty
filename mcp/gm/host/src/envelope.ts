@@ -55,8 +55,9 @@ export function placeText(d: Delivery): string {
   return parts.join(' · ');
 }
 
-export function deliveryText(d: Delivery, at: Clock): string {
-  let tail = '';
+/** `cut`: the process ended while a turn was reading it, and it is handed over again to the same conversation. */
+export function deliveryText(d: Delivery, at: Clock, cut = false): string {
+  let tail = cut ? ' · handed over again: the process ended while you were on it; what you did for it stands above' : '';
   const place = d.kind === 'line' ? placeText(d) : '';
   if (place) tail += ` · ${place}`;
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
@@ -95,10 +96,12 @@ export function readHead(text: string): { kind: string; name?: string; delivery:
   return { kind, name: name.join(' ') || undefined, delivery, redelivered: parts.slice(at + 1).some(p => p.startsWith('redelivered after a restart')) };
 }
 
-export function stopText(s: Stop, tasks: string[], at: Clock): string {
+/** `unread`: tasks that had finished, whose word the ended process took with it. */
+export function stopText(s: Stop, tasks: string[], at: Clock, unread: string[] = []): string {
   const who = s.by ? `player ${s.by} · via /gm stop` : 'host · stop';
   const bg = tasks.length ? ` Background tasks stopped: ${tasks.join('; ')}.` : ' No background task was running.';
-  return `[${who} · ${at(s.time)} · stop ${s.stop}] ${s.text}${bg}`;
+  const done = unread.length ? ` Finished before that, though you may not have read its result: ${unread.join('; ')}.` : '';
+  return `[${who} · ${at(s.time)} · stop ${s.stop}] ${s.text}${bg}${done}`;
 }
 
 export function hostText(text: string, t: number, at: Clock): string {
@@ -132,7 +135,7 @@ export function noteMessage(text: string, reason: string): Msg {
   };
 }
 
-export function deliveryMessage(d: Delivery, at: Clock): Msg {
-  const text = deliveryText(d, at);
+export function deliveryMessage(d: Delivery, at: Clock, cut = false): Msg {
+  const text = deliveryText(d, at, cut);
   return d.kind === 'line' ? humanMessage(text) : noteMessage(text, d.source?.kind ?? 'note');
 }

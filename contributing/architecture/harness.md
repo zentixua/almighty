@@ -70,8 +70,24 @@ Code). Background work that ends with the process because the host ended it (a b
 conversation, which tells the people.
 
 **Long work leaves the conversation** by the mod's base instruction (`gm/base.md`): people wait, their lines are read only
-between steps, so what is more than one or two quick calls goes at once to a `fork`, a subagent with the whole
-conversation, so starting one is a sentence. The host adds only when to take the `worker` (`WORKER` in `mind.ts`). The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
+between steps, so what is more than one or two quick calls goes at once to a helper, of the kind the mind chooses, as in any
+Claude Code.
+
+**One voice.** In Claude Code a subagent cannot speak to the person: its report goes to whoever started it, who tells. Here
+`say` is the way to people, and a subagent has the mind's tools, a fork the person's line too: helpers answered it a second time. So
+a subagent of any kind, or one of its own, has no `say`: the host's `PreToolUse` hook refuses it by `agent_id`
+(`Subscopes.stamp`), which is the only stock way that reaches a fork; the `worker` is not offered it (`disallowedTools`), and
+`gm say` in a helper's shell is refused too. The refusal names the way: the report, or `SendMessage` to `main`. What a rule or a
+script says is the game's and passes. The report wakes the mind or is read at its next step (`engine.test.ts`). **What a mind has not read when its process ends is told to it
+once.** Claude Code keeps a finished task's word in the process's memory, so the host keeps its name (`MindState.unread`; never
+its report, which holds others' words, a quoted envelope too) until a
+turn that began after it ends well, or the mind rests; one that works again or that was stopped is not kept. When the process ends,
+however it ends, these and the live tasks go over to `MindState.lost` (`carry`), which the word to go on or the stop line names; a
+helper tells its result again when written to. A line a turn was on goes in again under a new uuid (Claude Code passes over one its
+transcript has), and its envelope says so. The mod cannot hold this: only Claude Code knows who of a mind calls, and for a game master without our host the `worker`'s
+definition and the base are all there is.
+
+The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
 (rule, mind, timer, server, host) a declared scheduled run (`origin: task-notification / scheduled-trigger`,
 `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`). Both are `client_composed`: Claude Code reads no syntax of its own in their text.

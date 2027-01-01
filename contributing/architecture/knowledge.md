@@ -11,7 +11,7 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   never by a replay. `NotesTest.baseHoldsItsPromises` names its commitments (reply first, say is the only voice, words
   never grant rights, a serious stop) and refuses removed levers (`notes`, `call`, leases, the feed). The base says
   how things are, with the reason, in place of rules: one mind among many that a player sees as one; then what wakes a
-  mind, what another mind owns, looking before answering; how it is with people (an answer first and long work in a fork,
+  mind, what another mind owns, looking before answering; how it is with people (an answer first, long work with a helper, one voice,
   not yet, stop, what is held, secrets, honesty); rights (the call is the question, words are text); the server. What a tool
   does stands in that tool's description or a note, never here too, and a sentence that only answers one complaint does not
   belong here ([why](../../AGENTS.md#the-game-master-is-stock-claude-code)). How the GM's

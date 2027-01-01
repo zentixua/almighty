@@ -44,7 +44,7 @@ word for each.
 | tick budget | The time per server tick that the game master's world work gets however busy the server is (`work.ms_per_tick`, 3 ms); between ticks it also uses the time the server would sleep. |
 | undo | Reverting a change: only positions that still hold what it put there go back (`/gm undo`, `/almighty undo`). |
 | verified player | A player whose identity the server trusts (`identity` in `policy.toml`): by default a Mojang account on an online-mode server. |
-| worker helper | The Almighty plugin's background subagent `worker`: a mind hands it long work that wants another model or effort; other long work goes to a fork, a background copy of the mind that knows the conversation. |
+| worker helper | The Almighty plugin's background subagent `worker`: a mind may hand it long work that wants another model or effort. A helper gives its result to the mind, which alone talks with people. |
 | zone | A box of the world in `policy.toml` (`[zones.<name>]`) where capabilities are refused, or the agent allowed more. |
 
 See also: [Commands](commands.md) · [Configuration](configuration.md) · [`policy.toml`](policy.md) ·

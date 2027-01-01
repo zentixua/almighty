@@ -1,6 +1,7 @@
 // A mind: one stock Claude Code session (Agent SDK `query()` with streaming input) per mind the mod opened. The mind
 // knows nothing of routing: the host hands it SDK user messages in the order the mod delivered them, and it reports
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
+import { randomUUID } from 'node:crypto';
 import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
@@ -24,6 +25,8 @@ export interface Pending {
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
   msg: Msg;
+  /** The same message for a turn that may have begun on it before its process ended. */
+  again?: () => Msg;
   /** Read by a turn that failed at the provider, so nobody was answered: the uuid of the host's note that starts the next
    * one, whose turn takes it. */
   resumedBy?: string;
@@ -89,8 +92,8 @@ export interface MindEvents {
   accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
-  /** The host ended the process, and these background tasks with it: the note that tells the conversation. */
-  lost(mind: Mind, tasks: Task[]): void;
+  /** The host ends the process now; `told`: who asked for it tells the conversation what went with it. */
+  lost(mind: Mind, told: boolean): void;
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
@@ -136,17 +139,13 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
-/** When a mind takes the `worker` and not a fork. That long work goes to a fork, and why, is in the mod's base instruction. */
-const WORKER = 'Beside a fork there is `almighty:worker`: it knows only what you write to it. Take it when the work wants another ' +
-  'model or effort than yours.';
-
 /** What stands under a line that called nobody (`deliveryText`). */
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
   'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
 
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${WORKER}\n\n${CHAT_BEFORE}`;
+  return `${toolsText(s, work)}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {
@@ -285,6 +284,8 @@ export class Mind {
     const tell = () => {
       this.resting = undefined;
       this.wasBusy = this.working;
+      // At rest nothing is left to read.
+      if (!this.wasBusy) this.store.mind(this.name).unread = undefined;
       this.events.busy(this, this.wasBusy);
     };
     if (this.working) return tell();
@@ -479,7 +480,12 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) p.resumedBy = undefined;
+    for (const p of unanswered) {
+      const begun = !this.frames || this.reading.has(p) || this.done.includes(p) || !!p.resumedBy;
+      p.resumedBy = undefined;
+      // Under a new uuid: Claude Code passes over, without a word, a message whose uuid its transcript has.
+      p.msg = { ...(begun && p.again ? p.again() : p.msg), uuid: randomUUID() };
+    }
     this.due = unanswered.find(p => p.kind === 'work') ?? this.due;
     this.backlog.unshift(...unanswered.filter(p => p.kind !== 'work'));
   }
@@ -519,7 +525,7 @@ export class Mind {
       case 'system':
         if (m.subtype === 'init') {
           this.modelId = m.model;
-          this.inTurn = true;
+          this.beginTurn();
           this.standsIn = false;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
@@ -533,14 +539,27 @@ export class Mind {
           if (!this.atWork) this.inTurn = false;
           this.busyChanged();
         } else if (m.subtype === 'task_notification') {
-          // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
-          if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
+          const st = this.store.mind(this.name);
+          if (m.status !== 'stopped') {
+            // By the name the mind gave it, from the list, which goes without it only after this word; one that was not there ran in the
+            // foreground, and its result is the call's. Never by `summary`: that is a helper's whole report, words of others in it.
+            const task = st.tasks.find(t => t.id === m.task_id);
+            if (task) st.unread = [...(st.unread ?? []).filter(t => t.id !== task.id), { ...task }];
+          } else if (!m.reason) {
+            // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
+            st.lost = st.lost.filter(t => t.id !== m.task_id);
+            void this.subscopes.stopped(m.task_id);
+          }
+          this.store.save();
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
         } else if (m.subtype === 'background_tasks_changed') {
           const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
-          this.store.mind(this.name).tasks = tasks;
+          const st = this.store.mind(this.name);
+          st.tasks = tasks;
+          // One that works again will finish again.
+          st.unread = st.unread?.filter(t => !tasks.some(l => l.id === t.id));
           this.store.save();
           this.events.tasks(this, tasks);
           this.busyChanged();
@@ -550,7 +569,7 @@ export class Mind {
         this.onResult(m);
         break;
       case 'assistant':
-        if (m.parent_tool_use_id == null) this.inTurn = true;
+        if (m.parent_tool_use_id == null) this.beginTurn();
         break;
       default:
         break;
@@ -587,10 +606,17 @@ export class Mind {
   private became(uuid: string | undefined, state: string | undefined) {
     const p = uuid ? this.outstanding.get(uuid) : undefined;
     if (!p) return;
-    if (state === 'started') { this.inTurn = true; this.reading.add(p); return; }
+    if (state === 'started') { this.beginTurn(); this.reading.add(p); return; }
     if (state === 'queued' || !this.reading.delete(p)) return;
     this.done.push(p);
     this.endTurn();
+  }
+
+  /** A turn runs: what had finished before it is in front of it. */
+  private beginTurn() {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    for (const t of this.store.mind(this.name).unread ?? []) t.turn = true;
   }
 
   private onResult(r: SDKResultMessage) {
@@ -645,6 +671,7 @@ export class Mind {
       return;
     }
     this.failures = 0;
+    if (r.subtype === 'success') st.unread = st.unread?.filter(t => !t.turn);
     for (const p of read) this.outstanding.delete(p.msg.uuid);
     this.events.result(this, read, spend, r);
   }
@@ -686,11 +713,8 @@ export class Mind {
   kill(told = false) {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
-    const tasks = [...this.tasks];
     this.takeBack();
-    if (!told) this.events.lost(this, tasks);
-    this.store.mind(this.name).tasks = [];
-    this.store.save();
+    this.events.lost(this, told);
     this.stopProcess();
     this.forgetTurn();
     this.busyChanged();

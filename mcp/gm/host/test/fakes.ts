@@ -126,7 +126,7 @@ export class FakeBridge {
 
   /** The bridge's MCP endpoint, for the real Claude Code (engine.test.ts): its tools take `callMs`. */
   callMs = 0;
-  tools = ['say'];
+  tools = ['say', 'build'];
   private async mcp(res: http.ServerResponse, id: unknown, method: string, params: any) {
     if (id === undefined) { res.writeHead(202).end(); return; }
     if (method === 'tools/call' && this.callMs) await new Promise(r => setTimeout(r, this.callMs));

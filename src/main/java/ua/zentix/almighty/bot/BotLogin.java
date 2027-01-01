@@ -159,6 +159,7 @@ public final class BotLogin {
                         place(bot, spec);
                         bot.spawner = by;
                         bot.spawnedFor = caller.requester();
+                        bot.spawnedVia = caller.via();
                         bot.scope = scope;
                         joining.remove(Bots.key(spec.name()), bot);
                     } catch (RpcException | RuntimeException e) {
@@ -286,7 +287,7 @@ public final class BotLogin {
         String disguise = disguise(spec);
         // The console and in-process callers act as the owner, who holds every row.
         if (disguise != null && caller != null && caller.agent() != null
-                && !gm.gate().holds(caller.agent().name(), caller.requester(), Node.BOTS_DISGUISE)) {
+                && !gm.gate().holds(ua.zentix.almighty.policy.Doer.of(caller), Node.BOTS_DISGUISE)) {
             RpcException e = new RpcException(403, "policy", "Not allowed: " + Node.BOTS_DISGUISE.key() + " (" + disguise
                     + "): bots are labelled on this server; the owner lifts it in config/almighty/rights/");
             e.detail("node", Node.BOTS_DISGUISE.key());

@@ -41,7 +41,7 @@ final class Talk {
             MinecraftServer server = Mc.server(p);
             boolean unsigned = server.enforceSecureProfile() && p.getChatSession() == null;
             if (!text.startsWith("/") && GmServer.of(server) instanceof GmServer gm) {
-                String why = gm.effectDecisions().botSpeech(bot.agent(), bot.requester());
+                String why = gm.effectDecisions().botSpeech(bot.doer());
                 if (why != null) {
                     out.addProperty("refused", why);
                     gm.bots().acts().refused(bot, "chat", why, bot.requester());
@@ -81,7 +81,7 @@ final class Talk {
         String denied = DenyList.botCommand(CommandTree.of(server), source, command);
         // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
         if (denied == null && GmServer.of(server) instanceof GmServer gm) {
-            denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), bot.mind(), source, command);
+            denied = gm.effectDecisions().botCommand(bot.doer(), source, command);
         }
         if (denied != null) {
             out.addProperty("refused", denied);

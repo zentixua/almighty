@@ -594,20 +594,20 @@ public final class GmLadderGameTests {
             }));
             check(Nodes.kindValue(ann.getUUID(), "server.admin") == null, "the plugin says nothing of her");
             check(Nodes.holds(ann.getUUID(), Node.BUILD) && !Nodes.holds(ann.getUUID(), Node.BOTS_ADMIN), "the ladder answers for herself");
-            check(gm.gate().holds("gm", ann.getUUID(), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
+            check(gm.gate().holds(new ua.zentix.almighty.policy.Doer("gm", ann.getUUID()), Node.BOTS_ADMIN), "the owner's grant of a method through gm");
             var rights = gm.rights();
-            check(rights.table().holds(gm.gate().subject("gm", ann.getUUID()), "server.admin", null, rights.now()), "and of an effect kind");
+            check(rights.table().holds(gm.gate().subject(new ua.zentix.almighty.policy.Doer("gm", ann.getUUID())), "server.admin", null, rights.now()), "and of an effect kind");
             // An explicit refusal is what a person's consent never reaches past (EffectDecisions.consented): here there is none.
-            check(rights.table().deniedBy(gm.gate().subject("gm", ann.getUUID()), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
-            check(gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the same grant reaches him while the plugin says nothing");
+            check(rights.table().deniedBy(gm.gate().subject(new ua.zentix.almighty.policy.Doer("gm", ann.getUUID())), "others.harm", null, rights.now()) == null, "no refusal where the plugin says nothing");
+            check(gm.gate().holds(new ua.zentix.almighty.policy.Doer("gm", bob.getUUID()), Node.BOTS_ADMIN), "the same grant reaches him while the plugin says nothing");
             ofBob[0] = true;
-            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "the plugin's own no stands above it");
+            check(!gm.gate().holds(new ua.zentix.almighty.policy.Doer("gm", bob.getUUID()), Node.BOTS_ADMIN), "the plugin's own no stands above it");
             fails[0] = true;
-            check(!gm.gate().holds("gm", bob.getUUID(), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");
+            check(!gm.gate().holds(new ua.zentix.almighty.policy.Doer("gm", bob.getUUID()), Node.BOTS_ADMIN), "nor does the grant reach one it fails to answer for");
             ofBob[0] = false;
-            check(!rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "a member has no such right");
+            check(!rights.table().holds(gm.gate().subject(new ua.zentix.almighty.policy.Doer("other", ann.getUUID())), "others.take", null, rights.now()), "a member has no such right");
             check(gm.roles().grantEffect("others.take", Role.MEMBER, 0, "test") == null, "given to members");
-            check(rights.table().holds(gm.gate().subject("other", ann.getUUID()), "others.take", null, rights.now()), "and theirs beside a plugin");
+            check(rights.table().holds(gm.gate().subject(new ua.zentix.almighty.policy.Doer("other", ann.getUUID())), "others.take", null, rights.now()), "and theirs beside a plugin");
         } finally {
             active.set(null, real);
             gm.roles().clearKey(ua.zentix.almighty.policy.Roles.EFFECT + "others.take");

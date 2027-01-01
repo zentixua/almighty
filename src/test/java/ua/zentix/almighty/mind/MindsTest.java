@@ -49,6 +49,21 @@ class MindsTest {
                 budget, 0, false, 60, null);
     }
 
+    /** What the words a mind was opened on came through bounds it after a restart too. */
+    @Test
+    void aMindKeepsItsLimitsOverARestart() throws Exception {
+        Mind m = new Mind("judge", 1);
+        m.via = Set.of("held", "low");
+        assertEquals(Set.of("held", "low"), Mind.from(m.json()).owner().via());
+        // None is not written and one is written as its name: an earlier version opens the file.
+        for (Set<String> via : List.of(Set.<String>of(), Set.of("held"), Set.of("held", "low"))) {
+            Gate.Actor by = new Gate.Actor(ARTEM, "Artem", via, Set.of());
+            JsonObject saved = ua.zentix.almighty.platform.JsonFile.GSON.toJsonTree(by).getAsJsonObject();
+            assertEquals(via.isEmpty() ? null : via.size() == 1 ? "\"held\"" : "list", via.isEmpty() ? saved.get("via") : saved.get("via").isJsonArray() ? "list" : saved.get("via").toString());
+            assertEquals(by, ua.zentix.almighty.platform.JsonFile.GSON.fromJson(saved, Gate.Actor.class));
+        }
+    }
+
     private static JsonArray poll(Minds m, Long after) throws InterruptedException {
         return m.host().poll(after, 0).getAsJsonArray("items");
     }
@@ -201,7 +216,7 @@ class MindsTest {
     void onePersonIsOneActorWhateverTheName() throws Exception {
         assertEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "the owner"));
         assertEquals(new Gate.Actor(ARTEM, "Artem").hashCode(), new Gate.Actor(ARTEM, "the owner").hashCode());
-        assertNotEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "Artem").through("other", Set.of()), "via still bounds");
+        assertNotEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "Artem").through(Set.of("other"), Set.of()), "via still bounds");
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
         poll(m, null);

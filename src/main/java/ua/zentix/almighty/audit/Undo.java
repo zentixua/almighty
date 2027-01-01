@@ -490,7 +490,7 @@ public final class Undo {
      * would hand back is the owner's identity, which no right gives.
      */
     private void mayPutBackRules(long id, List<JsonObject> rules, Caller caller, JsonObject params) throws RpcException {
-        String owners = RuleUndo.ownerOnly(rules, c -> c.agent() == null || gate.role(c.agent(), c.player()) == Role.OWNER);
+        String owners = RuleUndo.ownerOnly(rules, c -> c.agent() == null || gate.role(new ua.zentix.almighty.policy.Doer(c.agent(), c.player(), null, c.via())) == Role.OWNER);
         if (owners != null && !gate.rights(caller, params).owner()) {
             throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + owners + ": putting it back needs the owner");
         }

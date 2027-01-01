@@ -71,6 +71,13 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
         return out;
     }
 
+    /** The other agents whose words the call is on, each of which bounds it. */
+    public java.util.Set<String> via() {
+        java.util.Set<String> out = new java.util.TreeSet<>();
+        if (acts != null) for (Actor a : acts) out.addAll(a.via());
+        return out;
+    }
+
     /** The agent's name, or {@code internal}. */
     public String name() {
         return agent == null ? Agents.RESERVED : agent.name();

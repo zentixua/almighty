@@ -148,7 +148,7 @@ final class ApiBuild {
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
                 if (cells.any(Cell::spreads) || explosiveBlocks > 0) {
-                    String why = gm.gate().unrestorableRefusal(buildRights.agent(), requester,
+                    String why = gm.gate().unrestorableRefusal(new ua.zentix.almighty.policy.Doer(buildRights.agent(), requester, buildRights.mind(), a.caller().via()),
                             explosiveBlocks > 0 ? "world.explosive" : "blocks");
                     if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
                 }

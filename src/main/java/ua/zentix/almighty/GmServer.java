@@ -242,7 +242,7 @@ public final class GmServer {
         held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
         rules.held(held);
         jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED)
-                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), ua.zentix.almighty.scope.ScopePaths.mind(j.scope()), j.place())
+                || this.gate().holds(j.doer(), j.needs(), j.place())
                 ? null : (j.approvedBy() != null ? "the admin who approved it" : j.requester() == null ? "agent " + j.agent() : "its requester")
                 + " may no longer " + j.needs().description() + " there", held);
         rules.paused(pause::all);

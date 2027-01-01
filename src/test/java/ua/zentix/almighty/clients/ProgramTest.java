@@ -46,7 +46,7 @@ class ProgramTest {
     @Test
     void aDocumentReadsBackAsItWas() {
         var ann = new Program.Person(UUID.randomUUID(), "Ann");
-        var maker = new Declarative.Creator("gm", ann.id(), "Ann", "mind:companion-ann");
+        var maker = new Declarative.Creator("gm", ann.id(), "Ann", "mind:companion-ann", java.util.Set.of("held", "low"));
         for (List<Program.Person> players : java.util.Arrays.asList(null, List.of(ann))) {
             Program p = new Program("shop", players, "emit('\"')", json("{'price':3}"), maker);
             assertEquals(p, Program.parse("shop", p.text()));

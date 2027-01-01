@@ -92,10 +92,12 @@ public final class Jobs {
         for (Job job : active) {
             if (job.heldFor == null || job.scope == null || !ua.zentix.almighty.scope.ScopePaths.within(job.scope, path)) continue;
             java.util.UUID before = job.requester(), approved = job.approvedBy;
+            java.util.Set<String> via = job.via;
             job.adopt(person, null);
             String why = lacks.of(job);
             if (why != null) {
                 job.adopt(before, approved);
+                job.via = via;
                 JsonObject o = new JsonObject();
                 o.addProperty("job", job.id());
                 o.addProperty("why", why);
@@ -169,6 +171,7 @@ public final class Jobs {
 
     public <J extends Job> J submit(J job) {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
+        job.via = by.via();
         return submit(job, by.name(), by.requester(), by.share());
     }
 

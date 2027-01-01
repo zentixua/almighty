@@ -209,7 +209,7 @@ public final class Clients implements UiChannel.Programs {
 
     /** Whose words a program carries: under another maker it is another program, and what the client kept for the first is decided anew ({@link #listeners}). */
     private static boolean sameMaker(Creator a, Creator b) {
-        return java.util.Objects.equals(a.agent(), b.agent()) && java.util.Objects.equals(a.player(), b.player()) && java.util.Objects.equals(a.mind(), b.mind());
+        return java.util.Objects.equals(a.agent(), b.agent()) && java.util.Objects.equals(a.player(), b.player()) && java.util.Objects.equals(a.mind(), b.mind()) && a.via().equals(b.via());
     }
 
     // ---- what a client should run --------------------------------------------------------------------------------------
@@ -227,7 +227,7 @@ public final class Clients implements UiChannel.Programs {
         // Away, and the permission plugin has not answered for them yet: as it was (#693).
         if (by.player() != null && !Nodes.known(by.player())) return OFF.equals(l.off) ? null : l.off;
         Node node = l.program.makersOwn() ? Node.CLIENT_SELF : Node.CLIENT;
-        return gm.gate().holds(by.agent(), by.player(), node, by.mind()) ? null : by.describe() + " may no longer " + node.description();
+        return gm.gate().holds(by.doer(), node) ? null : by.describe() + " may no longer " + node.description();
     }
 
     /** Every tick: what did not fit into the last one goes on. */
@@ -259,7 +259,7 @@ public final class Clients implements UiChannel.Programs {
     }
 
     private FileAccess.Who who(Creator maker) {
-        return gm.asker().of(maker, maker.agent() == null || gm.gate().role(maker.agent(), maker.player(), maker.mind()) == ua.zentix.almighty.policy.Role.OWNER);
+        return gm.asker().of(maker, maker.agent() == null || gm.gate().role(maker.doer()) == ua.zentix.almighty.policy.Role.OWNER);
     }
 
     /** Once a second: a pause, a resume or a changed right takes programs off the clients or puts them on again. */

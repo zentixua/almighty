@@ -314,11 +314,6 @@ final class Authority {
         Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
         if (cap == null) return new Rights(agent, ceiling, floor, ticket);
         String subject = cap.capAgent() != null ? cap.capAgent() : agent;
-        // The words it was opened on came through an agent that may less: so does all it does, and what it makes.
-        if (cap.owner().via() != null) {
-            ceiling = Role.min(ceiling, policy.ceiling(cap.owner().via()));
-            floor = Role.min(floor, policy.floor(cap.owner().via()));
-        }
         return new Rights(subject, Role.min(ceiling, policy.ceiling(subject)), Role.min(floor, policy.floor(subject)), ticket,
                 dropKeys(cap.drop()), List.of(), cap.name());
     }

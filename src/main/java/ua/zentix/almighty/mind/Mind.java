@@ -32,8 +32,6 @@ final class Mind {
      */
     UUID person;
     String personName;
-    /** The agent its owner's words came through to whoever opened it (a note), which may less: it bounds all the mind does; or null. */
-    String via;
     /** The agent whose ceiling and floor also cap it (an agent other than the host opened it, or its opener mind's), or null. */
     String capAgent;
     /** What its opener dropped (as asked), and with every drop of the minds above it (what the gate removes). */
@@ -197,7 +195,7 @@ final class Mind {
 
     /** Its owner as an actor. */
     Gate.Actor owner() {
-        return new Gate.Actor(person, personName, via, java.util.Set.of());
+        return person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
     }
 
     /** A stop of a scope in this mind's tree the host must read ({@code stop} item) and confirm ({@code host.stopped}). */

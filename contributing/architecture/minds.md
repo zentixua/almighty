@@ -166,10 +166,7 @@ summoned mob does to others). What is not read before it runs may do any kind, s
 function, a mod's unknown command), laid structures, blocks with data of their own, command blocks and spawners, and unreadable data (`EffectDecisions.UNREAD`), a rule that
 gives events values, and a redo. The lines of a call are read again each at its turn. What it summoned stays bound after it
 closed (`dropped` of the change, `SummonedDamage`); on the words of a mind kept from more than itself, a mind makes no rule, button or
-bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`). Words that came through an agent that may
-less (`Gate.Actor.via`) bound likewise: a mind opened on them has that agent's ceiling and floor for all it does and makes (`Mind.via`,
-`Authority.rights`), and a rule, a bot's program or a program on a client, which go by person and mind alone, is not made on them directly
-(`Gate.standsForAnother`; `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`).
+bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`).
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and

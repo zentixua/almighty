@@ -139,7 +139,7 @@ public final class ChatActions {
             String tp = "tp @s " + xyz;
             JsonObject params = new JsonObject();
             params.addProperty("commands", dim == null ? tp : "execute in " + dim + " run " + tp);
-            request(gm, action, player, source, "command", params, null);
+            request(gm, action, player, source, "command", params, null, null);
         }
     };
 
@@ -152,10 +152,12 @@ public final class ChatActions {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
         boolean own;
+        Caller payer = null;
         try {
             own = sendersOwn(gm, action.caller(), player, method, params);
             RpcException beyond = own ? null : Scopes.within(action.scope(), () -> beyondSender(gm, action.caller(), source, method, params));
             if (beyond != null) throw beyond;
+            if (!own && action.caller().agent() != null && gm.effectDecisions().below(action.caller(), player)) payer = action.caller();
         } catch (RpcException beyond) {
             String reason = sendersReason(beyond);
             source.sendFailure(GmMessages.get("almighty.markup." + reason, player));
@@ -165,7 +167,7 @@ public final class ChatActions {
         clicked(gm, action, player);
         // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
         if (!params.has(Summary.PARAM)) params.add(Summary.PARAM, action.call().get("label"));
-        request(gm, action, player, source, method, params, own ? gm.effectDecisions().ownCall(action.caller()) : null);
+        request(gm, action, player, source, method, params, own ? gm.effectDecisions().ownCall(action.caller()) : null, payer);
     }
 
     /**
@@ -448,16 +450,16 @@ public final class ChatActions {
 
     /**
      * Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click; {@code own}: as this call of the
-     * sender's instead, without one, as a bot's press is its driver's.
+     * sender's instead, without one, as a bot's press is its driver's. {@code payer}: whose quotas a command takes from in place of the clicker's, or null.
      */
-    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, Caller own) {
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, Caller own, Caller payer) {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
         Caller driver = driver(gm, player);
         boolean press = own == null && driver != null;
-        Caller caller = own != null ? own : press ? pressed(gm, driver, player, method, params)
-                : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
+        Caller caller = (own != null ? own : press ? pressed(gm, driver, player, method, params)
+                : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind())).paidBy(payer);
         Tickets.Ticket t = own != null || press ? null : gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.name(), 0, Identity.verified(player.getUUID()));
         if (t != null) {

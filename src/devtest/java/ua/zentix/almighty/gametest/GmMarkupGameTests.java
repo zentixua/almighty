@@ -528,23 +528,6 @@ public final class GmMarkupGameTests {
             if (clicked(h, gm, noted, owner, "'mind','args':{'action':'open','name':'ab-new','brief':'You wait.'}")) wrong.add("noted: a mind it may open");
             else if (owner.getUUID().equals(gm.minds().person("ab-new")) || gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()).contains("ab_owner")) wrong.add("the new mind is the clicker's: " + gm.minds().person("ab-new"));
             // What outlives the click is the sender's; rights lost since are gone at the click; a closed mind does nothing more.
-            if (!gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()).contains("builder")) wrong.add("the new mind shed the bound of the words it is on: " + gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()));
-            // What goes on by person and mind alone is not made on such words; the mind opened on them, which keeps the bound, may.
-            var once = quoted("{'name':'ab-rule-direct','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}");
-            try {
-                gm.dispatch().invoke(noted, "rule.add", once.deepCopy()).join();
-                wrong.add("a rule without the bound of the words it is on");
-            } catch (RpcException bound) {
-                if (!bound.getMessage().contains("open a mind for it")) wrong.add("no way named: " + bound.getMessage());
-            }
-            try {
-                gm.dispatch().invoke(noted, "client", quoted("{'action':'write','name':'ab-direct','players':['ab_member'],'code':'1'}")).join();
-                wrong.add("a client's program without the bound of the words it is on");
-            } catch (RpcException bound) {
-                if (!bound.getMessage().contains("open a mind for it")) wrong.add("no way named: " + bound.getMessage());
-            }
-            gm.dispatch().invoke(high.withMind("ab-new"), "rule.add", once).join();
-            if (gm.gate().role("gm", admin.getUUID(), "ab-new") != ua.zentix.almighty.policy.Role.BUILDER) wrong.add("a rule of the new mind: " + gm.gate().role("gm", admin.getUUID(), "ab-new"));
             String keeps = "'rule','args':{'action':'add','name':'ab-rule-%s','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}";
             if (clicked(h, gm, byBuilder, owner, keeps.formatted("kept"))) wrong.add("a builder's rule");
             if (!gm.rules().describe().toString().contains("ab_builder (through agent low)")) wrong.add("whose rule: " + gm.rules().describe());
@@ -651,6 +634,25 @@ public final class GmMarkupGameTests {
             if (!clicked(h, gm, asked, owner, give)) wrong.add("the next 8 of 10");
             if (told.stream().noneMatch(t -> t.contains("has used up"))) wrong.add("a used up quota is told as that: " + told);
             if (member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) != 8) wrong.add("diamonds: " + member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND));
+            // Once, from the sender's: nothing from whoever clicked, and nothing when it came to no call of theirs.
+            gm.charges().forget();
+            ServerPlayer admin = builder;
+            gm.roles().set(admin.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.ADMIN, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            if (clicked(h, gm, asked, admin, give)) wrong.add("an admin's click");
+            var eight = new ua.zentix.almighty.policy.Taken(new ua.zentix.almighty.policy.ContentLimits.Amounts(8, 0, 0), 0, 0, java.util.Map.of());
+            if (!affords(gm, admin, eight)) wrong.add("the click was paid by the clicker");
+            if (affords(gm, member, eight)) wrong.add("the click was not paid by the sender");
+            gm.charges().forget();
+            // The sender's own work holds the place: theirs to write, not the clicker's.
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(60);
+            gm.consistency().holds().clear();
+            gm.consistency().holds().take(0, member.getUUID(), "aw_member", "gm", null, "build", ua.zentix.almighty.world.Dims.id(h.getLevel()), at, at);
+            if (!clicked(h, gm, asked, admin, "'command','args':{'commands':['give aw_member diamond 8','setblock %d %d %d stone']}".formatted(at[0], at[1], at[2])) || !affords(gm, member, eight)) wrong.add("a click that came to nothing was paid");
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(0);
+            gm.roles().set(admin.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            gm.charges().forget();
             told.clear();
             clicked(h, gm, mind, owner, "'rule','args':{'action':'add','name':'aw-rule','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}");
         } catch (Exception | Error e) {
@@ -668,6 +670,15 @@ public final class GmMarkupGameTests {
                     check(wrong.isEmpty(), String.join("; ", wrong));
                 })
                 .thenSucceed();
+    }
+
+    private static boolean affords(GmServer gm, ServerPlayer who, ua.zentix.almighty.policy.Taken t) {
+        try {
+            gm.charges().affords("gm", who.getUUID(), t);
+            return true;
+        } catch (RpcException over) {
+            return false;
+        }
     }
 
     private static void pressing(GameTestHelper h, GmServer gm, Caller by, ServerPlayer to, String call) {

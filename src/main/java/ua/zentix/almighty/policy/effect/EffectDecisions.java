@@ -92,8 +92,8 @@ public final class EffectDecisions {
     /**
      * Why a call of {@code sender}'s own ({@link #ownCall}) could not run {@code lines} on whoever is at {@code body}, or null: a button's commands act on the
      * clicker and are never more than its sender may do. Asked of the very path that call would take, with the rights it would have now. Where the
-     * clicker may do more ({@code below}) that is all of it ({@link #admit}), and what it takes is taken from the sender's quotas, for the clicker's
-     * own would not bound it; else the clicker's call is bound by the rest as the sender's would be. Server thread.
+     * clicker may do more ({@code below}) that is all of it ({@link #admit}), the sender's quotas too, from which the click then
+     * takes ({@link Caller#payer}); else the clicker's call is bound by the rest as the sender's would be. Server thread.
      */
     public RpcException senderRefusal(Caller sender, CommandSourceStack body, String method, JsonObject params, List<String> lines, boolean below) {
         try {
@@ -429,15 +429,22 @@ public final class EffectDecisions {
     /**
      * All that a call's commands meet before they run, in the one place for a command call, each line of a function and the sender of a button
      * ({@link #senderRefusal}), so none of them lacks a check: what they do ({@link #decide}), the places they touch (zones, claims), the
-     * boxes others hold, the quotas they take from. For the sender ({@code ask} {@link Ask#CLICKED}) no box is held. Server thread.
+     * boxes others hold, the quotas they take from. For the sender ({@code ask} {@link Ask#CLICKED}) no box is held and nothing taken: the
+     * click's own call takes it from the sender's quotas ({@link Caller#payer}). Server thread.
      */
     public Admitted admit(Args a, Gate.Rights r, String method, List<String> lines, Ask ask, CommandSourceStack body, Ready ready) throws RpcException {
         ByEffect d = decide(a.caller(), r, method, a.raw(), lines, ask, body);
         places.call(a, d);
         ready.decided(d);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, d.lines(), r.owner(), ask != Ask.CLICKED);
-        gm.charges().charge(a.caller().name(), a.caller().requester(), d.takes());
-        if (ask != Ask.CLICKED) record(d);
+        Caller payer = a.caller().payer();
+        // The clicker's own call takes it, once it is let through.
+        if (ask == Ask.CLICKED) gm.charges().affords(a.caller().name(), a.caller().requester(), d.takes());
+        else {
+            if (payer == null) gm.charges().charge(a.caller().name(), a.caller().requester(), d.takes());
+            else gm.charges().charge(payer.name(), payer.requester(), Taken.of(d.effects()));
+            record(d);
+        }
         return new Admitted(d, shapes);
     }
 

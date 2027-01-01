@@ -262,21 +262,10 @@ public final class Minds {
     /** What a mind is opened with ({@link #open}); the caller computed who opens it and what it inherits. */
     public record Opening(String name, String opener, UUID person, String personName, String capAgent,
                           List<String> drop, Set<String> dropAll, String brief, String model, String effort, double budgetUsd,
-                          long ttlMs, boolean batch, int batchS, String scope, String via) {
-        public Opening(String name, String opener, UUID person, String personName, String capAgent,
-                       List<String> drop, Set<String> dropAll, String brief, String model, String effort, double budgetUsd,
-                       long ttlMs, boolean batch, int batchS, String scope) {
-            this(name, opener, person, personName, capAgent, drop, dropAll, brief, model, effort, budgetUsd, ttlMs, batch, batchS, scope, null);
-        }
-    }
+                          long ttlMs, boolean batch, int batchS, String scope) {}
 
     /** What a mind's rights inherit (the gate's caps and the drops) and whom its own turns act as, by name; null for a mind not live. */
-    public record Caps(String capAgent, Gate.Actor owner, Set<String> drop, String model) {
-        /** {@code a}, whose words this mind hands on (a note, a rule's note): bound as the mind is. */
-        public Gate.Actor through(Gate.Actor a) {
-            return a.through(owner.via() != null ? owner.via() : capAgent, drop);
-        }
-    }
+    public record Caps(String capAgent, Gate.Actor owner, Set<String> drop, String model) {}
 
     public Caps caps(String mind) {
         synchronized (lock) {
@@ -368,7 +357,6 @@ public final class Minds {
             m.person = o.person();
             m.personName = o.personName();
             m.capAgent = o.capAgent();
-            m.via = o.via();
             // Its opening request's turn is its owner's: the work starts as them.
             m.work.add(new Gate.Request(Gate.Request.Kind.NOTE, List.of(m.owner())));
             m.drop = List.copyOf(o.drop());

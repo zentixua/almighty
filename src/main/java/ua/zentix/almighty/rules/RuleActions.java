@@ -201,10 +201,10 @@ public final class RuleActions implements Guard {
         // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
         if (c.agent() == null) return c.player() == null ? java.util.List.of() : java.util.List.of(new Actor(c.player(), c.name()));
         ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
+        String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
         Actor maker = c.player() != null ? new Actor(c.player(), c.name()) : Actor.FLOOR;
         // As a note the mind or agent that made the rule writes itself (PersonLines#actors).
-        if (caps != null) return java.util.List.of(caps.through(maker));
-        return java.util.List.of(maker.through(c.mind() != null || c.agent().equals(gm.minds().hostAgent()) ? null : c.agent(), java.util.Set.of()));
+        return java.util.List.of(maker.through(via, caps == null ? java.util.Set.of() : caps.drop()));
     }
 
     /**

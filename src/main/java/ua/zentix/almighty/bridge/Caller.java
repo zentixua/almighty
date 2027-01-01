@@ -1,5 +1,6 @@
 package ua.zentix.almighty.bridge;
 
+import ua.zentix.almighty.policy.Charges.Bill;
 import ua.zentix.almighty.policy.Gate.Actor;
 
 import java.util.UUID;
@@ -15,9 +16,9 @@ import java.util.UUID;
  * {@code acts} is whose request the call serves, every one of whom bounds it: worked out once ({@code Gate.designate} for a
  * mind's call, {@code Api.script} for an agent's script) and carried by whatever the call makes, so nothing that arrives
  * later changes it; what they may do is read live at each check. Null: not worked out (an agent's call goes by its ticket).
- * {@code payer}: whose quotas its commands take from in place of its own (the sender of a button that somebody who may more clicked), or null.
+ * {@code bill}: what its commands take and from whose quotas, in place of its own (the sender's of a button that somebody who may more clicked), or null.
  */
-public record Caller(Agent agent, String address, UUID requester, String mind, String scope, java.util.List<Actor> acts, Caller payer) {
+public record Caller(Agent agent, String address, UUID requester, String mind, String scope, java.util.List<Actor> acts, Bill bill) {
     public static final Caller INTERNAL = new Caller(null, "internal", null);
     /** The address of a call the server makes for a program's maker as a player's client asks for it ({@code clients/MediaPuts}). */
     public static final String CLIENT = "client";
@@ -55,7 +56,7 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
 
     /** The same caller for a call rule {@code name} makes by itself. */
     public Caller standing(String name) {
-        return new Caller(agent, RULE + name, requester, mind, scope, acts, payer);
+        return new Caller(agent, RULE + name, requester, mind, scope, acts, bill);
     }
 
     /**
@@ -93,24 +94,24 @@ public record Caller(Agent agent, String address, UUID requester, String mind, S
     }
 
     public Caller withRequester(UUID player) {
-        return new Caller(agent, address, player, mind, scope, acts, payer);
+        return new Caller(agent, address, player, mind, scope, acts, bill);
     }
 
     public Caller withMind(String name) {
-        return new Caller(agent, address, requester, name, scope, acts, payer);
+        return new Caller(agent, address, requester, name, scope, acts, bill);
     }
 
     public Caller withScope(String path) {
-        return new Caller(agent, address, requester, mind, path, acts, payer);
+        return new Caller(agent, address, requester, mind, path, acts, bill);
     }
 
     /** This caller, serving this request ({@code acts}), recorded as {@code player}'s. */
     public Caller withActs(java.util.List<Actor> by, UUID player) {
-        return new Caller(agent, address, player, mind, scope, by == null ? null : java.util.List.copyOf(by), payer);
+        return new Caller(agent, address, player, mind, scope, by == null ? null : java.util.List.copyOf(by), bill);
     }
 
-    /** This caller, what its commands take coming from the quotas of {@code by} (null: its own). */
-    public Caller paidBy(Caller by) {
+    /** This caller, what its commands take being {@code by} (null: what they are read to take, from its own quotas). */
+    public Caller billed(Bill by) {
         return new Caller(agent, address, requester, mind, scope, acts, by);
     }
 }

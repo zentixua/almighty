@@ -2,6 +2,7 @@ package ua.zentix.almighty.policy;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonPrimitive;
+import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.policy.rights.RightsTable;
@@ -12,6 +13,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** How much a subject may take: the amounts the rights table gives it, what it {@link Usage used}, and the 429 over them. */
 public final class Charges {
@@ -33,6 +35,23 @@ public final class Charges {
      */
     public void charge(String agent, UUID requester, Taken t) throws RpcException {
         counters(agent, requester, t.counters(), true);
+    }
+
+    /** What a click's call takes, fixed when its sender was asked for it, and from whose quotas; taken once, however often the call is run or in how many lines. */
+    public record Bill(String agent, UUID requester, Taken takes, AtomicBoolean paid) {
+        public Bill(String agent, UUID requester, Taken takes) {
+            this(agent, requester, takes, new AtomicBoolean());
+        }
+    }
+
+    /** Takes what {@code by}'s call takes, now that it is let through: its bill, when it has one not paid yet, else {@code t} from its own quotas. */
+    public void charge(Caller by, Taken t) throws RpcException {
+        Bill b = by.bill();
+        if (b == null) charge(by.name(), by.requester(), t);
+        else if (!b.paid.get()) {
+            charge(b.agent, b.requester, b.takes);
+            b.paid.set(true);
+        }
     }
 
     /** The refusal {@link #charge} would give now, charging nothing. */

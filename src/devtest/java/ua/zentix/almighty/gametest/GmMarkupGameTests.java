@@ -371,9 +371,9 @@ public final class GmMarkupGameTests {
                     + " \"call\": {\"tool\": \"script\", \"args\": {\"code\": \"1\"}}}]}]}")).join();
             ChatActions.Action script = ChatActions.newest();
             check(script.call().get("method").getAsString().equals("script"), "routed as the script tool: " + script.call());
-            check(ChatActions.beyondSender(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")) != null,
+            check(beyond(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
                     "a script is beyond a member-floor sender");
-            check(ChatActions.beyondSender(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")) == null,
+            check(!beyond(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
                     "and within an owner-floor sender's rights");
         } finally {
             gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -441,8 +441,8 @@ public final class GmMarkupGameTests {
                 }
                 // Through the others a click of an owner is a builder's too: the same role on both sides.
                 var unread = quoted("{'commands':['nosuchcommand line-other']}");
-                if ((ChatActions.beyondSender(gm, by, owner.createCommandSourceStack(), "command", unread) != null) != (by == low)) wrong.add(who + ": a line nobody can read");
-                if (ChatActions.beyondSender(gm, low, other.createCommandSourceStack(), "command", unread) != null) wrong.add("the same role on both sides is as it was");
+                if (beyond(gm, by, owner.createCommandSourceStack(), "command", unread) != (by == low)) wrong.add(who + ": a line nobody can read");
+                if (beyond(gm, low, other.createCommandSourceStack(), "command", unread)) wrong.add("the same role on both sides is as it was");
             }
         } finally {
             gm.minds().close(mind, "test end");
@@ -613,6 +613,7 @@ public final class GmMarkupGameTests {
                     deny = ["build"]
                     [quotas]
                     give_items = 10
+                    "others.give" = 1
                     """.formatted(owner.getUUID(), ua.zentix.almighty.world.Dims.id(h.getLevel()), in.getX(), in.getY(), in.getZ(), in.getX(), in.getY(), in.getZ())));
             gm.roles().set(builder.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
             Nodes.refresh(server);
@@ -634,7 +635,17 @@ public final class GmMarkupGameTests {
             if (!clicked(h, gm, asked, owner, give)) wrong.add("the next 8 of 10");
             if (told.stream().noneMatch(t -> t.contains("has used up"))) wrong.add("a used up quota is told as that: " + told);
             if (member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) != 8) wrong.add("diamonds: " + member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND));
-            // Once, from the sender's: nothing from whoever clicked, and nothing when it came to no call of theirs.
+            // An owner's function runs whole; what it takes is the sender's all the same, and once.
+            gm.charges().forget();
+            String lines = "'command','args':{'lines':['give aw_member diamond 4','give aw_member diamond 4']}";
+            if (clicked(h, gm, asked, owner, lines)) wrong.add("a function of 8 of 10");
+            if (!clicked(h, gm, asked, owner, lines)) wrong.add("the next 8 by a function");
+            // A gift to whoever clicked is to somebody else for the sender.
+            gm.charges().forget();
+            String gift = "'command','args':{'commands':['give aw_owner dirt 1']}";
+            if (clicked(h, gm, asked, owner, gift)) wrong.add("the one gift of an hour");
+            if (!clicked(h, gm, asked, owner, gift)) wrong.add("the next gift");
+            // Once, from the sender's, as it is read for the sender: nothing from whoever clicked, and nothing for a click that is refused.
             gm.charges().forget();
             ServerPlayer admin = builder;
             gm.roles().set(admin.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.ADMIN, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -670,6 +681,15 @@ public final class GmMarkupGameTests {
                     check(wrong.isEmpty(), String.join("; ", wrong));
                 })
                 .thenSucceed();
+    }
+
+    private static boolean beyond(GmServer gm, Caller sender, net.minecraft.commands.CommandSourceStack clicker, String method, com.google.gson.JsonObject params) {
+        try {
+            ChatActions.asSender(gm, sender, clicker, method, params);
+            return false;
+        } catch (RpcException refused) {
+            return true;
+        }
     }
 
     private static boolean affords(GmServer gm, ServerPlayer who, ua.zentix.almighty.policy.Taken t) {

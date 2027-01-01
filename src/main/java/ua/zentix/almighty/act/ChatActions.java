@@ -65,7 +65,7 @@ import java.util.function.Predicate;
  * {@value #TTL_MS} ms). A click runs {@code /almighty act <id>}, accepted only from the player's own typing or click
  * ({@link Mc#typedBy}), and the call then runs as that player's request through {@code Dispatch} with a ticket minted
  * for the click, so the gate, the deny list (far coordinates), confirmations, receipts and the journal apply as to
- * any request; never more than its sender may do ({@link #beyondSender}). The click is a line of that player's
+ * any request; never more than its sender may do ({@link #asSender}). The click is a line of that player's
  * ({@code player/<p>}, type {@code click}). A new kind is one {@link Kind} entry in {@link #KINDS}.
  */
 public final class ChatActions {
@@ -152,12 +152,10 @@ public final class ChatActions {
         String method = action.call().get("method").getAsString();
         JsonObject params = action.call().getAsJsonObject("params").deepCopy();
         boolean own;
-        Caller payer = null;
+        ua.zentix.almighty.policy.Charges.Bill bill;
         try {
             own = sendersOwn(gm, action.caller(), player, method, params);
-            RpcException beyond = own ? null : Scopes.within(action.scope(), () -> beyondSender(gm, action.caller(), source, method, params));
-            if (beyond != null) throw beyond;
-            if (!own && action.caller().agent() != null && gm.effectDecisions().below(action.caller(), player)) payer = action.caller();
+            bill = own ? null : Scopes.within(action.scope(), () -> asSender(gm, action.caller(), source, method, params));
         } catch (RpcException beyond) {
             String reason = sendersReason(beyond);
             source.sendFailure(GmMessages.get("almighty.markup." + reason, player));
@@ -167,7 +165,7 @@ public final class ChatActions {
         clicked(gm, action, player);
         // What the player reads of it (its receipt, a question to them): the words they clicked, unless the call has its own.
         if (!params.has(Summary.PARAM)) params.add(Summary.PARAM, action.call().get("label"));
-        request(gm, action, player, source, method, params, own ? gm.effectDecisions().ownCall(action.caller()) : null, payer);
+        request(gm, action, player, source, method, params, own ? gm.effectDecisions().ownCall(action.caller()) : null, bill);
     }
 
     /**
@@ -184,25 +182,21 @@ public final class ChatActions {
     }
 
     /**
-     * Why the sender could not make this call itself now (a button is never more than its sender may do), or null: by the node it needs, and a
-     * command or function by all that such a call of theirs meets ({@code EffectDecisions.senderRefusal}), for everybody the sender's call would
-     * be for, or unasked at its floor. An in-process sender (the server, a rule) is the owner.
+     * Refuses what the sender could not do by a call of its own now (a button is never more than its sender may do): by the node it needs, and a
+     * command or function by all that such a call of theirs meets ({@code EffectDecisions.asSender}, whose answer this is), for everybody the
+     * sender's call would be for, or unasked at its floor. An in-process sender (the server, a rule) is the owner.
      */
-    public static RpcException beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
+    public static ua.zentix.almighty.policy.Charges.Bill asSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) throws RpcException {
         if (sender.agent() == null) return null;
-        try {
-            Node node = gm.gate().nodeOf(method, params);
-            if (node == null || !gm.gate().holds(gm.gate().rights(gm.effectDecisions().ownCall(sender), new JsonObject()), node, null)) {
-                return new RpcException(403, "policy", "Not allowed: " + (node == null ? method : node.key()) + " is beyond whoever sent the button");
-            }
-            if (!method.equals("command") && !method.equals("function")) return null;
-            // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
-            List<String> lines = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
-            if (lines.isEmpty()) return RpcException.badRequest("the button runs no command");
-            return gm.effectDecisions().senderRefusal(sender, source, method, params, lines, source.getPlayer() instanceof ServerPlayer clicker && gm.effectDecisions().below(sender, clicker));
-        } catch (RpcException e) {
-            return e;
+        Node node = gm.gate().nodeOf(method, params);
+        if (node == null || !gm.gate().holds(gm.gate().rights(gm.effectDecisions().ownCall(sender), new JsonObject()), node, null)) {
+            throw new RpcException(403, "policy", "Not allowed: " + (node == null ? method : node.key()) + " is beyond whoever sent the button");
         }
+        if (!method.equals("command") && !method.equals("function")) return null;
+        // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
+        List<String> lines = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
+        if (lines.isEmpty()) throw RpcException.badRequest("the button runs no command");
+        return gm.effectDecisions().asSender(sender, source, method, params, lines, source.getPlayer() instanceof ServerPlayer clicker && gm.effectDecisions().below(sender, clicker));
     }
 
     /** How a refusal of what the sender may is told to whoever clicked. */
@@ -450,16 +444,16 @@ public final class ChatActions {
 
     /**
      * Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click; {@code own}: as this call of the
-     * sender's instead, without one, as a bot's press is its driver's. {@code payer}: whose quotas a command takes from in place of the clicker's, or null.
+     * sender's instead, without one, as a bot's press is its driver's. {@code bill}: what it takes from the sender's quotas in place of the clicker's, or null.
      */
-    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, Caller own, Caller payer) {
+    static void request(GmServer gm, Action action, ServerPlayer player, CommandSourceStack source, String method, JsonObject params, Caller own, ua.zentix.almighty.policy.Charges.Bill bill) {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
         Caller driver = driver(gm, player);
         boolean press = own == null && driver != null;
         Caller caller = (own != null ? own : press ? pressed(gm, driver, player, method, params)
-                : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind())).paidBy(payer);
+                : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind())).billed(bill);
         Tickets.Ticket t = own != null || press ? null : gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
                 caller.name(), 0, Identity.verified(player.getUUID()));
         if (t != null) {

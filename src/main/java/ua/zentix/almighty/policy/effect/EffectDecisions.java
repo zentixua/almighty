@@ -38,6 +38,7 @@ import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Profiles;
+import ua.zentix.almighty.policy.Charges;
 import ua.zentix.almighty.policy.Taken;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.policy.Roles;
@@ -90,24 +91,23 @@ public final class EffectDecisions {
     }
 
     /**
-     * Why a call of {@code sender}'s own ({@link #ownCall}) could not run {@code lines} on whoever is at {@code body}, or null: a button's commands act on the
+     * Refuses what a call of {@code sender}'s own ({@link #ownCall}) could not run in {@code lines} on whoever is at {@code body}: a button's commands act on the
      * clicker and are never more than its sender may do. Asked of the very path that call would take, with the rights it would have now. Where the
-     * clicker may do more ({@code below}) that is all of it ({@link #admit}), the sender's quotas too, from which the click then
-     * takes ({@link Caller#payer}); else the clicker's call is bound by the rest as the sender's would be. Server thread.
+     * clicker may do more ({@code below}) that is all of it ({@link #admit}), the sender's quotas too, and its answer what the click then
+     * takes from them; else (null) the clicker's call is bound by the rest as the sender's would be. Server thread.
      */
-    public RpcException senderRefusal(Caller sender, CommandSourceStack body, String method, JsonObject params, List<String> lines, boolean below) {
-        try {
-            Caller own = ownCall(sender);
-            Gate.Rights r = gm.gate().rights(own, new JsonObject());
-            if (!below) decide(own, r, method, params, lines, Ask.CLICKED, body);
-            else admit(new Args(params, own), r, method, lines, Ask.CLICKED, body, d -> {
-                // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
-                if (!d.lines().stream().allMatch(CommandWalk::complete)) throw new RpcException(403, "policy", "Not allowed: a line of it is no command the server can read");
-            });
+    public Charges.Bill asSender(Caller sender, CommandSourceStack body, String method, JsonObject params, List<String> lines, boolean below) throws RpcException {
+        Caller own = ownCall(sender);
+        Gate.Rights r = gm.gate().rights(own, new JsonObject());
+        if (!below) {
+            decide(own, r, method, params, lines, Ask.CLICKED, body);
             return null;
-        } catch (RpcException e) {
-            return e;
         }
+        var in = admit(new Args(params, own), r, method, lines, Ask.CLICKED, body, d -> {
+            // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
+            if (!d.lines().stream().allMatch(CommandWalk::complete)) throw new RpcException(403, "policy", "Not allowed: a line of it is no command the server can read");
+        });
+        return new Charges.Bill(own.name(), own.requester(), in.decided().takes());
     }
 
     /** A call of {@code sender}'s own: for everybody it would be for, under every limit it came through. */
@@ -428,21 +428,19 @@ public final class EffectDecisions {
 
     /**
      * All that a call's commands meet before they run, in the one place for a command call, each line of a function and the sender of a button
-     * ({@link #senderRefusal}), so none of them lacks a check: what they do ({@link #decide}), the places they touch (zones, claims), the
+     * ({@link #asSender}), so none of them lacks a check: what they do ({@link #decide}), the places they touch (zones, claims), the
      * boxes others hold, the quotas they take from. For the sender ({@code ask} {@link Ask#CLICKED}) no box is held and nothing taken: the
-     * click's own call takes it from the sender's quotas ({@link Caller#payer}). Server thread.
+     * click's own call takes it from the sender's quotas ({@link Caller#bill}). Server thread.
      */
     public Admitted admit(Args a, Gate.Rights r, String method, List<String> lines, Ask ask, CommandSourceStack body, Ready ready) throws RpcException {
         ByEffect d = decide(a.caller(), r, method, a.raw(), lines, ask, body);
         places.call(a, d);
         ready.decided(d);
         var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, d.lines(), r.owner(), ask != Ask.CLICKED);
-        Caller payer = a.caller().payer();
-        // The clicker's own call takes it, once it is let through.
+        // The click's own call takes it, once it is let through.
         if (ask == Ask.CLICKED) gm.charges().affords(a.caller().name(), a.caller().requester(), d.takes());
         else {
-            if (payer == null) gm.charges().charge(a.caller().name(), a.caller().requester(), d.takes());
-            else gm.charges().charge(payer.name(), payer.requester(), Taken.of(d.effects()));
+            gm.charges().charge(a.caller(), d.takes());
             record(d);
         }
         return new Admitted(d, shapes);
@@ -798,9 +796,8 @@ public final class EffectDecisions {
             var parsed = CommandWalk.parse(CommandTree.of(server), source, command);
             // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
             if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
-                RpcException beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
+                asSender(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
                         .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, "command", new JsonObject(), List.of(command), false);
-                if (beyond != null) return beyond.getMessage();
             }
             CommandContent.check(server, parsed, gm.effects().table())
                     .within(gm.gate().contentLifted(subject));

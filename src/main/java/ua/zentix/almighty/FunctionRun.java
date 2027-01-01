@@ -144,6 +144,8 @@ final class FunctionRun extends Job {
                     decided == null ? gm.effects().parse(CommandRunner.sourceFor(gm.server(), a, as), lines) : decided.lines(), true, true);
             List<List<Effect>> effects = new ArrayList<>(Collections.nCopies(lines.size(), List.of()));
             if (decided != null) {
+                // An owner's own takes from nobody's quotas; on a button of somebody who may less it is theirs to take.
+                gm.charges().charge(a.caller(), decided.takes());
                 gm.effectDecisions().record(decided);
                 // Each line's own, in their order: the same line many times over is not read against all its copies.
                 int i = 0;

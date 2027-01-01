@@ -44,8 +44,9 @@ A bot can go on by itself: the game master gives it a program that repeats and d
 zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
 It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
 move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book. It presses the buttons
-in its chat and, from 26.1, answers dialogs, with its own rights and never beyond those of whoever drives it. A bot's
-press never counts as a person's yes: it cannot answer the server's questions or give anybody's consent.
+in its chat and, from 26.1, answers dialogs, with its own rights. A button of the game master's works for it as if
+whoever drives the bot had asked for the same: they get nothing by it that they would be refused. A bot's press never
+counts as a person's yes: it cannot answer the server's questions or give anybody's consent.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
 vehicle, the open menu with what is written on its items, what a trader offers, the menu's

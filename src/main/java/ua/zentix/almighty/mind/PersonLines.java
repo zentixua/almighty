@@ -179,7 +179,6 @@ public final class PersonLines {
             return out;
         }
         if (c.agent() == null) return List.of();
-        if (c.acts() != null && !c.acts().isEmpty()) return c.acts().stream().map(a -> a.through(c.name(), null)).toList();
         Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), gm.people().nameOf(c.requester()));
         return List.of(a.through(c.name(), null));
     }

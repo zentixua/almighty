@@ -81,8 +81,8 @@ final class Authority {
         }
         // A click on a button this mind sent: the ticket the server minted for that click (ChatActions).
         if (given != null && caller.mind() != null && tickets.isOwnBy(given, caller.mind())) return rights(agent, tickets.check(given, agent), cap(caller.mind()));
-        if (caller.acts() != null) return bounded(agent, caller.acts(), cap(caller.mind()), caller.requester());
-        if (caller.mind() != null) return bounded(agent, request(caller.mind(), given), cap(caller.mind()), null);
+        if (caller.acts() != null) return bounded(agent, caller.acts(), cap(caller.mind()));
+        if (caller.mind() != null) return bounded(agent, request(caller.mind(), given), cap(caller.mind()));
         return rights(agent, given == null ? null : tickets.check(given, agent), null);
     }
 
@@ -172,26 +172,17 @@ final class Authority {
      * The rights of a call that serves {@code acts}: those of all of them at once, and of the mind's owner when a person
      * (a mind never does more than whoever it works for may), under the mind's caps, read now. It is recorded as (its
      * requester: receipts, the journal, quotas, what it makes) the weakest of them by role, a tie going to the newest.
-     *
-     * <p>A bot among them, which pressed a button, bounds it as everybody does, but what it makes is theirs who move its hand: a bot's role
-     * may rise later, and nobody would bound it then. Only a call recorded as the bot's ({@code recorded}: a command, which acts
-     * on whoever runs it) runs as the bot, with no more than the least of the others may.
      */
-    private Rights bounded(String agent, List<Actor> acts, MindCap cap, UUID recorded) {
+    private Rights bounded(String agent, List<Actor> acts, MindCap cap) {
         List<Actor> all = new ArrayList<>();
         if (cap != null && (acts.isEmpty() || cap.owner().person() != null && !acts.contains(cap.owner()))) all.add(cap.owner());
         all.addAll(acts);
         if (all.isEmpty()) return rights(agent, (Tickets.Ticket) null, cap);
         List<Rights> each = new ArrayList<>();
-        boolean only = all.stream().allMatch(Actor::bot);
+        for (Actor a : all) each.add(rights(agent, a, cap));
         Rights main = null;
         Role low = null;
-        Rights hand = null;
-        for (Actor a : all) {
-            Rights r = rights(agent, a, cap);
-            each.add(r);
-            if (a.bot() && a.person().equals(recorded)) hand = r;
-            if (a.bot() && !only) continue;
+        for (Rights r : each) {
             Role role = r.effective();
             // A person wins a tie with the floor: a call "for me" then has someone to mean.
             if (low == null || role.compareTo(low) < 0 || role == low && (r.ticket() != null || main.ticket() == null)) {
@@ -200,9 +191,9 @@ final class Authority {
             }
         }
         // One person named twice bounds it once.
-        Rights first = hand != null ? hand : main;
+        Rights first = main;
         each.removeIf(first::equals);
-        return first.with(each);
+        return main.with(each);
     }
 
     /** Somebody in a mind's work who may do what its call was refused, and what to do about it. */

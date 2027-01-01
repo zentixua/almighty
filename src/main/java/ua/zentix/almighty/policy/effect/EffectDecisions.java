@@ -425,10 +425,6 @@ public final class EffectDecisions {
         // One call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         CommandVolume.check(CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : requester == null ? 0 : op(requester);
-        // A bot's own level opens nothing that whoever moves its hand has not.
-        if (deciderOp < 0 && requester != null && new Gate.Actor(requester, requesterName).bot()) {
-            for (Gate.Rights w : r.with()) op = Math.min(op, w.effective() == Role.OWNER ? op : w.ticket() == null ? 0 : op(w.ticket().player()));
-        }
         var profile = gm.profile();
         var levels = gm.effects().levelsNeeded(lines);
         int levelNeeded = levels.stream().reduce(0, Math::max);
@@ -740,12 +736,13 @@ public final class EffectDecisions {
             Set<String> dropped = gm.gate().dropped(mind);
             if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(source, List.of(command), requester));
             if (subject.role() == Role.OWNER) return null;
-            // What an operator's level opens to the bot beyond any player is whoever's moves it, no more than they could do by a command.
-            if (Mc.has(source, 1)) {
+            var parsed = CommandWalk.parse(CommandTree.of(server), source, command);
+            // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
+            if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
                 String beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind), source, command);
                 if (beyond != null) return beyond;
             }
-            CommandContent.check(server, CommandWalk.parse(CommandTree.of(server), source, command), gm.effects().table())
+            CommandContent.check(server, parsed, gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
             // How often, as a command of the game master's own; what it takes besides is the bot's own permission's to bound.
             gm.charges().chargeCounters(agent, requester, Taken.of(gm.effects().read(source, List.of(command), requester)).times());

@@ -287,6 +287,8 @@
   "almighty.markup.used": "You have already used this button.",
   "almighty.markup.players_only": "Only the player who got this button can use it.",
   "almighty.markup.no_place": "That place does not exist on this server.",
+  "almighty.markup.server_bot": "A bot the server itself drives presses no button: the script calls the method itself.",
+  "almighty.markup.persons_word": "Only a person can press this: it gives their own consent.",
   "almighty.markup.refused": "The server does not allow this for you.",
   "almighty.markup.refused_who": "The server does not allow this for you. %s can allow it.",
   "almighty.markup.refused_staff": "The server does not allow this for you. The server's staff can allow it.",

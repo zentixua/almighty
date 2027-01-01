@@ -19,7 +19,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
   `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
-  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A bot's press is its driver's own call
+  ([Bots and vision](../agent-bots.md)). A person's click is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
   another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its

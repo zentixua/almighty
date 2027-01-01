@@ -27,6 +27,7 @@ import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Nodes;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.policy.Role;
+import ua.zentix.almighty.policy.Tickets;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -129,62 +130,45 @@ public final class GmBotButtonGameTests {
                 .thenSucceed();
     }
 
-    /** The game master's own button, pressed by a bot, acts on the bot with the bot's rights, and never beyond whoever drives it. */
+    /**
+     * The game master's own button, pressed by a bot, acts on the bot (here with no role of its own) by its driver's right; the audit says whose
+     * call it was and that a bot pressed it. In a hand the server itself moves it does nothing, and the bot is told the way that works.
+     */
     @GameTest(template = "field", batch = "gm_bot_button_own", timeoutTicks = 300, skyAccess = true)
     public static void theGameMastersButtonRunsAsTheBot(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
-        Caller low = new Caller(Agents.of(Map.of("low", "l".repeat(32))).get("low"), "test");
         Caller high = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n"));
         Nodes.refresh(h.getLevel().getServer());
-        Bot bot = spawn(h, low, "GmTestOwn");
+        Bot bot = spawn(h, high, "GmTestOwn");
         ServerPlayer p = bot.player();
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
-        List<GameType> modes = new ArrayList<>();
         BlockPos there = h.absolutePos(new BlockPos(5, GROUND, 5));
-        BlockPos[] stood = new BlockPos[1];
-        String creative = "gamemode creative @s", press = "[{\"wait\":2},{\"press_button\":\"Go\"}]";
-        Runnable done = () -> {
-            gm.roles().set(p.getUUID(), "GmTestOwn", null, null, Role.OWNER, "test");
-            now(call(h, "bot.remove", params("{\"name\":\"GmTestOwn\"}")));
-            gm.policies().set(before);
-        };
+        GameType[] mode = new GameType[1];
+        String press = "[{\"wait\":2},{\"press_button\":\"Go\"},{\"wait\":4}]";
         h.startSequence()
                 .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
                 .thenExecute(() -> {
-                    say(gm, high, "tp @s " + there.getX() + " " + there.getY() + " " + there.getZ());
-                    f.add(act(h, low, "GmTestOwn", press));
+                    say(gm, high, "gamemode creative @s");
+                    f.add(act(h, Caller.INTERNAL, "GmTestOwn", press));
                 })
                 .thenWaitUntil(() -> results(f.get(0)))
                 .thenExecute(() -> {
-                    stood[0] = p.blockPosition();
-                    // The owner's own hand on the bot lends it nothing.
-                    say(gm, high, creative);
-                    f.add(act(h, Caller.INTERNAL, "GmTestOwn", press));
+                    mode[0] = p.gameMode.getGameModeForPlayer();
+                    say(gm, high, "gamemode creative @s\",\"tp @s " + there.getX() + " " + there.getY() + " " + there.getZ());
+                    f.add(act(h, high, "GmTestOwn", press));
                 })
                 .thenWaitUntil(() -> results(f.get(1)))
                 .thenExecute(() -> {
-                    modes.add(p.gameMode.getGameModeForPlayer());
-                    gm.roles().set(p.getUUID(), "GmTestOwn", Role.BUILDER, null, Role.OWNER, "test");
-                    Nodes.refresh(h.getLevel().getServer());
-                    say(gm, high, creative);
-                    f.add(act(h, low, "GmTestOwn", press));
-                })
-                .thenWaitUntil(() -> results(f.get(2)))
-                .thenExecute(() -> {
-                    modes.add(p.gameMode.getGameModeForPlayer());
-                    say(gm, high, creative);
-                    f.add(act(h, Caller.INTERNAL, "GmTestOwn", press));
-                })
-                .thenWaitUntil(() -> results(f.get(3)))
-                .thenExecute(() -> {
-                    modes.add(p.gameMode.getGameModeForPlayer());
-                    String told = bot.describe(0).get("inbox").toString();
-                    done.run();
-                    check(stood[0].equals(there), "the bot itself went there: " + stood[0] + " " + f.get(0).join() + told);
-                    check(modes.equals(List.of(GameType.SURVIVAL, GameType.SURVIVAL, GameType.CREATIVE)),
-                            "a member's hand, then a builder's moved by a member, then a builder's: " + modes + told);
+                    String told = bot.describe(0).get("inbox").toString(), audited = now(call(h, "audit", params("{\"limit\":20}"))).toString();
+                    GameType then = p.gameMode.getGameModeForPlayer();
+                    BlockPos stood = p.blockPosition();
+                    now(call(h, "bot.remove", params("{\"name\":\"GmTestOwn\"}")));
+                    gm.policies().set(before);
+                    check(mode[0] == GameType.SURVIVAL && told.contains("calls the method itself"), "the server's hand: " + mode[0] + told);
+                    check(then == GameType.CREATIVE && stood.equals(there), "the driver's: " + then + stood + told);
+                    check(audited.contains("\"driver\":\"agent:gm\",\"outcome\":\"pressed\"") && audited.contains("execute as GmTestOwn at @s run gamemode creative @s"), "the audit: " + audited);
                 })
                 .thenSucceed();
     }
@@ -198,9 +182,9 @@ public final class GmBotButtonGameTests {
     }
 
     /**
-     * Nothing a bot presses or types is a person's own word, though the question was put to it and the owner drives it: a yes to
-     * a question is not given (by the button, by the command however it came, by a dialog), and a button that would write the
-     * presser's consent writes none, nor one of the server's own that would write somebody else's. The same button pressed by a person, and
+     * Nothing a bot presses or types is a person's own word, whoever drives it (the server, a person who asked for it, an owner who did), though
+     * the question was put to it: a yes to a question is not given (by the button, by the command however it came, by a dialog), and a button that
+     * would write the presser's consent writes none, its driver's neither, nor one of the server's own that would write somebody else's. The same button pressed by a person, and
      * the same consent written by the server itself, are written: it is the hand that makes the difference.
      */
     @GameTest(template = "field", batch = "gm_bot_button_consent", timeoutTicks = 300, skyAccess = true)
@@ -208,16 +192,16 @@ public final class GmBotButtonGameTests {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         Caller high = new Caller(Agents.of(Map.of("gm", "g".repeat(32))).get("gm"), "test");
-        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.gm]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+        ServerPlayer ann = GmGameTests.player(h, "bc_ann", java.util.UUID.randomUUID()), owner = GmGameTests.player(h, "bc_owner", java.util.UUID.randomUUID());
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + owner.getUUID() + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"member\"\n"));
         Nodes.refresh(h.getLevel().getServer());
         String judge = "bb-judge";
         GmGameTests.mind(gm, judge);
-        Bot bot = spawn(h, Caller.INTERNAL, "GmTestConsent");
+        Bot bot = spawn(h, high, "GmTestConsent");
         ServerPlayer p = bot.player();
         // Every right there is but the owner's: what is refused below is refused to the hand, not to its role.
         gm.roles().set(p.getUUID(), "GmTestConsent", Role.ADMIN, null, Role.OWNER, "test");
         Nodes.refresh(h.getLevel().getServer());
-        ServerPlayer ann = GmGameTests.player(h, "bc_ann", java.util.UUID.randomUUID());
         String join = "{\"deliveries\":[{\"to\":\"to/%s\",\"text\":\"Join?\",\"buttons\":[{\"label\":\"Join\",\"call\":{\"tool\":\"file\",\"args\":{\"action\":\"write\",\"path\":\"rights/grants/bb.json\","
                 + "\"text\":\"{\\\"grantee\\\":\\\"bb-judge\\\",\\\"kinds\\\":[\\\"self.move\\\"],\\\"minutes\\\":1}\"}}}]}]}";
         // Of the server's own: it names whose consent it is.
@@ -234,15 +218,18 @@ public final class GmBotButtonGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"))
                 .thenExecute(() -> {
+                    p.sendSystemMessage(button("Allow", Mc.runCommand("/almighty confirm " + question.nonce())));
                     now(as(gm, high.withMind(judge), "say", params(join, "GmTestConsent")));
                     check(ChatActions.newest().recipients().contains(p.getUUID()), "the bot was sent the button");
                     now(as(gm, Caller.INTERNAL, "say", sign));
-                    p.sendSystemMessage(button("Allow", Mc.runCommand("/almighty confirm " + question.nonce())));
-                    f.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"press_button\":\"Sign\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
+                    // One after another: an owner's own call may write their grant, a press of their bot not.
+                    for (Caller by : List.of(Caller.INTERNAL, high, high.withRequester(ann.getUUID()), high.withRequester(owner.getUUID()))) {
+                        f.add(act(h, by, "GmTestConsent", "[{\"wait\":2},{\"press_button\":\"Join\"},{\"press_button\":\"Sign\"},{\"wait\":3},{\"press_button\":\"Allow\"}]"));
+                    }
                 })
-                .thenWaitUntil(() -> results(f.get(0)))
+                .thenWaitUntil(() -> f.forEach(GmBotButtonGameTests::results))
                 .thenExecute(() -> {
-                    wrote[0] = !gm.grants().of(p.getUUID()).isEmpty() || !gm.grants().of(ann.getUUID()).isEmpty();
+                    for (ServerPlayer who : List.of(p, ann, owner)) wrote[0] |= !gm.grants().of(who.getUUID()).isEmpty();
                     for (String as : List.of("", "execute as @s run ", "execute as bc_ann run ")) {
                         typed.add(act(h, Caller.INTERNAL, "GmTestConsent", "[{\"chat\":\"/" + as + "almighty confirm " + question.nonce() + "\"}]"));
                     }
@@ -278,20 +265,21 @@ public final class GmBotButtonGameTests {
                     gm.decisions().decide(question.nonce(), null, false);
                     gm.roles().set(p.getUUID(), "GmTestConsent", null, null, Role.OWNER, "test");
                     List<String> audited = new ArrayList<>();
-                    for (JsonElement e : now(call(h, "audit", params("{\"limit\":50,\"method\":\"file\"}"))).getAsJsonArray()) if (e.toString().contains(p.getUUID().toString())) audited.add(e.toString());
-                    long turned = audited.stream().filter(e -> e.contains("written, changed or removed only by the person who grants it")).count();
+                    for (JsonElement e : now(call(h, "audit", params("{\"limit\":50,\"method\":\"click\"}"))).getAsJsonArray()) if (e.toString().contains(p.getUUID().toString())) audited.add(e.toString());
+                    long turned = audited.stream().filter(e -> e.contains("persons_word")).count(), server = audited.stream().filter(e -> e.contains("server_bot")).count();
                     now(call(h, "bot.remove", params("{\"name\":\"GmTestConsent\"}")));
                     gm.minds().close(judge, "test end");
                     gm.policies().set(before);
-                    h.getLevel().getServer().getPlayerList().remove(ann);
-                    JsonArray r = results(f.get(0));
-                    check(pressed(r, 1).equals("[Join]") && pressed(r, 2).equals("[Sign]") && !wrote[0] && consents.isEmpty(),
-                            "no consent is written: " + consents + r);
-                    check(turned == 2, "both turned down as no person's own click: " + audited);
+                    for (ServerPlayer who : List.of(ann, owner)) h.getLevel().getServer().getPlayerList().remove(who);
+                    check(!wrote[0] && consents.isEmpty(), "no consent is written: " + consents);
+                    check(turned == 6 && server == 2, "each turned down as no person's own click: " + audited);
                     check(wrote[1] && wrote[2], "a person's click and the server's own word write it: " + java.util.Arrays.toString(wrote) + f.getLast());
-                    check(at(r, 4).has("refused"), "not the button: " + r);
+                    for (var t : f.subList(0, 4)) {
+                        JsonArray r = results(t);
+                        check(pressed(r, 1).equals("[Join]") && pressed(r, 2).equals("[Sign]") && at(r, 4).has("refused"), "not the button: " + r);
+                    }
                     for (var t : typed) check(t.isCompletedExceptionally() || at(results(t), 0).has("refused"), "nor the words: " + t);
-                    if (f.size() > 2) check(at(results(f.get(1)), 1).has("refused"), "nor the dialog: " + results(f.get(1)));
+                    if (f.size() > 5) check(at(results(f.get(4)), 1).has("refused"), "nor the dialog: " + results(f.get(4)));
                     check(!answer.decided() && waits, "the question still waited for a person: " + answer.log());
                 })
                 .thenSucceed();
@@ -309,101 +297,198 @@ public final class GmBotButtonGameTests {
         return null;
     }
 
+    /** One button and whoever drives the bot: {@code sees} tells what came of it ("" for nothing), {@code comes}: whether anything does. */
+    private record Press(String what, Caller sender, Caller driver, ServerPlayer asks, String tool, String args, java.util.function.Supplier<String> sees, boolean comes) {}
+
     /**
-     * The least of everybody a press takes bounds it, inside the method too: the bot (here with an admin's role), whoever sent the button and
-     * whoever moves its hand. What outlives it is theirs, never the bot's, and a button of the server's own in a hand the server moves is not the
-     * server's call. An operator bot's typed command is bounded the same way.
+     * A bot's press is its driver's own call: what the driver is refused directly they are refused by the press, and what they get by it is the
+     * same and as much theirs, whoever sent the button and whatever role the bot has. Each row is made both ways, on the same words.
      */
-    @GameTest(template = "field", batch = "gm_bot_button_least", timeoutTicks = 60_000, skyAccess = true)
-    public static void aPressIsNoMoreThanAnyoneInItMay(GameTestHelper h) throws Exception {
+    @GameTest(template = "field", batch = "gm_bot_button_driver", timeoutTicks = 60_000, skyAccess = true)
+    public static void aPressIsItsDriversOwnCall(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Policy before = gm.policies().current();
         var server = h.getLevel().getServer();
-        Agents agents = Agents.of(Map.of("low", "l".repeat(32), "gm", "g".repeat(32)));
-        Caller low = new Caller(agents.get("low"), "test"), high = new Caller(agents.get("gm"), "test");
-        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\"\n[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+        Map<String, String> tokens = new java.util.HashMap<>();
+        for (String n : List.of("gm", "low", "held", "mid", "strong", "build")) tokens.put(n, n.substring(0, 1).repeat(31) + n.length());
+        Agents agents = Agents.of(tokens);
+        java.util.function.Function<String, Caller> agent = n -> new Caller(agents.get(n), "test");
+        Caller high = agent.apply("gm"), low = agent.apply("low"), held = agent.apply("held"), mid = agent.apply("mid"), strong = agent.apply("strong"), build = agent.apply("build");
+        gm.policies().set(Policy.parse("""
+                preset = "friends"
+                identity = "offline"
+                [agents.gm]
+                ceiling = "owner"
+                floor = "owner"
+                [agents.low]
+                ceiling = "admin"
+                floor = "member"
+                [agents.held]
+                ceiling = "builder"
+                floor = "member"
+                [agents.mid]
+                ceiling = "admin"
+                floor = "builder"
+                [agents.strong]
+                ceiling = "admin"
+                floor = "admin"
+                deny = ["world.shared", "minds", "world.rules"]
+                [agents.build]
+                ceiling = "builder"
+                floor = "builder"
+                """));
         ServerPlayer member = GmGameTests.player(h, "bl_member", java.util.UUID.randomUUID()), builder = GmGameTests.player(h, "bl_builder", java.util.UUID.randomUUID()),
-                other = GmGameTests.player(h, "bl_other", java.util.UUID.randomUUID());
-        for (ServerPlayer p : List.of(member, builder, other)) p.setGameMode(GameType.SURVIVAL);
+                ann = GmGameTests.player(h, "bl_ann", java.util.UUID.randomUUID()), other = GmGameTests.player(h, "bl_other", java.util.UUID.randomUUID());
+        for (ServerPlayer who : List.of(member, builder, ann, other)) who.setGameMode(GameType.SURVIVAL);
         gm.roles().set(builder.getUUID(), "bl_builder", Role.BUILDER, null, Role.OWNER, "test");
-        Bot bot = spawn(h, low, "GmTestLeast");
-        ServerPlayer p = bot.player();
-        gm.roles().set(p.getUUID(), "GmTestLeast", Role.ADMIN, null, Role.OWNER, "test");
+        gm.roles().set(ann.getUUID(), "bl_ann", Role.ADMIN, null, Role.OWNER, "test");
+        // Each drives the bot it spawned.
+        Map<String, Bot> bots = new java.util.HashMap<>();
+        for (Caller by : List.of(high, low, mid, strong)) bots.put(by.name(), spawn(h, by, "GmTestBy_" + by.name()));
         Nodes.refresh(server);
-        Caller forMember = low.withRequester(member.getUUID()), forBuilder = low.withRequester(builder.getUUID());
-        BlockPos there = h.absolutePos(new BlockPos(5, GROUND, 5)), stood = member.blockPosition();
-        String go = "[{\"wait\":2},{\"press_button\":\"%s\"},{\"wait\":4}]";
-        List<Runnable> steps = new ArrayList<>();
+        java.util.function.Supplier<String> mind = () -> gm.minds().isLive("bl-mind") ? "for " + gm.minds().person("bl-mind") + " by " + gm.minds().caps("bl-mind").capAgent() : "",
+                rule = () -> rule(gm, "bl-rule") instanceof JsonObject r ? "rule of " + r.get("creator") : "",
+                creative = () -> who(server, p -> p.gameMode.getGameModeForPlayer() == GameType.CREATIVE), tagged = () -> who(server, p -> p.getTags().contains("bl_pressed")),
+                warns = () -> server.overworld().getWorldBorder().getWarningBlocks() == 7 ? "warns" : "";
+        String opens = "{'action':'open','name':'bl-mind','brief':'You wait.'}", looks = ruleOf("data get entity bl_other Pos"), border = "worldborder warning distance 7",
+                turns = "{'action':'act','name':'GmTestBy_low','wait':0,'actions':[{'press_button':'Inner'},{'wait':2}]}";
+        List<Press> table = List.of(
+                // Each of them alone: the button's sender may all, the bot's driver less, and the bot's own role is no help.
+                new Press("a member's mind", high, low, member, "mind", opens, mind, true),
+                new Press("a rule on another player, for a builder", high, low, builder, "rule", looks, rule, false),
+                new Press("a press that has another pressed", low, low, null, "bot", turns, creative, false),
+                new Press("the server's command", Caller.INTERNAL, low, null, "command", commands("gamemode creative bl_other"), creative, false),
+                new Press("the server's rule", Caller.INTERNAL, low, builder, "rule", ruleOf("time query daytime"), rule, true),
+                // Equal roles of different people, and rights no role tells.
+                new Press("a rule for a builder's floor, sent for an admin", held.withRequester(ann.getUUID()), mid, null, "rule", looks, rule, false),
+                new Press("a mind for a builder's floor, sent for an admin", held.withRequester(ann.getUUID()), mid, null, "mind", opens, mind, true),
+                new Press("a world setting denied to the driver", high, strong, null, "command", commands(border), warns, false),
+                new Press("a mind denied to the driver", build, strong, null, "mind", opens, mind, false),
+                new Press("a rule denied to the driver", high, strong, null, "rule", ruleOf(border), rule, false),
+                // The bot itself may nothing: its driver could do it without it.
+                new Press("the bot's own mode, by who may", high, high, null, "command", commands("gamemode creative @s"), creative, true),
+                new Press("lines of a function", high, high, null, "command", "{'lines':['# a note','$tag @s add $(tag)'],'args':{'tag':'bl_pressed'}}", tagged, true),
+                new Press("the bot's own tag", high, low, null, "command", commands("tag @s add bl_pressed"), tagged, true));
+        Runnable clean = () -> {
+            if (gm.minds().isLive("bl-mind")) gm.minds().close("bl-mind", "test");
+            if (rule(gm, "bl-rule") != null) now(call(h, "rule.remove", params("{\"name\":\"bl-rule\"}")));
+            server(h, "worldborder warning distance 5");
+            other.setGameMode(GameType.SURVIVAL);
+            for (Bot b : bots.values()) {
+                b.player().setGameMode(GameType.SURVIVAL);
+                b.player().removeTag("bl_pressed");
+            }
+        };
         List<String> wrong = new ArrayList<>();
         java.util.concurrent.atomic.AtomicReference<CompletableFuture<JsonElement>> f = new java.util.concurrent.atomic.AtomicReference<>();
-        // Moved for a member: the bot goes, not the member, and nothing a builder may is done.
-        steps.add(() -> {
-            sends(gm, high, "GmTestLeast", "Tp", "command", params("{\"commands\":[\"tp @s %d %d %d\"]}", there.getX(), there.getY(), there.getZ()));
-            f.set(gives(gm, forMember, String.format(Locale.ROOT, go, "Tp")));
-        });
-        steps.add(() -> {
-            if (!p.blockPosition().equals(there) || !member.blockPosition().equals(stood)) wrong.add("the bot goes, nobody else: " + p.blockPosition() + " " + member.blockPosition() + bot.describe(0).get("inbox"));
-            sends(gm, high, "GmTestLeast", "Mind", "mind", params("{\"action\":\"open\",\"name\":\"bl-mind\",\"brief\":\"You wait.\"}"));
-            f.set(gives(gm, forMember, String.format(Locale.ROOT, go, "Mind")));
-        });
-        steps.add(() -> {
-            // A member may have one mind open: it is theirs.
-            if (!gm.minds().isLive("bl-mind") || !member.getUUID().equals(gm.minds().person("bl-mind"))) wrong.add("the member's mind: " + gm.minds().isLive("bl-mind") + " " + gm.minds().person("bl-mind") + bot.describe(0).get("inbox"));
-            JsonObject looks = params("{\"action\":\"add\",\"name\":\"bl-looks\",\"on\":\"tick\",\"every\":20,\"then\":[{\"command\":\"data get entity bl_other Pos\"}]}");
-            sends(gm, high, "GmTestLeast", "Looks", "rule", looks);
-            f.set(gives(gm, forBuilder, String.format(Locale.ROOT, go, "Looks")));
-        });
-        steps.add(() -> {
-            JsonObject r = rule(gm, "bl-looks");
-            if (r != null) wrong.add("a rule beyond the builder: " + r);
-            // One button that has another pressed: whoever moved the hand first is still in it.
-            gm.roles().set(p.getUUID(), "GmTestLeast", Role.BUILDER, null, Role.OWNER, "test");
-            Nodes.refresh(server);
-            sends(gm, high, "GmTestLeast", "Creative", "command", params("{\"commands\":[\"gamemode creative @s\"]}"));
-            sends(gm, low, "GmTestLeast", "Again", "bot", params("{\"action\":\"act\",\"name\":\"GmTestLeast\",\"wait\":0,\"actions\":[{\"press_button\":\"Creative\"},{\"wait\":2}]}"));
-            f.set(gives(gm, low, String.format(Locale.ROOT, go, "Again")));
-        });
-        steps.add(() -> {
-            if (p.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("creative through a press of a press");
-            gm.roles().set(p.getUUID(), "GmTestLeast", null, null, Role.OWNER, "test");
-            Nodes.refresh(server);
-            sends(gm, Caller.INTERNAL, "GmTestLeast", "Other", "command", params("{\"commands\":[\"gamemode creative bl_other\"]}"));
-            sends(gm, Caller.INTERNAL, "GmTestLeast", "Rule", "rule", params("{\"action\":\"add\",\"name\":\"bl-owners\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"time query daytime\"}]}"));
-            f.set(gives(gm, Caller.INTERNAL, "[{\"wait\":2},{\"press_button\":\"Other\"},{\"press_button\":\"Rule\"},{\"wait\":4}]"));
-        });
-        steps.add(() -> {
-            if (other.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("the server's button in the server's hand changed another player");
-            if (rule(gm, "bl-owners") != null) wrong.add("a member bot's rule: " + rule(gm, "bl-owners"));
-            Gt.op(server, p.getGameProfile(), 4);
-            f.set(gives(gm, low, "[{\"chat\":\"/gamemode creative @s\"},{\"wait\":2}]"));
-        });
-        steps.add(() -> {
-            if (p.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("an operator bot goes beyond who moves it");
-            f.set(gives(gm, Caller.INTERNAL, "[{\"chat\":\"/gamemode creative @s\"},{\"wait\":2}]"));
-        });
-        var seq = h.startSequence().thenWaitUntil(() -> check(bot.ticks() >= 2, "its first ticks"));
-        for (Runnable step : steps) {
-            seq = seq.thenExecute(step).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "acted")).thenIdle(4);
+        String[] direct = new String[1];
+        var seq = h.startSequence().thenWaitUntil(() -> check(bots.values().stream().allMatch(b -> b.ticks() >= 2), "their first ticks"));
+        for (boolean operator : new boolean[] {false, true}) for (Press row : table) {
+            Bot bot = bots.get(row.driver.name());
+            ServerPlayer p = bot.player();
+            seq = seq.thenExecute(() -> {
+                if (operator) Gt.op(server, p.getGameProfile(), 4);
+                gm.roles().set(p.getUUID(), bot.name(), row.comes ? null : Role.ADMIN, null, Role.OWNER, "test");
+                Nodes.refresh(server);
+                clean.run();
+                sends(gm, high, bot.name(), "Inner", "command", quoted(commands("gamemode creative @s")));
+                // The same by the driver's own call: a command is given the bot's body by its own words.
+                JsonObject args = quoted(row.args);
+                String method = row.tool;
+                if (args.has("commands")) args = quoted(commands("execute as " + bot.name() + " at @s run " + args.getAsJsonArray("commands").get(0).getAsString()));
+                else if (args.has("lines")) {
+                    method = "function";
+                    args = quoted("{'lines':['execute as " + bot.name() + " at @s run tag @s add bl_pressed']}");
+                } else method += "." + args.remove("action").getAsString();
+                f.set(given(gm, row, method, args));
+            }).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "called")).thenIdle(4).thenExecute(() -> {
+                direct[0] = row.sees.get();
+                if (direct[0].isEmpty() == row.comes) wrong.add(row.what + " directly: " + direct[0] + told(f.get()));
+                clean.run();
+                sends(gm, row.sender, bot.name(), "Row", row.tool, quoted(row.args));
+                f.set(given(gm, row, "bot.act", quoted("{'name':'" + bot.name() + "','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'wait':4}]}")));
+            }).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "pressed")).thenIdle(4).thenExecute(() -> {
+                String by = row.sees.get();
+                if (!by.equals(direct[0])) wrong.add(row.what + (operator ? " (an operator bot)" : "") + ": directly \"" + direct[0] + "\", by a press \"" + by + "\" " + told(f.get()) + bot.describe(0).get("inbox"));
+            });
         }
+        // The sender bounds it too, as in a person's click.
+        seq = seq.thenExecute(() -> {
+            clean.run();
+            sends(gm, low, "GmTestBy_gm", "Row", "command", quoted(commands("gamemode creative bl_other")));
+            f.set(as(gm, high, "bot.act", quoted("{'name':'GmTestBy_gm','wait':50,'actions':[{'wait':2},{'press_button':'Row'},{'wait':4}]}")));
+        }).thenWaitUntil(() -> GmGameTests.inRealTime(f.get().isDone(), "pressed")).thenIdle(4);
         seq.thenExecute(() -> {
-            if (p.gameMode.getGameModeForPlayer() != GameType.CREATIVE) wrong.add("the owner's own hand on an operator bot: " + bot.describe(0).get("inbox"));
-            Gt.deop(server, p.getGameProfile());
-            for (String n : List.of("bl-looks", "bl-owners")) if (rule(gm, n) != null) now(call(h, "rule.remove", params("{\"name\":\"%s\"}", n)));
-            gm.minds().close("bl-mind", "test end");
-            gm.roles().set(builder.getUUID(), "bl_builder", null, null, Role.OWNER, "test");
-            now(call(h, "bot.remove", params("{\"name\":\"GmTestLeast\"}")));
-            for (ServerPlayer who : List.of(member, builder, other)) server.getPlayerList().remove(who);
+            if (other.gameMode.getGameModeForPlayer() != GameType.SURVIVAL) wrong.add("beyond the button's sender");
+            clean.run();
+            for (ServerPlayer who : List.of(builder, ann)) gm.roles().set(who.getUUID(), Mc.name(who.getGameProfile()), null, null, Role.OWNER, "test");
+            for (Bot b : bots.values()) {
+                Gt.deop(server, b.player().getGameProfile());
+                gm.roles().set(b.player().getUUID(), b.name(), null, null, Role.OWNER, "test");
+                now(call(h, "bot.remove", params("{\"name\":\"%s\"}", b.name())));
+            }
+            for (ServerPlayer who : List.of(member, builder, ann, other)) server.getPlayerList().remove(who);
             gm.policies().set(before);
             check(wrong.isEmpty(), String.join("; ", wrong));
         }).thenSucceed();
     }
 
-    private static CompletableFuture<JsonElement> gives(GmServer gm, Caller by, String actions) {
+    /** The names of the players {@code is} holds for; "" for none. */
+    private static String who(net.minecraft.server.MinecraftServer server, java.util.function.Predicate<ServerPlayer> is) {
+        return server.getPlayerList().getPlayers().stream().filter(is).map(p -> Mc.name(p.getGameProfile())).sorted().collect(java.util.stream.Collectors.joining(" "));
+    }
+
+    private static JsonObject quoted(String json) {
+        return com.google.gson.JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject();
+    }
+
+    private static String commands(String command) {
+        return "{'commands':['" + command + "']}";
+    }
+
+    private static String ruleOf(String command) {
+        return "{'action':'add','name':'bl-rule','on':'tick','every':1000,'then':[{'command':'" + command + "'}]}";
+    }
+
+    /** What the row's driver calls, for whoever asked them. */
+    private static CompletableFuture<JsonElement> given(GmServer gm, Press row, String method, JsonObject args) {
+        if (row.asks != null) args.addProperty("for", gm.tickets().mint(Tickets.newId(), row.asks.getUUID(), Mc.name(row.asks.getGameProfile()), row.driver.name(), 0, true).id());
         try {
-            return gm.dispatch().invoke(by, "bot.act", params("{\"name\":\"GmTestLeast\",\"actions\":%s,\"wait\":50}", actions));
+            return gm.dispatch().invoke(row.driver, method, args);
         } catch (RpcException e) {
             return CompletableFuture.failedFuture(e);
         }
+    }
+
+    private static String told(CompletableFuture<JsonElement> f) {
+        return f.handle((v, e) -> " " + (e != null ? e.getMessage() : v)).join();
+    }
+
+    /**
+     * An operator's level opens to a bot nothing its driver may not do by a command; what any player may type without it stays
+     * the bot's own, as an ordinary bot's.
+     */
+    @GameTest(template = "field", batch = "gm_bot_operator", timeoutTicks = 200, skyAccess = true)
+    public static void anOperatorBotIsBoundByItsDriver(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n"));
+        Bot bot = spawn(h, Caller.INTERNAL, "GmTestOper");
+        ServerPlayer p = bot.player();
+        java.util.function.Function<String, String> typed = c -> gm.effectDecisions().botCommand("low", null, null, p.createCommandSourceStack(), c);
+        Map<String, String> without = new java.util.LinkedHashMap<>();
+        for (String c : List.of("me waves", "msg GmTestOper hi", "list", "help", "gm hello there", "almighty act abcdef")) without.put(c, String.valueOf(typed.apply(c)));
+        Gt.op(server, p.getGameProfile(), 4);
+        Map<String, String> with = new java.util.LinkedHashMap<>();
+        for (String c : without.keySet()) with.put(c, String.valueOf(typed.apply(c)));
+        String beyond = typed.apply("gamemode creative @s"), servers = gm.effectDecisions().botCommand("internal", null, null, p.createCommandSourceStack(), "gamemode creative @s");
+        Gt.deop(server, p.getGameProfile());
+        now(call(h, "bot.remove", params("{\"name\":\"GmTestOper\"}")));
+        gm.policies().set(before);
+        check(with.equals(without) && without.values().stream().allMatch("null"::equals), "what any player may type: " + without + with);
+        check(beyond != null && servers == null, "beyond the driver: " + beyond + ", the owner's own hand: " + servers);
+        h.succeed();
     }
 
     private static CompletableFuture<JsonElement> as(GmServer gm, Caller by, String method, JsonObject p) {

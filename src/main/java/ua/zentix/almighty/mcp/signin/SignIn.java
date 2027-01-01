@@ -374,7 +374,7 @@ public final class SignIn {
         refusedAt.clear();
         String agent = name != null ? name : agentName(p.client.name());
         if (agent.equals("gm")) throw new OAuthError(400, "invalid_request", "gm is the default agent; choose another name");
-        if (ua.zentix.almighty.bridge.Agents.reserved(agent)) {
+        if (agent.equals(ua.zentix.almighty.bridge.Agents.RESERVED)) {
             // Reserved for the server's own calls (never paused): a typed name is refused, a derived one gets a suffix.
             if (name != null) throw new OAuthError(400, "invalid_request", agent + " is reserved for the server's own calls; choose another name");
             agent = agent + "-2";

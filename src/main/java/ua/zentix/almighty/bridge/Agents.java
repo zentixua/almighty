@@ -26,17 +26,6 @@ public final class Agents {
     public static final Pattern NAME = Pattern.compile("[a-z0-9][a-z0-9_-]{0,31}");
     /** The name in-process callers go by ({@link Caller#name()}): never an agent's, so no agent shares their exemptions (pause). */
     public static final String RESERVED = "internal";
-    /**
-     * Whom a call is by that a bot made with a button of the server's own while the server itself moved its hand: nobody asked for it but the
-     * bot, so it is no call of the server's and shares none of its exemptions. Never an agent's name either.
-     */
-    public static final String BUTTON = "server-button";
-
-    /** Whether no agent may be called so. */
-    public static boolean reserved(String name) {
-        return name.equals(RESERVED) || name.equals(BUTTON);
-    }
-
     private static final Logger LOG = LogUtils.getLogger();
 
     private final Path defaultFile;
@@ -83,8 +72,8 @@ public final class Agents {
             {
                 for (Path file : sorted) {
                     String name = file.getFileName().toString().replaceFirst("\\.token$", "");
-                    if (!NAME.matcher(name).matches() || name.equals(DEFAULT) || reserved(name)) {
-                        LOG.warn("Almighty: ignoring agent token file {} (name must match {} and not be {}, {} or {})", file, NAME, DEFAULT, RESERVED, BUTTON);
+                    if (!NAME.matcher(name).matches() || name.equals(DEFAULT) || name.equals(RESERVED)) {
+                        LOG.warn("Almighty: ignoring agent token file {} (name must match {} and not be {} or {})", file, NAME, DEFAULT, RESERVED);
                         continue;
                     }
                     String text;
@@ -211,6 +200,6 @@ public final class Agents {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("Agent name must be 1–32 characters: lowercase letters, digits, - and _");
         }
-        if (reserved(name)) throw new IllegalArgumentException("Agent name \"" + name + "\" is reserved for the server's own calls");
+        if (name.equals(RESERVED)) throw new IllegalArgumentException("Agent name \"" + RESERVED + "\" is reserved for the server's own calls");
     }
 }

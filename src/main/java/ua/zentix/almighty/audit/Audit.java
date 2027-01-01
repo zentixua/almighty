@@ -150,17 +150,19 @@ public final class Audit {
 
     /**
      * A chat button's click the server refused (06.12 session B10): who clicked, whose button (agent, mind), its label
-     * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call.
+     * and why ({@code ChatActions.refusedClick}); a click that runs is audited as its call. Of a bot's also {@code driver}, whose call
+     * its press is: one that runs ({@code reason} null) is said just before that call.
      */
-    public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason) {
+    public void click(String player, java.util.UUID uuid, String agent, String mind, String label, String reason, Caller driver) {
         JsonObject e = entry(agent == null ? "server" : agent);
         if (mind != null) e.addProperty("mind", mind);
         e.addProperty("requester", uuid.toString());
         e.addProperty("player", player);
         e.addProperty("method", "click");
         e.addProperty("params", label);
-        e.addProperty("outcome", "refused");
-        e.addProperty("reason", reason);
+        if (driver != null) e.addProperty("driver", driver.principal());
+        e.addProperty("outcome", reason == null ? "pressed" : "refused");
+        if (reason != null) e.addProperty("reason", reason);
         record(e);
     }
 

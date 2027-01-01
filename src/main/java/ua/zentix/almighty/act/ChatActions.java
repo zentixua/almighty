@@ -20,6 +20,7 @@ import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.command.UndoCommands;
+import ua.zentix.almighty.documents.FileTree;
 import ua.zentix.almighty.feed.FeedListeners;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.mind.Minds;
@@ -27,8 +28,11 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Decisions;
+import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.Gate;
+import ua.zentix.almighty.policy.Grants;
 import ua.zentix.almighty.policy.Identity;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Summary;
@@ -214,7 +218,7 @@ public final class ChatActions {
 
     /**
      * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, refused, refused_who,
-     * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo): a {@code click} event with {@code refused} on the clicker's
+     * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo; of a bot's press server_bot, persons_word): a {@code click} event with {@code refused} on the clicker's
      * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button (not a second click or one
      * while its game is paused), a note on that mind's inbox,
      * so the sender learns why and can send it again (06.12 session B10: refused clicks left no trace anywhere).
@@ -229,7 +233,7 @@ public final class ChatActions {
         if (!ran || action.call() == null) {
             gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, d));
         }
-        if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason);
+        if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason, driver(gm, player));
         String mind = action.caller().mind();
         Minds minds = gm.minds();
         // Only what the sender can act on wakes it: a second click (used) or one while its game is paused tells it nothing new.
@@ -356,13 +360,14 @@ public final class ChatActions {
     /** Run button {@code id} for whoever clicked it; 1 if it ran (or went to a confirmation). */
     public static int act(CommandSourceStack source, String id) {
         ServerPlayer player = Mc.typedBy(source);
-        // A bot with no program presses nothing: whose rights would bound it?
-        if (player == null || player instanceof BotPlayer && (GmServer.of(source.getServer()) == null || driver(GmServer.of(source.getServer()), player) == null)) {
+        GmServer gm = GmServer.of(source.getServer());
+        Caller driver = gm == null ? null : driver(gm, player);
+        // A bot with no program presses nothing: whose call would it be?
+        if (player == null || player instanceof BotPlayer && driver == null) {
             source.sendFailure(GmMessages.get("almighty.markup.players_only", "en_us"));
             return 0;
         }
         String lang = GmMessages.language(player);
-        GmServer gm = GmServer.of(source.getServer());
         Action action = ACTIONS.get(id.toLowerCase(Locale.ROOT));
         if (gm == null || action == null || action.created() + action.ttl() < clock.getAsLong()) {
             if (action != null) ACTIONS.remove(action.id());
@@ -377,6 +382,11 @@ public final class ChatActions {
         // Its scope paused (scope pause): the click is refused, not used up; it works again after resume.
         if (gm.scopes().paused(action.scope())) {
             refuse(gm, action, player, source, "paused");
+            return 0;
+        }
+        // The server needs no button, and its press would be bound by nobody; a grant is its person's own word, whoever drives the bot.
+        if (driver != null && (driver.agent() == null || grant(gm, action))) {
+            refuse(gm, action, player, source, driver.agent() == null ? "server_bot" : "persons_word");
             return 0;
         }
         if (!action.used().add(player.getUUID())) {
@@ -395,37 +405,35 @@ public final class ChatActions {
         return bot == null ? null : bot.caller();
     }
 
-    /**
-     * Whose call a bot's press is; null: neither side may have it made. Everybody it takes is in it, so whatever is decided, now and inside
-     * the method, goes by the least of them: the bot, whoever its button is from and whoever moves its hand ({@code driver}, its program's
-     * maker). It has no ticket: it is nobody's own act, so nothing it does is a person's consent. It is made through the weaker of
-     * the two sides, since what outlives the press (a rule, a mind) keeps that side's agent and person alone, never the bot. The server's own
-     * button in a hand the server moves is the bot's call, not the server's ({@link ua.zentix.almighty.bridge.Agents#BUTTON}).
-     */
-    private static Caller pressed(GmServer gm, Caller sender, Caller driver, ServerPlayer bot, String method) {
-        List<Gate.Actor> from = gm.lines().actors(sender), hand = gm.lines().actors(driver);
-        Caller by;
-        if (sender.agent() == null) by = driver;
-        else if (driver.agent() == null) by = sender;
-        else {
-            try {
-                by = gm.gate().rights(sender.withActs(from, null), new JsonObject()).effective()
-                        .compareTo(gm.gate().rights(driver.withActs(hand, null), new JsonObject()).effective()) < 0 ? sender : driver;
-            } catch (RpcException e) {
-                return null;
-            }
+    /** Whether the button writes a person's consent ({@code policy/Grants}). */
+    private static boolean grant(GmServer gm, Action action) {
+        if (action.call() == null || !action.call().get("method").getAsString().equals("file")) return false;
+        JsonObject params = action.call().getAsJsonObject("params");
+        try {
+            return !gm.dispatch().readOnly("file", params) && Grants.isGrant(FileTree.clean(JsonFields.string(params, "path"), true));
+        } catch (RpcException e) {
+            return false;   // no path: the call is refused for it
         }
-        // What one side's mind is kept from would be lost to what the other side keeps.
-        java.util.Set<String> kept = new java.util.HashSet<>(), lost = new java.util.HashSet<>();
-        (by == sender ? from : hand).forEach(a -> kept.addAll(a.drop()));
-        (by == sender ? hand : from).forEach(a -> lost.addAll(a.drop()));
-        if (!kept.containsAll(lost)) return null;
-        if (by.agent() == null) by = new Caller(ua.zentix.almighty.bridge.Agents.named(ua.zentix.almighty.bridge.Agents.BUTTON), Caller.INTERNAL.address(), null);
-        java.util.Set<Gate.Actor> whose = new java.util.LinkedHashSet<>(from);
-        whose.addAll(hand);
-        whose.add(new Gate.Actor(bot.getUUID(), Mc.name(bot.getGameProfile())));
-        boolean asBot = method.equals("command") || method.equals("function");
-        return new Caller(by.agent(), by == sender && by.standing() ? Caller.INTERNAL.address() : by.address(), asBot ? bot.getUUID() : null, by.mind(), null, List.copyOf(whose));
+    }
+
+    /**
+     * The call of a bot's press: its driver's own, as if they made it directly, so nobody gets by a press what they are refused. The bot is
+     * only the body: a command runs as it and where it is, by the {@code execute as} its driver would write, and is judged as that. Its
+     * driver's request is fixed as a script's is ({@link Caller#acts}): the program may outlive the ticket it was asked with.
+     */
+    private static Caller pressed(GmServer gm, Caller driver, ServerPlayer bot, String method, JsonObject params) {
+        params.remove("for");
+        if (method.equals("command") || method.equals("function")) {
+            JsonArray lines = new JsonArray();
+            for (String line : Confirmations.commands(method, params)) {
+                String command = FunctionLines.command(line);
+                if (command != null) lines.add("execute as " + Mc.name(bot.getGameProfile()) + " at @s run " + CommandWalk.unslash(command));
+            }
+            params.add(method.equals("command") ? "commands" : "lines", lines);
+            params.remove("args");
+        }
+        if (driver.acts() != null || driver.requester() == null) return driver;
+        return driver.withActs(List.of(new Gate.Actor(driver.requester(), gm.people().nameOf(driver.requester()))), driver.requester());
     }
 
     /** Call {@code method} for {@code player}, as the agent that sent the button, with a ticket for this click. */
@@ -433,28 +441,24 @@ public final class ChatActions {
         String lang = GmMessages.language(player);
         // The click is the sender's call for this player (an in-process sender's, the server's own line, as the server).
         // Not the say's own requester: Dispatch takes the requester from this click's ticket (receipts, journal, refusals).
-        Caller sender = new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
         Caller driver = driver(gm, player);
-        Caller caller;
-        Tickets.Ticket t;
-        if (driver != null) {
-            caller = pressed(gm, action.caller(), driver, player, method);
-            if (caller == null) {
-                refuse(gm, action, player, source, "beyond_sender");
-                return;
-            }
-            t = null;
-        } else {
-            caller = sender;
-            t = gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()), caller.name(), 0, Identity.verified(player.getUUID()));
+        Caller caller = driver != null ? pressed(gm, driver, player, method, params)
+                : new Caller(action.caller().agent(), action.caller().standing() ? Caller.INTERNAL.address() : action.caller().address(), null, action.caller().mind());
+        Tickets.Ticket t = driver != null ? null : gm.tickets().mint(Tickets.newId(), player.getUUID(), Mc.name(player.getGameProfile()),
+                caller.name(), 0, Identity.verified(player.getUUID()));
+        if (t != null) {
             // The click is the player's own act, for exactly this call: a grant it writes is their consent (policy/Grants).
             gm.tickets().own(t.id(), caller.mind(), params);
             params.addProperty("for", t.id());
+        } else {
+            gm.audit().click(Mc.name(player.getGameProfile()), player.getUUID(), action.caller().name(), action.caller().mind(),
+                    click(action, player).get("label").getAsString(), null, driver);
         }
         MinecraftServer server = source.getServer();
         try {
-            // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one.
-            Scopes.within(action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
+            // The click acts in the scope its button was minted in, so what it makes joins that game, not the agent's current one;
+            // a bot's press in its program's.
+            Scopes.within(driver != null ? gm.bots().of(player).programScope() : action.scope(), () -> gm.dispatch().invoke(caller, method, params)).whenComplete((result, error) -> server.execute(() -> {
                 Throwable cause = error instanceof CompletionException c && c.getCause() != null ? c.getCause() : error;
                 // The ticket was for this one call (the agent can read it in the audit): it ends with the call, except
                 // while the call waits for a confirmation, which runs it later with the same ticket.

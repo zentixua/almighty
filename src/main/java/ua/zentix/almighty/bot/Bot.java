@@ -313,6 +313,12 @@ public final class Bot {
         return p == null ? null : p.caller;
     }
 
+    /** The scope the running (or next) program joined, or null. */
+    public String programScope() {
+        Program p = current != null ? current : programs.peek();
+        return p == null ? null : p.scope;
+    }
+
     /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
     boolean ofOwner() {
         return bots.owner(agent(), requester(), mind());

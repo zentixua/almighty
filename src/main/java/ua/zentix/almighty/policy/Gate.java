@@ -514,8 +514,14 @@ public final class Gate implements Dispatch.Check {
         throw refused(caller, method, params, r, node, decided);
     }
 
-    /** What goes on by the person and the mind that made it, without whoever's words it was made on. */
-    private static final Set<String> GOES_ON = Set.of("rule.add", "rule.set", "bot.act", "bot.spawn", "client", "client.run");
+    /** Whether a call makes what goes on by the person and the mind that made it, without whoever's words it was made on. Data alone leaves a client's program its maker's. */
+    private static boolean goesOn(String method, JsonObject params) {
+        return switch (method) {
+            case "rule.add", "rule.set", "bot.act", "bot.spawn", "client.run" -> true;
+            case "client" -> params.has("code") || params.has("players");
+            default -> false;
+        };
+    }
 
     /**
      * Work that goes on after the call (a rule, a bot's program, a button) goes by the drops of the mind that made it. Words of
@@ -524,7 +530,7 @@ public final class Gate implements Dispatch.Check {
      * opened on them keeps that bound, {@code mind.open}, and may make such work; a button carries whose words it is from.)
      */
     private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
-        if (caller.mind() != null && GOES_ON.contains(method) && !Methods.readOnly(method, params) && caller.acts() != null && caller.acts().stream().anyMatch(a -> a.via() != null)) {
+        if (caller.mind() != null && goesOn(method, params) && caller.acts() != null && caller.acts().stream().anyMatch(a -> a.via() != null)) {
             List<Actor> plain = caller.acts().stream().map(a -> new Actor(a.person(), a.name(), null, a.drop())).toList();
             if (r.effective().compareTo(rights(caller.withActs(plain, caller.requester()), params).effective()) < 0) {
                 throw new RpcException(403, "policy", "Not allowed: this work is on words that came through an agent that may less than this mind, and a rule, a bot's program or a program on a client would go on without that bound: open a mind for it, which keeps it, or the person asks themself");

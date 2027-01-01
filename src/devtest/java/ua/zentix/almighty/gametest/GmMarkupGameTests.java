@@ -537,6 +537,12 @@ public final class GmMarkupGameTests {
             } catch (RpcException bound) {
                 if (!bound.getMessage().contains("open a mind for it")) wrong.add("no way named: " + bound.getMessage());
             }
+            try {
+                gm.dispatch().invoke(noted, "client", quoted("{'action':'write','name':'ab-direct','players':['ab_member'],'code':'1'}")).join();
+                wrong.add("a client's program without the bound of the words it is on");
+            } catch (RpcException bound) {
+                if (!bound.getMessage().contains("open a mind for it")) wrong.add("no way named: " + bound.getMessage());
+            }
             gm.dispatch().invoke(high.withMind("ab-new"), "rule.add", once).join();
             if (gm.gate().role("gm", admin.getUUID(), "ab-new") != ua.zentix.almighty.policy.Role.BUILDER) wrong.add("a rule of the new mind: " + gm.gate().role("gm", admin.getUUID(), "ab-new"));
             String keeps = "'rule','args':{'action':'add','name':'ab-rule-%s','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}";

@@ -886,9 +886,9 @@ public final class GmBotWalkGameTests {
             LogUtils.getLogger().info("Almighty portal far: longest tick {} ms, {} cm walked, now at {}", last[1] / 1_000_000, walked, bot.player().position());
             leave(h, "GmPortalFar");
             for (ServerLevel l : List.of(over, n)) for (int cx = (l == n ? 1000 : 8000) / 16 - 2, i = 0; i < 5; i++) for (int cz = -2; cz <= 2; cz++) l.setChunkForced(cx + i, cz, false);
+            // The time is logged only: 3 s on 26.4.1 with the way counted, 0.14 s without, but a slow runner takes 2 s to bring up the Nether there.
+            // What makes the server look at the way is the move it is handed, and that is the one the statistics count.
             check(walked < 5000, "the way through the portal counts as walked: " + walked + " cm");
-            // With it in, the tick of the portal took 3 s on 26.4.1, without 0.14 s.
-            check(last[1] < 2_000_000_000L, "the server stood for " + last[1] / 1_000_000 + " ms");
         }).thenSucceed();
     }
 

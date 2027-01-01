@@ -171,12 +171,12 @@ public final class ChatActions {
     /**
      * Whether a click only sets off the sender's own call, with the sender's rights as they are now: where whoever clicks may do more than the
      * sender, and what the call does is not read for the sender as a command is. By the clicker's rights it would do what its sender may not;
-     * so it is what the sender could do without the click, and what it makes is theirs. Not a grant, which is nobody's but the clicker's own word
-     * ({@code policy/Grants}). Throws when the sender is no more (a mind that closed).
+     * so it is what the sender could do without the click, and what it makes is theirs. Not a grant a person clicks, which is nobody's but their own word
+     * ({@code policy/Grants}); a bot has none. Throws when the sender is no more (a mind that closed).
      */
     private static boolean sendersOwn(GmServer gm, Caller sender, ServerPlayer clicker, String method, JsonObject params) throws RpcException {
         if (sender.agent() == null || method.equals("command") || method.equals("function")) return false;
-        boolean grant = method.equals("file") && "write".equals(JsonFields.string(params, "action")) && !JsonFields.string(params, "text", "").isBlank()
+        boolean grant = !(clicker instanceof BotPlayer) && method.equals("file") && "write".equals(JsonFields.string(params, "action")) && !JsonFields.string(params, "text", "").isBlank()
                 && Grants.isGrant(FileTree.clean(JsonFields.string(params, "path"), true));
         return !grant && gm.effectDecisions().below(sender, clicker);
     }
@@ -210,11 +210,11 @@ public final class ChatActions {
     /** The click is the player's own line: {@code player/<p>}, type {@code click}, for the caller that sent it. */
     static void clicked(GmServer gm, Action action, ServerPlayer player) {
         String name = Mc.name(player.getGameProfile());
-        gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, click(action, player)));
+        gm.streams().append("player/" + name, Streams.Source.player(name), event(gm, action, click(action, player)));
     }
 
     /** The event of a click: its label and call are the words of whoever had the button made, not the clicker's. */
-    private static JsonObject pressed(GmServer gm, Action action, JsonObject click) {
+    private static JsonObject event(GmServer gm, Action action, JsonObject click) {
         return Words.by(GmServer.typed("click", click), gm.lines().actors(action.caller()));
     }
 
@@ -250,7 +250,7 @@ public final class ChatActions {
         d.addProperty("refused", reason);
         d.addProperty("button", action.id());
         if (!ran || action.call() == null) {
-            gm.streams().append("player/" + name, Streams.Source.player(name), pressed(gm, action, d));
+            gm.streams().append("player/" + name, Streams.Source.player(name), event(gm, action, d));
         }
         if (!ran) gm.audit().click(name, player.getUUID(), action.caller().name(), action.caller().mind(), d.get("label").getAsString(), reason, driver(gm, player));
         String mind = action.caller().mind();

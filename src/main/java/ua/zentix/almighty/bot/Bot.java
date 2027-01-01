@@ -801,7 +801,7 @@ public final class Bot {
 
     /** Details: body (like {@code player}), open menu, keys, programs and inbox after {@code after}. */
     public JsonObject describe(long after) {
-        return describe(after, id -> true);
+        return describe(after, id -> true, true);
     }
 
     /** What {@link #describe} adds to a player's own details, and what of those is at hand without a look round or the whole bag. */
@@ -871,8 +871,11 @@ public final class Bot {
         return bots.seesPlayers(agent(), requester(), p == null ? scope : p.scope);
     }
 
-    /** The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear. */
-    public JsonObject describe(long after, Predicate<UUID> heard) {
+    /**
+     * The bot's state; chat in its inbox only from players {@code heard} lets the reading agent hear, and what a button calls (its {@code shows}, the
+     * words of whoever sent it) only with {@code lines}.
+     */
+    public JsonObject describe(long after, Predicate<UUID> heard, boolean lines) {
         JsonObject o = body();
         o.addProperty("bot", true);
         o.addProperty("marked", marked);
@@ -888,7 +891,9 @@ public final class Bot {
         for (JsonObject m : inbox) {
             if (m.get("n").getAsLong() <= after) continue;
             if (m.has("uuid") && !heard.test(UUID.fromString(m.get("uuid").getAsString()))) continue;
-            mail.add(m.deepCopy());
+            JsonObject line = m.deepCopy();
+            if (!lines && line.get("buttons") instanceof JsonArray of) of.forEach(b -> b.getAsJsonObject().remove("shows"));
+            mail.add(line);
         }
         o.add("inbox", mail);
         o.addProperty("inbox_next", inboxSeq);

@@ -528,13 +528,13 @@ public final class GmBotButtonGameTests {
         gm.policies().set(Policy.parse("preset = \"friends\"\nidentity = \"offline\"\n[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n"));
         Bot bot = spawn(h, Caller.INTERNAL, "GmTestOper");
         ServerPlayer p = bot.player();
-        java.util.function.Function<String, String> typed = c -> gm.effectDecisions().botCommand("low", null, null, p.createCommandSourceStack(), c);
+        java.util.function.Function<String, String> typed = c -> gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("low", null, null, java.util.Set.of()), p.createCommandSourceStack(), c);
         Map<String, String> without = new java.util.LinkedHashMap<>();
         for (String c : List.of("me waves", "msg GmTestOper hi", "list", "help", "gm hello there", "almighty act abcdef")) without.put(c, String.valueOf(typed.apply(c)));
         Gt.op(server, p.getGameProfile(), 4);
         Map<String, String> with = new java.util.LinkedHashMap<>();
         for (String c : without.keySet()) with.put(c, String.valueOf(typed.apply(c)));
-        String beyond = typed.apply("gamemode creative @s"), servers = gm.effectDecisions().botCommand("internal", null, null, p.createCommandSourceStack(), "gamemode creative @s");
+        String beyond = typed.apply("gamemode creative @s"), servers = gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("internal", null, null, java.util.Set.of()), p.createCommandSourceStack(), "gamemode creative @s");
         Gt.deop(server, p.getGameProfile());
         now(call(h, "bot.remove", params("{\"name\":\"GmTestOper\"}")));
         gm.policies().set(before);

@@ -870,12 +870,19 @@ public final class Journal {
         return c;
     }
 
-    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
-    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+    /**
+     * Keeps with {@code c} what bounds its call beside the person and the agent: the kinds of effect its mind was kept from ({@code dropped}, node keys
+     * left out) and the other agents its words came through ({@code via}): its mobs outlive the mind.
+     */
+    public synchronized void bounds(Change c, java.util.Set<String> dropped, java.util.Set<String> via) {
         JsonArray kinds = new JsonArray();
         dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
         JsonObject e = index.get(c.id);
-        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
+        if (e == null) return;
+        if (!kinds.isEmpty()) e.add("dropped", kinds);
+        JsonArray agents = new JsonArray();
+        via.stream().sorted().forEach(agents::add);
+        if (!agents.isEmpty()) e.add("via", agents);
     }
 
     /**

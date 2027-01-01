@@ -36,6 +36,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
+import ua.zentix.almighty.policy.Doer;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
@@ -115,6 +116,9 @@ public final class Bot {
     /** The scope of the last program that began, once one has (server thread). */
     private String driver;
     private boolean driven;
+    /** The agents its last program's words came through, and those of the call that brought it in. */
+    private java.util.Set<String> via = java.util.Set.of();
+    volatile java.util.Set<String> spawnedVia = java.util.Set.of();
     /** Its program is held by a paused scope: keys released once, steps wait (server thread). */
     private boolean holding;
     /** The agent charged for this bot's online minutes (spawned below owner), or null; server thread. */
@@ -307,6 +311,14 @@ public final class Bot {
         return ua.zentix.almighty.scope.ScopePaths.mind(p != null ? p.scope : driven ? driver : scope);
     }
 
+    /**
+     * Whose rights its acts have: of whoever's program runs (or is next), else ran last, else of whoever brought it in ({@link #mind}).
+     */
+    public Doer doer() {
+        Program p = current != null ? current : programs.peek();
+        return new Doer(agent(), requester(), mind(), p != null ? p.caller.via() : driven ? via : spawnedVia);
+    }
+
     /** Whose call gave the running (or next) program, or null: none runs. */
     public Caller caller() {
         Program p = current != null ? current : programs.peek();
@@ -321,7 +333,7 @@ public final class Bot {
 
     /** Whether its program runs with the owner's rights: the console's and in-process ones do. */
     boolean ofOwner() {
-        return bots.owner(agent(), requester(), mind());
+        return bots.owner(doer());
     }
 
     /** The agent whose call gave the running (or next) program. */
@@ -440,6 +452,7 @@ public final class Bot {
                 current = programs.poll();
                 if (current == null) return;
                 driver = current.scope;
+                via = current.caller.via();
                 driven = true;
             }
             // Its scope paused (scope pause): the bot stands in place, keys up, until resume; the program waits as it is.
@@ -867,8 +880,7 @@ public final class Bot {
 
     /** Whether the running program's caller may know where other players are (a rule's and the console's program: the owner's). */
     boolean seesPlayers() {
-        Program p = current != null ? current : programs.peek();
-        return bots.seesPlayers(agent(), requester(), p == null ? scope : p.scope);
+        return bots.seesPlayers(doer());
     }
 
     /**

@@ -32,6 +32,21 @@ public final class JsonFile {
      */
     public static final Gson GSON = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 
+    /** A set of names, read also from a file that has one name there. */
+    public static final class Names extends com.google.gson.TypeAdapter<java.util.Set<String>> {
+        @Override
+        public void write(com.google.gson.stream.JsonWriter out, java.util.Set<String> names) throws IOException {
+            out.beginArray();
+            if (names != null) for (String n : names) out.value(n);
+            out.endArray();
+        }
+
+        @Override
+        public java.util.Set<String> read(com.google.gson.stream.JsonReader in) throws IOException {
+            return java.util.Set.copyOf(JsonFields.strings(JsonParser.parseReader(in)));
+        }
+    }
+
     private final Path file;
     private final boolean secret;
     private final String name;

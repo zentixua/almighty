@@ -15,6 +15,7 @@ import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.feed.GmMessages;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
+import ua.zentix.almighty.policy.Doer;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Grants;
 import ua.zentix.almighty.policy.Logins;
@@ -24,6 +25,7 @@ import ua.zentix.almighty.world.Observe;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -86,6 +88,11 @@ public final class PersonLines {
         return Touching.of(claims, at, to);
     }
 
+    /** The person of a line, speaking to mind {@code to}. */
+    private Doer speaker(LineClaims.Line line, String to) {
+        return new Doer(gm.minds().hostAgent(), line.person(), to, Set.of());
+    }
+
     /**
      * Where the person of a line stands and what is under their crosshair as it goes to mind {@code to} ({@code dimension},
      * {@code x}, {@code y}, {@code z}, {@code looking_at} as {@code status {player}} shows it, an entity with the
@@ -93,17 +100,17 @@ public final class PersonLines {
      * own call would be refused; another player there needs observe.players, as in {@code see}. Server thread, in the tick the line came.
      */
     public JsonObject place(LineClaims.Line line, String to) {
-        if (!gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_SELF, to)) return null;
+        if (!gm.gate().holds(speaker(line, to), Node.OBSERVE_SELF)) return null;
         JsonObject out = new JsonObject();
         for (String k : new String[]{"dimension", "x", "y", "z"}) if (line.where().has(k)) out.add(k, line.where().get(k));
         ServerPlayer p = Logins.player(gm.server(), line.person());
         HitResult hit = p == null ? null : Observe.crosshair(p,
-                gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_PLAYERS, to));
+                gm.gate().holds(speaker(line, to), Node.OBSERVE_PLAYERS));
         if (hit == null) return out;
         JsonObject look = Observe.lookingAt(p, hit);
         // Whose work it is is a look at the world (changes, scope list), a right of its own.
         if (hit instanceof EntityHitResult e
-                && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.OBSERVE_WORLD, to)) {
+                && gm.gate().holds(speaker(line, to), Node.OBSERVE_WORLD)) {
             String scope = scopeOf(e.getEntity());
             if (scope != null) look.addProperty("scope", scope);
         }
@@ -127,7 +134,7 @@ public final class PersonLines {
      */
     public JsonArray chat(LineClaims.Line line, String to) {
         List<JsonObject> found = new ArrayList<>();
-        if (uncalled(line.via()) && gm.gate().holds(gm.minds().hostAgent(), line.person(), Node.KNOWLEDGE, to)) {
+        if (uncalled(line.via()) && gm.gate().holds(speaker(line, to), Node.KNOWLEDGE)) {
             var agent = gm.minds().hostAgent();
             long since = System.currentTimeMillis() - ua.zentix.almighty.feed.Addressing.conversationMs();
             boolean itself = true;
@@ -175,11 +182,19 @@ public final class PersonLines {
             List<Gate.Actor> out = new ArrayList<>();
             List<Gate.Actor> by = new ArrayList<>(c.acts() != null ? c.acts() : gm.minds().acting(c.mind()));
             if (caps != null && (by.isEmpty() || caps.owner().person() != null && !by.contains(caps.owner()))) by.addFirst(caps.owner());
-            for (Gate.Actor a : by) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            for (Gate.Actor a : by) out.add(caps == null ? a : caps.through(a));
             return out;
         }
         if (c.agent() == null) return List.of();
-        Gate.Actor a = c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), gm.people().nameOf(c.requester()));
-        return List.of(a.through(c.name(), null));
+        List<Gate.Actor> by = c.acts() != null && !c.acts().isEmpty() ? c.acts() : List.of(c.requester() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.requester(), gm.people().nameOf(c.requester())));
+        return by.stream().map(a -> a.through(Set.of(c.name()), Set.of())).toList();
+    }
+
+    /** The agents whose words a call is on besides its own: what bounds the lasting things it makes ({@code Doer.via}). */
+    public Set<String> limits(Caller c) {
+        Set<String> out = new java.util.TreeSet<>();
+        for (Gate.Actor a : actors(c)) out.addAll(a.via());
+        out.remove(c.name());
+        return out;
     }
 }

@@ -503,7 +503,7 @@ public final class GmMarkupGameTests {
                     List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
             Caller asked = low.withRequester(member.getUUID()), mind = high.withMind("ab-mind"), byBuilder = low.withRequester(builder.getUUID());
             // An admin's words, which came to it through an agent that does no more than a builder may.
-            Caller noted = high.withMind("ab-noted").withActs(List.of(new ua.zentix.almighty.policy.Gate.Actor(admin.getUUID(), "ab_admin", "held", java.util.Set.of())), admin.getUUID());
+            Caller noted = high.withMind("ab-noted").withActs(List.of(new ua.zentix.almighty.policy.Gate.Actor(admin.getUUID(), "ab_admin", java.util.Set.of("held"), java.util.Set.of())), admin.getUUID());
             String line = gm.tickets().mint(ua.zentix.almighty.policy.Tickets.newId(), member.getUUID(), "ab_member", "low", 0, true).id();
             gm.dispatch().invoke(low, "client", quoted("{'action':'write','name':'ab-shop','players':['ab_member'],'code':'1','data':{'votes':0},'for':'" + line + "'}"));
             gm.dispatch().invoke(high, "client", quoted("{'action':'write','name':'ab-other','players':['ab_owner'],'code':'1','data':{'votes':0}}"));
@@ -528,6 +528,7 @@ public final class GmMarkupGameTests {
             if (clicked(h, gm, noted, owner, "'mind','args':{'action':'open','name':'ab-new','brief':'You wait.'}")) wrong.add("noted: a mind it may open");
             else if (owner.getUUID().equals(gm.minds().person("ab-new")) || gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()).contains("ab_owner")) wrong.add("the new mind is the clicker's: " + gm.minds().person("ab-new"));
             // What outlives the click is the sender's; rights lost since are gone at the click; a closed mind does nothing more.
+            if (!gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()).contains("builder")) wrong.add("the new mind shed the bound of the words it is on: " + gm.gate().as(high.withMind("ab-new"), new com.google.gson.JsonObject()));
             String keeps = "'rule','args':{'action':'add','name':'ab-rule-%s','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}";
             if (clicked(h, gm, byBuilder, owner, keeps.formatted("kept"))) wrong.add("a builder's rule");
             if (!gm.rules().describe().toString().contains("ab_builder (through agent low)")) wrong.add("whose rule: " + gm.rules().describe());

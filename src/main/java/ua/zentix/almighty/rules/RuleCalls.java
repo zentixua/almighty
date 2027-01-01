@@ -99,7 +99,7 @@ public final class RuleCalls {
     public static Caller maker(Declarative.Creator c, String address) {
         return c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
                 : new Caller(Agents.named(c.agent()), address, c.player(), c.mind(), c.scope(),
-                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())));
+                List.of(new Gate.Actor(c.player(), c.name(), c.via(), java.util.Set.of())));
     }
 
     Run.Doing start(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {

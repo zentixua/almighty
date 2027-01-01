@@ -49,6 +49,14 @@ class MindsTest {
                 budget, 0, false, 60, null);
     }
 
+    /** What the words a mind was opened on came through bounds it after a restart too. */
+    @Test
+    void aMindKeepsItsLimitsOverARestart() throws Exception {
+        Mind m = new Mind("judge", 1);
+        m.via = Set.of("held", "low");
+        assertEquals(Set.of("held", "low"), Mind.from(m.json()).owner().via());
+    }
+
     private static JsonArray poll(Minds m, Long after) throws InterruptedException {
         return m.host().poll(after, 0).getAsJsonArray("items");
     }
@@ -201,7 +209,7 @@ class MindsTest {
     void onePersonIsOneActorWhateverTheName() throws Exception {
         assertEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "the owner"));
         assertEquals(new Gate.Actor(ARTEM, "Artem").hashCode(), new Gate.Actor(ARTEM, "the owner").hashCode());
-        assertNotEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "Artem").through("other", Set.of()), "via still bounds");
+        assertNotEquals(new Gate.Actor(ARTEM, "Artem"), new Gate.Actor(ARTEM, "Artem").through(Set.of("other"), Set.of()), "via still bounds");
         Minds m = minds(null);
         m.open(opening("judge", List.of(), 0));
         poll(m, null);

@@ -133,27 +133,25 @@ public final class Gate implements Dispatch.Check {
         return kind -> t.allows(s, kind, null, now);
     }
 
-    /**
-     * The table's subject for an act an agent does with no call (a bot's world act, a rule's fire): the requester's role
-     * under the agent's ceiling, else the agent unasked at its floor.
-     */
-    public RightsTable.Subject subject(String agent, UUID requester) {
-        Policy pol = policies.current();
-        Role ceiling = pol.ceiling(agent);
-        Role role = requester == null ? pol.floor(agent) : Role.min(Nodes.role(requester), ceiling);
-        return new RightsTable.Subject(role, requester, requester == null || Identity.verified(requester), agent, ceiling, 0);
+    /** What a live mind of {@code agent} (the host's) may do on its own turns now; null for none. */
+    public Rights own(String agent, String mind) {
+        return authority.own(agent, mind);
+    }
+
+    /** What {@code d} may do now, the one place that says it: null once its mind closed. */
+    public Rights rights(Doer d) {
+        return authority.rights(d);
+    }
+
+    /** The table's subject for what acts with no call (a bot's world act, a rule's fire); null once its mind closed. */
+    public RightsTable.Subject subject(Doer d) {
+        Rights r = rights(d);
+        return r == null ? null : subject(r);
     }
 
     /** Whether {@code player} may do {@code kind} by {@code agent} now: their role's and their own rows, the agent's ceiling. */
     public boolean allows(String agent, UUID player, String kind) {
-        return table().allows(subject(agent, player), kind, null, now());
-    }
-
-    /** As {@link #subject(String, UUID)} for what a {@code mind}'s program does (null: no mind's); null once that mind closed. */
-    public RightsTable.Subject subject(String agent, UUID requester, String mind) {
-        if (mind == null) return subject(agent, requester);
-        Rights r = authority.creator(agent, requester, mind);
-        return r == null ? null : subject(r);
+        return table().allows(subject(new Doer(agent, player)), kind, null, now());
     }
 
     /**
@@ -272,20 +270,21 @@ public final class Gate implements Dispatch.Check {
      * speaker, a note's writer) and as each mind's owner (the person whose request opened it; a companion's, the person
      * it serves). Words carry their speaker; the model never names a stronger one.
      */
-    public record Actor(UUID person, String name, String via, Set<String> drop) {
+    public record Actor(UUID person, String name, @com.google.gson.annotations.JsonAdapter(ua.zentix.almighty.platform.JsonFile.Names.class) Set<String> via, Set<String> drop) {
         public static final Actor FLOOR = new Actor(null, null);
 
         /**
-         * {@code via}: the agent another writer acted through (a note from another agent or a mind with its own
-         * opener agent), whose ceiling and floor bound this actor too; {@code drop}: what that writing mind dropped
-         * (a note never carries more than its writer could do). Null and empty for a person's own words.
+         * {@code via}: the agents another writer acted through (a note from another agent or a mind with its own
+         * opener agent), whose ceilings and floors bound this actor too; {@code drop}: what that writing mind dropped
+         * (a note never carries more than its writer could do). Empty for a person's own words.
          */
         public Actor {
+            via = via == null ? Set.of() : Set.copyOf(via);
             drop = drop == null ? Set.of() : Set.copyOf(drop);
         }
 
         public Actor(UUID person, String name) {
-            this(person, name, null, Set.of());
+            this(person, name, Set.of(), Set.of());
         }
 
         /**
@@ -294,7 +293,7 @@ public final class Gate implements Dispatch.Check {
          */
         @Override
         public boolean equals(Object o) {
-            return o instanceof Actor a && Objects.equals(person, a.person) && Objects.equals(via, a.via)
+            return o instanceof Actor a && Objects.equals(person, a.person) && via.equals(a.via)
                     && drop.equals(a.drop);
         }
 
@@ -303,11 +302,12 @@ public final class Gate implements Dispatch.Check {
             return Objects.hash(person, via, drop);
         }
 
-        /** This actor bounded by a writer's agent and drops as well. */
-        public Actor through(String agent, Set<String> dropped) {
-            Set<String> d = new HashSet<>(drop);
-            if (dropped != null) d.addAll(dropped);
-            return new Actor(person, name, via != null ? via : agent, d);
+        /** This actor bounded by a writer's agents and drops as well: limits add up. */
+        public Actor through(Set<String> agents, Set<String> dropped) {
+            Set<String> v = new HashSet<>(via), d = new HashSet<>(drop);
+            v.addAll(agents);
+            d.addAll(dropped);
+            return new Actor(person, name, v, d);
         }
 
         /** {@code Ann} for a person, {@code nobody} for the floor. */
@@ -432,14 +432,14 @@ public final class Gate implements Dispatch.Check {
     /** As {@link #canAllow(String, MindCap, String)} for a person's own rights through {@code agent} ({@code lacks}). */
     public String canAllowPerson(String agent, UUID person, String power) {
         Node n = Node.byId(power);
-        Rights r = n == null ? null : authority.creator(agent, person, null);
+        Rights r = n == null ? null : authority.rights(new Doer(agent, person));
         return r == null ? null : asks.canAllow(r, n);
     }
 
     /** Whether a person holds {@code power} themself, as their own request through {@code agent} would ({@code lacks}). */
     public boolean personHolds(String agent, UUID person, String power) {
         Node n = Node.byId(power);
-        return n != null && holds(agent, person, n);
+        return n != null && holds(new Doer(agent, person), n);
     }
 
     /**
@@ -516,7 +516,8 @@ public final class Gate implements Dispatch.Check {
 
     /**
      * Work that goes on after the call (a rule, a bot's program, a button) goes by the drops of the mind that made it. Words of
-     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them.
+     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them. (The agents
+     * they came through go with it, {@link Doer#via}.)
      */
     private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
         if (caller.mind() == null || !(Set.of("rule.add", "rule.set", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
@@ -665,35 +666,20 @@ public final class Gate implements Dispatch.Check {
         return "Zone " + name + " denies " + node.key() + " here";
     }
 
-    /** A rule creator's role now: the agent's floor unasked, else the player's role under the ceiling. */
-    public Role role(String agent, UUID player) {
-        Policy p = policies.current();
-        return player == null ? p.floor(agent) : Role.min(Nodes.role(player), p.ceiling(agent));
-    }
-
-    /** As {@link #role(String, UUID)}, for a creator that is a mind (its opener's rights, capped): GUEST once it closed. */
-    public Role role(String agent, UUID player, String mind) {
-        if (mind == null) return role(agent, player);
-        Rights r = authority.creator(agent, player, mind);
+    /** The role {@code d} acts with now: the agent's floor unasked, else the player's under the ceiling; GUEST once its mind closed. */
+    public Role role(Doer d) {
+        Rights r = rights(d);
         return r == null ? Role.GUEST : r.effective();
     }
 
-    /** Whether a rule creator holds {@code node} now (the same answer a call with their ticket would get). */
-    public boolean holds(String agent, UUID player, Node node) {
-        return holds(agent, player, node, null);
+    /** Whether {@code d} holds {@code node} now (the same answer a call of theirs would get); nothing once its mind closed. */
+    public boolean holds(Doer d, Node node) {
+        return holds(d, node, null);
     }
 
-    /**
-     * As {@link #holds(String, UUID, Node)} for what a mind made (a rule, a button): the mind's rights now, its drops
-     * included; nothing once the mind closed.
-     */
-    public boolean holds(String agent, UUID player, Node node, String mind) {
-        return holds(agent, player, node, mind, null);
-    }
-
-    /** As {@link #holds(String, UUID, Node, String)} at {@code place} (a zone's grant or deny decides there). */
-    public boolean holds(String agent, UUID player, Node node, String mind, RightsTable.Place place) {
-        Rights r = authority.creator(agent, player, mind);
+    /** As {@link #holds(Doer, Node)} at {@code place} (a zone's grant or deny decides there). */
+    public boolean holds(Doer d, Node node, RightsTable.Place place) {
+        Rights r = rights(d);
         return r != null && holds(r, node, place);
     }
 
@@ -792,24 +778,16 @@ public final class Gate implements Dispatch.Check {
      * decided with the driving subject's rights: the program's requester capped by the agent's ceiling, else the agent
      * unasked at its floor. Null when allowed; else why. {@code kind} null: only the place's zones deny (a use).
      */
-    public String actorRefusal(String agent, UUID requester, String kind, Node node, String dim, int[] pos) {
-        return actorRefusal(agent, requester, null, kind, node, dim, pos);
-    }
-
-    /**
-     * As {@link #actorRefusal(String, UUID, String, Node, String, int[])} for what a {@code mind}'s program does (null: no mind's):
-     * its own rows bind it here as they do its calls. What its opener dropped is asked by {@link #dropped}, for the acts it is about.
-     */
-    public String actorRefusal(String agent, UUID requester, String mind, String kind, Node node, String dim, int[] pos) {
-        var s = subject(agent, requester, mind);
-        if (s == null) return "not allowed: mind " + mind + " is closed";
+    public String actorRefusal(Doer d, String kind, Node node, String dim, int[] pos) {
+        var s = subject(d);
+        if (s == null) return "not allowed: mind " + d.mind() + " is closed";
         Role role = s.role();
         if (role == Role.OWNER) return null;
         var place = new RightsTable.Place(dim, pos, pos);
         RightsTable t = table();
         long now = now();
         if (kind != null && !t.allows(s, kind, place, now)) {
-            return "not allowed: " + Effect.words(kind) + " (" + kind + ") for " + (requester == null ? "agent " + agent : role.id());
+            return "not allowed: " + Effect.words(kind) + " (" + kind + ") for " + (d.player() == null ? "agent " + d.agent() : role.id());
         }
         if (node != null) {
             String deny = zoneRefusal(t.refusedHere(s, node.kind(), place, now), node);
@@ -818,11 +796,11 @@ public final class Gate implements Dispatch.Check {
         return null;
     }
 
-    /** Why {@code mind} may not do in the world what {@code node} is about: its opener dropped it. Null: not dropped, or no mind's. */
-    public String dropped(String agent, UUID requester, String mind, Node node) {
-        var s = subject(agent, requester, mind);
+    /** Why the mind of {@code d} may not do in the world what {@code node} is about: its opener dropped it. Null: not dropped, or no mind's. */
+    public String dropped(Doer d, Node node) {
+        var s = subject(d);
         return s == null || !s.drop().contains(node.kind()) ? null
-                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + mind + " dropped it. " + DROPPED;
+                : "not allowed: " + node.key() + " (" + node.description() + "): the opener of mind " + d.mind() + " dropped it. " + DROPPED;
     }
 
     /**
@@ -831,9 +809,15 @@ public final class Gate implements Dispatch.Check {
      * request (the requester's own role, whatever the agent's ceiling caps it to, as in {@code EffectDecisions.decide}) and
      * where the row does not ask; else why the act is refused.
      */
-    public String unrestorableRefusal(String agent, UUID requester, String kind) {
-        if (requester != null && Nodes.role(requester) == Role.OWNER) return null;
-        var s = subject(agent, requester);
+    public String unrestorableRefusal(Doer d, String kind) {
+        Rights r = rights(d);
+        return r == null ? null : unrestorableRefusal(r, kind);
+    }
+
+    /** The same for a call's rights. */
+    public String unrestorableRefusal(Rights r, String kind) {
+        if (r.ticket() != null && Nodes.role(r.ticket().player()) == Role.OWNER) return null;
+        var s = subject(r);
         if (s.role() == Role.OWNER) return null;
         if (!table().asks(s, Effect.UNRESTORABLE, RightsTable.Ask.ON_ALLOW, null, now())
                 .contains("owner")) return null;

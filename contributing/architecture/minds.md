@@ -148,9 +148,10 @@ table's subject (X's ceiling, floor, its own deny rows and quotas), minus `drop`
 `RightsTable.Subject.drop`): a dropped node is missing from the table for that subject, a 403 with no ask. A mind a
 mind opens inherits its parent's ceiling and drops, and its owner is the principal of the call that opened it (a
 helper opened by a newcomer's turn is the newcomer's). What a mind made keeps its rights at each use: a rule's fires
-(`Declarative.Creator.mind`, from its scope's root), a button it sent (`Gate.holds(…, mind)`) and what its bots do in the world
-(`Gate.actorRefusal`, `Gate.dropped`), nothing once it
-closed. `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own timer, job and rule turns act as
+(`Declarative.Creator`), a button it sent and what its bots do in the world, nothing once it closed. What a lasting thing may do is said in one place:
+it keeps who stands behind it (`policy/Doer`: the agent, the person, the mind, and `via`, the other agents the request came through), and
+`Gate.rights(Doer)` works that out at each use, for a rule, a bot's program, a program on a client, a job and what a change summoned, as
+`Gate.rights(Caller)` does for a call (`Authority`, both by the same helper, where limits add up). `mind.open`'s result carries `own_turns` (`Gate.ownTurns`): whom its own timer, job and rule turns act as
 (`as`), the rights-table nodes they then lack outside zones, those of them dropped (nobody gives them back), and who
 can allow the first of the rest (`who_can_allow {node, who}`), so its opener briefs it for what it can do (06.12 B4;
 `GmMindGameTests.aMindsTokenActsWithTheOpenersRightsMinusDrop`). `file:<path>` drops hide the file or folder from the
@@ -166,7 +167,10 @@ summoned mob does to others). What is not read before it runs may do any kind, s
 function, a mod's unknown command), laid structures, blocks with data of their own, command blocks and spawners, and unreadable data (`EffectDecisions.UNREAD`), a rule that
 gives events values, and a redo. The lines of a call are read again each at its turn. What it summoned stays bound after it
 closed (`dropped` of the change, `SummonedDamage`); on the words of a mind kept from more than itself, a mind makes no rule, button or
-bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`).
+bot program, and one it opens is kept from the same (`GmMindGameTests.aMindKeptFromAKindDoesItNoWay`). Words that came through other agents (`Gate.Actor.via`) are
+refused nothing for it: whatever is made on them keeps those agents (`PersonLines.limits`, `Mind.via`, `Creator.via`, `Journal.bounds`, over a restart too), each of
+which bounds it with its ceiling and floor; a change of a rule adds those of the words that changed it. Only a mind's brief, which would not say whose words it is on, is
+written by nobody who may less than the mind (`MindMethods.instructs`): the way is a note, which does (`GmMindGameTests.theLimitsOfARequestGoWithWhatIsMade`).
 
 Powers (#618): what the host enforces beside the bridge, as rows of the same table: `workspace` (the mind's whole
 Claude Code runs in a box holding only its own workspace: shell, files, subagents) and `web` (WebSearch, WebFetch and

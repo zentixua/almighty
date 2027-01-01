@@ -17,3 +17,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   the zones and claims where it acts, others' work in progress, and the sender's quotas, which it takes from. A player
   ends what they allowed by a button of their own, whatever their role. A click says when the sender's quota is used up
   and whose answer it waits for.
+- What the game master does on a request that came through an agent with lower limits keeps those limits in all
+  it makes for it: a rule, a bot's program, a program on a client, a helper, and what they do later. A helper's
+  instructions are changed only by a request that may do as much as the helper; any other reaches it as a message.

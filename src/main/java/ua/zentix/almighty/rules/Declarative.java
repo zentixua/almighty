@@ -60,17 +60,37 @@ public final class Declarative {
     /**
      * Who a rule acts for: an agent unasked ({@code player} null), a player's request, or the owner ({@code agent} null);
      * and the scope it joined ({@code scope/Scopes}; null: none, the console's), which a stop or pause of that scope
-     * reaches. The scope never changes who the rule acts for.
+     * reaches. The scope never changes who the rule acts for. {@code via}: the other agents the request came through, each of which bounds it.
      */
-    public record Creator(String agent, UUID player, String name, String scope) {
+    public record Creator(String agent, UUID player, String name, String scope, java.util.Set<String> via) {
         public static final Creator OWNER = new Creator(null, null, null, null);
+
+        public Creator {
+            via = via == null ? java.util.Set.of() : java.util.Set.copyOf(via);
+        }
+
+        public Creator(String agent, UUID player, String name, String scope) {
+            this(agent, player, name, scope, java.util.Set.of());
+        }
 
         public Creator(String agent, UUID player, String name) {
             this(agent, player, name, null);
         }
 
         public Creator in(String scope) {
-            return new Creator(agent, player, name, scope);
+            return new Creator(agent, player, name, scope, via);
+        }
+
+        /** The same, bounded by {@code agents} too. */
+        public Creator through(java.util.Set<String> agents) {
+            java.util.Set<String> all = new java.util.HashSet<>(via);
+            all.addAll(agents);
+            return new Creator(agent, player, name, scope, all);
+        }
+
+        /** Whose rights it has ({@code Gate.rights}); only for one with an agent: the owner's ({@code agent} null) is asked nothing. */
+        public ua.zentix.almighty.policy.Doer doer() {
+            return new ua.zentix.almighty.policy.Doer(agent, player, mind(), via);
         }
 
         /** The mind that made it (its scope's root is {@code mind:<m>}), or null. */
@@ -84,6 +104,11 @@ public final class Declarative {
             if (player != null) o.addProperty("player", player.toString());
             if (name != null) o.addProperty("name", name);
             if (scope != null) o.addProperty("scope", scope);
+            if (!via.isEmpty()) {
+                JsonArray agents = new JsonArray();
+                via.stream().sorted().forEach(agents::add);
+                o.add("via", agents);
+            }
             return o;
         }
 
@@ -93,7 +118,8 @@ public final class Declarative {
             return new Creator(o.has("agent") ? o.get("agent").getAsString() : null,
                     o.has("player") ? UUID.fromString(o.get("player").getAsString()) : null,
                     o.has("name") ? o.get("name").getAsString() : null,
-                    o.has("scope") ? o.get("scope").getAsString() : null);
+                    o.has("scope") ? o.get("scope").getAsString() : null,
+                    java.util.Set.copyOf(ua.zentix.almighty.platform.JsonFields.strings(o.get("via"))));
         }
 
         public String describe() {

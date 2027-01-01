@@ -350,11 +350,11 @@ public final class GmSafetyGameTests {
                 "tellraw @a {\"text\":\"x\",\"clickEvent\":{\"action\":\"run_com\\u006dand\",\"value\":\"/op M\"}}"};
         String url = "tellraw @a {\"text\":\"site\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"https://example.org\"}}";
         //?}
-        for (String c : clicks) check(gm.effectDecisions().botCommand("gm", guest, null, source, c) != null, "a click below the owner: " + c);
+        for (String c : clicks) check(gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("gm", guest, null, java.util.Set.of()), source, c) != null, "a click below the owner: " + c);
         // Whom an operator bot serves bounds what that level opens to it: a guest speaks to nobody else by it.
-        check(gm.effectDecisions().botCommand("gm", guest, null, source, url) != null, "a guest's bot speaks to everyone");
-        check(gm.effectDecisions().botCommand("gm", null, null, source, url) == null, "open_url: " + gm.effectDecisions().botCommand("gm", null, null, source, url));
-        check(gm.effectDecisions().botCommand(ua.zentix.almighty.bridge.Agents.RESERVED, null, null, source, clicks[0]) == null, "the console's own bot");
+        check(gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("gm", guest, null, java.util.Set.of()), source, url) != null, "a guest's bot speaks to everyone");
+        check(gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("gm", null, null, java.util.Set.of()), source, url) == null, "open_url: " + gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer("gm", null, null, java.util.Set.of()), source, url));
+        check(gm.effectDecisions().botCommand(new ua.zentix.almighty.policy.Doer(ua.zentix.almighty.bridge.Agents.RESERVED, null, null, java.util.Set.of()), source, clicks[0]) == null, "the console's own bot");
         h.succeed();
     }
 

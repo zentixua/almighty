@@ -31,6 +31,7 @@ import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.DenyList;
 import ua.zentix.almighty.policy.Forgery;
 import ua.zentix.almighty.policy.FunctionLines;
+import ua.zentix.almighty.policy.Doer;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Grants;
 import ua.zentix.almighty.policy.Identity;
@@ -124,7 +125,7 @@ public final class EffectDecisions {
         if (gm.bots().of(clicker) instanceof ua.zentix.almighty.bot.Bot bot && bot.caller() instanceof Caller driver && driver.agent() != null) {
             return theirs.compareTo(gm.gate().rights(ownCall(driver), new JsonObject()).effective()) < 0;
         }
-        var click = gm.gate().subject(sender.name(), clicker.getUUID(), sender.mind());
+        var click = gm.gate().subject(new Doer(sender.name(), clicker.getUUID(), sender.mind(), Set.of()));
         return click != null && theirs.compareTo(click.role()) < 0;
     }
 
@@ -248,7 +249,9 @@ public final class EffectDecisions {
         if (others) read.replaceAll(e -> e.with("others.observe"));
         // What it does to people who granted it to the rule's mind or scope is decided as their own act (after the line above:
         // a consented act on someone keeps undoable none, since the rule's change does not record them).
-        var list = new ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), gm.policies().current().ceiling(c.agent()),
+        var rights = gm.gate().rights(c.doer());
+        Role ceiling = rights == null ? Role.GUEST : rights.ceiling();
+        var list = new ArrayList<>(consented(acting(c.mind(), c.scope()), read, role, c.player(), ceiling,
                 c.agent(), c.mind()));
         undropped(gm.gate().dropped(c.mind()), list);
         // A rule's fill runs in one go each fire, as a command call's: the same volume bound, from the parse.
@@ -260,7 +263,7 @@ public final class EffectDecisions {
         }
         int op = c.player() == null ? 0 : op(c.player());
         var profile = gm.profile();
-        var subject = subject(role, c.player(), c.agent(), gm.policies().current().ceiling(c.agent()), op, c.mind());
+        var subject = subject(role, c.player(), c.agent(), ceiling, op, c.mind());
         var allowance = places.kinds(profile, allowance(profile, subject, list, gm.effects().levelNeeded(lines)), subject, list, lines, probe);
         var d = Decide.decide(list, allowance);
         if (d.outcome() != Decide.Outcome.RUN) {
@@ -284,7 +287,7 @@ public final class EffectDecisions {
      * refused now; one with fields is decided at each fire, once filled. Only below the owner. Server thread.
      */
     public void decideRuleTemplates(Declarative.Creator c, List<String> templates) throws RpcException {
-        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.doer());
         if (role == Role.OWNER) {
             for (String t : templates) {
                 if (!Declarative.hasFields(t)) {
@@ -711,7 +714,7 @@ public final class EffectDecisions {
         // What undo cannot restore (or explodes without bound) is the owner's first, as a command's would be.
         if (kinds.contains(Effect.UNRESTORABLE)) {
             String named = kinds.stream().filter(k -> k.startsWith("others.") || k.startsWith("world.")).findFirst().orElse("world.rules");
-            String why = gm.gate().unrestorableRefusal(r.agent(), r.ticket() == null ? null : r.ticket().player(), named);
+            String why = gm.gate().unrestorableRefusal(r, named);
             if (why != null) throw new RpcException(403, "policy", verb + ": a function in it does what " + why);
         }
         List<String> effectKinds = new ArrayList<>();
@@ -785,10 +788,13 @@ public final class EffectDecisions {
      * lifted where the rights table lifts them for the bot's requester (or its agent unasked). The refusal, or null.
      * Server thread, as the bot's step runs.
      */
-    public String botCommand(String agent, UUID requester, String mind, CommandSourceStack source, String command) {
+    public String botCommand(Doer d, CommandSourceStack source, String command) {
+        String agent = d.agent(), mind = d.mind();
+        UUID requester = d.player();
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        var subject = gm.gate().subject(agent, requester);
+        var subject = gm.gate().subject(d);
+        if (subject == null) return "not allowed: mind " + mind + " is closed";
         try {
             Set<String> dropped = gm.gate().dropped(mind);
             if (!dropped.isEmpty()) undropped(dropped, gm.effects().read(source, List.of(command), requester));
@@ -797,7 +803,7 @@ public final class EffectDecisions {
             // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
             if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
                 asSender(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
-                        .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, "command", new JsonObject(), List.of(command), false);
+                        .withActs(List.of(new Gate.Actor(requester, requester == null ? null : gm.people().nameOf(requester), d.via(), Set.of())), requester), source, "command", new JsonObject(), List.of(command), false);
             }
             CommandContent.check(server, parsed, gm.effects().table())
                     .within(gm.gate().contentLifted(subject));
@@ -810,8 +816,10 @@ public final class EffectDecisions {
     }
 
     /** What a bot says in chat, which everyone reads: counted as the game master's own speech to everyone. The refusal, or null. */
-    public String botSpeech(String agent, UUID requester) {
-        if (agent == null || Agents.RESERVED.equals(agent) || gm.gate().subject(agent, requester).role() == Role.OWNER) return null;
+    public String botSpeech(Doer d) {
+        String agent = d.agent();
+        UUID requester = d.player();
+        if (agent == null || Agents.RESERVED.equals(agent) || gm.gate().role(d) == Role.OWNER) return null;
         try {
             gm.charges().chargeCounters(agent, requester, java.util.Map.of("chat.all", 1L));
             return null;
@@ -827,20 +835,21 @@ public final class EffectDecisions {
      * Creative is a game mode, not a right: without this a creative bot would hold what its requester may not be given.
      * Server thread, as the bot's step runs.
      */
-    public String botItem(String agent, UUID requester, String mind, ServerPlayer bot, ItemStack stack) {
+    public String botItem(Doer d, ServerPlayer bot, ItemStack stack) {
+        String agent = d.agent(), mind = d.mind();
         // The console's and in-process callers' bots act with the owner's rights (BotActs.refusal).
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        var subject = gm.gate().subject(agent, requester, mind);
+        var subject = gm.gate().subject(d);
         if (subject == null) return "not allowed: mind " + mind + " is closed";
         var give = gm.effects().table().lookup(List.of("give"));
         String kind = give == null ? "self.items" : give.entry().kind(EffectTable.Target.NONE);
         if (gm.gate().dropped(mind).contains(kind)) return droppedWords(kind);
         if (subject.role() == Role.OWNER) return null;
         var pos = bot.blockPosition();
-        String why = gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, Dims.id(Mc.level(bot)),
+        String why = gm.gate().actorRefusal(d, kind, Node.BOTS, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         // A zone closed to commands is closed to what stands in for one.
-        if (why == null) why = gm.gate().actorRefusal(agent, requester, mind, null, Node.COMMAND, Dims.id(Mc.level(bot)),
+        if (why == null) why = gm.gate().actorRefusal(d, null, Node.COMMAND, Dims.id(Mc.level(bot)),
                 new int[]{pos.getX(), pos.getY(), pos.getZ()});
         if (why != null) return why;
         // As in a rule: nobody can be asked while the step runs.
@@ -849,7 +858,7 @@ public final class EffectDecisions {
         try {
             String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
             var takes = ContentLimits.given(server, id, stack).within(gm.gate().contentLifted(subject));
-            gm.charges().charge(agent, requester, Taken.once(kind, takes, 0));
+            gm.charges().charge(agent, d.player(), Taken.once(kind, takes, 0));
             return null;
         } catch (RpcException e) {
             return e.getMessage();

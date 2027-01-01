@@ -212,7 +212,7 @@ record Pick(String item, int count, Steps.Target at) implements Steps.Step {
     /** A new item the bot's requester may not be given: told as every refused act of a bot is, with who can allow it. */
     static boolean refused(Bot bot, ServerPlayer p, ItemStack stack, JsonObject out) {
         if (!(GmServer.of(Mc.server(p)) instanceof GmServer gm)) return false;
-        String why = gm.effectDecisions().botItem(bot.agent(), bot.requester(), bot.mind(), p, stack);
+        String why = gm.effectDecisions().botItem(bot.doer(), p, stack);
         if (why == null) return false;
         out.addProperty("refused", ua.zentix.almighty.policy.OwnerAsks.plain(why,
                 ua.zentix.almighty.policy.Nodes.deciders(ua.zentix.almighty.policy.Role.OWNER, bot.requester())));

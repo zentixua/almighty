@@ -318,6 +318,11 @@ FILES: dict[str, list[tuple[str, str, int]]] = {
     "init/Element.java": [("            Svg.applyPresentationAttributes(this, computedStyle);\n", "            Svg.applyPresentationAttributes(this, computedStyle);\n            com.sighs.apricityui.render.Root.present(this, computedStyle);\n            if (this instanceof com.sighs.apricityui.element.Img picture) picture.present(computedStyle);\n", 1)],
     # A box off the screen, or of no height, hides what is in it only where it clips: its blocks may stand elsewhere (position: absolute).
     # One that opens a layer (opacity, a filter) is worth a look at all that is in it: a layer costs the whole screen, and a page has 64.
+    "world/WorldWindow.java": [
+        # Who draws the windows hears that one is in sight, before anything of it is drawn.
+        ("    public static final List<WorldWindow> windows = new ArrayList<>();\n", "    public static final List<WorldWindow> windows = new ArrayList<>();\n    /** Run before a window in sight is drawn. */\n    public static Runnable drawing = () -> { };\n", 1),
+        ("        poseStack.translate(-viewportWidth / 2.0f, -viewportHeight / 2.0f, 0);\n", "        drawing.run();\n        poseStack.translate(-viewportWidth / 2.0f, -viewportHeight / 2.0f, 0);\n", 1),
+    ],
     "render/Base.java": [
         ("enteredSubtrees.add(target) && shouldSkipSubtree(target)", "enteredSubtrees.add(target) && shouldSkipSubtree(target, !(node instanceof RenderNode.ElementPhaseNode))", 1),
         ("    private static boolean shouldSkipSubtree(Element target) {\n", """    /** Whether something in it meets the clip though its own box does not. */

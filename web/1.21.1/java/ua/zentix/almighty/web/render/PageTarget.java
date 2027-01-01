@@ -42,10 +42,11 @@ public final class PageTarget extends RenderTarget {
      * @param world they stand in the world: its depth is brought here before, and theirs is brought back after, for the clouds and the rain
      */
     public static AuiRenderService.RenderStateScope open(boolean world) {
-        // Without a stencil the corners do not clip; the page is there all the same.
-        if (!FilterRenderer.isStencilAvailable() || world && copy == null) return () -> { };
         RenderTarget game = Minecraft.getInstance().getMainRenderTarget();
-        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING), read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int draw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        // Without a stencil the corners do not clip; the page is there all the same. So it is where somebody has the game drawn into a target of theirs.
+        if (!FilterRenderer.isStencilAvailable() || world && copy == null || draw != game.frameBufferId) return () -> { };
+        int read = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
         int[] view = new int[4];
         GL11.glGetIntegerv(GL11.GL_VIEWPORT, view);
         if (kept == null) kept = new PageTarget();
@@ -69,10 +70,21 @@ public final class PageTarget extends RenderTarget {
                 if (world) depth(to, game, GL11.GL_LESS);
             } finally {
                 pages.close();
+                // A page that failed on the way leaves them as they were.
+                AuiRenderService render = AuiServices.render();
+                render.disableStencilTest();
+                render.setStencilMask(0xFF);
+                render.disableScissorTest();
                 bind(draw, read);
                 GlStateManager._viewport(view[0], view[1], view[2], view[3]);
             }
         };
+    }
+
+    /** No page is shown: its depth, 8 bytes a point of the screen, goes back to the card. */
+    public static void free() {
+        if (kept != null) kept.destroyBuffers();
+        kept = null;
     }
 
     public static boolean is(int framebuffer) {

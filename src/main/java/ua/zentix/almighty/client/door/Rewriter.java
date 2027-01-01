@@ -354,9 +354,6 @@ public final class Rewriter implements Opcodes {
             case "com/mojang/blaze3d/opengl/GlCommandEncoder" -> { // 26.1: its caller adds the numbers up without a thought of an overflow
                 if (m.name.equals("writeToTexture") && m.desc.endsWith("Lcom/mojang/blaze3d/platform/NativeImage;IIIIIIII)V")) sizes(m, "part", 2, 9, 10, 7, 8);
             }
-            case "com/mojang/blaze3d/pipeline/RenderTarget" -> { // 1.21.1, NeoForge's: another format of the depth, in the middle of play
-                if (m.name.equals("enableStencil") && m.desc.equals("()V")) atStart(m, new VarInsnNode(ALOAD, 0), ask("stencil", OBJECT));
-            }
             case "net/minecraft/client/User" -> {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {

@@ -664,36 +664,6 @@ final class GuardTest {
         }
     }
 
-    /** A program gives a stencil to a target of its own, never to the game's: other mods copy the depth of that one by its format. */
-    @Test
-    void theGamesPictureKeepsItsDepth() {
-        ClassNode node = new ClassNode();
-        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "com/mojang/blaze3d/pipeline/RenderTarget", null, "java/lang/Object", null);
-        method(node, "enableStencil", "()V", 0, null, null, null);
-        try {
-            assertTrue(Rewriter.rewrite(node));
-        } finally {
-            Rewriter.forget();
-        }
-        assertTrue(java.util.stream.StreamSupport.stream(node.methods.getFirst().instructions.spliterator(), false)
-                .anyMatch(i -> i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("stencil")));
-        Object games = new Object(), own = new Object();
-        var picture = Guard.picture;
-        Guard.picture = () -> games;
-        try {
-            Guard.stencil(games);
-            Guard.hold();
-            try {
-                Guard.stencil(own);
-                assertThrows(SecurityException.class, () -> Guard.stencil(games));
-            } finally {
-                Guard.release();
-            }
-        } finally {
-            Guard.picture = picture;
-        }
-    }
-
     /** Each pixel of a smaller picture is the mean of what it covers. */
     @Test
     void aPictureIsMadeOfItsPixels() {

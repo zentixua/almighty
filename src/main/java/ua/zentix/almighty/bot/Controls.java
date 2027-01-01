@@ -557,8 +557,8 @@ final class Controls {
         /*if (level && !riding) p.setOnGround(false);*/
         if (riding && p.isPassenger()) p.absMoveTo(before.x, before.y, before.z, p.getYRot(), p.getXRot());
         Vec3 d = p.position().subtract(before);
-        // A portal took it: a client sends no move for that. The server would count it as flown, and 26.4 looks at every block of such a way
-        // for a portal, loading its chunks: for hours, from far out.
+        // A portal took it: a client sends no move for that. The server would count it as flown, and 26.4 looks at every block of such a way, when
+        // it leads down, and loads their chunks in this very tick: 3 s for 7000 blocks.
         if (p.level() != from || d.lengthSqr() > LEAP * LEAP) d = Vec3.ZERO;
         track(p, false);
         if (!riding && !p.isPassenger()) {

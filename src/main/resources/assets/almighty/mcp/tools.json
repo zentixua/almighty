@@ -235,7 +235,7 @@
            },
            "call": {
             "type": "object",
-            "description": "{\"tool\": name, \"args\": {...}}: the call that runs when the reader clicks, as the reader (their rights, their name as the caller), never beyond yours"
+            "description": "{\"tool\": name, \"args\": {...}}: the call that runs when the reader clicks, as the reader (their rights, their name as the caller), never beyond yours: for a reader with more rights than yours only reads, plain words, their own grant, commands you may run yourself and the data of your own client program run"
            },
            "ttl_minutes": {
             "type": "number",

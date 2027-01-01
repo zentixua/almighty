@@ -379,6 +379,7 @@
   "almighty.rule.instead": "Instead of that, the rule %s ran (made by %s).",
   "almighty.whoami.rule": "Rule %s can stop or change %s here (made by %s).",
   "almighty.markup.call.hover": "Click: %s, as your own request",
+  "almighty.markup.above_sender": "This button would act with your rights, which are above those of whoever sent it. Ask the game master for it yourself: /gm <what you want>.",
   "almighty.markup.beyond_sender": "This button asks for more than the game master who sent it may do.",
   "almighty.stop.cancelled": "The server stop is called off.",
   "almighty.stop.countdown": "The server stops in %s s.",

@@ -68,7 +68,8 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
   `"with": {"<input's key>": value}` for what the inputs shall hold; `close` closes it as Escape does.
   A button runs with the bot's own rights, whoever wrote it, and its command is checked as one typed with `chat`: read
   `value` before you press a stranger's. A game master's own `say` button, pressed by your bot, is your call (for whoever
-  you act for), no more than its sender may either; `@s` and the place are the bot's. A press is nobody's word: a bot
+  you act for), no more than its sender may either; `@s` and the place are the bot's (its command is
+  `execute as <bot> at @s run …`, refused as yours would be where zones or claims protect places). A press is nobody's word: a bot
   cannot answer a question of the server (`/almighty confirm`), and a press writes no consent. A link, a text to copy or a command to complete is only told (`only_shown`).
 - Every click sees the blocks the earlier ones placed. Placing many in one go, start with the farthest so that new
   blocks do not hide the next point.

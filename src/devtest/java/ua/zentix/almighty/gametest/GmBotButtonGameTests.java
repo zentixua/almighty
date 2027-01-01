@@ -352,6 +352,8 @@ public final class GmBotButtonGameTests {
                 warns = () -> server.overworld().getWorldBorder().getWarningBlocks() == 7 ? "warns" : "";
         String opens = "{'action':'open','name':'bl-mind','brief':'You wait.'}", looks = ruleOf("data get entity bl_other Pos"), border = "worldborder warning distance 7",
                 turns = "{'action':'act','name':'GmTestBy_low','wait':0,'actions':[{'press_button':'Inner'},{'wait':2}]}";
+        // Where zones or claims protect places, nobody below the owner sends a command by execute as, and so by no press.
+        boolean guarded = gm.claims().active() || gm.policies().current().guardsPlaces();
         List<Press> table = List.of(
                 // Each of them alone: the button's sender may all, the bot's driver less, and the bot's own role is no help.
                 new Press("a member's mind", high, low, member, "mind", opens, mind, true),
@@ -368,7 +370,7 @@ public final class GmBotButtonGameTests {
                 // The bot itself may nothing: its driver could do it without it.
                 new Press("the bot's own mode, by who may", high, high, null, "command", commands("gamemode creative @s"), creative, true),
                 new Press("lines of a function", high, high, null, "command", "{'lines':['# a note','$tag @s add $(tag)'],'args':{'tag':'bl_pressed'}}", tagged, true),
-                new Press("the bot's own tag", high, low, null, "command", commands("tag @s add bl_pressed"), tagged, true));
+                new Press("the bot's own tag", high, low, null, "command", commands("tag @s add bl_pressed"), tagged, !guarded));
         Runnable clean = () -> {
             if (gm.minds().isLive("bl-mind")) gm.minds().close("bl-mind", "test");
             if (rule(gm, "bl-rule") != null) now(call(h, "rule.remove", params("{\"name\":\"bl-rule\"}")));

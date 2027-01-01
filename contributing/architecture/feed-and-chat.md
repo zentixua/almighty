@@ -16,8 +16,9 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
   (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
-  player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
-  `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
+  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.senderRefusal`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
+  sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
   `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer

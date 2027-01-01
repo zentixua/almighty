@@ -96,13 +96,22 @@ public final class EffectDecisions {
      * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
      */
     public String senderRefusal(Caller sender, CommandSourceStack source, String command) {
-        var policy = gm.policies().current();
-        String agent = sender.name();
-        UUID requester = sender.requester();
-        Role ceiling = policy.ceiling(agent);
-        Role role = requester == null ? policy.floor(agent)
-                : Role.min(Nodes.role(requester), ceiling);
+        Gate.Rights r;
+        try {
+            // Everybody its own call would be for, under every limit it came through.
+            r = gm.gate().rights(sender.withActs(gm.lines().actors(sender), sender.requester()), new JsonObject());
+        } catch (RpcException e) {
+            return e.getMessage();
+        }
+        String agent = r.agent();
+        UUID requester = r.ticket() == null ? null : r.ticket().player();
+        Role ceiling = r.ceiling(), role = r.effective();
         var lines = gm.effects().parse(source, List.of(command));
+        // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
+        if (!lines.stream().allMatch(CommandWalk::complete) && source.getPlayer() instanceof ServerPlayer clicker
+                && role.compareTo(Role.min(Nodes.role(clicker.getUUID()), ceiling)) < 0) {
+            return "\"" + command + "\" is no command the server can read for whoever sent the button";
+        }
         try {
             undropped(gm.gate().dropped(sender.mind()), gm.effects().read(lines, requester));
         } catch (RpcException e) {

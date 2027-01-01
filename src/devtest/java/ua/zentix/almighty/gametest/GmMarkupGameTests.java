@@ -384,6 +384,87 @@ public final class GmMarkupGameTests {
     }
 
     /**
+     * An owner's click does no more than whoever sent the button may: its commands are judged for them on the very lines that run, a function's
+     * with its arguments and continued lines too, and one that cannot be read does not run. What they may do goes on as before.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_lines")
+    public static void aButtonsLinesAreTheSendersToo(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        ServerPlayer owner = player(h, "line-owner", UUID.randomUUID()), other = player(h, "line-other", UUID.randomUUID());
+        var agents = Agents.of(Map.of("gm", "g".repeat(32), "low", "l".repeat(32), "build", "b".repeat(32)));
+        Caller high = new Caller(agents.get("gm"), "test"), low = new Caller(agents.get("low"), "test"), build = new Caller(agents.get("build"), "test");
+        String mind = "line-mind", harm = "gamemode creative line-other";
+        List<String> wrong = new ArrayList<>();
+        java.util.function.Consumer<String> console = c -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack().withSuppressedOutput(), c);
+        console.accept("scoreboard objectives add line_vote trigger");
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("""
+                    preset = "friends"
+                    identity = "proxy"
+                    owners = ["%s"]
+                    [agents.gm]
+                    ceiling = "owner"
+                    floor = "owner"
+                    [agents.low]
+                    ceiling = "admin"
+                    floor = "member"
+                    [agents.build]
+                    ceiling = "builder"
+                    floor = "builder"
+                    """.formatted(owner.getUUID())));
+            Nodes.refresh(server);
+            // An owner's, opened by an agent that never does more than a builder may.
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening(mind, "agent:build", owner.getUUID(), "line-owner", "build",
+                    List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            for (Caller by : List.of(low, build, high.withMind(mind), high)) {
+                String who = by.mind() != null ? by.mind() : by.name();
+                for (String args : List.of("{'commands':['" + harm + "']}",
+                        "{'lines':['$gamemode $(m) line-other'],'args':{'m':'creative'}}",
+                        "{'lines':['$$(all)'],'args':{'all':'" + harm + "'}}",
+                        """
+                        {'lines':['gamemode crea\\\\','tive line-other']}""",
+                        "{'lines':['# a note','time query daytime','$execute as $(w) run gamemode creative @s'],'args':{'w':'line-other'}}")) {
+                    other.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                    press(h, gm, by, owner, args);
+                    boolean done = other.gameMode.getGameModeForPlayer() == net.minecraft.world.level.GameType.CREATIVE;
+                    if (done != (by == high)) wrong.add(who + (done ? " did: " : " did not: ") + args);
+                }
+                for (String args : List.of("{'commands':['trigger line_vote set 3']}", "{'lines':['# a vote','$trigger line_vote set $(n)'],'args':{'n':3}}")) {
+                    console.accept("scoreboard players reset line-owner line_vote");
+                    console.accept("scoreboard players enable line-owner line_vote");
+                    press(h, gm, by, owner, args);
+                    var vote = server.getScoreboard().getPlayerScoreInfo(owner, server.getScoreboard().getObjective("line_vote"));
+                    if (vote == null || vote.value() != 3) wrong.add(who + " did not: " + args);
+                }
+                // Through the others a click of an owner is a builder's too: the same role on both sides.
+                var unread = quoted("{'commands':['nosuchcommand line-other']}");
+                if (ChatActions.beyondSender(gm, by, owner.createCommandSourceStack(), "command", unread) != (by == low)) wrong.add(who + ": a line nobody can read");
+                if (ChatActions.beyondSender(gm, low, other.createCommandSourceStack(), "command", unread)) wrong.add("the same role on both sides is as it was");
+            }
+        } finally {
+            gm.minds().close(mind, "test end");
+            gm.policies().set(before);
+            console.accept("scoreboard objectives remove line_vote");
+            for (ServerPlayer who : List.of(owner, other)) server.getPlayerList().remove(who);
+        }
+        check(wrong.isEmpty(), String.join("; ", wrong));
+        h.succeed();
+    }
+
+    private static com.google.gson.JsonObject quoted(String json) {
+        return com.google.gson.JsonParser.parseString(json.replace('\'', '"')).getAsJsonObject();
+    }
+
+    /** {@code by} sends {@code to} a button for the command tool with these arguments, and they click it. */
+    private static void press(GameTestHelper h, GmServer gm, Caller by, ServerPlayer to, String args) throws Exception {
+        var say = quoted("{'deliveries':[{'to':'to/" + Mc.name(to.getGameProfile()) + "','text':'Now?','buttons':[{'label':'Go','call':{'tool':'command','args':" + args + "}}]}]}");
+        gm.dispatch().invoke(by, "say", say).join();
+        click(h, to, ChatActions.newest().id());
+    }
+
+    /**
      * #774: a click on a button is answered, once, in the words the person clicked: one that undoes a change (once its work
      * is done), one whose call changes nothing in the world, one that stops a job, one that runs a script, and one the
      * server sent, whose change is not theirs to undo. None ends the line that says the game master is thinking about

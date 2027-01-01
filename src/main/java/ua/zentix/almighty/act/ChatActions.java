@@ -25,7 +25,9 @@ import ua.zentix.almighty.platform.CommandTree;
 import ua.zentix.almighty.platform.JsonFields;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.CommandWalk;
+import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Decisions;
+import ua.zentix.almighty.policy.FunctionLines;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Identity;
 import ua.zentix.almighty.policy.Node;
@@ -163,12 +165,10 @@ public final class ChatActions {
     public static boolean beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
         if (sender.agent() == null) return false;
         if (method.equals("command") || method.equals("function")) {
-            List<String> commands = new ArrayList<>();
-            JsonElement c = method.equals("command") ? params.get("commands") : params.get("lines");
-            if (c instanceof JsonArray list) for (JsonElement e : list) commands.add(e.getAsString());
-            else if (c != null && c.isJsonPrimitive()) commands.add(c.getAsString());
+            // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
+            List<String> commands = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
             for (String command : commands) {
-                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command.strip())) != null) return true;
+                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command)) != null) return true;
             }
             return commands.isEmpty();
         }

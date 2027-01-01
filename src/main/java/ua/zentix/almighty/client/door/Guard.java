@@ -624,6 +624,14 @@ public final class Guard {
         return at;
     }
 
+    /** What the game draws everything into, for {@link #stencil}. */
+    static volatile Supplier<Object> picture = () -> null;
+
+    /** Before a target gets a stencil, and with it another depth: a program does that to one of its own. Others copy the game's by its format. */
+    public static void stencil(Object target) {
+        if (held() && target == picture.get()) refuse("closed", "the depth of the game's own picture; make a target of your own");
+    }
+
     private static boolean plain(Object o) {
         return o == null || o instanceof JsonElement || o instanceof JsonWriter || o instanceof Appendable || o instanceof Type
                 || o instanceof String || o instanceof Number || o instanceof Boolean;

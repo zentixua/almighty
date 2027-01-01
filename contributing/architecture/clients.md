@@ -86,6 +86,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   says so. An image's memory is given back by `close` only if a program's call made it (`Guard.marked`): another may be in use on another thread. Reading and
   giving back take one lock (`NativeImage.close` is made synchronized): it frees first and forgets the place after. Where the game itself trusts numbers that a program can have set, `Rewriter`
   asks before the native call (`Guard.whole`, `part`): a frame larger than its image, the card's row settings, a part outside an image.
+- **The game's own target** keeps its depth as it is: a held thread may not give it a stencil (`Guard.stencil`, for the reason under "Drawing" below); a target a program made may have one.
 - **The player's own**: the account token (hidden in every text and error, `User` gives a held thread nothing), chat and commands in
   the player's name and what changes or reads the world with an operator's rights (refused at `Connection.send`), joining a server.
 - **A window of a program's** is one it made, brought to the screen or wrote into (`Guard.mark`, `shown`), and one with a text field a program typed into
@@ -325,5 +326,10 @@ newest version when it changes.
   ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
 - **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
   under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
-  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
+  The game's own target is never changed: a rounded corner needs a stencil, and giving that target one makes its depth anew in another format, in the middle
+  of play, so whoever kept a copy of it (another mod's smoke) goes on with a dead one. On 1.21.1 pages are drawn into `web/render/PageTarget`: the game's
+  colours over a depth and a stencil of ours; for pages in the world the world's depth is copied in and theirs back out. Under a shader pack (`compat/iris`) they go through the
+  game's target after all, or Iris does not take them and they are not seen: there their corners do not clip. From 26.1 a page is a picture of its own, with its own depth.
+  Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them. Nor on 26.4.1 under OpenGL, on both loaders: the game has
+  the stencil in its pipelines and sets it up, but never switches the test on (`GlRenderPipeline.bind`). On 26.1, NeoForge, what has a layer of its own (`opacity`, a filter) is not clipped either.
 - Tests: `PageLoaderTest`, `PageShownTest` (what is painted, with the engine's own painting on a screen that draws nothing), `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

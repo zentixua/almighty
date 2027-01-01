@@ -53,6 +53,8 @@ public final class GamePart implements BoxPart {
         Guard.window = () -> ClientMc.screen(Minecraft.getInstance());
         Guard.fields = Windows::fields;
         Guard.unsent = GamePart::unsent;
+        //? if <26.1
+        Guard.picture = () -> Minecraft.getInstance().getMainRenderTarget();
         ready = true;
         LOG.info("The guard for client programs stands: {}", Rewriter.cost());
     }

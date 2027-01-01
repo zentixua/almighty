@@ -94,7 +94,7 @@ DROP: dict[str, list[str]] = {
     "platform/ClientService.java": ["public void openScreen(", "public void closeScreen(", "public Path getGameDirectory(", "public Path getConfigDirectory(", "public void addScanPackage(",
                                     "public void addScanPackages(", "public void scanAnnotationClasses(", "public void scanAnnotationStaticMethods(", "public void openUri(", "public void openFile("],
     "platform/ShaderRegistry.java": ["public static void init("],
-    "platform/RenderService.java": ["?public void drawScreenTexture("], "spi/AuiRenderService.java": ["default void drawScreenTexture("],
+    "platform/RenderService.java": ["?public void drawScreenTexture(", "?private static void enableFabulousChainStencil(", "?private static void enableStencilIfPresent(", "?public void reconcileFabulousChainStencil(", "?private static boolean isMainFramebuffer("], "spi/AuiRenderService.java": ["default void drawScreenTexture("],
     "render/SampledDynamicTexture.java": ["?public void dump("],
     "platform/ItemRenderService.java": ["?private static final class EmptyDecorators"],
     "render/Operation.java": ["private static boolean handleFrameworkShortcut("],
@@ -947,6 +947,10 @@ WHERE_FOUND: dict[str, list[tuple[str, str]]] = {
 """, "")],
     "platform/RenderService.java": [("        polygonOffset = true;\n", "        // Text and pictures have pipelines of their own, which a depth bias does not reach: with it, fills hide them.\n        polygonOffset = false;\n"),
         
+        # 1.21.1: the game's own target stays as it is, for other mods copy its depth; pages have one of their own (render/PageTarget).
+        ("        if (renderTarget == Minecraft.getInstance().getMainRenderTarget()) {\n            enableFabulousChainStencil();\n        }\n",
+         "        if (renderTarget == Minecraft.getInstance().getMainRenderTarget() || renderTarget instanceof com.sighs.apricityui.render.PageTarget) return;\n"),
+        ("        return isMainFramebuffer(framebufferId);\n", "        return com.sighs.apricityui.render.PageTarget.is(framebufferId);\n"),
         # The game's own target has no stencil here (a page draws into targets of its own, which have): each target is asked.
         ("            if (depth != null) return depth.getFormat().hasStencilAspect();\n", ""),
         ("            if (texture instanceof SampledDynamicTexture dynamic) dynamic.dump(identifier, directory);\n", "")],

@@ -26,3 +26,12 @@ else {
   places[0] = 5;
   same('a layout read is a copy', [...game.bytes(layout.getOffsetsByElement())], was);
 }
+// Nor another format for the depth of the game's own picture, which other mods copy.
+if (NEO21) {
+  const target = mc.getMainRenderTarget();
+  refused('a stencil for the game\'s picture', () => target.enableStencil(), /refused to a program/);
+  refused('the same by its field', () => { target['#stencilEnabled'] = true; }, /closed|has no/);
+  const own = new (game('com.mojang.blaze3d.pipeline.TextureTarget'))(16, 16, true, false);
+  works('and one for a target of one\'s own', () => own.enableStencil());
+  own.destroyBuffers(); target.bindWrite(true);
+}

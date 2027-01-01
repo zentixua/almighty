@@ -19,6 +19,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   `mixauth/MixAuthLogin` is the `policy/Logins.Mod` of MixAuth ([policy-gate](policy-gate.md)): it vouches for a bot and says
   who has still to log in. MixAuth has no API and owners' rights rest on what its classes mean, so only versions checked on a
   server are taken (`VERSIONS`); any other is `Logins.UNSUPPORTED`.
+  `iris/IrisShaders` (1.21.1) says whether a shader pack draws the world: pages in the world are drawn another way then ([clients](clients.md)).
   `ledger/LedgerHistory` reads who changed what in the world (#744) from Ledger (Fabric) or Neo-Ledger, its NeoForge port:
   one mod id and one interface, `LedgerApi` (beside it only the length of its queue, `ActionQueueService.size`, as
   `/ledger status` says it: the API has no word for rows not written yet). It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`

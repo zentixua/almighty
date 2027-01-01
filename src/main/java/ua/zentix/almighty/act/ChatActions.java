@@ -154,12 +154,12 @@ public final class ChatActions {
         boolean own;
         try {
             own = sendersOwn(gm, action.caller(), player, method, params);
-        } catch (RpcException gone) {
-            refuse(gm, action, player, source, "beyond_sender");
-            return;
-        }
-        if (!own && beyondSender(gm, action.caller(), source, method, params)) {
-            refuse(gm, action, player, source, "beyond_sender");
+            RpcException beyond = own ? null : Scopes.within(action.scope(), () -> beyondSender(gm, action.caller(), source, method, params));
+            if (beyond != null) throw beyond;
+        } catch (RpcException beyond) {
+            String reason = sendersReason(beyond);
+            source.sendFailure(GmMessages.get("almighty.markup." + reason, player));
+            refusedClick(gm, action, player, reason, false, why(beyond));
             return;
         }
         clicked(gm, action, player);
@@ -171,40 +171,42 @@ public final class ChatActions {
     /**
      * Whether a click only sets off the sender's own call, with the sender's rights as they are now: where whoever clicks may do more than the
      * sender, and what the call does is not read for the sender as a command is. By the clicker's rights it would do what its sender may not;
-     * so it is what the sender could do without the click, and what it makes is theirs. Not a grant a person clicks, which is nobody's but their own word
-     * ({@code policy/Grants}); a bot has none. Throws when the sender is no more (a mind that closed).
+     * so it is what the sender could do without the click, and what it makes is theirs. Not the grant of a person who clicks, made or ended, which is
+     * nobody's word but theirs ({@code policy/Grants}); a bot has none. Throws when the sender is no more (a mind that closed).
      */
     private static boolean sendersOwn(GmServer gm, Caller sender, ServerPlayer clicker, String method, JsonObject params) throws RpcException {
         if (sender.agent() == null || method.equals("command") || method.equals("function")) return false;
-        boolean grant = !(clicker instanceof BotPlayer) && method.equals("file") && "write".equals(JsonFields.string(params, "action")) && !JsonFields.string(params, "text", "").isBlank()
-                && Grants.isGrant(FileTree.clean(JsonFields.string(params, "path"), true));
+        boolean grant = !(clicker instanceof BotPlayer) && method.equals("file") && "write".equals(JsonFields.string(params, "action"))
+                && Grants.isOwn(FileTree.clean(JsonFields.string(params, "path"), true), Mc.name(clicker.getGameProfile()));
         return !grant && gm.effectDecisions().below(sender, clicker);
     }
 
     /**
-     * Whether the sender could not make this call itself now (a button is never more than its sender may do): a
-     * command or function by its own decision ({@code EffectDecisions.senderRefusal}: forgery, content limits, kinds,
-     * level, mod commands at its own level), any other method by the node it needs, for the player the sender spoke
-     * for or unasked at its floor. An in-process sender (the server, a rule) is the owner.
+     * Why the sender could not make this call itself now (a button is never more than its sender may do), or null: by the node it needs, and a
+     * command or function by all that such a call of theirs meets ({@code EffectDecisions.senderRefusal}), for everybody the sender's call would
+     * be for, or unasked at its floor. An in-process sender (the server, a rule) is the owner.
      */
-    public static boolean beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
-        if (sender.agent() == null) return false;
-        if (method.equals("command") || method.equals("function")) {
-            // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
-            List<String> commands = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
-            for (String command : commands) {
-                if (gm.effectDecisions().senderRefusal(sender, source, CommandWalk.unslash(command)) != null) return true;
-            }
-            return commands.isEmpty();
-        }
+    public static RpcException beyondSender(GmServer gm, Caller sender, CommandSourceStack source, String method, JsonObject params) {
+        if (sender.agent() == null) return null;
         try {
             Node node = gm.gate().nodeOf(method, params);
-            // A mind's button carries the whole request it was made for, every one of whom bounds it.
-            if (sender.acts() != null) return node == null || !gm.gate().holds(gm.gate().rights(sender, new JsonObject()), node, null);
-            return node == null || !gm.gate().holds(sender.name(), sender.requester(), node, sender.mind());
+            if (node == null || !gm.gate().holds(gm.gate().rights(gm.effectDecisions().ownCall(sender), new JsonObject()), node, null)) {
+                return new RpcException(403, "policy", "Not allowed: " + (node == null ? method : node.key()) + " is beyond whoever sent the button");
+            }
+            if (!method.equals("command") && !method.equals("function")) return null;
+            // The very lines that will run: a function's with its arguments filled in and its continued lines joined.
+            List<String> lines = Confirmations.commands(method, params).stream().map(FunctionLines::command).filter(java.util.Objects::nonNull).toList();
+            if (lines.isEmpty()) return RpcException.badRequest("the button runs no command");
+            return gm.effectDecisions().senderRefusal(sender, source, method, params, lines, source.getPlayer() instanceof ServerPlayer clicker && gm.effectDecisions().below(sender, clicker));
         } catch (RpcException e) {
-            return true;
+            return e;
         }
+    }
+
+    /** How a refusal of what the sender may is told to whoever clicked. */
+    private static String sendersReason(Throwable e) {
+        int status = e instanceof RpcException r ? r.status() : 0;
+        return status == 429 ? "sender_quota" : status == 409 ? "failed" : "beyond_sender";
     }
 
     /** The click is the player's own line: {@code player/<p>}, type {@code click}, for the caller that sent it. */
@@ -236,7 +238,7 @@ public final class ChatActions {
     }
 
     /**
-     * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, refused, refused_who,
+     * A click the server refused ({@code reason}: expired, not_yours, paused, used, beyond_sender, sender_quota, refused, refused_who,
      * refused_staff, refused_asked, no_level, failed, no_place, nothing_to_undo; of a bot's press server_bot): a {@code click} event with {@code refused} on the clicker's
      * {@code player/<p>}, an audit entry, and, for a recipient's click on a mind's button (not a second click or one
      * while its game is paused), a note on that mind's inbox,
@@ -510,7 +512,9 @@ public final class ChatActions {
     private static String refused(Throwable e, CommandSourceStack source, String lang, boolean senders) {
         // Waiting for a confirmation: the server's own question is already on its way, here to somebody else.
         if (e instanceof RpcException r && r.status() == 202) {
-            if (senders || source.getPlayer() instanceof BotPlayer) source.sendSystemMessage(GmMessages.get("almighty.markup.waits", lang));
+            if ((senders || source.getPlayer() instanceof BotPlayer) && r.details() != null && r.details().get("asking") instanceof JsonPrimitive who) {
+                source.sendSystemMessage(GmMessages.get("almighty.markup.waits", lang, who.getAsString()));
+            }
             return null;
         }
         // Whoever drives a bot reads the refusal as their own call would have it.
@@ -520,8 +524,9 @@ public final class ChatActions {
         }
         boolean policy = e instanceof RpcException r && (r.status() == 403 || r.status() == 423 || r.status() == 429);
         if (senders) {
-            source.sendFailure(GmMessages.get(policy ? "almighty.markup.beyond_sender" : "almighty.markup.failed", lang));
-            return policy ? "beyond_sender" : "failed";
+            String reason = policy ? sendersReason(e) : "failed";
+            source.sendFailure(GmMessages.get("almighty.markup." + reason, lang));
+            return reason;
         }
         // A refusal without details (a deny-list or zone refusal) is told plainly, never an error of its own.
         JsonObject d = e instanceof RpcException r && r.details() != null ? r.details() : new JsonObject();

@@ -16,8 +16,9 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
   (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
-  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level; not yet the places it touches and the sender's quota, which are asked of the clicker;
-  `EffectDecisions.senderRefusal`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
+  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.senderRefusal`), and, for a clicker above the sender, by the whole path such a call takes (`EffectDecisions.admit`, the one place for a
+  command call, a function's line and this: places, others' held boxes, the sender's quotas, which it takes from; `GmMarkupGameTests.aButtonsCommandMeetsAllItsSendersOwnWould`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
   sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. Where whoever clicks may do more than the
   sender, a call that is no command only sets off the sender's own call, with the sender's rights as they are at the click (`ChatActions.sendersOwn`): they could make it without the click, so nobody gains by it, and
   every check of their own call holds (quotas, ownership, the server's own words, questions, undo). What it makes is theirs; the audit has a `click` with who clicked (outcome `clicked`) just before it, and the clicker

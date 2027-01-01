@@ -514,11 +514,22 @@ public final class Gate implements Dispatch.Check {
         throw refused(caller, method, params, r, node, decided);
     }
 
+    /** What goes on by the person and the mind that made it, without whoever's words it was made on. */
+    private static final Set<String> GOES_ON = Set.of("rule.add", "rule.set", "bot.act", "bot.spawn", "client", "client.run");
+
     /**
      * Work that goes on after the call (a rule, a bot's program, a button) goes by the drops of the mind that made it. Words of
-     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them.
+     * another mind kept from a kind of effect this one may do (a note) would shed that there: no such work is made on them. Nor on words that
+     * came through an agent that may less than this mind: a rule, a program on a client and a bot's go by the person and the mind alone. (A mind
+     * opened on them keeps that bound, {@code mind.open}, and may make such work; a button carries whose words it is from.)
      */
     private void standsForAnother(Caller caller, String method, JsonObject params, Rights r) throws RpcException {
+        if (caller.mind() != null && GOES_ON.contains(method) && !Methods.readOnly(method, params) && caller.acts() != null && caller.acts().stream().anyMatch(a -> a.via() != null)) {
+            List<Actor> plain = caller.acts().stream().map(a -> new Actor(a.person(), a.name(), null, a.drop())).toList();
+            if (r.effective().compareTo(rights(caller.withActs(plain, caller.requester()), params).effective()) < 0) {
+                throw new RpcException(403, "policy", "Not allowed: this work is on words that came through an agent that may less than this mind, and a rule, a bot's program or a program on a client would go on without that bound: open a mind for it, which keeps it, or the person asks themself");
+            }
+        }
         if (caller.mind() == null || !(Set.of("rule.add", "rule.set", "bot.act", "bot.spawn").contains(method) || method.equals("say") && params.toString().contains("\"buttons\""))) return;
         Set<String> own = authority.dropped(caller.mind());
         for (String k : r.dropped()) {

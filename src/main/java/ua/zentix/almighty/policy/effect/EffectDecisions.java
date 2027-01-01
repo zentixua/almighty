@@ -90,41 +90,24 @@ public final class EffectDecisions {
     }
 
     /**
-     * Why {@code sender} (an agent speaking for its requester, or unasked at its floor) could not run {@code command}
-     * itself, or null (a run button is never more than its sender may do). The same layers its own call would
-     * meet, without asking anyone: the forgery guard, then the decision by effect (content limits, kinds, the command
-     * level, mod commands only at the player's own level, what undo cannot restore); the sender's rights as they are now. Server thread.
+     * Why a call of {@code sender}'s own ({@link #ownCall}) could not run {@code lines} on whoever is at {@code body}, or null: a button's commands act on the
+     * clicker and are never more than its sender may do. Asked of the very path that call would take, with the rights it would have now. Where the
+     * clicker may do more ({@code below}) that is all of it ({@link #admit}), and what it takes is taken from the sender's quotas, for the clicker's
+     * own would not bound it; else the clicker's call is bound by the rest as the sender's would be. Server thread.
      */
-    public String senderRefusal(Caller sender, CommandSourceStack source, String command) {
-        Gate.Rights r;
-        boolean below;
+    public RpcException senderRefusal(Caller sender, CommandSourceStack body, String method, JsonObject params, List<String> lines, boolean below) {
         try {
-            r = gm.gate().rights(ownCall(sender), new JsonObject());
-            below = source.getPlayer() instanceof ServerPlayer clicker && below(sender, clicker);
+            Caller own = ownCall(sender);
+            Gate.Rights r = gm.gate().rights(own, new JsonObject());
+            if (!below) decide(own, r, method, params, lines, Ask.CLICKED, body);
+            else admit(new Args(params, own), r, method, lines, Ask.CLICKED, body, d -> {
+                // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
+                if (!d.lines().stream().allMatch(CommandWalk::complete)) throw new RpcException(403, "policy", "Not allowed: a line of it is no command the server can read");
+            });
+            return null;
         } catch (RpcException e) {
-            return e.getMessage();
+            return e;
         }
-        String agent = r.agent();
-        UUID requester = r.ticket() == null ? null : r.ticket().player();
-        Role ceiling = r.ceiling(), role = r.effective();
-        var lines = gm.effects().parse(source, List.of(command));
-        // What nobody can read for the sender does not run for whoever clicks with more rights than theirs.
-        if (!lines.stream().allMatch(CommandWalk::complete) && below) {
-            return "\"" + command + "\" is no command the server can read for whoever sent the button";
-        }
-        try {
-            undropped(gm.gate().dropped(sender.mind()), gm.effects().read(lines, requester));
-        } catch (RpcException e) {
-            return e.getMessage();
-        }
-        if (role == Role.OWNER) return null;
-        String forged = forged(lines);
-        if (forged != null) return forged;
-        var list = gm.effects().read(lines, requester);
-        int op = requester == null ? 0 : op(requester);
-        var d = Decide.decide(list, allowance(gm.profile(), subject(role, requester, agent, ceiling, op, sender.mind()), list, gm.effects().levelNeeded(lines)));
-        // An owner's question (principle 5) is not the sender's refusal: the click asks it as the clicker's own request.
-        return d.outcome() == Decide.Outcome.REFUSE ? d.reason() : null;
     }
 
     /** A call of {@code sender}'s own: for everybody it would be for, under every limit it came through. */
@@ -333,7 +316,7 @@ public final class EffectDecisions {
      * A call's commands decided by effect: who they run as, each line as it was read ({@code lines}, {@code read}: before
      * anyone's consent), what they take from the quotas, and the decision.
      */
-    public record ByEffect(CommandRunner.As as, List<ParseResults<CommandSourceStack>> lines,
+    public record ByEffect(CommandRunner.As as, CommandSourceStack source, List<ParseResults<CommandSourceStack>> lines,
                            List<Effect> read, Taken takes,
                            List<Effect> effects,
                            Decide.Decision decision,
@@ -420,7 +403,47 @@ public final class EffectDecisions {
      * Refused: 403 {@code policy} with the deciding layer and the missing kinds.
      */
     public ByEffect decide(Caller caller, Gate.Rights r, String method, JsonObject params,
-                           List<String> commands, boolean mayAsk) throws RpcException {
+                           List<String> commands, Ask ask) throws RpcException {
+        return decide(caller, r, method, params, commands, ask, null);
+    }
+
+    /** What a decision does where only somebody's yes would let a command through. */
+    public enum Ask {
+        /** They are asked, and the call waits. */
+        NOW,
+        /** It is refused: nobody can be asked any more. */
+        LATE,
+        /** Nothing: it is asked for the sender of a button, and the call itself, the clicker's, asks. */
+        CLICKED
+    }
+
+    /** A call's commands let through: what was decided, and the shape of each line. */
+    public record Admitted(ByEffect decided, List<ua.zentix.almighty.policy.CommandZones.Shape> shapes) {}
+
+    /** What a call does between its decision and the holds on its boxes. */
+    @FunctionalInterface
+    public interface Ready {
+        void decided(ByEffect d) throws RpcException;
+    }
+
+    /**
+     * All that a call's commands meet before they run, in the one place for a command call, each line of a function and the sender of a button
+     * ({@link #senderRefusal}), so none of them lacks a check: what they do ({@link #decide}), the places they touch (zones, claims), the
+     * boxes others hold, the quotas they take from. For the sender ({@code ask} {@link Ask#CLICKED}) no box is held. Server thread.
+     */
+    public Admitted admit(Args a, Gate.Rights r, String method, List<String> lines, Ask ask, CommandSourceStack body, Ready ready) throws RpcException {
+        ByEffect d = decide(a.caller(), r, method, a.raw(), lines, ask, body);
+        places.call(a, d);
+        ready.decided(d);
+        var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, d.lines(), r.owner(), ask != Ask.CLICKED);
+        gm.charges().charge(a.caller().name(), a.caller().requester(), d.takes());
+        if (ask != Ask.CLICKED) record(d);
+        return new Admitted(d, shapes);
+    }
+
+    /** As {@link #decide(Caller, Gate.Rights, String, JsonObject, List, Ask)}; {@code body}: whom the commands run as in place of the requester (null: them). */
+    private ByEffect decide(Caller caller, Gate.Rights r, String method, JsonObject params,
+                            List<String> commands, Ask ask, CommandSourceStack body) throws RpcException {
         Role role = r.effective();
         UUID requester = r.ticket() == null ? null : r.ticket().player();
         // The one call an owner or admin allowed ([Allow] on an ask) is decided with the decider's role and level,
@@ -435,8 +458,9 @@ public final class EffectDecisions {
             deciderOp = op(approved.decider);
         }
         String requesterName = deciderOp >= 0 ? approved.requesterName : r.ticket() == null ? null : r.ticket().name();
-        CommandRunner.As probe = who(r.dropped(), requester, requesterName, commands, CommandRunner.sourceFor(server, new Args(params, caller), CommandRunner.As.GM));
-        CommandSourceStack source = CommandRunner.sourceFor(server,
+        CommandRunner.As probe = body != null ? new CommandRunner.As(0, null)
+                : who(r.dropped(), requester, requesterName, commands, CommandRunner.sourceFor(server, new Args(params, caller), CommandRunner.As.GM));
+        CommandSourceStack source = body != null ? body : CommandRunner.sourceFor(server,
                 new Args(params, caller), probe);
         // Plan 4.8: below owner no command fakes the server's prefix or the GM as a speaker (tellraw, title, signs,
         // books, data, say under the marker's name): a forged "[Almighty] … [Allow]" would run as the admin who clicks
@@ -448,7 +472,8 @@ public final class EffectDecisions {
         // What it does to people who granted it to this caller is decided as their own act (their self kind).
         var list = consented(acting(caller.mind(), gm.scopes().here()), read, role, requester, r.ceiling(), r.agent(), r.mind());
         undropped(r.dropped(), list);
-        ownersLine(asked(r), r.agent(), role, list);
+        // A click is somebody's asking.
+        ownersLine(asked(r) || ask == Ask.CLICKED, r.agent(), role, list);
         // One call's fill/clone volume from the parse, every fork counted (the owner's too: the bound is the tick's).
         CommandVolume.check(CommandVolume.of(list));
         int op = deciderOp >= 0 ? deciderOp : requester == null ? 0 : op(requester);
@@ -460,7 +485,7 @@ public final class EffectDecisions {
         var d = Decide.decide(list, allowance, levels);
         decidedAt = server.getTickCount();
         switch (d.outcome()) {
-            case REFUSE -> throw refusal(caller, r, method, params, d, list, profile, allowance.levelNeeded(), mayAsk && deciderOp < 0);
+            case REFUSE -> throw refusal(caller, r, method, params, d, list, profile, allowance.levelNeeded(), ask == Ask.NOW && deciderOp < 0);
             case ASK_OWNER -> {
                 // The owner asking is the permission: a request whose player is an owner runs, whatever the agent's
                 // ceiling caps its role to (the allowance was decided with the capped role). So does an owner's [Allow]
@@ -471,21 +496,21 @@ public final class EffectDecisions {
                         && r.with().stream().allMatch(w -> w.ticket() != null && Nodes.role(w.ticket().player()) == Role.OWNER);
                 boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
                         && running.confirmer != null && Nodes.role(running.confirmer) == Role.OWNER;
-                if (!ownersOwn && !ownersYes) {
-                    if (!mayAsk) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
+                if (!ownersOwn && !ownersYes && ask != Ask.CLICKED) {
+                    if (ask == Ask.LATE) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
                     askOwner(caller, r, method, params, d, list);
                 }
             }
             case RUN -> {}
         }
-        confirmFirst(caller, r, method, params, list, mayAsk);
+        if (ask != Ask.CLICKED) confirmFirst(caller, r, method, params, list, ask == Ask.NOW);
         Taken takes = Taken.NONE;
         if (role != Role.OWNER) {
             // Every command runs at the decided level: one it does not reach refused the call above.
             takes = Taken.of(list);
             if (list.stream().mapToLong(Effect::liveSummons).sum() > 0) liveMobs.check(requester, caller.name(), list, source);
         }
-        return new ByEffect(probe.at(d.level()), lines, read, takes, list, d, requesterName);
+        return new ByEffect(probe.at(d.level()), source, lines, read, takes, list, d, requesterName);
     }
 
     /**
@@ -766,9 +791,9 @@ public final class EffectDecisions {
             var parsed = CommandWalk.parse(CommandTree.of(server), source, command);
             // What only an operator's level opens to it, its driver could do by a command of their own, or not at all.
             if (Mc.has(source, 1) && CommandWalk.level(CommandTree.of(server), parsed) > 0) {
-                String beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
-                        .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, command);
-                if (beyond != null) return beyond;
+                RpcException beyond = senderRefusal(new Caller(Agents.named(agent), Caller.INTERNAL.address(), requester, mind)
+                        .withActs(requester == null ? List.of() : List.of(new Gate.Actor(requester, gm.people().nameOf(requester))), requester), source, "command", new JsonObject(), List.of(command), false);
+                if (beyond != null) return beyond.getMessage();
             }
             CommandContent.check(server, parsed, gm.effects().table())
                     .within(gm.gate().contentLifted(subject));

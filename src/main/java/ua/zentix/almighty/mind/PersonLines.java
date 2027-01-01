@@ -175,7 +175,7 @@ public final class PersonLines {
             List<Gate.Actor> out = new ArrayList<>();
             List<Gate.Actor> by = new ArrayList<>(c.acts() != null ? c.acts() : gm.minds().acting(c.mind()));
             if (caps != null && (by.isEmpty() || caps.owner().person() != null && !by.contains(caps.owner()))) by.addFirst(caps.owner());
-            for (Gate.Actor a : by) out.add(caps == null ? a : a.through(caps.capAgent(), caps.drop()));
+            for (Gate.Actor a : by) out.add(caps == null ? a : caps.through(a));
             return out;
         }
         if (c.agent() == null) return List.of();

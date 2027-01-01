@@ -13,3 +13,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   had. Its press answers none of the server's questions, is no click of a player's own and takes over nobody's held work.
 - What only an operator's level opens to a bot is bounded by whoever drives it: such a command, typed or pressed, does
   no more than they could ask of the game master themselves.
+- A command behind a button meets, when somebody of a higher role clicks it, all that its sender's own command would:
+  the zones and claims where it acts, others' work in progress, and the sender's quotas, which it takes from. A player
+  ends what they allowed by a button of their own, whatever their role. A click says when the sender's quota is used up
+  and whose answer it waits for.
+- What the game master does on a request that came through an agent with lower limits keeps those limits in the helpers
+  it opens for it; a rule, a bot's program or a program on a client is made for it through such a helper.

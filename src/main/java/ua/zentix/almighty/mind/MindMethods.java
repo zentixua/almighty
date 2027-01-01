@@ -371,7 +371,7 @@ public final class MindMethods {
         // Its owner: whom the opening call acts as, whose request this work is; its own turns act as them.
         UUID person = null;
         String personName = null;
-        String capAgent = null;
+        String capAgent = null, via = null;
         Set<String> dropAll = new LinkedHashSet<>(drop);
         if (c.agent() != null) {
             Gate.Rights r = gm.gate().rights(c, a.raw());
@@ -399,6 +399,10 @@ public final class MindMethods {
                 dropAll.addAll(parent.drop());
                 // And what a mind whose words this is on is kept from.
                 for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) keptFrom(dropAll, k);
+                // The agent its person's words came through bounds it as it bounds this call.
+                UUID whose = person;
+                via = (c.acts() == null || c.acts().isEmpty() ? List.of(parent.owner()) : c.acts()).stream().filter(x -> x.via() != null && java.util.Objects.equals(x.person(), whose))
+                        .map(Gate.Actor::via).min(java.util.Comparator.comparing(x -> gm.policies().current().ceiling(x))).orElse(null);
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();
@@ -408,9 +412,9 @@ public final class MindMethods {
         // A mind is never an item of its own tree (it would close itself when that tree stops).
         if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
         JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent,
-                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
+                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope, via));
         // What its own turns may do (they act as its owner): the opener sees a missing right before the brief relies on it.
-        Gate.Actor owner = person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
+        Gate.Actor owner = new Gate.Actor(person, personName, via, Set.of());
         opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll), name)));
         return CompletableFuture.completedFuture(opened);
     }

@@ -174,7 +174,7 @@ final class ApiBuild {
                 // Read only where the quota has room for them: each is a command to parse.
                 if (limited) gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
-                        cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
+                        cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), ua.zentix.almighty.policy.effect.EffectDecisions.Ask.NOW);
                 gm.effectDecisions().places().call(a, summons);
                 decided = summons;
                 all = all.plus(summons.takes());

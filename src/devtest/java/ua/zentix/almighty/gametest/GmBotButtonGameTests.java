@@ -219,6 +219,9 @@ public final class GmBotButtonGameTests {
         sign.getAsJsonArray("deliveries").get(0).getAsJsonObject().getAsJsonArray("buttons").get(0).getAsJsonObject().getAsJsonObject("call").add("args", write);
         List<CompletableFuture<JsonElement>> typed = new ArrayList<>();
         boolean[] wrote = new boolean[5];
+        // The audit has other tests' refused grants too: only what comes after this is this one's.
+        var last = gm.audit().recent(1, e -> true);
+        long since = last.isEmpty() ? 0 : last.get(0).getAsJsonObject().get("n").getAsLong();
         JsonObject asked = params("{\"commands\":[\"say consented\"]}");
         Confirmations.Pending question = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, high, "command", asked, p.getUUID(), Node.COMMAND, p.getUUID(), "GmTestConsent");
         List<CompletableFuture<JsonElement>> f = new ArrayList<>();
@@ -280,7 +283,7 @@ public final class GmBotButtonGameTests {
                     gm.decisions().decide(question.nonce(), null, false);
                     gm.roles().set(p.getUUID(), "GmTestConsent", null, null, Role.OWNER, "test");
                     List<String> audited = new ArrayList<>();
-                    for (JsonElement e : now(call(h, "audit", params("{\"limit\":100}"))).getAsJsonArray()) if (e.toString().contains("server_bot") || e.toString().contains("only by the person who grants it")) audited.add(e.toString());
+                    for (JsonElement e : gm.audit().recent(100, e -> e.get("n").getAsLong() > since)) if (e.toString().contains("server_bot") || e.toString().contains("only by the person who grants it")) audited.add(e.toString());
                     long turned = audited.stream().filter(e -> e.contains("rights/grants") && !e.contains("server_bot")).count(), server = audited.stream().filter(e -> e.contains("server_bot")).count();
                     now(call(h, "bot.remove", params("{\"name\":\"GmTestConsent\"}")));
                     gm.minds().close(judge, "test end");

@@ -384,6 +384,8 @@ public final class GmCreatureUndoGameTests {
         for (int i = 0; i < many; i++) {
             Mob cow = still(h, "cow", new BlockPos(1 + i % 60, 2, 1 + i / 60 % 60), i < 1000 ? "cu_many" : "cu_more");
             cow.addTag("cu_all_many");
+            // A thousand at one point: the game's own crowding kills them from the eleventh tick on, and the undo may take longer.
+            cow.setInvulnerable(true);
             herd.add(cow);
         }
         BlockPos to = h.absolutePos(new BlockPos(30, 2, 30));

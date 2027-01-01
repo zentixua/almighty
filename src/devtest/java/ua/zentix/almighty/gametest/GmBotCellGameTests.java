@@ -98,12 +98,22 @@ public final class GmBotCellGameTests {
         all.add(new Case("stone_button[face=wall,facing=north]", "air", "does not hold there so"));
         all.add(new Case("tripwire_hook[facing=west]", "air", "does not hold there so", NORTH));
         all.add(new Case("soul_wall_torch[facing=west]", "air", "does not hold there so", NORTH));
+        // These ask for room first: a way without any is still the placer's choice.
+        all.add(new Case("red_bed[facing=east]", "air", "no click places it so", EAST));
+        all.add(new Case("red_bed[facing=north,part=foot]", "air", "no click places it so", NORTH));
+        all.add(new Case("oak_wall_hanging_sign[facing=north]", "air", "\"done\":false", NORTH));
+        all.add(new Case("oak_wall_hanging_sign[facing=north]", "oak_wall_hanging_sign[facing=north]", DONE, EAST));
+        all.add(new Case("bell[attachment=ceiling,facing=north]", "air", "does not hold there so"));
         all.add(new Case("vine[north=true]", "air", "does not hold there so", EAST));
         all.add(new Case("pointed_dripstone[vertical_direction=down]", "air", "does not hold there so"));
+        // A further side is a step of its own.
+        all.add(new Case("vine[east=true]", "vine[east=true,north=true]", DONE, NORTH, EAST, new Set(0, 0, 0, "vine[north=true]")));
+        all.add(new Case("glow_lichen[north=true]", "glow_lichen[north=true,down=true]", DONE, NORTH, new Set(0, 0, 0, "glow_lichen[down=true]")));
         all.add(new Case("amethyst_cluster[facing=down]", "air", "does not hold there so"));
         all.add(new Case("ladder[facing=west]", "ladder[facing=west]", DONE, NORTH, EAST));
         all.add(new Case("lever", "lever[face=floor]", DONE));
         all.add(new Case("sand", "air", "it would fall", new Set(0, -1, 0, "air"), EAST));
+        all.add(new Case("suspicious_sand", "air", "it would fall", new Set(0, -1, 0, "air"), EAST));
         all.add(new Case("sand", "sand", DONE));
         // What the game itself makes of it once it stands.
         all.add(new Case("rail[shape=south_east]", "rail[shape=south_east]", DONE, new Set(1, 0, 0, "rail[shape=east_west]"), new Set(0, 0, 1, "rail[shape=north_south]")));
@@ -149,20 +159,34 @@ public final class GmBotCellGameTests {
         run(h, "GmCellFlies", true);
     }
 
+    /** One block up, where eyes of somebody who sneaks are too low for some clicks (the second slab onto the first): those are made standing. */
+    @GameTest(template = "field", batch = "gm_bot_cell_standing", timeoutTicks = 20000, skyAccess = true)
+    public static void standsWhereSneakingEyesAreTooLow(GameTestHelper h) {
+        run(h, "GmCellStands", false, 3, List.of(
+                new Case("stone_slab[type=double]", "stone_slab[type=double]", DONE, FLOOR),
+                new Case("white_banner[rotation=7]", "white_banner[rotation=7]", DONE, FLOOR),
+                new Case("oak_door[facing=north,half=lower,hinge=left]", "oak_door[facing=north,hinge=left]", DONE, FLOOR),
+                // It hangs, so nothing need be under it.
+                new Case("pointed_dripstone[vertical_direction=down]", "pointed_dripstone[vertical_direction=down]", DONE, new Set(0, 1, 0, "stone"))));
+    }
+
     private static void run(GameTestHelper h, String name, boolean flies) {
-        List<Case> cases = cases();
+        run(h, name, flies, 2, cases());
+    }
+
+    private static void run(GameTestHelper h, String name, boolean flies, int y, List<Case> cases) {
         Bot bot = spawn(h, name, 2.5, 2.5, "creative");
         List<String> wrong = new ArrayList<>();
         GameTestSequence seq = h.startSequence().thenIdle(1);
         for (int i = 0; i < cases.size(); i++) {
             Case c = cases.get(i);
             if (c.survival && flies) continue;
-            BlockPos cell = new BlockPos(5 + i % 10 * 6, 2, 5 + i / 10 * 6);
+            BlockPos cell = new BlockPos(5 + i % 10 * 6, y, 5 + i / 10 * 6);
             CompletableFuture<JsonElement>[] f = one();
             int[] ticks = {0};
             seq = seq.thenExecute(() -> {
                 for (Set s : c.around) place(h, cell.getX() + s.x, cell.getY() + s.y, cell.getZ() + s.z, s.block);
-                if (c.says.equals("already") && !c.block.equals("air")) place(h, cell.getX(), 2, cell.getZ(), c.block);
+                if (c.says.equals("already") && !c.block.equals("air")) place(h, cell.getX(), y, cell.getZ(), c.block);
                 bot.player().setGameMode(c.survival ? GameType.SURVIVAL : GameType.CREATIVE);
                 bot.player().getInventory().clearContent();
                 if (c.hand != null) command(h, "give " + name + " " + c.hand);
@@ -314,20 +338,27 @@ public final class GmBotCellGameTests {
         now(gm(h).dispatch().invoke(agent, "bot.spawn", params("{\"name\":\"GmCellClaim\",\"pos\":[%s,%s,%s],\"gamemode\":\"survival\"}", v.x, v.y, v.z)));
         command(h, "give GmCellClaim dirt 4");
         place(h, 8, 2, 8, "dirt");
+        // Bamboo below older bamboo ages by itself when it is asked what it makes of its neighbours: only asked, the world stays as it is.
+        command(h, "give GmCellClaim bamboo 1");
+        place(h, 11, 1, 8, "dirt");
         Claims.testSource(claim);
-        var f = gm(h).dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmCellClaim\",\"actions\":[%s,%s],\"wait\":50}", cell(h, new BlockPos(8, 2, 6), "dirt", ""), cell(h, new BlockPos(8, 2, 8), "air", "")));
-        int[] first = {0};
+        var f = gm(h).dispatch().invoke(agent, "bot.act", params("{\"name\":\"GmCellClaim\",\"actions\":[%s,%s,%s],\"wait\":50}", cell(h, new BlockPos(8, 2, 6), "dirt", ""), cell(h, new BlockPos(8, 2, 8), "air", ""), cell(h, new BlockPos(11, 2, 8), "bamboo[age=0]", "")));
+        // With nothing below it it breaks a tick later.
+        h.onEachTick(() -> {
+            if (!f.isDone()) place(h, 11, 3, 8, "bamboo[age=1]");
+        });
         h.startSequence().thenWaitUntil(() -> done(f)).thenExecute(() -> {
             Claims.testSource(null);
             gm(h).policies().set(before);
             JsonArray r = done(f);
             leave(h, "GmCellClaim");
+            check(h.getBlockState(new BlockPos(11, 2, 8)).isAir(), "asking placed " + h.getBlockState(new BlockPos(11, 2, 8)));
             LogUtils.getLogger().info("Almighty cell claimed: asked {} times: {}", asked[0], r);
             for (JsonElement e : r) {
                 JsonObject o = e.getAsJsonObject();
                 check(!o.get("done").getAsBoolean() && o.has("refused") && o.get("refused").getAsString().contains("test claims"), "says whose it is: " + o);
             }
-            check(asked[0] >= 2 && asked[0] <= 4, "a click each: " + asked[0]);
+            check(asked[0] >= 3 && asked[0] <= 6, "a click each: " + asked[0]);
         }).thenSucceed();
     }
 

@@ -69,9 +69,10 @@ description: "Driving Almighty player bots - spawning, key and mouse steps, menu
   1200. It is for building that is watched, and for bots with jobs: nothing a bot does can be undone. A large build
   nobody needs to watch goes through `build`.
 - The answer is short: `done`, or `reason` why not. `already`: it stood so before. `is`: what stands there instead;
-  the step never breaks to place, so give `air` first. `differs`: what you named and the game decides itself (a
-  fence's sides, the shape of stairs, the bend of a rail, a lamp's light), where it is otherwise now: it may come with
-  the neighbours. What has nothing to carry it (a lever on no ceiling, sand over a hole) is not placed. `would_be`:
+  the step never breaks to place, so give `air` first. `differs`: what you named and the game made otherwise,
+  since no click decides it (a fence's sides, the shape of stairs, the bend of a rail, a lamp's light, which half of a
+  pair a chest is). Some of it comes with the neighbours, some never; look again when they stand. Of a vine or lichen
+  on several sides name one side; each further side is a step of its own. What has nothing to carry it (a lever on no ceiling, sand over a hole) is not placed. `would_be`:
   what the game would place instead: with nothing but a floor, no log lies and no stairs hang upside down; place a
   neighbour first. A door is named by its lower half, a bed by its foot. Go from the ground up and from the inside
   out, so that each cell has something beside it and a way to it. When it is done the bot stays where it is, perhaps

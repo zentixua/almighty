@@ -370,12 +370,20 @@ public final class AirSearch {
         return room.line(a, b, ASIDE, Math.abs(a.y - b.y) > wings.step / 2 ? SLANT : LEVEL);
     }
 
-    /** Resting anywhere within half a step of the point, the body should be over what is below it: that much higher, where there is room. */
+    /**
+     * Resting anywhere within half a step of the point, the body should be over what is below it: that much higher, where there is room, and
+     * only where it still gets on from there. Before an opening it slopes down into, a little too high is right against the lintel.
+     */
     private double lift(Vec3 before, Vec3 here, Vec3 next) {
         for (double up : new double[] {wings.step / 2, wings.step / 4, 0.1}) {
-            if ((before.y != here.y || room.between(before, here, 0, 0, 2 * up)) && (next.y != here.y || room.between(here, next, 0, 0, 2 * up)) && room.between(here, here, 0, 0, 2 * up)) return up;
+            if (lifted(here, before, 2 * up) && lifted(here, next, 2 * up) && room.between(here, here, 0, 0, 2 * up)) return up;
         }
         return 0;
+    }
+
+    /** Whether the leg between the two is free as well for a body that is this much higher at the first. */
+    private boolean lifted(Vec3 here, Vec3 other, double up) {
+        return other.y == here.y ? room.between(here, other, 0, 0, up) : room.line(here.add(0, up, 0), other, 0, 0);
     }
 
     /** How far on past the corner the way is free, and from there beside the next leg. */

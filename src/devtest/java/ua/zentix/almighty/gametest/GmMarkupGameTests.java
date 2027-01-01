@@ -14,6 +14,7 @@ import ua.zentix.almighty.act.ChatActions;
 import ua.zentix.almighty.act.Markup;
 import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
+import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Nodes;
 
@@ -370,9 +371,9 @@ public final class GmMarkupGameTests {
                     + " \"call\": {\"tool\": \"script\", \"args\": {\"code\": \"1\"}}}]}]}")).join();
             ChatActions.Action script = ChatActions.newest();
             check(script.call().get("method").getAsString().equals("script"), "routed as the script tool: " + script.call());
-            check(ChatActions.beyondSender(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
+            check(beyond(gm, low, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
                     "a script is beyond a member-floor sender");
-            check(!ChatActions.beyondSender(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
+            check(!beyond(gm, GM, builder.createCommandSourceStack(), "script", script.call().getAsJsonObject("params")),
                     "and within an owner-floor sender's rights");
         } finally {
             gm.roles().set(builderId, "run-builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
@@ -440,8 +441,8 @@ public final class GmMarkupGameTests {
                 }
                 // Through the others a click of an owner is a builder's too: the same role on both sides.
                 var unread = quoted("{'commands':['nosuchcommand line-other']}");
-                if (ChatActions.beyondSender(gm, by, owner.createCommandSourceStack(), "command", unread) != (by == low)) wrong.add(who + ": a line nobody can read");
-                if (ChatActions.beyondSender(gm, low, other.createCommandSourceStack(), "command", unread)) wrong.add("the same role on both sides is as it was");
+                if (beyond(gm, by, owner.createCommandSourceStack(), "command", unread) != (by == low)) wrong.add(who + ": a line nobody can read");
+                if (beyond(gm, low, other.createCommandSourceStack(), "command", unread)) wrong.add("the same role on both sides is as it was");
             }
         } finally {
             gm.minds().close(mind, "test end");
@@ -568,6 +569,144 @@ public final class GmMarkupGameTests {
                     check(wrong.isEmpty(), String.join("; ", wrong));
                 })
                 .thenSucceed();
+    }
+
+    /**
+     * A command a stronger player's click runs on them meets all that the sender's own would: the zone it touches, another's held box, the
+     * sender's quotas, which it takes from, and is told as what it was. A player ends their own grant by their own click; one that set off a call
+     * which waits for somebody hears for whom.
+     */
+    @GameTest(template = "floor", batch = "gm_markup_whole", timeoutTicks = 60_000)
+    public static void aButtonsCommandMeetsAllItsSendersOwnWould(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var server = h.getLevel().getServer();
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        List<String> told = new ArrayList<>(), wrong = new ArrayList<>();
+        ServerPlayer owner = player(h, "aw_owner", UUID.randomUUID(), c -> told.add(GmConfirmGameTests.fallbacks(c))), member = player(h, "aw_member", UUID.randomUUID()), other = player(h, "aw_other", UUID.randomUUID()),
+                builder = player(h, "aw_builder", UUID.randomUUID());
+        var agents = Agents.of(Map.of("gm", "g".repeat(32)));
+        Caller high = new Caller(agents.get("gm"), "test"), asked = high.withRequester(member.getUUID()), mind = high.withMind("aw-mind");
+        BlockPos in = h.absolutePos(new BlockPos(3, 2, 3)), free = h.absolutePos(new BlockPos(9, 2, 9));
+        Runnable cleanup = () -> {
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(0);
+            gm.consistency().holds().clear();
+            gm.minds().close("aw-mind", "test end");
+            gm.roles().set(builder.getUUID(), "aw_builder", null, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            gm.policies().set(before);
+            for (ServerPlayer who : List.of(owner, member, other, builder)) server.getPlayerList().remove(who);
+            for (BlockPos p : List.of(in, free)) h.getLevel().setBlockAndUpdate(p, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+        };
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("""
+                    preset = "friends"
+                    identity = "proxy"
+                    owners = ["%s"]
+                    [agents.gm]
+                    ceiling = "owner"
+                    floor = "member"
+                    [safety]
+                    ask_admin = ["rule.add"]
+                    [zones.keep]
+                    dim = "%s"
+                    from = [%d, %d, %d]
+                    to = [%d, %d, %d]
+                    deny = ["build"]
+                    [quotas]
+                    give_items = 10
+                    "others.give" = 1
+                    """.formatted(owner.getUUID(), ua.zentix.almighty.world.Dims.id(h.getLevel()), in.getX(), in.getY(), in.getZ(), in.getX(), in.getY(), in.getZ())));
+            gm.roles().set(builder.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("aw-mind", "agent:gm", member.getUUID(), "aw_member", null,
+                    List.of(), java.util.Set.of(), "A test mind.", null, null, 0, 0, false, 60, null));
+            String set = "'command','args':{'commands':['setblock %d %d %d gold_block']}";
+            if (!clicked(h, gm, asked, owner, set.formatted(in.getX(), in.getY(), in.getZ())) || !h.getLevel().getBlockState(in).isAir()) wrong.add("into a zone closed to the sender");
+            if (clicked(h, gm, asked, owner, set.formatted(free.getX(), free.getY(), free.getZ()))) wrong.add("where the sender may");
+            // Another's work holds its box for a while.
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(60);
+            BlockPos held = free.above();
+            int[] at = {held.getX(), held.getY(), held.getZ()};
+            gm.consistency().holds().take(0, other.getUUID(), "aw_other", "gm", null, "build", ua.zentix.almighty.world.Dims.id(h.getLevel()), at, at);
+            if (!clicked(h, gm, asked, owner, set.formatted(held.getX(), held.getY(), held.getZ()))) wrong.add("into a box another holds");
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(0);
+            String give = "'command','args':{'commands':['give aw_member diamond 8']}";
+            if (clicked(h, gm, asked, owner, give)) wrong.add("the first 8 of 10");
+            told.clear();
+            if (!clicked(h, gm, asked, owner, give)) wrong.add("the next 8 of 10");
+            if (told.stream().noneMatch(t -> t.contains("has used up"))) wrong.add("a used up quota is told as that: " + told);
+            if (member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND) != 8) wrong.add("diamonds: " + member.getInventory().countItem(net.minecraft.world.item.Items.DIAMOND));
+            // An owner's function runs whole; what it takes is the sender's all the same, and once.
+            gm.charges().forget();
+            String lines = "'command','args':{'lines':['give aw_member diamond 4','give aw_member diamond 4']}";
+            if (clicked(h, gm, asked, owner, lines)) wrong.add("a function of 8 of 10");
+            if (!clicked(h, gm, asked, owner, lines)) wrong.add("the next 8 by a function");
+            // A gift to whoever clicked is to somebody else for the sender.
+            gm.charges().forget();
+            String gift = "'command','args':{'commands':['give aw_owner dirt 1']}";
+            if (clicked(h, gm, asked, owner, gift)) wrong.add("the one gift of an hour");
+            if (!clicked(h, gm, asked, owner, gift)) wrong.add("the next gift");
+            // Once, from the sender's, as it is read for the sender: nothing from whoever clicked, and nothing for a click that is refused.
+            gm.charges().forget();
+            ServerPlayer admin = builder;
+            gm.roles().set(admin.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.ADMIN, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            if (clicked(h, gm, asked, admin, give)) wrong.add("an admin's click");
+            var eight = new ua.zentix.almighty.policy.Taken(new ua.zentix.almighty.policy.ContentLimits.Amounts(8, 0, 0), 0, 0, java.util.Map.of());
+            if (!affords(gm, admin, eight)) wrong.add("the click was paid by the clicker");
+            if (affords(gm, member, eight)) wrong.add("the click was not paid by the sender");
+            gm.charges().forget();
+            // The sender's own work holds the place: theirs to write, not the clicker's.
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(60);
+            gm.consistency().holds().clear();
+            gm.consistency().holds().take(0, member.getUUID(), "aw_member", "gm", null, "build", ua.zentix.almighty.world.Dims.id(h.getLevel()), at, at);
+            if (!clicked(h, gm, asked, admin, "'command','args':{'commands':['give aw_member diamond 8','setblock %d %d %d stone']}".formatted(at[0], at[1], at[2])) || !affords(gm, member, eight)) wrong.add("a click that came to nothing was paid");
+            ua.zentix.almighty.GmConfig.HOLD_SECONDS.set(0);
+            gm.roles().set(admin.getUUID(), "aw_builder", ua.zentix.almighty.policy.Role.BUILDER, null, ua.zentix.almighty.policy.Role.OWNER, "test");
+            Nodes.refresh(server);
+            gm.charges().forget();
+            told.clear();
+            clicked(h, gm, mind, owner, "'rule','args':{'action':'add','name':'aw-rule','on':'tick','every':1000,'then':[{'command':'time query daytime'}]}");
+        } catch (Exception | Error e) {
+            cleanup.run();
+            throw e;
+        }
+        String grant = "'file','args':{'action':'write','path':'rights/grants/aw.json','text':'%s'}";
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(told.stream().anyMatch(t -> t.contains("This waits for")), "whom it waits for: " + told))
+                .thenExecute(() -> pressing(h, gm, mind, builder, grant.formatted("{\\'grantee\\':\\'aw-mind\\',\\'kinds\\':[\\'self.move\\'],\\'minutes\\':5}")))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.grants().of(builder.getUUID()).size() == 1, "joined"))
+                .thenExecute(() -> pressing(h, gm, mind, builder, grant.formatted("")))
+                .thenWaitUntil(() -> GmGameTests.inRealTime(gm.grants().of(builder.getUUID()).isEmpty(), "left by their own click"))
+                .thenExecute(() -> {
+                    cleanup.run();
+                    check(wrong.isEmpty(), String.join("; ", wrong));
+                })
+                .thenSucceed();
+    }
+
+    private static boolean beyond(GmServer gm, Caller sender, net.minecraft.commands.CommandSourceStack clicker, String method, com.google.gson.JsonObject params) {
+        try {
+            ChatActions.asSender(gm, sender, clicker, method, params);
+            return false;
+        } catch (RpcException refused) {
+            return true;
+        }
+    }
+
+    private static boolean affords(GmServer gm, ServerPlayer who, ua.zentix.almighty.policy.Taken t) {
+        try {
+            gm.charges().affords("gm", who.getUUID(), t);
+            return true;
+        } catch (RpcException over) {
+            return false;
+        }
+    }
+
+    private static void pressing(GameTestHelper h, GmServer gm, Caller by, ServerPlayer to, String call) {
+        try {
+            clicked(h, gm, by, to, call);
+        } catch (Exception e) {
+            throw new AssertionError(e.getMessage(), e);
+        }
     }
 
     private static void sends(GmServer gm, Caller by, ServerPlayer to, String call) throws Exception {

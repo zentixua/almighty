@@ -36,3 +36,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   no more than they could ask of the game master themselves.
 - The instruction every game master reads first is half as long: it says how things are here, not a rule for each case.
   A new conversation costs a little less.
+- A command behind a button meets, when somebody of a higher role clicks it, all that its sender's own command would:
+  the zones and claims where it acts, others' work in progress, and the sender's quotas, which it takes from. A player
+  ends what they allowed by a button of their own, whatever their role. A click says when the sender's quota is used up
+  and whose answer it waits for.

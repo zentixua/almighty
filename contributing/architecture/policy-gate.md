@@ -125,7 +125,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
   show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
   shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard letters half,
-  read on the command's parse where it is decided (`EffectDecisions.decide`, a button's `senderRefusal`, a rule's template
+  read on the command's parse where it is decided (`EffectDecisions.decide`, a button's `asSender`, a rule's template
   and filled command): the marker in each argument's folded letters as written (messages, components, NBT, items,
   names; never a literal or a plain resource id, so `function almighty_test:god` passes) after undoing every escape
   (`\u`, `\U`, `\x`, `\N{}`), the speaker shape, vanilla say or me under the marker's name, behind `execute` too

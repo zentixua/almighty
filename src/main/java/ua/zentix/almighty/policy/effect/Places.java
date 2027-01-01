@@ -138,7 +138,7 @@ public final class Places {
     public void call(Args a, EffectDecisions.ByEffect decided) throws RpcException {
         Gate.Rights rights = gm.gate().rights(a.caller(), a.raw());
         if (rights.owner()) return;
-        CommandSourceStack source = CommandRunner.sourceFor(server, a, decided.as());
+        CommandSourceStack source = decided.source();
         var subject = Gate.subject(rights);
         boolean claimed = gm.claims().active() && !gm.claimRights().lifted(subject);
         UUID requester = a.caller().requester();

@@ -43,3 +43,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - What the game master does on a request that came through an agent with lower limits keeps those limits in all
   it makes for it: a rule, a bot's program, a program on a client, a helper, and what they do later. A helper's
   instructions are changed only by a request that may do as much as the helper; any other reaches it as a message.
+- You get one answer: only the game master talks with you. A helper it hands long work to gives it the result, and no
+  longer writes to you beside it. A result that came just as the game master's process ended is no longer lost, nor is
+  the line it was reading.

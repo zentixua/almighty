@@ -36,12 +36,13 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 ### While it works
 
-You can write while the game master is in the middle of something: your line cuts nothing and is not lost. The game master
-reads it when it has finished its current step, so an answer sometimes waits: for a long reply it is writing, for one
-command to end, or while it sums up a long conversation, which can take about a minute. Work of
-more than one or two quick steps it hands to a helper in the background, and it goes on talking meanwhile.
-Several of its minds and helpers may talk to you; to you they are one game master, and each one working for you can
-look up what the others told you.
+You can write while the game master is in the middle of something: your line cuts nothing and is not lost. The game
+master reads it when it has finished its current step, so an answer sometimes waits: for a long reply it is writing,
+for one command to end, or while it sums up a long conversation, which can take about a minute. Work of more than one
+or two quick steps it hands to a helper in the background, and it goes on talking meanwhile. A helper does not write
+to you: it gives its result to the game master, who tells you. Several of its minds may talk to you, such as your
+companion and the one that runs a game; to you they are one game master, and each one working for you can look up what
+the others told you.
 
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or

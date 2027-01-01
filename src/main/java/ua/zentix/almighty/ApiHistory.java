@@ -12,6 +12,7 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.RpcException;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Uuids;
+import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.world.Dims;
 import ua.zentix.almighty.world.WorldHistory;
@@ -135,26 +136,29 @@ final class ApiHistory {
         BlockPos lo = new BlockPos(Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.min(from[2], to[2]));
         BlockPos hi = new BlockPos(Math.max(from[0], to[0]), Math.max(from[1], to[1]), Math.max(from[2], to[2]));
         ServerLevel level = Dims.level(gm.server(), a);
-        // Milliseconds, as the page cursor carries them: the next page asks for exactly the same rows.
-        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS), since, until;
-        if (a.has("page")) {
-            long[] c = cursor(a.string("page"));
-            since = Instant.ofEpochMilli(c[0]);
-            until = Instant.ofEpochMilli(c[1]);
-        } else {
-            if (!a.has("since")) throw RpcException.badRequest("since: how many seconds back to read from (3600: the last hour)");
-            since = now.minusSeconds(a.longValue("since", 0, 1, TEN_YEARS));
-            // Fixed here for every page: rows logged meanwhile would move the pages.
-            until = now.minusSeconds(a.longValue("until", 0, 0, TEN_YEARS));
-            if (!since.isBefore(until)) throw RpcException.badRequest("until: fewer seconds back than since");
-        }
+        Instant[] ends = ends(a);
         UUID player = null;
         String source = null;
         String by = a.string("by", null);
         if (by != null && by.startsWith("@")) source = by.substring(1).toLowerCase(java.util.Locale.ROOT);
         else if (by != null) player = player(by);
         if (source != null && source.isBlank()) throw RpcException.badRequest("by: a player's name, or a cause such as @tnt");
-        return new WorldHistory.Query(Dims.id(level), lo, hi, since, until, player, source);
+        return new WorldHistory.Query(Dims.id(level), lo, hi, ends[0], ends[1], player, source);
+    }
+
+    /** From when to when {@code a} asks. */
+    static Instant[] ends(Args a) throws RpcException {
+        if (a.has("page")) {
+            long[] c = cursor(a.string("page"));
+            return new Instant[] {Instant.ofEpochMilli(c[0]), Instant.ofEpochMilli(c[1])};
+        }
+        if (!a.has("since")) throw RpcException.badRequest("since: how many seconds back to read from (3600: the last hour)");
+        // Milliseconds, as the page cursor carries them: the next page asks for exactly the same rows. A rollback that waited for a yes counts from when it was asked.
+        Instant now = Instant.ofEpochMilli(Confirmations.madeAt()), since = now.minusSeconds(a.longValue("since", 0, 1, TEN_YEARS));
+        // Fixed here for every page: rows logged meanwhile would move the pages.
+        Instant until = now.minusSeconds(a.longValue("until", 0, 0, TEN_YEARS));
+        if (!since.isBefore(until)) throw RpcException.badRequest("until: fewer seconds back than since");
+        return new Instant[] {since, until};
     }
 
     private Asked parse(Args a) throws RpcException {

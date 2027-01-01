@@ -115,6 +115,8 @@ public final class Confirmations {
         /** Admin kind: who allowed it; the call then runs with their rights, as the requester (one call). */
         public volatile UUID decider;
         public volatile String deciderName;
+        /** When its call was made (epoch ms): of a second question to an allowed call, when the first was asked. */
+        final long asked = madeAt();
         volatile long expires;
         volatile State state = State.WAITING;
         volatile JsonElement result;
@@ -274,6 +276,12 @@ public final class Confirmations {
     /** The confirmed call running on this thread, if any. */
     public static Pending running() {
         return RUNNING.get();
+    }
+
+    /** When the call running on this thread was made (epoch ms): one that was held was made as it was asked, so "an hour back" is what whoever allowed it read. */
+    public static long madeAt() {
+        Pending p = RUNNING.get();
+        return p == null ? System.currentTimeMillis() : p.asked;
     }
 
     /** The commands a call runs; function lines with their macro arguments filled in (what really runs). */

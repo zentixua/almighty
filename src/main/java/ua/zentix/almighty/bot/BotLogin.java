@@ -436,11 +436,12 @@ public final class BotLogin {
 
     /**
      * A bot that is put somewhere else than where it left: a body placed there, without what was happening to it in the old place, which
-     * its saved data brings back (a fall's distance and motion, a glide, fire, frost, held breath, its death). The teleport itself takes it out of a saddle and a bed.
+     * its saved data brings back (a fall's distance and motion, a glide, fire, frost, held breath, its death). The teleport itself takes it out of a saddle, and the game wakes a sleeper as it reads the data.
      */
     private static void afresh(Bot bot) {
         if (bot.player().isDeadOrDying()) {
-            // As a player who logs in dead and presses the button: a new body.
+            // As a player who logs in dead and presses the button: a new body. The game makes it at the bot's spawn point first, which
+            // costs a respawn anchor there one charge, as any respawn does.
             bot.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
         }
         ServerPlayer p = bot.player();

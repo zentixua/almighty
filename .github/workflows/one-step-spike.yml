@@ -3,7 +3,7 @@ name: one-step-install spike
 on:
   push:
     branches: [claude/exciting-babbage-i3hffd]
-    paths: [contributing/design/one-step-install/spike/**, .github/workflows/one-step-spike.yml]
+    paths: [contributing/design/one-step-install/**, .github/workflows/one-step-spike.yml]
 permissions:
   contents: read
 env:
@@ -166,3 +166,15 @@ jobs:
       - run: |
           docker run --rm -v $PWD/$D:/s:ro -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl; echo "== Alpine as it is"; bash /s/install.sh 2>&1 | head -4
             apk add -q libstdc++; echo "== with libstdc++"; bash /s/install.sh; C=$(ls -d /root/.almighty-gm-host/runtime/host-*/node_modules/@anthropic-ai/claude-agent-sdk-linux*); echo $C; $C/claude --version; apk del -q libstdc++; echo "== Claude Code without libstdc++"; $C/claude --version 2>&1 | head -3'
+  sudo-line:
+    if: contains(github.event.head_commit.message, '[sudo]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get remove -y -qq bubblewrap socat ripgrep > /dev/null 2>&1 || true; sudo apt-get update -qq
+          ALMIGHTY_NO_BOXES=1 bash $D/install.sh; mkdir -p srv/config/almighty; echo made-up > srv/config/almighty/token
+          grep "^sudo sh -c" contributing/design/one-step-install/SPIKE.md > line.sh; cat line.sh; bash line.sh | tail -2
+          R=~/.almighty-gm-host/runtime; $R/node-*/bin/node $D/boxes.mjs $R/host-*/node_modules/almighty-gm-host $PWD/srv

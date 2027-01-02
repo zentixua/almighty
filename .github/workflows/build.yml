@@ -5,8 +5,9 @@
 # GM host packed, installed and on Windows and macOS; one jar per node in the artifacts. Manual run on main with
 # release=true: the full build, the load gate (stub minds, 10/50/100 bot players and 10 with the host killed; against the
 # last release's gate file), then a GitHub release v<mod_version> with every node's jar, the GM host (the npm package
-# almighty-gm-host-<mod_version>.tgz, packed by the host job), the gate file and notes from
-# docs/releases/<mod_version>.md followed by the gate's table. The live measurement with real models (tools/live
+# almighty-gm-host-<mod_version>.tgz, and the install command's archives, built by the host job), the gate file and notes from
+# docs/releases/<mod_version>.md followed by the gate's table, and the install command's scripts at
+# https://zentixua.github.io/almighty/ (GitHub Pages). The live measurement with real models (tools/live
 # checks 1-6) is a manual release step, not a job: it costs money.
 name: build
 
@@ -85,9 +86,8 @@ jobs:
             # The client part, its web engine and their tests on a real client; every mixin, as GameTest applies none of the
             # client's; the Gradle files, which choose the libraries a client gets.
             clients='^(src/.*([Cc]lient|[Mm]ixin)|web/|scripts/check_dev_runs\.sh$|tools/client/|[^/]+\.gradle$|gradle|versions/)'
-            # What the host's build and tests read: its folder, the plugin and the licence it packs, the version, and the
-            # owner's page whose commands the box check runs.
-            hosts='^(mcp/|plugin/|LICENSE$|gradle\.properties$|docs/install/gm-host\.md$|\.github/workflows/build\.yml$)'
+            # What the host's build and tests read: its folder, the plugin and the licence it packs, and the version.
+            hosts='^(mcp/|plugin/|LICENSE$|gradle\.properties$|\.github/workflows/build\.yml$)'
             if [ -s "$RUNNER_TEMP/changed" ]; then
               grep -Evq "$outside" "$RUNNER_TEMP/changed" || grep -Eq "$inside" "$RUNNER_TEMP/changed" || mod=false
               grep -Eq "$clients" "$RUNNER_TEMP/changed" || client=false
@@ -146,23 +146,21 @@ jobs:
           cache: npm
           cache-dependency-path: mcp/gm/host/package-lock.json
 
+      - run: npm ci && npm run build
+        working-directory: mcp/gm/host
+
       # The host's real-box test (test/box.test.ts) needs bubblewrap, socat, ripgrep and unprivileged user namespaces
       # (Ubuntu 24.04 restricts them through AppArmor by default). The restriction stays on: only bubblewrap is let
-      # through, by the very lines docs/install/gm-host.md gives an owner.
+      # through, by what the install command does for an owner.
       - name: Box prerequisites
+        working-directory: mcp/gm/host
         run: |
-          sudo apt-get install -y --no-install-recommends bubblewrap socat ripgrep
-          sed -n -e '/^sudo tee .*apparmor.d.bwrap/,/^sudo systemctl reload/p' \
-            -e '/^sudo ln .*bwrap-userns-restrict/,/^sudo systemctl reload/p' docs/install/gm-host.md > "$RUNNER_TEMP/bwrap.sh"
-          test "$(grep -c '^sudo systemctl reload' "$RUNNER_TEMP/bwrap.sh")" = 2
-          bash -ex "$RUNNER_TEMP/bwrap.sh"
+          node dist/src/box-setup.js
           sysctl kernel.apparmor_restrict_unprivileged_userns
-          bwrap --unshare-user --ro-bind / / true
-          ls /etc/apparmor.d | grep -i -E 'bwrap|userns|unpriv' || true
 
       - name: GM host (mcp/gm/host)
         working-directory: mcp/gm/host
-        run: npm ci && npm test
+        run: npm test
 
       # The release asset almighty-gm-host-<mod_version>.tgz (docs/install/gm-host.md); the release job attaches it. The dry run only proves that npm would take the file (the owner publishes it by hand,
       # and nothing here depends on it). Named gm-host so the release's almighty-* jar download leaves it out.
@@ -186,9 +184,65 @@ jobs:
           name: gm-host
           path: mcp/gm/host/pack/*.tgz
           if-no-files-found: error
+      # What the install command fetches, for every system, and its two scripts (archives.mjs); the release job attaches them.
+      # Tried by the jobs "Install command" and "GM host on macOS".
+      - name: The install command's archives
+        if: needs.plan.outputs.full == 'true'
+        working-directory: mcp/gm/host
+        run: npm run archives
+      - uses: actions/upload-artifact@v6
+        if: needs.plan.outputs.full == 'true'
+        with:
+          name: install-command
+          path: mcp/gm/host/archives/*
+          compression-level: 0
+          if-no-files-found: error
+
+  # The install command as an owner runs it, from those very files, without Node.js in its path: up to the host connected to a
+  # bridge, an update, a removal (test/installed.test.ts). On x64 Linux the archive for a rented panel runs in a Pterodactyl image.
+  installed:
+    name: Install command (${{ matrix.os }})
+    needs: [plan, host]
+    if: needs.plan.outputs.full == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    defaults:
+      run:
+        working-directory: mcp/gm/host
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/gm/host/package-lock.json
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-command
+          path: mcp/gm/host/archives
+      - run: npm ci && npm run build
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          docker pull -q "$IMAGE"
+          echo "ALMIGHTY_PANEL_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+        env:
+          IMAGE: ghcr.io/pterodactyl/yolks:java_21
+      # The script's look at the system, on another kind of Linux and on one without glibc.
+      - name: The script on Fedora and Alpine
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          v=$(sed -n 's/^mod_version=//p' ../../../gradle.properties)
+          mkdir -p "$RUNNER_TEMP/r/v$v" && cp archives/*linux-x64.tar.gz "$RUNNER_TEMP/r/v$v/" && cp archives/install.sh "$RUNNER_TEMP/r/"
+          docker run --rm -v "$RUNNER_TEMP/r:/r:ro" -e ALMIGHTY_DOWNLOADS=file:///r fedora:latest bash /r/install.sh --help | grep -- --panel
+          docker run --rm -v "$RUNNER_TEMP/r:/r:ro" alpine:latest sh -c 'apk add -q bash && ! bash /r/install.sh' 2>&1 | grep 'needs a Linux with glibc'
+      - run: npm run test:installed
 
   # The GM host on Windows and macOS: its tests (what does not exist there, such as a box, is skipped with the reason
-  # beside it), then the very file the host job packed, its first run in a real terminal included.
+  # beside it), then the very file the host job packed.
   windows:
     name: GM host on Windows
     needs: [plan, host]
@@ -198,7 +252,7 @@ jobs:
     defaults: &host-defaults
       run:
         working-directory: mcp/gm/host
-    steps: &host-steps
+    steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -215,15 +269,37 @@ jobs:
 
   # Not part of the required check: GitHub's macOS runners can be out of capacity (22.12.2026: two arm64 runs cancelled
   # after 16 minutes in the queue, 10 minutes of waiting on Intel), and that must not hold up a release. A
-  # red run here is still a fault to fix. Intel queued less, and the host has no code that depends on the processor.
+  # red run here is still a fault to fix. Both processors: each has an archive of its own.
   macos:
-    name: GM host on macOS
+    name: GM host on macOS (${{ matrix.os }})
     needs: [plan, host]
     if: needs.plan.outputs.full == 'true'
-    runs-on: macos-15-intel
-    timeout-minutes: 15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-15]
     defaults: *host-defaults
-    steps: *host-steps
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mcp/gm/host/package-lock.json
+      - uses: actions/download-artifact@v7
+        with:
+          name: gm-host
+          path: mcp/gm/host/pack
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-command
+          path: mcp/gm/host/archives
+      - run: npm ci
+      - run: npm test
+      - run: npm run test:packed
+      - run: npm run test:installed
 
   # A node a job: GameTests of two nodes on one runner took as long as on two, and starved the tests that count real time.
   build:
@@ -397,7 +473,7 @@ jobs:
   # left out, see there.
   checks:
     name: Сборка и тесты
-    needs: [plan, host, windows, build, others]
+    needs: [plan, host, installed, windows, build, others]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -415,7 +491,7 @@ jobs:
             [ "$(jq -r --arg job "$job" '.[$job].result' <<< "$RESULTS")" = "$want" ] || { echo "::error::$job should be: $want"; return 1; }
           }
           short=true; [ "$FULL" = false ] || short=false
-          ran plan && ran host "$HOST" && ran windows "$HOST" "$FULL" && ran build "$MOD" && ran others "$MOD" "$short"
+          ran plan && ran host "$HOST" && ran installed "$HOST" "$FULL" && ran windows "$HOST" "$FULL" && ran build "$MOD" && ran others "$MOD" "$short"
 
   # A red night goes into an issue: nobody watches it. macOS that found no runner (cancelled) is no red night.
   night:
@@ -546,6 +622,10 @@ jobs:
         with:
           name: gm-host
           path: build/gm-host
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-command
+          path: build/install
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -560,5 +640,33 @@ jobs:
           { sed -e '/^English · \[Русский\](/d' -e "s#](\.\./#]($base/docs/#g" -e "s#blob/main/#blob/v$v/#g" "docs/releases/$v.md"; printf '\n## Load test (stub minds, this build)\n\n'; cat loadtest/loadtest.md; } > notes.md
           # SemVer: a version with a pre-release part (1.0.0-alpha.1, 1.0.0-beta.2) is a GitHub pre-release.
           pre=""; case $v in *-*) pre=--prerelease ;; esac
-          gh release create "v$v" build/libs/*.jar build/gm-host/*.tgz loadtest/loadtest.json --target "$GITHUB_SHA" \
+          # What the install command fetches, checked by these sums: the jar for the server it finds, and the host.
+          (cd build && sha256sum libs/*.jar install/*.tar.gz | sed 's# [a-z]*/# #') > SHA256SUMS
+          gh release create "v$v" build/libs/*.jar build/install/*.tar.gz SHA256SUMS build/gm-host/*.tgz loadtest/loadtest.json --target "$GITHUB_SHA" \
             --title "Almighty $v" --notes-file notes.md $pre
+
+  # The install command's address, https://zentixua.github.io/almighty/install.sh and install.ps1: the scripts of the release that
+  # is just out, which carry its version and checksums. Needs the repository's Pages with "GitHub Actions" as their source.
+  pages:
+    name: Install command's address
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: install-command
+          path: install
+      - run: mkdir site && mv install/install.sh install/install.ps1 site/
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deploy

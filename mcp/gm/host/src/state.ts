@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mindDirs, type MindDirs } from './box-spec.js';
+import type { Started } from './processes.js';
 import type { Stop, Task } from './protocol.js';
 
 export interface MindState {
@@ -47,6 +48,8 @@ export interface HostState {
   spend: [number, number][];
   /** Stops not yet confirmed to the mod (`mind/stop`); `read`: the stop line was read, only host.stopped is owed. */
   stops: Record<string, { stop: Stop; read?: boolean }>;
+  /** This host and the processes of its minds, for whoever comes after a killed one (processes.ts). */
+  processes?: Started[];
 }
 
 export class Store {
@@ -82,6 +85,18 @@ export class Store {
     }
     delete this.s.minds[name];
     this.save();
+  }
+
+  /** Notes a process the host started, for as long as it runs. */
+  started(pid: number | undefined, exited?: (done: () => void) => unknown, at = Date.now()) {
+    if (pid === undefined) return;
+    const one = { pid, at };
+    (this.s.processes ??= []).push(one);
+    this.save();
+    exited?.(() => {
+      this.s.processes = this.s.processes?.filter(p => p !== one);
+      this.save();
+    });
   }
 
   /** What the session of a closed mind had cost, if it is known. */

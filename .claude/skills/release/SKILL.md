@@ -28,9 +28,10 @@ GitHub pre-release; the publish workflow takes the store type from it (`-alpha` 
    (`gh api -X POST repos/zentixua/almighty/actions/workflows/build.yml/dispatches -f ref=main -f inputs[release]=true`).
    Once the checks and the load gate pass (job "Нагрузочный тест": stub minds, 10/50/100 bot players and 10 with the
    host killed, against the last release's `loadtest.json`; `tools/live/README.md`, "Release load gate"), the
-   workflow releases `v<version>` with every node's jar, the GM host `almighty-gm-host-<version>.tgz`, `loadtest.json` and the notes followed by the gate's table.
+   workflow releases `v<version>` with every node's jar, the GM host `almighty-gm-host-<version>.tgz`, the install command's archives with `SHA256SUMS`, `loadtest.json` and the notes followed by the gate's table.
    Those jars are built with `docs_ref=v<version>`, so their links (`ua.zentix.almighty.Docs`) open the docs at the
    tag; a jar built any other way links `main`.
+   The last job publishes that release's `install.sh` and `install.ps1` on GitHub Pages: from then on the install command gives this version.
    A failed gate: read the `loadtest-runs` artifact, fix, and run the release again.
 5. open-skies-friends picks the jar up by itself (its `update` workflow, every 3 hours; run it manually to get it at
    once). Immersive Aircraft and Sable are pinned there: change them in an open-skies-friends PR together with the pins

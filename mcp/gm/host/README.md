@@ -28,10 +28,14 @@ release's own file (CI only dry-runs that).
 
 Node.js 22.12 or newer, Linux for boxes, and bubblewrap, socat and ripgrep (below: without root too). The Agent SDK
 brings its own Claude Code and the sandbox runtime comes with the host's packages.
-Without `--config` the first run sets the host up (`src/setup.ts`): it finds the server in the current folder or
-`--server`, asks in the terminal for what is missing (address and token, what pays for the model, dollars an hour) and saves it in
-`~/.almighty-gm-host` for this user only. Installing it on a server (one command, the package, boxes, credentials, the systemd unit): [Install the GM
-host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
+Without `--config` the settings come from the environment alone.
+
+**What an owner installs** is not this package but the release's archive for their system, by one command (`install/install.sh`,
+`install.ps1`): this host with its packages and a Node.js of its own. `npm run archives` builds them all on one machine
+(`archives.mjs`). The installer (`src/install.ts`) is the same on every system; the mod then starts `src/launch.ts`, which
+keeps the host at the mod's version and becomes the host. Who does what:
+[harness.md](https://github.com/zentixua/almighty/blob/main/contributing/architecture/harness.md#the-installed-host-and-the-mod-that-starts-it).
+For owners: [Install the GM host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 
 ## How it works
 
@@ -85,10 +89,12 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   report, from the session's running cost total). One report waits at a time; one the mod could not take is sent
   again, with what is true by then.
 - **Leftovers.** A host that was killed cannot end its minds' processes, and Claude Code finishes what it holds
-  after its input closes. Before it resumes anything, a host ends every process still working in one of its minds'
-  directories (`state_dir/minds/`, `leftovers.ts`), so a resumed session never acts beside the one it continues. Under
-  the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
-  host: a second host started on it would end the first one's minds.
+  after its input closes. So the host notes each process it starts in its state file, and before it resumes anything it ends
+  those of an earlier host that still run (`processes.ts`, on every system; a later process with the same number is told by
+  when it started). Under the systemd unit the service's control group ends them with the host anyway. One `state_dir` belongs to one
+  host: a second host started on it would end the first one and its minds.
+- **Memory.** On Linux the host tells the system to end it and its minds before anything else when memory runs out
+  (`oom_score_adj` 1000), so that the Minecraft server stays.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
   (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the calls made for

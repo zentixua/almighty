@@ -148,7 +148,8 @@ waits the set milliseconds, says one line to each person it read through the min
 as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
 `mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; `engine.test.ts` runs the real one against a local
 stand-in for the model; no paid model, no server; `npm run pack && npm run
-test:packed` runs the npm package an owner gets, installed into an empty folder).
+test:packed` runs the npm package of the systemd way, installed into an empty folder; `npm run archives && npm run test:installed` runs the install
+command from the release's files without Node.js in its path).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:
@@ -181,3 +182,51 @@ answer p90 past 1.5 times plus 1 s or TPS lower by more than 1.
 `tools/perf/` (README) measures what the mod costs a server: one command plays fixed scenes on a real NeoForge 1.21.1
 server from a built jar (`tools/live`'s server, players and load gate; no model) and gives time and allocations per tick by
 package and the time of calls. A change made for speed shows its scene before and after in the PR.
+
+## The installed host and the mod that starts it
+
+One command installs the host (`mcp/gm/host/install/`), the mod starts it. This is all the two know of each other.
+
+**Where.** The mod looks for `host.json` in `<server>/almighty-host/`, then in `~/.almighty-host/` of the user the server or the
+game runs as; the first found is used. In single player `<server>` is the game's folder. No `host.json`: no host is installed.
+
+```text
+almighty-host/               (on a player's PC ~/.almighty-host/)
+  host.json                  {"run": ["host-<v>/node/bin/node", "host-<v>/app/dist/src/launch.js"]}: all the mod reads
+  host-<v>/node, app         one version: its own Node.js, the host with its packages and Claude Code; replaced as a whole
+  host.toml, host.env        the owner's settings, the model's credential and any variable of Claude Code's; updates never touch them
+  claude/                    Claude Code's own sign-in, in a server's folder (on a PC it is the user's ~/.claude)
+  state/<server>/            the host's state for one server (`server`: the one whose folder this is)
+```
+
+**Starting.** When the bridge listens, the mod runs `run`, each entry relative to the folder of `host.json`, with that folder as the
+working directory and in the environment `ALMIGHTY_URL` (the bridge as it really listens, port included), `ALMIGHTY_TOKEN_FILE`
+and `ALMIGHTY_SERVER` (the server's folder), all absolute. It first makes `run[0]` executable if it is not: a panel's file manager may
+have dropped that. It starts none while a host is connected, and gives one that runs as a service 5 seconds to
+connect (a waiting host asks every 2). The mod never downloads, updates or signs in, and passes no secret on. Variables of Claude Code's that the server itself
+was started with are not the host's: it drops them and takes those in `host.env`.
+
+**Output.** What the host writes (stdout and stderr, whole lines of plain text, few) is for the server's console and log.
+
+**Ending.** The mod holds the host's stdin open and writes nothing. Closing it means: end. The system closes it too, however the
+server ends. The host ends its minds and exits within 10 seconds; after that the mod ends it and its descendants.
+
+**Ending by itself.** Whatever the exit code, the mod ends what the host left (the descendants it saw) and starts it again: after
+1 second, doubled each time up to 5 minutes, from 1 again once a host has lived a minute. It reads `host.json` anew each
+time. A missing sign-in is such an end, with a line that says what to do.
+
+**Versions.** The launcher (`launch.ts`) asks the mod its version: `initialize` on `/mcp` with the host's token, `serverInfo.version`
+up to the `+`. When it is not its own, the launcher fetches that version beside itself and hands over to it; when it cannot, it runs on
+as it is and says so. The mod has no part in this.
+
+**What the installer asked** is for the mod to apply, once: `config/almighty/install.json`, written only where there is no
+`config/almighty/policy.toml` yet:
+
+```json
+{"players": "friends", "owner": "069a79f4-44e9-4726-a5be-fca90e38aaf5"}
+```
+
+`players` is `friends` or `anyone`; `owner` (a UUID) is left out when it is not known. At its first start, when it writes `policy.toml`,
+the mod takes them in and removes the file; with a `policy.toml` there it only removes it. What follows from them is the mod's to
+decide, since it alone knows the login mods: with `online-mode=false` and none of them, no owner is written, and `friends`
+becomes `identity = "offline"`.

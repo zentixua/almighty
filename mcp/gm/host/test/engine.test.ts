@@ -722,6 +722,8 @@ for (const type of ['fork', 'general-purpose', 'almighty:worker']) {
     // Only a fork has the mind's instruction and the server's: what every speaker has is the description of `say`.
     const own = model.requests.find(r => said(r).includes('Build it.') && (said(r).includes('Your directive') || !said(r).includes('delivery d1')))!;
     assert.equal(own.tools!.find(t => t.name === 'mcp__almighty__say')?.description, 'Say.');
+    for (const text of ['BASE INSTRUCTION', 'SERVER INSTRUCTIONS'])
+      assert.equal(JSON.stringify([own.system, own.messages]).includes(text), type === 'fork', text);
   });
 }
 

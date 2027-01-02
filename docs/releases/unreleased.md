@@ -43,9 +43,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - What the game master does on a request that came through an agent with lower limits keeps those limits in all
   it makes for it: a rule, a bot's program, a program on a client, a helper, and what they do later. A helper's
   instructions are changed only by a request that may do as much as the helper; any other reaches it as a message.
-- The game master's minds and helpers know that to you they are one and where to read what the others told you, so that you
-  get one answer and not several. A helper's result that came just as the game master's process ended is no longer lost,
-  nor is the line it was reading.
+- Every helper of the game master now knows that to you they are all one, and where to read what the others told you, so
+  that they repeat each other less. A helper's result that came just as the game master's process ended is no longer
+  lost, nor is the line it was reading.
 - **On 1.21.1, windows and labels of a program with rounded corners no longer disturb other mods' effects.** The first one
   drawn changed the game's picture underneath, and smoke of Incoming, for one, was cut by an old picture until the window
   was resized.

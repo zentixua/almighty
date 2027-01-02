@@ -44,7 +44,8 @@ public final class Guard {
      * Of the thread: how many holds, at how many it was let through again (a hold after that counts anew), and which of them is the
      * player's own key in a program's window, if any: a hold above that one is the program's again; the number of the outermost hold.
      * Then 1 while a key of the player's is at work, 2 once a program gave something in it ({@link #touch}); how many lines of the player's own are
-     * on their way out; how often the player's secrets were read; is it the box's own work; does the game itself wait for what is held ({@link #lend}).
+     * on their way out; how often the player's secrets were read; is it the box's own work; which hold, if any, is a method of the
+     * game's own with a program's arguments ({@link #lend}): a hold above that one is the program's again.
      */
     private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[9]);
     /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
@@ -261,17 +262,26 @@ public final class Guard {
 
     /** An image a program's own call makes is its to give back; one the game makes in a method whose arguments a program changed is the game's. */
     public static void mine(Object image) {
-        if (HELD.get()[LENT] == 0) mark(image);
+        if (!games()) mark(image);
     }
 
-    /** Holds the thread for a method the game itself called, with a program's arguments. {@link #lent} ends it. */
-    static void lend() {
+    /** Is what runs held the game's own method, with a program's arguments, and no call of the program's in it? */
+    private static boolean games() {
+        int[] held = HELD.get();
+        return held[LENT] > 0 && held[0] == held[LENT];
+    }
+
+    /** Holds the thread for a method the game itself called, with a program's arguments. {@link #lent} ends it, with what this answers. */
+    static int lend() {
         hold();
-        HELD.get()[LENT]++;
+        int[] held = HELD.get();
+        int was = held[LENT];
+        held[LENT] = held[0];
+        return was;
     }
 
-    static void lent() {
-        HELD.get()[LENT]--;
+    static void lent(int was) {
+        HELD.get()[LENT] = was;
         release();
     }
 
@@ -683,10 +693,11 @@ public final class Guard {
 
     /**
      * Around the memory of a mesh being given back or emptied: a program's call does it only to what this very call made, as the game does with
-     * what it needs for a moment. Any other may be in use, by a mesh nobody has finished or on another thread, and stays as it is.
+     * what it needs for a moment. Any other may be in use, by a mesh nobody has finished or on another thread, and stays as it is. The game's own method,
+     * with whatever arguments, gives back as ever: kept, its memory would pile up with every call.
      */
     public static int back(Object memory) {
-        return held() && !Integer.valueOf(HELD.get()[HOLD]).equals(MEMORY.get(new Ref(memory, null))) ? DROP : 0;
+        return held() && !games() && !Integer.valueOf(HELD.get()[HOLD]).equals(MEMORY.get(new Ref(memory, null))) ? DROP : 0;
     }
 
     /** Before a piece of a mesh's memory is taken: there is such a piece, and no other thread's work is in it. Answers who takes it. */

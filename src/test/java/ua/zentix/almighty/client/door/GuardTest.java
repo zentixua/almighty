@@ -675,6 +675,61 @@ final class GuardTest {
         assertEquals(0x007f7f, small.get(1, 0));
     }
 
+    /** A method of the game's with arguments a program changed gives back the game's memory as ever: kept, it would pile up with each call. A call the program makes meanwhile does not. */
+    @Test
+    void theGamesOwnMethodGivesItsMemoryBack() {
+        Object games = new Object();
+        Guard.memory(games);
+        int was = Guard.lend();
+        try {
+            assertEquals(0, Guard.back(games));
+            Guard.free(() -> {
+                Guard.hold();
+                try {
+                    assertEquals(Guard.DROP, Guard.back(games), "the program's own call in it");
+                } finally {
+                    Guard.release();
+                }
+                return null;
+            });
+            assertEquals(0, Guard.back(games));
+        } finally {
+            Guard.lent(was);
+        }
+        assertFalse(Guard.held());
+    }
+
+    @SuppressWarnings("unused")
+    private static final class Sizes {
+        byte kind() { return 0; }
+
+        float seconds() { return 0; }
+
+        float x() { return 0; }
+    }
+
+    /** What a class over raw memory reckons sizes of: whole numbers of any length, and a fraction where it makes one whole. A place or a colour it only writes is none. */
+    @Test
+    void sizesAreKnownByWhatBecomesOfThem() throws Exception {
+        String of = org.objectweb.asm.Type.getInternalName(Sizes.class);
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/RawSizes", null, "java/lang/Object", null);
+        raw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE, "put", "(FI)V", null, null).visitEnd();
+        for (String name : List.of("seconds", "x", "kind")) {
+            var m = raw.visitMethod(Opcodes.ACC_PUBLIC, name, "(L" + of + ";)V", null, null);
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEVIRTUAL, of, name, name.equals("kind") ? "()B" : "()F", false);
+            if (name.equals("seconds")) m.visitInsn(Opcodes.F2I);
+            m.visitInsn(Opcodes.POP);
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(1, 2);
+        }
+        Addresses.note(raw);
+        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("kind")));
+        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("seconds")));
+        assertFalse(Addresses.feeds(Sizes.class.getDeclaredMethod("x")));
+    }
+
     /** Another thread may give an image back while a program reads it: both under one lock. */
     @Test
     void anImageIsNotGivenBackWhileItIsRead() {

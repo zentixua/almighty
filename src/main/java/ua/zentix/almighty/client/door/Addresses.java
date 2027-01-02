@@ -306,25 +306,31 @@ final class Addresses {
     private static volatile int madeOf;
 
     private static void numbers(MethodNode m, Set<String> to) {
+        String kinds = WHOLE;
+        for (AbstractInsnNode i : m.instructions) if (ROUNDS.contains(i.getOpcode())) kinds = ANY;
         for (AbstractInsnNode i : m.instructions) {
-            if (i instanceof FieldInsnNode f && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.GETSTATIC) && number(f.desc) && !Exits.library.test(f.owner)) {
+            if (i instanceof FieldInsnNode f && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.GETSTATIC) && number(f.desc, kinds) && !Exits.library.test(f.owner)) {
                 to.add(f.owner + "." + f.name);
-            } else if (i instanceof MethodInsnNode c && number(c.desc.substring(c.desc.indexOf(')') + 1)) && !c.owner.startsWith("[") && !Exits.library.test(c.owner)) {
+            } else if (i instanceof MethodInsnNode c && number(c.desc.substring(c.desc.indexOf(')') + 1), kinds) && !c.owner.startsWith("[") && !Exits.library.test(c.owner)) {
                 to.add(c.owner + "." + c.name + c.desc);
             }
         }
     }
 
-    /** Whole numbers and arrays of them. */
-    private static boolean number(String type) {
-        return type.length() <= 2 && "IJS".indexOf(type.charAt(type.length() - 1)) >= 0;
+    /** Whole numbers, and with them those a method makes whole: elsewhere a fraction is a place or a colour, which goes into the memory and not about it. */
+    private static final String WHOLE = "IJSBC", ANY = WHOLE + "FD";
+    private static final Set<Integer> ROUNDS = Set.of(Opcodes.F2I, Opcodes.F2L, Opcodes.D2I, Opcodes.D2L);
+
+    /** One of these kinds, or an array of them. */
+    private static boolean number(String type, String kinds) {
+        return type.length() <= 2 && kinds.indexOf(type.charAt(type.length() - 1)) >= 0;
     }
 
     /** Does raw memory's work go by this field or by what this method answers? */
     static boolean feeds(Member m) {
         return switch (m) {
-            case Field f -> number(Type.getDescriptor(f.getType())) && feeds(f, f.getName());
-            case Method e -> number(Type.getDescriptor(e.getReturnType())) && feeds(e, e.getName() + Type.getMethodDescriptor(e));
+            case Field f -> number(Type.getDescriptor(f.getType()), ANY) && feeds(f, f.getName());
+            case Method e -> number(Type.getDescriptor(e.getReturnType()), ANY) && feeds(e, e.getName() + Type.getMethodDescriptor(e));
             default -> false;
         };
     }

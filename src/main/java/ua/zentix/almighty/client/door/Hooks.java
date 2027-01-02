@@ -313,22 +313,22 @@ public final class Hooks {
             with[0] = self;
             System.arraycopy(args, 0, with, 1, args.length);
         }
-        Guard.lend();
+        Object result = null;
+        boolean refused = false;
+        int was = Guard.lend();
         try {
-            Object made = own(p, with);
-            Guard.lent();
-            try {
-                Guard.touch(made, 1, by.program());
-            } finally {
-                Guard.lend();
-            }
-            return made;
+            result = own(p, with);
         } catch (Throwable t) {
             String refusal = Guard.refusal(t);
             if (refusal == null) throw t;
             by.program().end(refusal);
+            refused = true;
         } finally {
-            Guard.lent();
+            Guard.lent(was);
+        }
+        if (!refused) {
+            Guard.touch(result, 1, by.program());
+            return result;
         }
         return p.method.getReturnType() == void.class ? null : own(p, all);
     }

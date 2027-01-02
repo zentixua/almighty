@@ -376,7 +376,9 @@ class HooksTest {
         boolean[] held = {false};
         stand(stood, "twice", (self, args) -> {
             held[0] = Guard.held();
-            Guard.out("code", "java/lang/Module.addReads");
+            Guard.out("closed", "some/loader/Library.isLoaded");
+            for (String writes : List.of("org/apache/commons/io/FileUtils", "javax/imageio/ImageIO", "org/apache/commons/compress/archivers/zip/ZipArchiveOutputStream")) assertEquals("file", Exits.kind(writes, "write", "()V"), writes);
+            assertEquals("network", Exits.kind("java/nio/channels/SocketChannel", "open", "()V"));
             assertThrows(java.io.FileNotFoundException.class, () -> Guard.out("write", "java/nio/file/Files.delete"));
             return new Hooks.Result(100);
         }, null);

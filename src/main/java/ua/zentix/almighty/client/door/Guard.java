@@ -178,10 +178,10 @@ public final class Guard {
     }
 
     /**
-     * Where a number or a yes of a program's is refused too: it could say that something is to be done. At what else leads out (a file of their own they read, reflection, a handle)
-     * mods pass all the time with things of their own, and a refusal there would only break the game.
+     * Where a number or a yes of a program's is refused too: it could say that something is to be done. At what else leads out (a file of their own they read, reflection, a handle, a library nobody
+     * knows here, their loader, say) mods pass all the time with things of their own, and a refusal there would only break the game.
      */
-    private static final Set<String> WAYS = Set.of("write", "file", "closed", "network", "process", "clipboard", "microphone", "native", "system", "define");
+    private static final Set<String> WAYS = Set.of("write", "file", "network", "process", "clipboard", "microphone", "native", "system", "define");
 
     /** Who steers an unheld thread at a way out, or null. A command or a copied text further from its giver is known by its words. */
     private static Given.Program steers(String kind, Object[] args) {

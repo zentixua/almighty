@@ -25,7 +25,7 @@ export function install(v) {
     const mb = d => Math.round(fs.readdirSync(d, { recursive: true, withFileTypes: true }).filter(e => e.isFile())
       .reduce((n, e) => n + fs.statSync(path.join(e.parentPath, e.name)).size, 0) / 1e6);
     say(`host ${v} installed in ${((Date.now() - t) / 1000).toFixed(1)} s, ${mb(path.join(cache, '_cacache', 'content-v2'))} MB downloaded, ${mb(app)} MB on disk`);
-    fs.renameSync(app, path.join(root, `host-${v}`));
+    try { fs.renameSync(app, path.join(root, `host-${v}`)); } catch (e) { if (!fs.existsSync(main(v))) throw e; }   // another server was faster
   } finally {
     fs.rmSync(part, { recursive: true, force: true, maxRetries: 10 });
   }

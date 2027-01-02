@@ -11,11 +11,18 @@ env = {k: v for k, v in os.environ.items() if not re.match("CLAUDE|ANTHROPIC|GIT
 env.update(HOME=home, USERPROFILE=home, PATH=bin_ + os.pathsep + env["PATH"])
 if os.environ.get("DISPLAY_FAKE"): env["DISPLAY"] = ":99"
 hide = lambda s: re.sub(r"(state|code_challenge)=[^&\s\"]+", r"\1=...", re.sub(r"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]", "", s))
+def names():
+    try: import psutil
+    except ImportError: return {}
+    return {p.pid: p.name() for p in psutil.process_iter()}
 def run(args, code):
+    was = names()
     print(f"\n$ claude {' '.join(args)}   (stdin and stdout are pipes)", flush=True)
     p = subprocess.Popen([claude, *args], env=env, cwd=home, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = bytearray(); threading.Thread(target=lambda: [out.extend(b) for b in iter(lambda: p.stdout.read(1), b"")], daemon=True).start()
     time.sleep(8); seen = len(out); print(hide(out.decode("utf-8", "replace")) or "(nothing printed in 8 s)", "| exit", p.poll())
+    new = sorted({n for i, n in names().items() if i not in was and "claude" not in n.lower()})
+    if WIN: print("-- new processes:", new)
     if os.path.exists(note): print("-- browser:", hide(open(note).read()).strip()); os.remove(note)
     if p.poll() is None and code:
         try: p.stdin.write(code); p.stdin.flush()

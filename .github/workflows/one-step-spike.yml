@@ -47,7 +47,7 @@ jobs:
           dir mods; dir "$HOME\.almighty-gm-host\runtime"
       - name: Build the mod side
         run: |
-          find w/srv/libraries -name '*.jar' | tr '\n' "$([ "$RUNNER_OS" = Windows ] && echo ';' || echo ':')" > w/cp.txt
+          (find w/srv/libraries -name '*-srg.jar'; find w/srv/libraries -name '*.jar') | tr '\n' "$([ "$RUNNER_OS" = Windows ] && echo ';' || echo ':')" > w/cp.txt
           mkdir -p w/cls && javac -nowarn -proc:none --release 21 -cp "$(cat w/cp.txt)w/dl/a7.jar" -d w/cls $D/src/spike/*.java && cp -r $D/src/META-INF w/cls/ && jar --create --file w/spike.jar -C w/cls .
       - name: Start, stop, kill, crash, update
         run: |
@@ -58,6 +58,11 @@ jobs:
         run: |
           py=$(command -v python3 || command -v python); h=$("$py" -c 'import os; print(os.path.expanduser("~"))')
           "$py" $D/signin.py "$(ls "$h"/.almighty-gm-host/runtime/host-*/node_modules/@anthropic-ai/claude-agent-sdk-*/claude* | head -1)"
+      - name: The same tree as one archive, in place of npm
+        if: always() && runner.os != 'Linux'
+        run: |
+          cd "$HOME/.almighty-gm-host/runtime"; T=tar; [ "$RUNNER_OS" = Windows ] && T=/c/Windows/System32/tar.exe
+          find . -type f | wc -l; $T -czf ../all.tgz host-* node-*; ls -l ../all.tgz; mkdir ../again; time $T -xzf ../all.tgz -C ../again
       - name: Boxes on Linux
         if: always() && runner.os == 'Linux'
         run: |
@@ -100,7 +105,7 @@ jobs:
           docker pull -q ${{ matrix.image }}; docker run --rm --entrypoint sh ${{ matrix.image }} -c 'head -2 /etc/os-release; ls /lib/ld-musl* /lib64/ld-linux* 2>/dev/null; java -version 2>&1 | head -1; command -v node bwrap curl tar; id'
           case "${{ matrix.image }}" in *alpine*) docker run --rm -v $PWD/$D:/s:ro -v $PWD/w/rt:/rt -e ALMIGHTY_ROOT=/rt -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl libstdc++ && bash /s/install.sh'; sudo chown -R $USER w/rt ;;
             *) ALMIGHTY_ROOT=$PWD/w/rt ALMIGHTY_NO_BOXES=1 ALMIGHTY_FROM=file://$PWD/$D bash $D/install.sh ;; esac
-          rm w/rt/install.mjs; mkdir -p w/a/almighty-host; mv w/rt w/a/almighty-host/runtime; (cd w/a; time tar -czf ../host.tar.gz almighty-host; time tar -cJf ../host.tar.xz almighty-host; time zip -qr ../host.zip almighty-host; tar -c almighty-host | zstd -19 -T0 -q -o ../host.tar.zst); ls -l w/host.*
+          rm w/rt/install.mjs; mkdir -p w/a/almighty-host; mv w/rt w/a/almighty-host/runtime; (cd w/a; time tar -czf ../host.tar.gz almighty-host; time XZ_OPT=-T0 tar -cJf ../host.tar.xz almighty-host; time zip -qr ../host.zip almighty-host); ls -l w/host.*
           mkdir w/run; tar -xzf w/host.tar.gz -C w/run; find w/run/almighty-host -name node -type f -exec chmod 644 {} +
       - name: The panel's container
         run: python3 $D/drive.py w/run --image ${{ matrix.image }} --base w/srv --almighty w/dl/a7.jar --spike w/spike.jar first kill

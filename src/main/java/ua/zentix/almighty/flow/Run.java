@@ -23,6 +23,11 @@ public final class Run<L> {
         /** The fields its conditions see now. Kept results are added to them by {@link #keep}. */
         JsonObject fields();
 
+        /** {@link #fields} brought up to this moment: what a condition is asked about. */
+        default JsonObject seen() throws Exception {
+            return fields();
+        }
+
         /** Begins a leaf; {@link Doing#DONE} for one that is done already. */
         Doing start(L leaf) throws Exception;
 
@@ -105,7 +110,7 @@ public final class Run<L> {
     public boolean tick() throws Exception {
         try {
             if (wait > 0) {
-                if (--wait > 0 && !(until != null && until.holds(host.fields()))) return false;
+                if (--wait > 0 && !(until != null && until.holds(host.seen()))) return false;
                 wait = 0;
             }
             while (!frames.isEmpty()) {
@@ -119,7 +124,7 @@ public final class Run<L> {
                 }
                 Frame<L> f = frames.peek();
                 if (f.at == f.steps.size()) {
-                    if (f.loop == null || ++f.rounds == f.loop.times() || f.loop.until() != null && f.loop.until().holds(host.fields())) {
+                    if (f.loop == null || ++f.rounds == f.loop.times() || f.loop.until() != null && f.loop.until().holds(host.seen())) {
                         frames.pop();
                         if (f.loop != null) host.left(f.loop);
                         continue;
@@ -139,12 +144,12 @@ public final class Run<L> {
                         doing = begun;
                     }
                     case Flow.If<L> i -> {
-                        List<Flow.Step<L>> way = (i.question() != null ? host.ask(i.question()) : i.when().holds(host.fields())) ? i.then() : i.otherwise();
+                        List<Flow.Step<L>> way = (i.question() != null ? host.ask(i.question()) : i.when().holds(host.seen())) ? i.then() : i.otherwise();
                         if (!way.isEmpty()) frames.push(new Frame<>(way, null));
                     }
                     case Flow.Repeat<L> r -> frames.push(new Frame<>(r.steps(), r));
                     case Flow.Wait<L> w -> {
-                        if (w.until() != null && w.until().holds(host.fields())) continue;
+                        if (w.until() != null && w.until().holds(host.seen())) continue;
                         if (w.ticks() == 0) continue;
                         wait = w.ticks();
                         until = w.until();

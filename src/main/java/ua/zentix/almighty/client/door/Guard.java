@@ -168,7 +168,8 @@ public final class Guard {
 
     /** Whose value decides what is done here, or null: as what the box and the game do for themselves. */
     private static Given.Steer near() {
-        return HELD.get()[OWN] > 0 ? null : Given.near();
+        int[] held = HELD.get();
+        return held[OWN] > 0 || held[0] > 0 && held[0] == held[1] ? null : Given.near(); // let through (own): the game's own sending, reloading
     }
 
     /** Is it a program's word that would be said here? */
@@ -177,14 +178,14 @@ public final class Guard {
     }
 
     /**
-     * Where a number or a yes of a program's is refused too: it could say that something is to be done. At what else leads out (a file of their own they read, reflection, a class that
-     * was there before the guard) mods pass all the time with things of their own, and a refusal there would only break the game.
+     * Where a number or a yes of a program's is refused too: it could say that something is to be done. At what else leads out (a file of their own they read, reflection, a handle)
+     * mods pass all the time with things of their own, and a refusal there would only break the game.
      */
-    private static final Set<String> WAYS = Set.of("write", "file", "network", "process", "clipboard", "microphone", "native", "system", "define");
+    private static final Set<String> WAYS = Set.of("write", "file", "closed", "network", "process", "clipboard", "microphone", "native", "system", "define");
 
     /** Who steers an unheld thread at a way out, or null. A command or a copied text further from its giver is known by its words. */
     private static Given.Program steers(String kind, Object[] args) {
-        if (kind.equals("start")) return null; // what the thread does was made here, and is held
+        if (kind.equals("start")) return null; // what the thread does was made here, and is steered as well
         Given.Steer by = near();
         if (by != null) return by.text() || WAYS.contains(kind) ? by.by() : null;
         return kind.equals("process") || kind.equals("clipboard") && HELD.get()[KEYS] == 2 ? Given.in(args) : null;
@@ -825,7 +826,7 @@ public final class Guard {
 
     /** A thing of the game's or a number: no text, file or class, and nothing of the JDK's that could lead out of the game. */
     private static boolean games(Object o) {
-        return o == null || o instanceof Number || o instanceof Boolean || o.getClass().getClassLoader() != null && !o.getClass().isArray() && !(o instanceof Class<?>) && !Proxy.isProxyClass(o.getClass())
+        return o == null || o instanceof Boolean || o instanceof Number && o.getClass().getName().startsWith("java.lang.") || o.getClass().getClassLoader() != null && !o.getClass().isArray() && !(o instanceof Path || o instanceof File || o instanceof Thread || o instanceof ClassLoader || o instanceof CharSequence) && !Proxy.isProxyClass(o.getClass())
                 && !Exits.library.test(org.objectweb.asm.Type.getInternalName(o.getClass()));
     }
 

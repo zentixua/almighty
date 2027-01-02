@@ -717,6 +717,16 @@ final class GuardTest {
         }
     }
 
+    /** Nobody sees where a handle leads, and a long it is given may be an address: who passes one on works on raw memory. */
+    @Test
+    void aNumberGivenToAHandleMayBeAnAddress() {
+        ClassNode node = new ClassNode();
+        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Reflects", null, "java/lang/Object", null);
+        method(node, "free", "(J)V", Opcodes.INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "(J)V");
+        Addresses.note(node);
+        assertTrue(Addresses.raw("some/mod/Reflects"));
+    }
+
     private final java.nio.file.Path dirs = java.nio.file.Path.of("x");
 
     /** A call the program makes while the game works for it: what the game made in the meantime is not that call's. */

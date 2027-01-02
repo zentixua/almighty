@@ -376,13 +376,34 @@ class HooksTest {
         boolean[] held = {false};
         stand(stood, "twice", (self, args) -> {
             held[0] = Guard.held();
-            Guard.out("closed", "some/library/Class.method");
+            Guard.out("code", "java/lang/Module.addReads");
             assertThrows(java.io.FileNotFoundException.class, () -> Guard.out("write", "java/nio/file/Files.delete"));
             return new Hooks.Result(100);
         }, null);
         assertEquals(101, run("through"));
         assertFalse(held[0]);
         assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
+    }
+
+    /** The sending of a packet is the game's own, with whatever arguments a program changed the method around it. */
+    @Test
+    void theGamesOwnSendingGoesOnUnderChangedArguments() throws Exception {
+        Given.Steer text = new Given.Steer(program, true), before = Given.steer(text);
+        int was = Guard.lend();
+        try {
+            Runnable later = () -> { };
+            assertTrue(later != Guard.carry(later));
+            int own = Guard.own(this);
+            assertEquals(later, Guard.carry(later));
+            Guard.sent(own);
+            assertTrue(later != Guard.carry(later));
+            Given.Steer outer = Given.steer(new Given.Steer(program, false));
+            assertEquals(text, Given.near(), "a number within a text's work frees nothing");
+            Given.steered(outer);
+        } finally {
+            Guard.lent(was);
+            Given.steered(before);
+        }
     }
 
     /** What a program answers in such a function is known as its text like any other answer. */

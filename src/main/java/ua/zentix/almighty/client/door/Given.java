@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 /**
  * What a program gave the game that asked for it: a hook's answer, a function's, a method's of an extended class. Nobody holds the one who
  * asked. While the asking method and the two of the game above it run, what they do is the program's doing ({@link #near}): {@link Guard} refuses
- * them what it refuses a held thread, nothing they say is the player's, their lambdas are held. A text travels further: it is known until the
+ * them what it refuses a held thread, nothing they say is the player's, their functions go on by the same rule. A text travels further: it is known until the
  * program ends ({@link #text}). What the game keeps in a field and uses later is as with any field a program writes ({@link Words}).
  */
 final class Given {
@@ -75,7 +75,7 @@ final class Given {
     /** Answers what was there before, for {@link #steered} to bring back. */
     static Steer steer(Steer by) {
         Steer was = WHOLE.get();
-        WHOLE.set(by);
+        if (was == null || !was.text || by.text) WHOLE.set(by); // within a text's work a number frees nothing
         any = true;
         return was;
     }
@@ -148,7 +148,7 @@ final class Given {
     }
 
     private static boolean remember(Program by, Object o, int deep) {
-        if (o == null || o instanceof Number || o instanceof Boolean || o instanceof Enum<?>) return false;
+        if (o == null || o instanceof Number && o.getClass().getName().startsWith("java.lang.") || o instanceof Boolean || o instanceof Enum<?>) return false; // another Number may hold a text
         if (deep > 4) return true;
         switch (o) {
             case CharSequence s -> by.remember(s.toString());

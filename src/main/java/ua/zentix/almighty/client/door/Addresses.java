@@ -44,7 +44,7 @@ import java.util.regex.Pattern;
 final class Addresses {
     private Addresses() {}
 
-    private static final Pattern MEMORY = Pattern.compile("sun/misc/Unsafe|jdk/internal/.*|org/lwjgl/system/(MemoryUtil|JNI|MemoryStack|Pointer.*|libc/.*)|java/lang/foreign/.*");
+    private static final Pattern MEMORY = Pattern.compile("sun/misc/Unsafe|jdk/internal/.*|org/lwjgl/system/(MemoryUtil|JNI|MemoryStack|Pointer.*|libc/.*)|java/lang/foreign/.*|java/lang/invoke/MethodHandle");
 
     /** Classes that read or write raw memory, have native code of their own, or keep a handle that native code goes by. */
     private static final Set<String> RAW = ConcurrentHashMap.newKeySet();

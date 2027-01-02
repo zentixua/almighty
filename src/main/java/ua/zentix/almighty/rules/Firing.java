@@ -69,6 +69,21 @@ final class Firing implements Run.Host<Declarative.Action> {
         return fields;
     }
 
+    /** What its files hold is asked as they are now, not as they were at the event: another wrote one meanwhile, or an earlier step of its own. */
+    @Override
+    public JsonObject seen() throws Exception {
+        // The steps that cancel run while the event happens, on what its conditions just read.
+        if (cancels || rule.spec.decl().files().isEmpty()) return fields;
+        try {
+            rule.look(fields);
+        } catch (Exception e) {
+            // No action's failure: what it says may quote the file, which is somebody's words.
+            current = null;
+            throw e;
+        }
+        return fields;
+    }
+
     @Override
     public void keep(String name, JsonElement result) {
         fields.add(name, result);
@@ -79,6 +94,12 @@ final class Firing implements Run.Host<Declarative.Action> {
     @Override
     public boolean ask(Declarative.Action question) throws Exception {
         current = question;
+        try {
+            seen();
+        } catch (RuntimeException e) {
+            // A file it asks with that cannot be read.
+            throw unknown(e);
+        }
         try {
             return rule.rules.guard.ask(rule.spec.creator(), event, Declarative.fill(question.text(), fields, true));
         } catch (Declarative.Unsafe e) {
@@ -117,7 +138,7 @@ final class Firing implements Run.Host<Declarative.Action> {
             // Where a cancel may.
             String why = rule.rules.guard.cancel(rule.spec.creator(), event);
             if (why != null) throw new IllegalStateException("not altered: " + why);
-            var changes = Declarative.changes(a, fields);
+            var changes = Declarative.changes(a, seen());
             ua.zentix.almighty.script.Alter.apply(event, changes, rule.rules.guard.owner(rule.spec.creator()));
             acted = true;
             // The steps after it see the event as it is now.
@@ -130,6 +151,7 @@ final class Firing implements Run.Host<Declarative.Action> {
         }
         // What follows a call is late: no cancel stands there.
         if (cancels) return a.kind().equals("call") ? () -> false : Run.Doing.DONE;
+        seen();
         // It records into the rule's journal change: what a script's commands write is undoable too.
         Object[] done = {null};
         Exception failed = rule.rules.guard.recorded(rule.spec.creator(), rule.label(), () -> {

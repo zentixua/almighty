@@ -380,8 +380,9 @@ as its creator, once the conditions on the event itself hold. A `.json` file giv
 ```
 
 A path takes the event's fields as an address does. A file that is missing or not the creator's to read is an absent
-field; one that is not valid JSON is an error of the rule. A change made with the `file` tool holds from the next
-event on; one made on the disk by hand, or by the undo of a change or an import, within a second. Reading counts toward
+field; one that is not valid JSON is an error of the rule. In a program each step and condition sees the files as they
+are then, an earlier step's own write too, so a loop can run until a file changes. A change made with the `file` tool
+holds at once; one made on the disk by hand, or by the undo of a change or an import, within a second. Reading counts toward
 `budget_ms`; waiting for a slow disk counts as the rule keeping the server waiting ([When a rule turns itself
 off](#when-a-rule-turns-itself-off)). A note to a mind may not carry a file's text: the mind reads the file itself and
 sees for whom it was written.

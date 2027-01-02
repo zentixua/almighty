@@ -353,17 +353,7 @@ final class Rule {
         }
         time.window(tick);
         TimeBudget.Start start = TimeBudget.Start.now();
-        Go went;
-        try {
-            // What its files hold is asked as they are now, not as they were at the event.
-            if (!spec.decl().files().isEmpty()) look(f.fields());
-            went = go(f, Part.AFTER, tick, start);
-        } catch (RpcException | Declarative.Unsafe | RuntimeException e) {
-            time.charge(start, true);
-            error(e.getMessage(), quotes(e), 0, false, tick);
-            went = Go.FAILED;
-        }
-        if (went != Go.ON) drop(about, f);
+        if (go(f, Part.AFTER, tick, start) != Go.ON) drop(about, f);
         if (off == null) overBudget(tick);
     }
 
@@ -401,7 +391,7 @@ final class Rule {
     }
 
     /** Adds what the rule's files hold now to {@code f}, the event's fields. */
-    private Files look(JsonObject f) throws RpcException, Declarative.Unsafe {
+    Files look(JsonObject f) throws RpcException, Declarative.Unsafe {
         Declarative.Decl d = spec.decl();
         Map<String, String> paths = new java.util.LinkedHashMap<>();
         for (var e : d.files().entrySet()) paths.put(e.getKey(), Declarative.fill(e.getValue(), f, true));

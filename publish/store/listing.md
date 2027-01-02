@@ -97,7 +97,7 @@ names it under optional mods.
 
 ## Disclosure
 
-Artem's decision D5: full disclosure. The page's "AI disclosure" section states the same facts, so CurseForge (which
+Artem's decision D5: full disclosure. The page's "Author and AI disclosure" section states the same facts, so CurseForge (which
 has no such field) shows them too. On Modrinth, set by hand in Settings → Disclosures before the first `submit`:
 
 - *AI-generated content*: **Code** and **Text** (the code, the documentation and the page texts are written by

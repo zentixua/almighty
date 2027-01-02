@@ -59,7 +59,7 @@ public final class HostRuntime {
                 child = launch(root);
                 say("host started, pid " + child.pid());
                 if (stopping) { child.destroy(); return; }
-                // What it started is known before it dies: a host killed hard leaves its Claude Code running (macOS, Windows).
+                // What it started is known before it dies: a host killed hard leaves its Claude Code running (Linux, macOS).
                 var started = new HashSet<ProcessHandle>();
                 while (!child.waitFor(500, TimeUnit.MILLISECONDS)) child.descendants().forEach(started::add);
                 int code = child.exitValue();

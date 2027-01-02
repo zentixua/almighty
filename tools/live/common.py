@@ -264,7 +264,7 @@ class HostProc:
     def kill9(self):
         """A crash of the host as the shipped systemd unit sees it: the host and its minds' processes (one process
         group here, the service's control group there) end at once. A host killed alone leaves its minds running; the
-        next host ends those itself (mcp/gm/host/src/leftovers.ts, tested there)."""
+        next host ends those itself (mcp/gm/host/src/processes.ts, tested there)."""
         os.killpg(self.p.pid, signal.SIGKILL)
         self.p.wait()
 

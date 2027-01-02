@@ -21,18 +21,22 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/src/main.js",
-    "test": "tsc -p tsconfig.json && node --import ./dist/test/limit.js --test dist/test/config.test.js dist/test/setup.test.js dist/test/host.test.js dist/test/stub.test.js dist/test/leftovers.test.js dist/test/no-model.test.js dist/test/box.test.js dist/test/subscopes.test.js dist/test/gm.test.js dist/test/engine.test.js",
+    "test": "tsc -p tsconfig.json && node --import ./dist/test/limit.js --test dist/test/config.test.js dist/test/install.test.js dist/test/host.test.js dist/test/stub.test.js dist/test/processes.test.js dist/test/no-model.test.js dist/test/box.test.js dist/test/subscopes.test.js dist/test/gm.test.js dist/test/engine.test.js",
     "pack": "node pack.mjs",
+    "archives": "node archives.mjs",
     "parity": "node parity.mjs",
-    "test:packed": "node --import ./dist/test/limit.js --test --test-force-exit dist/test/packed.test.js"
+    "test:installed": "node --import ./dist/test/limit.js --test --test-force-exit dist/test/installed.test.js",
+    "test:packed": "node --import ./dist/test/limit.js --test dist/test/packed.test.js"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.358",
     "@anthropic-ai/sandbox-runtime": "0.0.84",
-    "smol-toml": "1.9.1"
+    "smol-toml": "1.9.1",
+    "tar-stream": "3.3.0"
   },
   "devDependencies": {
     "@types/node": "22.20.7",
+    "@types/tar-stream": "3.1.5",
     "node-pty": "1.1.0",
     "typescript": "7.1.2"
   }

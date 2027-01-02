@@ -148,7 +148,8 @@ waits the set milliseconds, says one line to each person it read through the min
 as its last check, so no line is echoed as read without an answer; nothing is spent. Tests: `npm test` in
 `mcp/gm/host/` (fake bridge over HTTP, the stub as fake Claude Code; `engine.test.ts` runs the real one against a local
 stand-in for the model; no paid model, no server; `npm run pack && npm run
-test:packed` runs the npm package an owner gets, installed into an empty folder).
+test:packed` runs the npm package of the systemd way, installed into an empty folder; `npm run archives && npm run test:installed` runs the install
+command from the release's files without Node.js in its path).
 `tools/live/` (README): the live measurement of CRITERIA §2b (checks 1-5 and the check-6 modes) against the product:
 a NeoForge 1.21.1 trial server from the build's jar run outside Gradle (`server.py prepare|start|stop`: offline mode,
 every scripted player an owner, the measurer's agent `driver`, the raid's zones), mineflayer players (`bots.js`:

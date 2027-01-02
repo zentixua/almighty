@@ -1,9 +1,11 @@
 // A mind: one stock Claude Code session (Agent SDK `query()` with streaming input) per mind the mod opened. The mind
 // knows nothing of routing: the host hands it SDK user messages in the order the mod delivered them, and it reports
 // back what Claude Code says (session id, live background tasks, each turn's result and the messages it consumed).
+import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type {
-  McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
+  McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage, SpawnedProcess,
+  SpawnOptions,
 } from '@anthropic-ai/claude-agent-sdk';
 import { prepareDirs } from './box.js';
 import { mindSettings, ownEnv } from './claude-code.js';
@@ -442,11 +444,21 @@ export class Mind {
       hooks: this.subscopes.hooks(),
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
     };
-    if (box) {
-      options.spawnClaudeCodeProcess = box.spawn;
-      // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
-    }
+    // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
+    const start = box?.spawn ?? ((o: SpawnOptions) => this.unboxed(o));
+    options.spawnClaudeCodeProcess = o => {
+      const p = start(o);
+      // The SDK reads the errors only of what it starts itself.
+      (p as Partial<ChildProcess>).stderr?.on('data', (d: Buffer) => options.stderr!(d.toString('utf8')));
+      this.store.started((p as Partial<ChildProcess>).pid, done => p.once('exit', done));
+      return p;
+    };
     return options;
+  }
+
+  /** Starts Claude Code as the SDK itself does; here, so that its number is known. */
+  private unboxed(o: SpawnOptions): SpawnedProcess {
+    return spawn(o.command, o.args, { cwd: o.cwd, env: o.env, signal: o.signal, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }) as unknown as SpawnedProcess;
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {

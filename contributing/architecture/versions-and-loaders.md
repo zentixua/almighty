@@ -53,7 +53,7 @@ unit tests and GameTests (the oldest NeoForge and the newest Fabric), and the jo
 with their GameTests and runs their unit tests, but the slow ones tagged `same-everywhere`. The plan leaves out what the change cannot touch: the nodes, when it changes only files the Gradle
 build never reads (the pattern in `plan` is the list: docs but not the reference pages, `mcp/`, `plugin/`, `tools/`, `scripts/`,
 `.claude/`, top-level `*.md` but not `NOTICE.md`, issue and PR templates, `.github/scripts/`, the publish workflow; renames count
-both paths); the host, when it changes nothing the host reads (`mcp/`, `plugin/`, its docs page, the licence, `gradle.properties`,
+both paths); the host, when it changes nothing the host reads (`mcp/`, `plugin/`, the licence, `gradle.properties`,
 the workflow); the real clients of the two nodes (`scripts/check_dev_runs.sh`), unless it changes the client part, its web engine, their tests,
 a mixin or a Gradle file. The required check is "Сборка и тесты", which waits for all of them.
 The **full** one checks every node with GameTests and real clients, and the GM host packed, installed and on Windows and macOS: every night
@@ -68,9 +68,10 @@ All must fit GitHub's 10 GB per repository, or they evict each other. Release: b
 into `main` and manually run `build` on `main` with `release=true`; after the checks the load gate runs (job
 "Нагрузочный тест": the release's NeoForge 1.21.1 jar on a real server, the GM host with stub minds, 10/50/100 bot
 players and 10 with the host killed; `tools/live/README.md`, "Release load gate"; 100 reports without gating), then the
-workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; the full build's "GM host" job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the gate file `loadtest.json` (the next release's baseline) and
+workflow releases `v<version>` (a GitHub pre-release when the version has a SemVer pre-release part, `1.0.0-alpha.1`) with every node's jar, the GM host `almighty-gm-host-<version>.tgz` (an npm package, `mcp/gm/host/pack.mjs`; the full build's "GM host" job packs it and runs it installed, and the "GM host on Windows" and "GM host on macOS" jobs run the same file; the required check does not wait for macOS), the install command's archives `almighty-host-<version>-<system>.tar.gz` with `SHA256SUMS` over them and the jars (`archives.mjs`; the "Install command" jobs and the macOS ones run the command from them), the gate file `loadtest.json` (the next release's baseline) and
 the notes followed by the gate's table; the release run builds those jars with `docs_ref=v<version>`, so their
-links into the docs (`Docs`) open the tag, while every other build links `main`. Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
+links into the docs (`Docs`) open the tag, while every other build links `main`. Last, the job "Install command's address" puts that release's `install.sh` and
+`install.ps1` on GitHub Pages (`https://zentixua.github.io/almighty/`; the repository's Pages source is "GitHub Actions"). Versions go `1.0.0-alpha.N` (GitHub only), `1.0.0-beta.N` (stores, Beta type),
 `1.0.0` (Release type). The live measurement with real models (`tools/live`: CRITERIA §2b
 checks 1-6 against the real host and a trial server) is a manual step before it, whose numbers go into
 `docs/releases/<version>.md`.

@@ -1,43 +1,31 @@
 #!/usr/bin/env node
-// almighty-gm-host [--server folder | --config host.toml] [--check]
+// almighty-gm-host [--config host.toml] [--check]
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { query } from '@anthropic-ai/claude-agent-sdk';
-import { askClaudeCode, mindSettings, readable, unreadableNote, type Unreadable } from './claude-code.js';
+import { mindSettings, readable, unreadableNote, type Unreadable } from './claude-code.js';
 import os from 'node:os';
 import { boxDenyRead, probe } from './box.js';
 import { Bridge } from './bridge.js';
 import { authMode, defaults, loadConfig, readToken } from './config.js';
 import { Host, type Boxes } from './host.js';
 import { modelAuth } from './relay.js';
-import { endLeftovers } from './leftovers.js';
-import { firstRun, settingsDir, terminal } from './setup.js';
+import { endLeftovers } from './processes.js';
 import { stubClaude } from './stub.js';
 import { Store } from './state.js';
 
-/** What Claude Code itself signs in with here. */
-async function claudeSignIn(): Promise<string | undefined> {
-  const a = await askClaudeCode(query, q => q.accountInfo());
-  if (a.apiProvider && a.apiProvider !== 'firstParty') return `a cloud provider (${a.apiProvider})`;
-  if (a.subscriptionType) return `this user's sign-in (${a.subscriptionType})`;
-  const source = [a.apiKeySource, a.tokenSource].find(s => s && s !== 'none');
-  return source ? `a credential (${source})` : undefined;
-}
-
 async function main() {
+  // When memory runs out, the system ends the host and its minds before the Minecraft server; their conversations go on after it.
+  if (process.platform === 'linux') try { fs.writeFileSync('/proc/self/oom_score_adj', '1000'); } catch { /* not allowed here */ }
   const { values } = parseArgs({
-    options: { config: { type: 'string' }, server: { type: 'string' }, check: { type: 'boolean', default: false }, help: { type: 'boolean' } },
+    options: { config: { type: 'string' }, check: { type: 'boolean', default: false }, help: { type: 'boolean' } },
   });
   if (values.help) {
-    console.log('almighty-gm-host [--server <server folder> | --config <host.toml>] [--check]\n'
-      + 'Run it in the server\'s folder: the first run asks what it needs and saves it, later runs just start.');
+    console.log('almighty-gm-host [--config <host.toml>] [--check]\nWithout --config the settings come from the environment.');
     return;
   }
-  const given = values.config ?? process.env.ALMIGHTY_HOST_CONFIG;
-  if (given && values.server !== undefined) throw new Error('--server is for the first run, without a settings file: give it or --config, not both');
-  const configFile = given ?? await firstRun({ server: values.server, signIn: claudeSignIn,
-    terminal: process.stdin.isTTY && process.stdout.isTTY ? terminal : null });
+  const configFile = values.config ?? process.env.ALMIGHTY_HOST_CONFIG;
   const unused: string[] = [];
   const cfg = loadConfig(configFile, process.env, unused);
   // At once: a mistyped name may be why the next step fails.
@@ -57,8 +45,8 @@ async function main() {
   const notes = [...(unasked ? [unasked] : []), ...ignored.map(({ key, why }) => `[claude_code] ${key} is not used: ${why}`),
     ...unreadable.map(unreadableNote)];
   // Files a box must never read: the canary tries each (box.ts, probe).
-  const secrets = [cfg.token_file, configFile, path.join(settingsDir(), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
-    path.join(os.homedir(), '.claude', '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
+  const secrets = [cfg.token_file, configFile, configFile && path.join(path.dirname(configFile), 'host.env'), path.join(cfg.state_dir, 'host-state.json'),
+    path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), '.credentials.json')].filter((f): f is string => !!f && fs.existsSync(f));
   /** Whether minds get boxes : the probe passes and the relay has a credential to add. */
   const boxes = async (): Promise<Boxes & { steps: { ok: boolean; what: string; fix?: string }[] }> => {
     if (cfg.isolation === 'none') return { ok: false, reason: 'isolation = "none" in the host config', steps: [] };
@@ -105,8 +93,10 @@ async function main() {
   }
 
   const store = new Store(cfg.state_dir);
-  // Minds' processes a killed host left running would act beside the sessions this host resumes (leftovers.ts).
-  const left = cfg.stub_claude > 0 ? [] : await endLeftovers(path.join(store.dir, 'minds'));
+  // Minds' processes a killed host left running would act beside the sessions this host resumes (processes.ts).
+  const left = await endLeftovers(store.s.processes ?? []);
+  store.s.processes = [];
+  store.started(process.pid, undefined, performance.timeOrigin);
   if (left.length) store.ev('leftovers_ended', { pids: left });
   // stub_claude: the release load gate's minds, no model (stub.ts); never a default.
   // The stub runs no Claude Code, so it needs no box.
@@ -120,11 +110,8 @@ async function main() {
   console.log(`almighty-gm-host: bridge ${cfg.url}, state ${cfg.state_dir}, max_live ${cfg.max_live}, ${paid}`);
   if (cfg.stub_claude <= 0) console.log(box.ok ? 'almighty-gm-host: each mind runs in a box of its own'
     : `almighty-gm-host: NO BOXES, minds keep the bridge only: ${box.reason}`);
-  // Started by hand from its own settings: a person watches, so the connection is said. A service's log stays as it was.
-  if (!given && configFile) {
-    host.say = line => console.log(`almighty-gm-host: ${line}`);
-    host.say('Ctrl+C stops it. In the server console, /almighty minds shows the game master');
-  }
+  // Started by the mod (launch.ts), what it says is in the server's console, where its owner looks. A service's log stays as it was.
+  if (process.env.ALMIGHTY_SERVER) host.say = line => console.log(`almighty-gm-host: ${line}`);
   let bye = false;
   const stop = async () => {
     if (bye) return;

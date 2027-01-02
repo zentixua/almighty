@@ -174,7 +174,6 @@ test('the mind is started with the protocol\'s token, the base appended, the plu
     'RemoteTrigger', 'PushNotification', 'Monitor', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents', 'Skill(schedule)'])
     assert.ok(o.disallowedTools!.includes(t), `${t} denied`);
   assert.ok(o.allowedTools!.includes('mcp__almighty__*'));
-  assert.equal(o.spawnClaudeCodeProcess, undefined, 'no box: Claude Code runs as the host starts it');
   assert.equal(o.env!.CLAUDE_CODE_HOST_SCHEDULED_RUN, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
   assert.equal(o.env!.CLAUDE_CODE_DISABLE_CRON, '1');
@@ -1478,7 +1477,7 @@ test('no box: fail closed for everyone, told once; isolation none gives the full
   open.bridge.push(line('engine', 'd1', 'hi'), line('member', 'd2', 'hi'));
   await waitFor(() => open.claude.last('engine') && open.claude.last('member'), 'starts');
   assert.deepEqual(open.claude.last('engine').options.tools, { type: 'preset', preset: 'claude_code' });
-  assert.equal(open.claude.last('engine').options.spawnClaudeCodeProcess, undefined);
+  assert.equal((open.claude.last('engine').options.mcpServers!.almighty as { url: string }).url, `${open.bridge.url}/mcp`, 'no box: the bridge itself, no relay');
   assert.deepEqual(open.claude.last('member').options.tools, ['Agent', 'TaskStop', 'SendMessage', 'Skill', 'WebSearch']);
   assert.ok(!open.bridge.of('host.limit').some(l => l.reason === 'workspace'), 'the owner chose no boxes: nothing to tell');
   await open.stopAll();

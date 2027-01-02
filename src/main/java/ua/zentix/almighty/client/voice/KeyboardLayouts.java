@@ -105,7 +105,6 @@ final class KeyboardLayouts {
      */
     private static List<String> linux() throws Exception {
         List<String> groups = groups();
-        LOG.info("TRIAL groups {} display {} root {}", groups, System.getenv("DISPLAY"), System.getenv("XKB_CONFIG_ROOT"));
         if (groups.isEmpty()) return List.of();
         String root = System.getenv("XKB_CONFIG_ROOT");
         return described(Path.of(root == null ? "/usr/share/X11/xkb" : root, "rules", "evdev.xml"), groups);

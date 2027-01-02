@@ -286,6 +286,7 @@ final class PageShownTest {
             while (Wanted.look(tree.document, true, failed::put)) {
                 Thread.sleep(5);
                 FrameScheduler.tick();
+                Visible.any(tree.document); // a drawn page asks for its pictures all the time; unasked for 3 s, one is not wanted any more
             }
             assertTrue(Visible.any(tree.document), failed::toString);
         } finally {

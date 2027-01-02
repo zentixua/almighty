@@ -1,14 +1,26 @@
 package ua.zentix.almighty.client.door;
 
+import com.google.common.collect.MapMaker;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.util.ArrayListDeque;
+import org.objectweb.asm.Type;
 import ua.zentix.almighty.client.program.BoxFunction;
 import ua.zentix.almighty.client.program.BoxPart;
 
+import java.io.ByteArrayOutputStream;
+import java.io.CharArrayWriter;
+import java.io.DataOutput;
 import java.io.File;
+import java.io.OutputStream;
+import java.io.StringWriter;
+import java.io.Writer;
+import java.lang.invoke.MethodHandle;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Array;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -21,15 +33,21 @@ import java.nio.Buffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
-import java.util.function.BooleanSupplier;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -71,13 +89,34 @@ final class Values {
     private static final Pattern TOKEN = Pattern.compile("eyJ[\\w-]{10,}+(\\.[\\w-]{4,}+(\\.[\\w-]*+){0,3}+)?+");
     private static final String HIDDEN = "(hidden)";
 
-    private final BooleanSupplier clientThread;
+    /** The client thread and the program, as a function asked by the game needs them. */
+    interface Host {
+        boolean clientThread();
+
+        /** Does it on the client thread, a moment later. */
+        void later(Runnable work);
+
+        /** A line in the program's log. On the client thread. */
+        void say(String line);
+
+        /** How long the game has waited for the program's functions so far, nanoseconds, and that it waited so long beside them. On the client thread. */
+        long waited();
+
+        void cost(long nanos);
+
+        /** Ends the program. On the client thread. */
+        void end(String why);
+    }
+
+    private final Host host;
+    /** As the giver of what the game asks for. Its end may be asked for on any thread. */
+    final Given.Program program;
     private final Set<String> secrets = new HashSet<>();
     private final Map<Class<?>, Static> statics = new HashMap<>();
     private final Map<Object, Known> refs = new IdentityHashMap<>();
     private final ReferenceQueue<Ref> gone = new ReferenceQueue<>();
     private final Map<BoxFunction, Map<Class<?>, WeakReference<Object>>> stands = new WeakHashMap<>();
-    private boolean closed;
+    private volatile boolean closed;
 
     /** The one Ref of an object, as long as the program holds it. */
     private static final class Known extends WeakReference<Ref> {
@@ -89,13 +128,18 @@ final class Values {
         }
     }
 
-    Values(BooleanSupplier clientThread, Set<String> secrets) {
-        this.clientThread = clientThread;
+    Values(Host host, Set<String> secrets) {
+        this.host = host;
+        program = new Given.Program(why -> {
+            if (host.clientThread()) host.end(why);
+            else host.later(() -> host.end(why));
+        });
         for (String s : secrets) if (s.length() >= 8) this.secrets.add(s); // a development client has a token of one letter
     }
 
     void close() {
         closed = true;
+        program.close();
         refs.clear();
         stands.clear();
     }
@@ -157,6 +201,7 @@ final class Values {
                 if (o instanceof File || o instanceof Path || o instanceof URI || o instanceof URL || o instanceof InetAddress || o instanceof SocketAddress) {
                     throw new SecurityException("a file or an address: " + o.getClass().getSimpleName());
                 }
+                if (writes(o)) throw new SecurityException("a stream the game or a mod has open: " + o.getClass().getSimpleName());
                 // Its memory may be the game's again, or nobody's, by the time it is used, and one in Java's own heap has no place native code could go to: nothing asks which it is.
                 if (o instanceof Buffer || o instanceof Buffer[]) throw new SecurityException("a buffer of the game's: into an image goes game.paint, into a parameter that is an array of numbers a typed array");
                 // A text the game made of the program's values is the program's text.
@@ -174,6 +219,25 @@ final class Values {
             case Map<?, ?> m -> as.isInterface() && !m.isEmpty() && m.values().stream().allMatch(BoxFunction.class::isInstance) ? functions(as, m) : map(m, as);
             default -> NO;
         };
+    }
+
+    /** What holds values and the program made itself, by identity. A stream among them ends in its own memory, as each was given only such a one. */
+    private final Map<Object, Boolean> own = new MapMaker().weakKeys().makeMap();
+    private static final Set<Class<?>> IN_MEMORY = Set.of(ByteArrayOutputStream.class, StringWriter.class, CharArrayWriter.class);
+
+    /** What a program made by {@code new}. */
+    Object made(Object o) {
+        if (o.getClass().getClassLoader() == null || Exits.library.test(Type.getInternalName(o.getClass()))) own.put(o, true);
+        return o;
+    }
+
+    boolean own(Object o) {
+        return o != null && own.containsKey(o);
+    }
+
+    /** May what is written into it leave the game? */
+    boolean writes(Object o) {
+        return (o instanceof OutputStream || o instanceof Writer || o instanceof DataOutput) && !IN_MEMORY.contains(o.getClass()) && !own(o);
     }
 
     private Object map(Map<?, ?> m, Class<?> as) {
@@ -280,7 +344,8 @@ final class Values {
     }
 
     private static boolean closed(Class<?> as) {
-        return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(org.objectweb.asm.Type.getInternalName(as));
+        for (Method m : as.isInterface() ? as.getMethods() : new Method[0]) if (Addresses.feeds(m)) return true; // raw memory goes by its answer
+        return !as.isInterface() || as.isSealed() || !Reach.open(as) || Addresses.raw(Type.getInternalName(as));
     }
 
     private Object stand(Class<?> as, Map<?, ?> named) {
@@ -298,19 +363,141 @@ final class Values {
         }
         BoxFunction f = (BoxFunction) named.get(m.getName());
         if (f == null && m.isDefault()) return InvocationHandler.invokeDefault(self, m, args);
+        return f == null ? nothing(m.getReturnType()) : ask(f, m, args == null ? new Object[0] : args, 0, () -> nothing(m.getReturnType()));
+    }
+
+    interface Else {
+        Object get() throws Throwable;
+    }
+
+    /**
+     * How long another thread of the game waits for a program's answer: many frames of a slow client. Where the client thread waits for that very
+     * thread nobody answers, and the game stands still for so long, once.
+     */
+    private static final long WAIT_MS = 1000;
+    private static final int MAX_LATER = 256;
+    private final AtomicInteger later = new AtomicInteger();
+    private final Set<String> said = ConcurrentHashMap.newKeySet();
+    /** An answer came too late once: the client thread may be waiting for the one that asked, and nobody waits again. */
+    private volatile boolean late;
+
+    /**
+     * The game asks a function of the program's in place of {@code m}. On the client thread at once. From another thread it is asked on
+     * the client thread a moment later: the game waits for it only where the method answers something. A program that has ended, or
+     * cannot be asked there, has nothing to say: {@code instead}.
+     *
+     * @param inside as {@link Guard#touch} has it
+     */
+    Object ask(BoxFunction f, Method m, Object[] args, int inside, Else instead) throws Throwable {
         Class<?> returns = m.getReturnType();
-        // A program that has ended, and one the game asks from another of its threads, has nothing to say.
-        if (closed || f == null || !clientThread.getAsBoolean()) return nothing(returns);
-        Object[] given = new Object[args == null ? 0 : args.length];
-        for (int i = 0; i < given.length; i++) given[i] = out(args[i]);
-        Object answer = Guard.free(() -> f.call(given));
+        if (closed) return instead.get();
+        if (host.clientThread()) {
+            Object v;
+            try {
+                v = Hooks.function(args, () -> answer(f, m, args), () -> Guard.changed(inside, program));
+            } catch (RuntimeException e) {
+                if (Guard.held()) throw e; // inside the program's own call: its error to catch
+                program.end(String.valueOf(e.getMessage()));
+                return instead.get();
+            }
+            if (closed) return instead.get();
+            if (returns != void.class) Guard.touch(v, inside, program);
+            return v;
+        }
+        if (Guard.deaf() || Hooks.deaf.getAsBoolean()) {
+            say(m.getName() + " was called on " + (Guard.deaf() ? "a thread that has the microphone" : "a thread of the server in this game") + ": a program is not asked there");
+            return instead.get();
+        }
+        CompletableFuture<Object> answer = new CompletableFuture<>();
+        if (!later(m.getName(), () -> answer.complete(answer(f, m, args)))) return instead.get();
+        if (returns == void.class) return null;
+        try {
+            if (!late) {
+                Object v = answer.get(WAIT_MS, TimeUnit.MILLISECONDS);
+                if (!closed) {
+                    Guard.touch(v, inside, program);
+                    return v;
+                }
+            }
+        } catch (TimeoutException e) {
+            late = true;
+        }
+        say(m.getName() + " was called on the thread " + Thread.currentThread().getName() + ", which waits " + WAIT_MS + " ms for an answer, and none after one came late: the game goes on without");
+        return instead.get();
+    }
+
+    private Object answer(BoxFunction f, Method m, Object[] args) {
+        if (closed) return null;
+        Class<?> returns = m.getReturnType();
+        Object answer = Guard.free(() -> f.call(outs(args)));
         if (closed || returns == void.class) return nothing(returns);
         Object v = in(answer, returns);
         if (v == NO) throw new IllegalStateException("the program's function must give " + returns.getSimpleName() + " for " + m.getName());
+        return given(v);
+    }
+
+    Object[] outs(Object[] args) {
+        Object[] given = new Object[args.length];
+        for (int i = 0; i < given.length; i++) given[i] = out(args[i]);
+        return given;
+    }
+
+    /** What a program gives the game itself, and not to a call of its own: not what works beside the game's own rules, whoever holds it. */
+    static Object given(Object v) {
+        boolean shut = switch (v) {
+            case Class<?> c -> !Reach.open(c);
+            case Member m -> true;
+            case MethodHandle h -> true;
+            case ClassLoader l -> true;
+            case Thread t -> true;
+            case Packet<?> p -> true;
+            case CustomPacketPayload p -> true;
+            case Object[] all -> {
+                for (int i = 0; i < Math.min(all.length, 1000); i++) if (!(all[i] instanceof Object[])) given(all[i]);
+                yield false;
+            }
+            case Optional<?> o -> {
+                o.ifPresent(Values::given);
+                yield false;
+            }
+            // The program's own list, for the most part. One in another is not looked into.
+            case List<?> l when !(l.isEmpty() || l.getFirst() instanceof Iterable<?>) -> {
+                l.stream().limit(1000).forEach(Values::given);
+                yield false;
+            }
+            case null, default -> false;
+        };
+        if (shut) throw new SecurityException("a program does not give the game a " + v.getClass().getSimpleName());
         return v;
     }
 
-    private static Object nothing(Class<?> type) {
+    /** Off the client thread: work for it. False when too much waits already. */
+    boolean later(String what, Runnable work) {
+        if (later.incrementAndGet() > MAX_LATER) {
+            later.decrementAndGet();
+            say(what + " is called on other threads more often than the program hears it: some calls are left out");
+            return false;
+        }
+        host.later(() -> {
+            later.decrementAndGet();
+            if (closed) return;
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                host.end(String.valueOf(e.getMessage()));
+            }
+        });
+        return true;
+    }
+
+    /** Once each. Any thread. */
+    private void say(String line) {
+        if (said.size() < 20 && said.add(line)) host.later(() -> {
+            if (!closed) host.say(line);
+        });
+    }
+
+    static Object nothing(Class<?> type) {
         return type == void.class || !type.isPrimitive() ? null : Array.get(Array.newInstance(type, 1), 0);
     }
 }

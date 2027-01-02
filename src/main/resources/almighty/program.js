@@ -118,7 +118,44 @@
   const setTimeout = (fn, ms, ...args) => timer(fn, ms, args, false);
   const setInterval = (fn, ms, ...args) => timer(fn, ms, args, true);
   const clearTimeout = (id) => { timers.delete(id); }, clearInterval = clearTimeout;
-  assign(globalThis, { on, emit, console, performance, setTimeout, setInterval, clearTimeout, clearInterval });
+  // The web's own words for plain computing, which the engine leaves out.
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const btoa = (s) => {
+    s = Text(s);
+    let out = '';
+    for (let i = 0; i < s.length; i += 3) {
+      const [a, b, c] = [s.charCodeAt(i), s.charCodeAt(i + 1), s.charCodeAt(i + 2)];
+      if (a > 255 || b > 255 || c > 255) throw new TypeError('btoa takes letters up to 255: encode the text as bytes first');
+      out += LETTERS[a >> 2] + LETTERS[(a & 3) << 4 | b >> 4] + (i + 1 < s.length ? LETTERS[(b & 15) << 2 | c >> 6] : '=') + (i + 2 < s.length ? LETTERS[c & 63] : '=');
+    }
+    return out;
+  };
+  const atob = (s) => {
+    s = Text(s).replace(/[\t\n\f\r ]/g, '');
+    if (s.length % 4 === 0) s = s.replace(/={1,2}$/, '');
+    if (s.length % 4 === 1 || /[^A-Za-z0-9+/]/.test(s)) throw new TypeError('atob: not base64');
+    const out = [];
+    let bits = 0, n = 0;
+    for (const c of s) { bits = (bits << 6 | LETTERS.indexOf(c)) & 0xffffff; if ((n += 6) >= 8) out.push(Text.fromCharCode(bits >> (n -= 8) & 255)); }
+    return out.join('');
+  };
+  const structuredClone = (v, met = new Map()) => {
+    if (typeof v === 'function' && !ids.has(v) || typeof v === 'symbol') throw new TypeError('structuredClone: a ' + typeof v + ' has no copy');
+    if (v === null || typeof v !== 'object' || ids.has(v)) return v; // an object of the game is the same one
+    if (met.has(v)) return met.get(v);
+    const keep = (made) => { met.set(v, made); return made; }, copy = (x) => structuredClone(x, met);
+    if (v instanceof Date) return keep(new Date(v));
+    if (v instanceof RegExp) return keep(new RegExp(v.source, v.flags));
+    if (v instanceof ArrayBuffer) return keep(v.slice(0));
+    if (ArrayBuffer.isView(v)) return keep(v instanceof DataView ? new DataView(copy(v.buffer), v.byteOffset, v.byteLength) : v.slice());
+    if (v instanceof Map) { const m = keep(new Map()); for (const [k, x] of v) m.set(copy(k), copy(x)); return m; }
+    if (v instanceof Set) { const m = keep(new Set()); for (const x of v) m.add(copy(x)); return m; }
+    if (v instanceof Error) { const e = keep(new (globalThis[v.name] ?? Error)(v.message)); return e; }
+    const made = keep(Array.isArray(v) ? new Array(v.length) : {});
+    for (const [k, x] of entries(v)) made[k] = copy(x);
+    return made;
+  };
+  assign(globalThis, { atob, btoa, structuredClone: (v) => structuredClone(v), on, emit, console, performance, setTimeout, setInterval, clearTimeout, clearInterval });
 
   const event = ([name, ...args]) => {
     if (name === 'promise') {

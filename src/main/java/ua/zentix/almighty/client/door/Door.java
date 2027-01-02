@@ -6,6 +6,7 @@ import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import ua.zentix.almighty.client.program.BoxFunction;
 
 import java.lang.ref.WeakReference;
 import java.lang.reflect.AccessibleObject;
@@ -29,7 +30,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.BooleanSupplier;
 
 /**
  * The one door from a boxed program into the running game: any object, class, field, method, constructor and list of the
@@ -42,22 +42,22 @@ final class Door {
     private static final int MAX_LIST = 10_000;
 
     private final Values values;
+    private final Values.Host host;
     private final Bytes.Waiting waiting = new Bytes.Waiting();
     private final AtomicInteger reads = new AtomicInteger();
-    private final BooleanSupplier clientThread;
     private final Deque<Change> changes = new ArrayDeque<>();
     private final Set<Kept.Value> kept = new HashSet<>();
     private int sweepAt = 1000;
 
-    Door(BooleanSupplier clientThread, Set<String> secrets) {
-        this.values = new Values(clientThread, secrets);
-        this.clientThread = clientThread;
+    Door(Values.Host host, Set<String> secrets) {
+        this.values = new Values(host, secrets);
+        this.host = host;
     }
 
     /** What the program asked for, or an exception whose text the program reads. */
     Object call(String op, List<Object> args) {
-        if (!clientThread.getAsBoolean()) throw new IllegalStateException("the door opens on the client thread only");
-        Guard.hold();
+        if (!host.clientThread()) throw new IllegalStateException("the door opens on the client thread only");
+        int within = Guard.call();
         Guard.calls++;
         try {
             if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
@@ -99,6 +99,7 @@ final class Door {
                 case "piece" -> waiting.piece(((Number) args.get(0)).intValue(), ((Number) args.get(1)).intValue());
                 case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));
                 case "paint" -> {
+                    Hooks.wrote(Values.thing(args.get(0)));
                     Bytes.paint(Values.thing(args.get(0)), args.get(1), Bytes.box(args, 2));
                     yield null;
                 }
@@ -111,6 +112,13 @@ final class Door {
                     keep(args);
                     yield null;
                 }
+                case "hook" -> hook(args);
+                case "unhook" -> {
+                    // In one's own hands only: no program has a handle to another's.
+                    if (Values.thing(args.getFirst()) instanceof Standing s && changes.remove(s)) s.undo();
+                    yield null;
+                }
+                case "extend" -> values.out(new Values.Static(extend(args)));
                 case "atEnd" -> {
                     changes.push(new Later(method(args)));
                     yield null;
@@ -123,7 +131,7 @@ final class Door {
             throw refusal(e);
         } finally {
             Guard.calls--;
-            Guard.release();
+            Guard.called(within);
         }
     }
 
@@ -212,6 +220,7 @@ final class Door {
     }
 
     private void set(Object o, String name, Object to) throws ReflectiveOperationException {
+        Hooks.wrote(o);
         Class<?> c = classOf(o);
         if (c.isArray()) {
             Reach.check(c);
@@ -356,13 +365,14 @@ final class Door {
         Constructor<?>[] all = s.of().getDeclaredConstructors();
         AccessibleObject.setAccessible(all, true);
         Call c = pick(List.of(all), null, (List<?>) args.get(1), "new " + s.of().getSimpleName());
-        return values.out(((Constructor<?>) c.what).newInstance(c.with));
+        return values.out(values.made(((Constructor<?>) c.what).newInstance(c.with)));
     }
 
     private Call method(List<Object> args) throws NoSuchMethodException {
         Object o = Values.thing(args.get(0));
         boolean isStatic = o instanceof Values.Static;
         String name = (String) args.get(1);
+        if (values.writes(o)) throw new SecurityException("a stream the game or a mod has open: " + o.getClass().getSimpleName());
         return pick(Reach.methods(classOf(o), isStatic, name), isStatic ? null : o, (List<?>) args.get(2), classOf(o).getSimpleName() + "." + name);
     }
 
@@ -385,10 +395,29 @@ final class Door {
                 with = fitted;
             }
         }
-        if (best != null) return new Call(on, best, with);
+        // A future runs what it is given on a thread of its own: held there too, whosever function it is.
+        if (best != null && best.getDeclaringClass().getName().startsWith("java.util.concurrent.Comp")) {
+            Class<?>[] types = best.getParameterTypes();
+            for (int i = 0; i < with.length; i++) if (types[i].isInterface() && !types[i].getName().startsWith("java.util.concurrent.")) with[i] = Guard.task(with[i], types[i]);
+        }
+        if (best != null) {
+            // What the program made itself, by new or as its own list, is nobody else's.
+            List<Object> games = new ArrayList<>();
+            games(args, games, 0);
+            Hooks.called(values.own(on) ? null : on, best, games);
+            return new Call(on, best, with);
+        }
         if (shut != null) throw new SecurityException(name + " is closed: it leads out of the game or takes an address in memory");
         List<String> had = from.stream().limit(8).map(Object::toString).toList();
         throw new NoSuchMethodException(had.isEmpty() ? name + " is no method there, or it is closed" : name + " takes other values than these " + args.size() + "; there are " + had);
+    }
+
+    private void games(Collection<?> from, List<Object> to, int deep) {
+        for (Object o : from) {
+            if (o instanceof Values.Ref r && !values.own(r.of())) to.add(r.of());
+            else if (deep < 4 && o instanceof List<?> l) games(l, to, deep + 1);
+            else if (deep < 4 && o instanceof Map<?, ?> m) games(m.values(), to, deep + 1);
+        }
     }
 
     /** Fills the parameters with the program's values; -1 when they do not fit. {@code spread}: the last ones are one array (Java's "..."). */
@@ -403,6 +432,37 @@ final class Door {
             score += Values.fit(v, types[i], fitted[i]);
         }
         return score;
+    }
+
+    // ---- in the game's own methods ----
+
+    private Class<?> extend(List<Object> args) throws ReflectiveOperationException {
+        if (!(Values.thing(args.get(0)) instanceof Values.Static s) || !(args.get(1) instanceof Map<?, ?> named)) {
+            throw new IllegalArgumentException("game.extend(class, {method(self, ...args) { ... }})");
+        }
+        return Extended.make(s.of(), named, (f, m, self, with, parents) -> {
+            Object[] all = new Object[with.length + 1];
+            all[0] = self;
+            System.arraycopy(with, 0, all, 1, with.length);
+            // The class made is hidden, and no stack shows its method.
+            return values.ask(f, m, all, 0, () -> parents == null ? Values.nothing(m.getReturnType()) : parents.invoke());
+        });
+    }
+
+    /** [a class, or an object for its calls alone; the method; what comes before it; what after]: see game.js. */
+    private Object hook(List<Object> args) throws ReflectiveOperationException {
+        Object o = Values.thing(args.get(0));
+        Method m = Hooked.method(classOf(o), (String) args.get(1));
+        Object before = args.get(2), after = args.get(3);
+        for (Object x : Arrays.asList(before, after)) {
+            if (x != null && !(x instanceof BoxFunction) && !(x instanceof Map<?, ?> r && r.containsKey("result"))) throw new IllegalArgumentException("before and after are functions, or {result: value}");
+        }
+        if (before == null && after == null) throw new IllegalArgumentException("a function before the method, after it or both");
+        Hooked h = new Hooked(values, host, m, o instanceof Values.Static ? null : o, before, after);
+        Hooks.stand(m, h);
+        Standing s = new Standing(h);
+        changes.push(s);
+        return values.handle(s);
     }
 
     // ---- putting back ----
@@ -449,6 +509,13 @@ final class Door {
         @Override
         public void undo() throws ReflectiveOperationException {
             Kept.release(setting);
+        }
+    }
+
+    private record Standing(Hooked hook) implements Change {
+        @Override
+        public void undo() throws ReflectiveOperationException {
+            Hooks.leave(hook.method(), hook);
         }
     }
 

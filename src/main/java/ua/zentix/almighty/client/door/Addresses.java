@@ -1,5 +1,6 @@
 package ua.zentix.almighty.client.door;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
@@ -14,9 +15,16 @@ import org.objectweb.asm.tree.analysis.Frame;
 import org.objectweb.asm.tree.analysis.SourceInterpreter;
 import org.objectweb.asm.tree.analysis.SourceValue;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Member;
+import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +44,7 @@ import java.util.regex.Pattern;
 final class Addresses {
     private Addresses() {}
 
-    private static final Pattern MEMORY = Pattern.compile("sun/misc/Unsafe|jdk/internal/.*|org/lwjgl/system/(MemoryUtil|JNI|MemoryStack|Pointer.*|libc/.*)|java/lang/foreign/.*");
+    private static final Pattern MEMORY = Pattern.compile("sun/misc/Unsafe|jdk/internal/.*|org/lwjgl/system/(MemoryUtil|JNI|MemoryStack|Pointer.*|libc/.*)|java/lang/foreign/.*|java/lang/invoke/MethodHandle");
 
     /** Classes that read or write raw memory, have native code of their own, or keep a handle that native code goes by. */
     private static final Set<String> RAW = ConcurrentHashMap.newKeySet();
@@ -90,6 +98,7 @@ final class Addresses {
         }
         if (!raw) return;
         RAW.add(node.name);
+        for (MethodNode m : node.methods) numbers(m, FEEDS);
         measures(node);
         for (MethodNode m : node.methods) {
             if (quiet(m)) ASKS.put(node.name + "." + m.name + m.desc, calls(m));
@@ -286,6 +295,77 @@ final class Addresses {
     static boolean reaches(String owner, String name, String descriptor) {
         if (!takesLong(descriptor) && !takesBuffer(descriptor)) return false; // it chooses its addresses itself
         return takesLong(descriptor) && NEAR.contains(owner) || RAW_METHODS.contains(name + descriptor) || reaches(owner + "." + name + descriptor);
+    }
+
+    // ---- numbers that shape raw memory ----
+
+    /** "owner.name" and what follows of the fields and methods whose numbers a raw class works with: a size, an offset, a table of them. */
+    private static final Set<String> FEEDS = ConcurrentHashMap.newKeySet();
+    /** What those are made of in turn (by name, the classes), and how many there were as it was worked out: anew only after another raw class came, a few dozen small class files. */
+    private static volatile Map<String, Set<String>> made = Map.of();
+    private static volatile int madeOf;
+
+    private static void numbers(MethodNode m, Set<String> to) {
+        for (AbstractInsnNode i : m.instructions) {
+            if (i instanceof FieldInsnNode f && (f.getOpcode() == Opcodes.GETFIELD || f.getOpcode() == Opcodes.GETSTATIC) && number(f.desc) && !Exits.library.test(f.owner)) {
+                to.add(f.owner + "." + f.name);
+            } else if (i instanceof MethodInsnNode c && number(c.desc.substring(c.desc.indexOf(')') + 1)) && !c.owner.startsWith("[") && !Exits.library.test(c.owner)) {
+                to.add(c.owner + "." + c.name + c.desc);
+            }
+        }
+    }
+
+    /** Whole numbers and arrays of them. A fraction is a place or a colour, which goes into the memory and not about it, rounded too: mods round places all the time. */
+    private static boolean number(String type) {
+        return type.length() <= 2 && "IJSBC".indexOf(type.charAt(type.length() - 1)) >= 0;
+    }
+
+    /** Does raw memory's work go by this field or by what this method answers? */
+    static boolean feeds(Member m) {
+        return switch (m) {
+            case Field f -> number(Type.getDescriptor(f.getType())) && feeds(f, f.getName());
+            case Method e -> number(Type.getDescriptor(e.getReturnType())) && feeds(e, e.getName() + Type.getMethodDescriptor(e));
+            default -> false;
+        };
+    }
+
+    /** By that class, one above it or one below: the raw one names the class it knows, and the object answers with its own. */
+    private static boolean feeds(Member m, String name) {
+        String owner = Type.getInternalName(m.getDeclaringClass());
+        for (String f : feeding().getOrDefault(name, Set.of())) if (f.equals(owner) || below(f, owner) || below(owner, f)) return true;
+        return false;
+    }
+
+    private static Map<String, Set<String>> feeding() {
+        if (madeOf == FEEDS.size()) return made;
+        int of = FEEDS.size();
+        Set<String> all = new HashSet<>();
+        Deque<String> next = new ArrayDeque<>(FEEDS);
+        Map<String, ClassNode> read = new HashMap<>();
+        while (!next.isEmpty()) {
+            String m = next.poll();
+            if (!all.add(m) || m.indexOf('(') < 0) continue;
+            String owner = m.substring(0, m.indexOf('.')), name = m.substring(m.indexOf('.') + 1);
+            Set<String> to = new HashSet<>();
+            // The class as its file has it: read again here, for what every method reads would be much to keep.
+            for (MethodNode x : read.computeIfAbsent(owner, Addresses::file).methods) if ((x.name + x.desc).equals(name)) numbers(x, to);
+            next.addAll(to);
+        }
+        Map<String, Set<String>> owners = new HashMap<>();
+        for (String m : all) owners.computeIfAbsent(m.substring(m.indexOf('.') + 1), k -> new HashSet<>()).add(m.substring(0, m.indexOf('.')));
+        made = owners;
+        madeOf = of;
+        return owners;
+    }
+
+    private static ClassNode file(String owner) {
+        ClassNode node = new ClassNode();
+        try (InputStream in = Addresses.class.getClassLoader().getResourceAsStream(owner + ".class")) {
+            if (in != null) new ClassReader(in).accept(node, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return node;
     }
 
     private static final int FAR = 200;

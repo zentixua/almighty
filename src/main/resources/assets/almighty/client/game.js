@@ -58,6 +58,12 @@ game.shot = async () => {                                        // the last fra
   return new Promise((ok) => S.takeScreenshot(target, ok));
 };
 game.atEnd = (o, n, ...a) => { call('atEnd', o, n, a); };        // a call to make when the program ends
+// In the game's own method: before(self, ...args) gives nothing, a list of new arguments or {result: value} to leave the method out,
+// after(result, self, ...args) nothing or {result: value}. {result: value} in place of a function answers without asking the program.
+// It gives a function that takes the hook away; the program's end does too.
+game.hook = (where, name, before, after) => { const h = call('hook', where, name, before ?? null, after ?? null); return () => { call('unhook', h); }; };
+// A class of the game with functions in place of its methods: {name(self, ...args)}; self.super$name(...) is the parent's own.
+game.extend = (type, methods) => call('extend', type, methods);
 const maybe = (f) => { try { return f(); } catch { return null; } };
 const has = (name) => maybe(() => game(name));
 // Asked for at their first use: a program that never touches the game costs it nothing.

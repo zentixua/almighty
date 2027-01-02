@@ -6,6 +6,7 @@ import net.minecraft.network.chat.Component;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import ua.zentix.almighty.client.ClientMc;
+import ua.zentix.almighty.client.program.Box;
 import ua.zentix.almighty.client.program.BoxPart;
 
 import java.io.IOException;
@@ -29,14 +30,44 @@ public final class GamePart implements BoxPart {
     /** Null when the guard does not stand: then every use of {@code game} says so, and the program's other parts work. */
     private final Door door;
 
-    public GamePart() {
+    public GamePart(Box box) {
         if (!Rewriter.stands()) {
             door = null;
             return;
         }
         Minecraft mc = Minecraft.getInstance();
         prepare(mc);
-        door = new Door(mc::isSameThread, Set.of(mc.getUser().getAccessToken()));
+        door = new Door(new Values.Host() {
+            @Override
+            public boolean clientThread() {
+                return mc.isSameThread();
+            }
+
+            @Override
+            public void later(Runnable work) {
+                mc.execute(work);
+            }
+
+            @Override
+            public void say(String line) {
+                box.say(line);
+            }
+
+            @Override
+            public long waited() {
+                return box.waited();
+            }
+
+            @Override
+            public void cost(long nanos) {
+                box.cost(nanos);
+            }
+
+            @Override
+            public void end(String why) {
+                box.stop(why.startsWith("stopped") ? why : "error: " + why);
+            }
+        }, Set.of(mc.getUser().getAccessToken()));
     }
 
     private static final String SHUT = "the game is closed to programs on this client: Almighty's guard for the player's computer is not in place, its log says why";
@@ -52,6 +83,9 @@ public final class GamePart implements BoxPart {
         Guard.open = Reach::open;
         Guard.window = () -> ClientMc.screen(Minecraft.getInstance());
         Guard.fields = Windows::fields;
+        Hooks.client = mc::isSameThread;
+        // They share their pools of threads: in a single-player world a program is asked on the client thread alone.
+        Hooks.deaf = () -> mc.getSingleplayerServer() != null && !mc.isSameThread();
         Guard.unsent = GamePart::unsent;
         ready = true;
         LOG.info("The guard for client programs stands: {}", Rewriter.cost());

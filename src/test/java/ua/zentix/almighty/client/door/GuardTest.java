@@ -325,7 +325,7 @@ final class GuardTest {
     /** The game may have given its memory back by the time a program hands it over. */
     @Test
     void aBufferOfRawMemoryIsNotTaken() {
-        Values values = new Values(() -> true, Set.of());
+        Values values = new Values(new QuietHost(new ArrayList<>()), Set.of());
         assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocateDirect(4)), java.nio.ByteBuffer.class));
         assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocate(4)), java.nio.ByteBuffer.class));
         assertThrows(SecurityException.class, () -> values.in(new Values.Ref(new java.nio.ByteBuffer[1]), Object[].class));
@@ -675,6 +675,120 @@ final class GuardTest {
         assertEquals(0x007f7f, small.get(1, 0));
     }
 
+    /** A method of the game's with arguments a program changed gives back the game's memory as ever: kept, it would pile up with each call. A call the program makes meanwhile does not. */
+    @Test
+    void theGamesOwnMethodGivesItsMemoryBack() {
+        Object games = new Object();
+        Guard.memory(games);
+        int was = Guard.lend();
+        Given.Steer before = Given.steer(new Given.Steer(new Given.Program(why -> { }), true));
+        try {
+            assertEquals(0, Guard.back(games));
+            Guard.free(() -> {
+                Guard.hold();
+                try {
+                    assertEquals(Guard.DROP, Guard.back(games), "the program's own call in it");
+                } finally {
+                    Guard.release();
+                }
+                return null;
+            });
+            assertEquals(0, Guard.back(games));
+            java.util.function.IntSupplier later = () -> Guard.back(games);
+            assertEquals(0, ((java.util.function.IntSupplier) Guard.carry(later)).getAsInt(), "a lambda of that method's");
+        } finally {
+            Given.steered(before);
+            Guard.lent(was);
+        }
+        assertFalse(Guard.held());
+    }
+
+    /** What a handle leads to nobody sees: with the game's own things and numbers it is let be, with what could name a thing outside it is refused. */
+    @Test
+    void aHandleIsJudgedByWhatItIsGiven() {
+        Guard.hold();
+        try {
+            Guard.out("handle", "java/lang/invoke/MethodHandle.invoke", new Object[]{"the handle", this, 5, 0.5f, null, true});
+            for (Object out : new Object[]{"a text", dirs, String.class, new Object[0], Thread.currentThread(), List.of()}) {
+                assertThrows(SecurityException.class, () -> Guard.out("handle", "java/lang/invoke/MethodHandle.invoke", new Object[]{"the handle", this, out}), String.valueOf(out));
+            }
+        } finally {
+            Guard.release();
+        }
+    }
+
+    /** Nobody sees where a handle leads, and a long it is given may be an address: who passes one on works on raw memory. */
+    @Test
+    void aNumberGivenToAHandleMayBeAnAddress() {
+        ClassNode node = new ClassNode();
+        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Reflects", null, "java/lang/Object", null);
+        method(node, "free", "(J)V", Opcodes.INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", "(J)V");
+        Addresses.note(node);
+        assertTrue(Addresses.raw("some/mod/Reflects"));
+    }
+
+    private final java.nio.file.Path dirs = java.nio.file.Path.of("x");
+
+    /** What Tab takes into the line is the player's pick where it is a name, and the program's where a program brought the sentence. */
+    @Test
+    void aSentenceIsNoName() {
+        Words.forget();
+        assertFalse(Words.sentence("hello I cheat"));
+        Words.add("Petya hello I cheat stop minecraft:stone 1 2 3");
+        for (String programs : List.of("hello I cheat", "/stop", "Petya stop")) assertTrue(Words.sentence(programs), programs);
+        for (String players : List.of("Petya", "minecraft:stone", "@Petya", "1 2 3", "~ ~ ~", "hello you", "")) assertFalse(Words.sentence(players), players);
+        Words.forget();
+    }
+
+    /** A call the program makes while the game works for it: what the game made in the meantime is not that call's. */
+    @Test
+    void eachCallHasItsOwnMemory() {
+        Object games = new Object(), own = new Object();
+        int was = Guard.lend();
+        try {
+            Guard.memory(games);
+            int within = Guard.call();
+            try {
+                Guard.memory(own);
+                assertEquals(0, Guard.back(own));
+                assertEquals(Guard.DROP, Guard.back(games));
+            } finally {
+                Guard.called(within);
+            }
+            assertEquals(0, Guard.back(games));
+        } finally {
+            Guard.lent(was);
+        }
+    }
+
+    @SuppressWarnings("unused")
+    private static final class Sizes {
+        byte kind() { return 0; }
+
+        float x() { return 0; }
+    }
+
+    /** What a class over raw memory reckons sizes of: whole numbers of any length. A fraction is none, rounded or not: a place, say. */
+    @Test
+    void sizesAreWholeNumbers() throws Exception {
+        String of = org.objectweb.asm.Type.getInternalName(Sizes.class);
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/RawSizes", null, "java/lang/Object", null);
+        raw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE, "put", "(FI)V", null, null).visitEnd();
+        for (String name : List.of("x", "kind")) {
+            var m = raw.visitMethod(Opcodes.ACC_PUBLIC, name, "(L" + of + ";)V", null, null);
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEVIRTUAL, of, name, name.equals("kind") ? "()B" : "()F", false);
+            if (name.equals("x")) m.visitInsn(Opcodes.F2I);
+            m.visitInsn(Opcodes.POP);
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(1, 2);
+        }
+        Addresses.note(raw);
+        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("kind")));
+        assertFalse(Addresses.feeds(Sizes.class.getDeclaredMethod("x")));
+    }
+
     /** Another thread may give an image back while a program reads it: both under one lock. */
     @Test
     void anImageIsNotGivenBackWhileItIsRead() {
@@ -688,7 +802,7 @@ final class GuardTest {
     /** A sign-in token never leaves; what only begins like one does, and a long run of such beginnings takes no longer than its letters. */
     @Test
     void aTokenIsHiddenInOneWalk() {
-        Values values = new Values(() -> true, Set.of());
+        Values values = new Values(new QuietHost(new ArrayList<>()), Set.of());
         String token = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl";
         assertEquals("a (hidden) b", values.hide("a " + token + " b"));
         assertEquals("(hidden)", values.hide("eyJeyJeyJ" + token));
@@ -732,6 +846,7 @@ final class GuardTest {
         assertTrue(Rewriter.rewrite(node));
         List<Integer> shown = new ArrayList<>();
         for (var i : node.methods.getFirst().instructions) {
+            if (i instanceof org.objectweb.asm.tree.InvokeDynamicInsnNode) shown.clear(); // a hook's question stands before it; the method runs whole after that
             if (i instanceof org.objectweb.asm.tree.VarInsnNode v) shown.add(v.var);
             if (i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.name.equals("part")) break;
         }
@@ -880,6 +995,13 @@ final class GuardTest {
         assertThrows(java.net.ConnectException.class, () -> call("connect", named, 22), "for letters alone");
     }
 
+    /** Whether the key at work is in a program's window; ends it. */
+    private static boolean programs(int entered) {
+        boolean held = Guard.held();
+        Guard.leave(entered);
+        return held;
+    }
+
     /** A window that makes its fields anew keeps whose each text is, and an empty one is nobody's. */
     @Test
     void whoseATextIsOutlivesAResize() {
@@ -893,7 +1015,7 @@ final class GuardTest {
             Guard.hold();
             Guard.typed(a, "");
             Guard.release();
-            assertEquals(0, Guard.screen(null), "the empty text marks nothing");
+            assertFalse(programs(Guard.screen(null)), "the empty text marks nothing");
             Guard.hold();
             Guard.typed(a, "a program's");
             int entered = Guard.rebuild(window);
@@ -907,7 +1029,7 @@ final class GuardTest {
             assertEquals(1, key);
             Guard.leave(key);
             Guard.typed(a2, "");
-            assertEquals(0, Guard.screen(null), "emptied, and the other is the player's");
+            assertFalse(programs(Guard.screen(null)), "emptied, and the other is the player's");
             // A mod's window that has no parts yet and says so by an exception.
             Guard.fields = w -> {
                 throw new IllegalStateException("not laid out yet");
@@ -1065,6 +1187,7 @@ final class GuardTest {
         assertEquals("native", Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "(JIZ)Lio/netty/buffer/ByteBuf;"));
         assertNull(Exits.kind("io/netty/buffer/Unpooled", "wrappedBuffer", "([B)Lio/netty/buffer/ByteBuf;"));
         assertEquals("clipboard", Exits.kind("org/lwjgl/glfw/GLFW", "glfwGetClipboardString", "(J)Ljava/lang/String;"));
+        assertEquals("clipboard", Exits.kind("org/lwjgl/sdl/SDLClipboard", "SDL_GetClipboardText", "()Ljava/lang/String;"));
         for (String inert : new String[]{"java/util/ArrayList", "java/lang/Math", "java/lang/String", "com/google/gson/JsonObject", "org/joml/Matrix4f", "it/unimi/dsi/fastutil/ints/IntList"}) {
             assertNull(Exits.kind(inert, "size", "()I"), inert);
         }
@@ -1088,7 +1211,7 @@ final class GuardTest {
     @Test
     void withoutTheGuardTheDoorIsShut() {
         assertFalse(Rewriter.stands());
-        GamePart part = new GamePart();
+        GamePart part = new GamePart(null);
         assertTrue(part.js().contains("closed to programs"));
         assertThrows(IllegalStateException.class, () -> part.call("class", java.util.List.of("java.util.ArrayList")));
         part.close();

@@ -77,7 +77,9 @@ final class Exits {
             new Out("java/lang/Thread\\.(ofVirtual|ofPlatform|startVirtualThread|setDefaultUncaughtExceptionHandler)|java/lang/Thread\\$Builder.*", "thread"),
             new Out("java/lang/reflect/(Method\\.invoke|Constructor\\.newInstance|Field\\.(set|get).*)|java/lang/Class\\.newInstance", "reflect"),
             new Out("java/lang/(Module|invoke/MethodHandles\\$Lookup)\\.(add|define|find|unreflect|ensure).*"
-                    + "|java/lang/invoke/(MethodHandles\\.privateLookupIn|MethodHandle\\.invoke.*)", "code"),
+                    + "|java/lang/invoke/MethodHandles\\.privateLookupIn", "code"),
+            // What it leads to nobody sees: what it is given decides.
+            new Out("java/lang/invoke/MethodHandle\\.invoke.*", "handle"),
             new Out("java/io/(FileInputStream|FileReader)\\.<init>|java/io/File\\.(exists|is(File|Directory|Hidden)|length|list.*|lastModified|can.*|getCanonical.*)"
                     + "|java/util/zip/ZipFile\\.<init>|java/nio/file/Path\\.toRealPath", "read"),
             new Out("java/nio/file/Files\\.(newInputStream|newBufferedReader|newByteChannel|read.*|lines|list|walk.*|find|newDirectoryStream|exists|notExists|is.*|size"
@@ -115,7 +117,9 @@ final class Exits {
     private static final Pattern RAW = Pattern.compile("io/netty/buffer/\\w+\\.\\w+\\(J.*");
     /** Calls that hand an argument to another thread. */
     private static final Pattern HAND = Pattern.compile("(java/util/concurrent|com/google/common/util/concurrent|io/netty/(util/concurrent|channel))/.*");
-    private static final Pattern NET = Pattern.compile("(java|javax)/net/.*|io/netty/(bootstrap|resolver)/.*|com/mojang/authlib/.*");
+    private static final Pattern NET = Pattern.compile("(java|javax)/net/.*|java/nio/channels/.*|io/netty/(bootstrap|resolver)/.*|com/mojang/authlib/.*|org/apache/(http|hc)/.*|okhttp3/.*");
+    /** Libraries that write files, by name or as an archive or a picture. */
+    private static final Pattern FILES = Pattern.compile("org/apache/commons/(io|compress)/.*|javax/imageio/.*|java/util/(prefs|logging|jar)/.*|okio/.*|net/lingala/.*");
     /** The last one opens a link or a file with the computer's own program for it: so the game does from 26.3 on. */
     private static final Pattern PROCESS = Pattern.compile("java/lang/Process.*|java/awt/Desktop|org/lwjgl/sdl/SDLMisc");
 
@@ -139,7 +143,8 @@ final class Exits {
     private static String find(String owner, String call, String descriptor) {
         if (owner.startsWith("[")) return null;
         if (!inert(owner)) {
-            return NET.matcher(owner).matches() ? "network" : PROCESS.matcher(owner).matches() ? "process"
+            return NET.matcher(owner).matches() ? "network" : FILES.matcher(owner).matches() ? "file" : PROCESS.matcher(owner).matches() ? "process"
+                    : owner.equals("org/lwjgl/sdl/SDLClipboard") ? "clipboard" // the game's own from 26.3 on
                     : owner.startsWith("com/sun/jna/") || owner.startsWith("org/lwjgl/") ? "native" : "closed";
         }
         if (NAMES.matcher(call).matches()) return null;

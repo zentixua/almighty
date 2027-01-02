@@ -55,11 +55,35 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 
 - **`Door`** does the operations by reflection, on the client thread; **`Values`** carries values. An object goes to the program as
   a handle to a `Ref`, which only Java makes, so a program cannot pass its own list off as the game's. A function of the
-  program becomes any interface with one method (an object of functions: any interface). It answers on the client thread only; from
-  another thread, and after the program's end, it does nothing. Of a field and a method of one name the class' public field is shown, but a
+  program becomes any interface with one method (an object of functions: any interface). `Values.ask` is the one
+  way the game asks a program, whatever stands in the method: on the client thread at once; from another thread through the client's, waited for
+  only where an answer is needed, 1 s, and never again after one came late (the client thread may be waiting for the one that asked). After the program's end it does nothing. Of a field and a method of one name the class' public field is shown, but a
   record's and a flag's method: other mods open such fields (`Door.shows`); `#name` is always the field.
 - **`game.js`** is JavaScript's side and the helpers for events, settings, commands, screens and keys: a few lines each, through
   the same door. New needs go there, or into the game master's own program, not into Java.
+- **In any method** (`Hooks`, `game.hook`): `Rewriter` starts every method of the game and its mods with a question: is something in this class hooked
+  (one read of a static field), is it this method (`invokedynamic`, linked the first time). Then `Hooks.run` asks the program, runs the same method past
+  its question, and asks again; so the original is not the program's time, and nothing is loaded twice. Without a question: Almighty's own classes and the box's engine (`Rewriter.BOX`), every method of a class that works on raw memory
+  (the guard asks an image for its size, `Guard.part`), and no such class is extended; constructors, class starts,
+  abstract, native and bridge methods, classes older than Java 8, methods that would grow past the 8000 bytes Java compiles, and each method that itself
+  holds a question of the guard. An agent (retransformation, ByteBuddy) was not wanted, Mixin works only as a class is loaded.
+  The question's texts are shared between classes as far as Java lets them (the method's own name, its `this` as any object, a descriptor only beside another of that name).
+  With nobody hooking, in the Open Skies pack on 1.21.1 (about 100 mods, 84,000 classes, a processor of 4 cores that draws too; 3 and 4 runs against the same without hook points): 2 to 3 s more of 62 until the
+  world is joined, 29 MB more of class metadata, 1 % more memory in use; frames, ticks and the making of chunks as without, within the runs' own spread (5 %). Leaving out the 9,855 methods of the game that only hand out a field
+  gave nothing that could be measured, so they have one too.
+- **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
+  the one place for all, `Given` keeps it: while the asking method and the two of the game above it run (Java's own frames do not count), they are
+  refused at every way out what a held thread is, and a function of the game's made there goes on by the same rule wherever it runs (`Hooks.Games`): steered, not held, and heard by hooks, for a player's collision asks through one. A number or a yes is refused only where something would be written, sent, started or taken from the clipboard (`Guard.WAYS`): in a pack mods use reflection and read their own files all the time, and a refusal there broke the game; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
+  nothing is said for the player until the player's key at work ends. A text is known by its hash, the last 200,000 at least, until the program ends: as a command, on its way to the clipboard, or put
+  into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with an array or a list of the game's it wrote into meanwhile, by whoever's method, runs held (`Hooks.wrote`, `called`).
+  A setter it calls on an object of the game's own is as at any other time: a known limit, like a field.
+  Not taken as an answer: closed classes, packets, reflection's objects, also one level deep in arrays and lists (`Values.given`); nor a stream to write into that the program did not make (`Values.writes`).
+- **Silent hooks** (`Hooks.run`): after 3 s without a frame till the next, below any frame of Almighty's (the guard, the player's list of programs, a program's own calls), while the player's own line
+  is being sent, after a method that read the clipboard, on a thread with the microphone, on the single-player server's threads. What the programs' turn,
+  the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.
+- **Extended classes** (`Extended`, `game.extend`): a hidden class beside its parent, made with the loader's ASM; it holds only questions to the program.
+- **Final fields**: an object's own, by reflection; not where a constructor asks the guard (`Rewriter.asks`), nor a record's or a static one, which Java keeps.
+- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`; whole numbers alone: mods round places all the time) is neither written nor hooked nor answered by an extended class; such a table reaches a program as a copy.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
   setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
   so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.
@@ -77,7 +101,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   A class that keeps a handle of a native library is one of them: where a number given to native code comes from is followed back through the method, and the field it stood in is
   shut (`Addresses.handles`: the window from 26.3 on, the sound library, fonts). An array of numbers that a raw class goes by reaches a program as a copy (`Reach.given`).
 - **The memory of a mesh**: its writer goes by a layout and a place that others can change, so `Rewriter.memory` and `mesh` put questions there, for the game's own meshes too: each part lies in
-  its vertex, the memory has not moved since the vertex was begun, there is such a piece, its size reckoned without an overflow through whatever locals, in other mods' classes too (`Addresses.reckoned`); a layout is measured as it is made (`Guard.layout`); a sorter answers with the numbers of the points it was given. A held thread gives back or empties only what the same call made (`Guard.back`), and
+  its vertex, the memory has not moved since the vertex was begun, there is such a piece, its size reckoned without an overflow through whatever locals, in other mods' classes too (`Addresses.reckoned`); a layout is measured as it is made (`Guard.layout`); a sorter answers with the numbers of the points it was given. A program's call gives back or empties only what the same call made (`Guard.back`; the game's own method with a program's arguments gives back as ever, `Guard.lend`), and
   takes no piece where another thread works. What a held call does not give back stays taken until the game does it itself. What else other mods' own writers over raw memory do is not covered.
 - **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
   of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. A stream is read on a thread of its own, held, and waited for
@@ -96,7 +120,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Whose a text is** stays with the field when a window makes its widgets anew (`Guard.rebuild`); an empty text is nobody's.
 - **Lines for later** are refused where they are made: the history of the chat and its file (`Guard.kept`; a program gets a copy of the list), a draft, what Tab offers, a click that acts
   as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through.
-  A line a program makes has no insertion for a shift-click.
+  A line a program makes has no insertion for a shift-click. What Tab takes into the line is a program's where programs brought every word of it and it is more than one name or id (`Guard.suggested`): one name is the player's pick.
 - **Not held in the chat**: a sign's or a book's text written straight into its arrays and lists (text without rights); a sign a program typed into stays the program's until it is closed;
   the line the chat keeps while the arrows walk the history (`ChatScreen.historyBuffer`). On 26.x the player's own unfinished line is no draft any more when a program's window
   takes the place of the chat.

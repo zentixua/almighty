@@ -4,20 +4,26 @@ import org.objectweb.asm.Handle;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.CodeSizeEvaluator;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.FrameNode;
 import org.objectweb.asm.tree.IincInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -65,9 +71,11 @@ public final class Rewriter implements Opcodes {
     private static final Pattern WINDOW = Pattern.compile("net/minecraft/client/(Minecraft|gui/Gui)");
     /** What a question to the guard needs on the stack at most: its two texts, the array, that again with a number and a value. */
     private static final int DEEPER = 6;
-    private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize");
+    private static final Set<String> WITH_ARGS = Set.of("read", "network", "process", "reflect", "start", "define", "serialize", "clipboard", "handle");
 
     private final ClassNode node;
+    /** Methods with a question to the guard of their own: they lead out of the game or carry the player's name, and no program stands in one. */
+    private final Set<MethodNode> closed = new HashSet<>();
     private int bridges;
     private boolean changed;
 
@@ -100,7 +108,7 @@ public final class Rewriter implements Opcodes {
     public static void begin(Predicate<String> library) throws ClassNotFoundException {
         ClassLoader loader = Rewriter.class.getClassLoader();
         // The rewriter must not wait for its own classes while it works on the first one.
-        for (String own : List.of("Exits", "Exits$Out", "Addresses", "Addresses$Origins", "Guard")) Class.forName(Rewriter.class.getPackageName() + "." + own, true, loader);
+        for (String own : List.of("Exits", "Exits$Out", "Addresses", "Addresses$Origins", "Guard", "Hooks")) Class.forName(Rewriter.class.getPackageName() + "." + own, true, loader);
         Set<String> packages = new HashSet<>();
         for (Package p : loader.getDefinedPackages()) packages.add(p.getName().replace('.', '/'));
         early = Set.copyOf(packages);
@@ -126,6 +134,108 @@ public final class Rewriter implements Opcodes {
         return changed;
     }
 
+    /** No program stands in these: "owner.name(descriptor)". */
+    private static final Set<String> CLOSED = ConcurrentHashMap.newKeySet();
+    private static final Pattern NOBODY = Pattern.compile("<.*|.*\\$almighty\\$held");
+    /** Bytes past which Java never compiles a method, and what the question takes at most beside its arguments. */
+    private static final int HUGE = 8000, QUESTION = 40;
+
+    /** Does the method of a class seen here begin with the question of {@link Hooks}? */
+    static boolean point(Method m) {
+        Class<?> c = m.getDeclaringClass();
+        String owner = Type.getInternalName(c);
+        return SEEN.contains(owner) && !BOX.matcher(owner).matches() && !Addresses.raw(owner) && !Modifier.isAbstract(m.getModifiers()) && !Modifier.isNative(m.getModifiers()) && !m.isBridge()
+                && !NOBODY.matcher(m.getName()).matches() && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
+    }
+
+    /** Classes whose making asks the guard what it is made of: their final fields stay as they were made. */
+    private static final Set<String> ASKS = ConcurrentHashMap.newKeySet();
+
+    static boolean asks(String owner) {
+        return ASKS.contains(owner);
+    }
+
+    /** Almighty itself and the engine its programs run in, which the loader takes for a mod's library: a question at each of its small methods would only make every program slow. */
+    static final Pattern BOX = Pattern.compile("(ua/zentix/almighty|run/endive|io/roastedroot)/.*");
+
+    /** The question of {@link Hooks} at the start of every method. */
+    private void points() {
+        if (BOX.matcher(node.name).matches()) return;
+        // Such a class trusts its own numbers, and the guard asks it for the size of an image: nobody answers in its place.
+        if (Addresses.raw(node.name)) return;
+        boolean isInterface = (node.access & ACC_INTERFACE) != 0, any = false;
+        for (MethodNode m : node.methods) {
+            if (m.instructions.size() == 0 || (m.access & ACC_BRIDGE) != 0 || NOBODY.matcher(m.name).matches()) continue;
+            if (closed.contains(m) || (node.version & 0xffff) < V1_8 || tooLong(m)) {
+                CLOSED.add(node.name + "." + m.name + m.desc);
+                continue;
+            }
+            any = true;
+            point(m, isInterface);
+        }
+        if (!any) return;
+        if (!isInterface) node.fields.add(new FieldNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, Hooks.FIELD, "Z", null, null));
+        changed = true;
+    }
+
+    private static boolean tooLong(MethodNode m) {
+        if (m.instructions.size() < 1000) return false;
+        CodeSizeEvaluator size = new CodeSizeEvaluator(null);
+        m.accept(size);
+        int longest = size.getMaxSize() + QUESTION + 2 * Type.getArgumentTypes(m.desc).length;
+        return longest > 65_000 || longest > HUGE && size.getMinSize() <= HUGE;
+    }
+
+    private void point(MethodNode m, boolean isInterface) {
+        boolean isStatic = (m.access & ACC_STATIC) != 0;
+        Type[] args = Type.getArgumentTypes(m.desc);
+        // By its name alone where the class has one of that name: what is said of each method weighs on every player's memory.
+        boolean only = node.methods.stream().filter(x -> x.name.equals(m.name)).count() == 1;
+        Object[] about = only ? new Object[0] : new Object[]{m.desc};
+        LabelNode body = new LabelNode();
+        InsnList l = new InsnList();
+        l.add(isInterface ? new FieldInsnNode(GETSTATIC, HOOKS, "interfaces", "Z") : new FieldInsnNode(GETSTATIC, node.name, Hooks.FIELD, "Z"));
+        l.add(new JumpInsnNode(IFEQ, body));
+        l.add(new InvokeDynamicInsnNode(m.name, "()Z", HERE, about));
+        l.add(new JumpInsnNode(IFEQ, body));
+        List<Object> locals = new ArrayList<>();
+        int at = 0;
+        if (!isStatic) {
+            l.add(new VarInsnNode(ALOAD, at++));
+            locals.add(node.name);
+        }
+        for (Type t : args) {
+            l.add(new VarInsnNode(t.getOpcode(ILOAD), at));
+            at += t.getSize();
+            locals.add(frame(t));
+        }
+        // Its "this" as any object: so the types are texts that many classes share.
+        l.add(new InvokeDynamicInsnNode(m.name, isStatic ? m.desc : "(L" + OBJECT + ";" + m.desc.substring(1), isStatic ? AROUND_STATIC : AROUND));
+        l.add(new InsnNode(Type.getReturnType(m.desc).getOpcode(IRETURN)));
+        l.add(body);
+        // The frames that follow count from this one, which is the method's own beginning: written the way the others are.
+        boolean whole = false;
+        for (AbstractInsnNode i : m.instructions) {
+            if (!(i instanceof FrameNode f)) continue;
+            whole = f.type == F_NEW;
+            break;
+        }
+        l.add(whole ? new FrameNode(F_NEW, locals.size(), locals.toArray(), 0, new Object[0]) : new FrameNode(F_SAME, 0, null, 0, null));
+        for (AbstractInsnNode i = m.instructions.getFirst(); i != null && i.getOpcode() < 0; i = i.getNext()) {
+            if (!(i instanceof FrameNode)) continue;
+            l.add(new InsnNode(NOP)); // two frames never stand at one place
+            break;
+        }
+        m.instructions.insert(l);
+        m.maxStack = Math.max(m.maxStack, at + 1);
+    }
+
+    private static final String HOOKS = OURS + "Hooks";
+    private static final String LINK = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;";
+    private static final Handle HERE = new Handle(H_INVOKESTATIC, HOOKS, "here", LINK + "[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;", false),
+            AROUND = new Handle(H_INVOKESTATIC, HOOKS, "around", LINK + ")Ljava/lang/invoke/CallSite;", false),
+            AROUND_STATIC = new Handle(H_INVOKESTATIC, HOOKS, "aroundStatic", LINK + ")Ljava/lang/invoke/CallSite;", false);
+
     private boolean all() {
         for (MethodNode m : node.methods) sizes(m); // as it came: what is added below would not be followed
         for (MethodNode m : List.copyOf(node.methods)) references(m);
@@ -145,6 +255,7 @@ public final class Rewriter implements Opcodes {
             if (node.name.startsWith(SCRIPTS) && !m.name.startsWith("<")) atStart(m, new LdcInsnNode("closed"), new LdcInsnNode(node.name), ask("out", STRING, STRING));
             if (constructor && Guard.SPEECH.matcher(node.name.replace('/', '.')).matches()) {
                 made(m, "said");
+                ASKS.add(node.name);
             }
             if (task && constructor) {
                 made(m, "mark");
@@ -155,6 +266,7 @@ public final class Rewriter implements Opcodes {
             if (!isStatic && (REBUILDS.matcher(m.name + m.desc).matches() && (node.name.equals("net/minecraft/client/gui/screens/Screen") || m.name.equals("resize")))) around(m, "rebuild", "rebuilt", 0);
             if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
         }
+        points();
         node.methods.addAll(own);
         return changed;
     }
@@ -263,6 +375,7 @@ public final class Rewriter implements Opcodes {
 
     /** The few places of the game itself where a program's doing takes on the player's name or outlives the call. */
     private void vanilla(MethodNode m) {
+        if (m.name.equals("<init>") && LINES.matcher(node.name).matches()) ASKS.add(node.name);
         switch (node.name) {
             case "net/minecraft/network/Connection" -> {
                 if (m.name.equals("send") && m.desc.startsWith("(Lnet/minecraft/network/protocol/Packet;")) around(m, "packet", "sent", 1);
@@ -295,6 +408,13 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/client/gui/components/ChatComponent$Draft", "net/minecraft/client/gui/components/ChatComponent$State" -> {
                 if (m.name.equals("<init>")) made(m, "lines");
             }
+            case "net/minecraft/client/gui/components/CommandSuggestions$SuggestionsList" -> { // what Tab takes into the line
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof MethodInsnNode c) || !c.name.equals("apply") || !c.owner.equals("com/mojang/brigadier/suggestion/Suggestion")) continue;
+                    m.instructions.set(i, new MethodInsnNode(INVOKESTATIC, GUARD, "suggested", "(L" + c.owner + ";L" + STRING + ";)L" + STRING + ";", false));
+                    changed = true;
+                }
+            }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
                 if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
             }
@@ -317,6 +437,7 @@ public final class Rewriter implements Opcodes {
             }
             case "com/mojang/blaze3d/vertex/VertexFormat", "com/mojang/renderpearl/api/vertex/VertexFormat" -> { // whoever writes vertices goes by it, other mods too
                 if (!m.name.equals("<init>")) break;
+                ASKS.add(node.name);
                 int at = 1;
                 for (Type t : Type.getArgumentTypes(m.desc)) {
                     if (t.getSort() == Type.INT) break;
@@ -333,7 +454,7 @@ public final class Rewriter implements Opcodes {
                 }
             }
             case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
-                if (m.name.equals("<init>")) made(m, "mark");
+                if (m.name.equals("<init>")) made(m, "mine");
                 // In the middle of its pixels it asks a function, which anyone may be: it keeps its memory until then.
                 if (m.desc.contains("Ljava/util/function/IntUnaryOperator;")) {
                     m.access |= ACC_SYNCHRONIZED;
@@ -358,6 +479,7 @@ public final class Rewriter implements Opcodes {
                 for (AbstractInsnNode i : m.instructions.toArray()) {
                     if (i instanceof FieldInsnNode f && f.getOpcode() == GETFIELD && f.name.equals("accessToken")) {
                         m.instructions.insert(i, new MethodInsnNode(INVOKESTATIC, GUARD, "token", "(L" + STRING + ";)L" + STRING + ";", false));
+                        closed.add(m);
                         changed = true;
                     }
                 }
@@ -366,6 +488,8 @@ public final class Rewriter implements Opcodes {
         }
     }
 
+    private static final Pattern LINES = Pattern.compile("net/minecraft/(network/chat/(Style|ClickEvent.*)|client/gui/components/ChatComponent\\$.*)");
+
     private static String packageOf(String name) {
         int slash = name.lastIndexOf('/');
         return slash < 0 ? "" : name.substring(0, slash);
@@ -373,6 +497,7 @@ public final class Rewriter implements Opcodes {
 
     private void atStart(MethodNode m, AbstractInsnNode... first) {
         m.instructions.insert(list(first));
+        closed.add(m);
         changed = true;
     }
 
@@ -446,6 +571,7 @@ public final class Rewriter implements Opcodes {
                     && Arrays.stream(args).anyMatch(Rewriter::task);
             if (kind == null && !hands) continue;
             changed = true;
+            if (kind != null && !kind.equals("start")) closed.add(m);
             String what = call.owner + "." + call.name;
             if (!hands && !WITH_ARGS.contains(kind)) {
                 m.instructions.insertBefore(i, list(new LdcInsnNode(kind), new LdcInsnNode(what), ask("out", STRING, STRING)));
@@ -597,6 +723,8 @@ public final class Rewriter implements Opcodes {
         outer.visitMaxs(entered + 3, entered + 1);
         outer.visitEnd();
         node.methods.add(outer);
+        // Around a task or a window laid out anew the program may stand; the others are where the player's name and the computer begin.
+        if (closed.contains(m) || !Set.of("enter", "rebuild").contains(before)) closed.add(outer);
         changed = true;
     }
 

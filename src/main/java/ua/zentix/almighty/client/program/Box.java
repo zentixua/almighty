@@ -121,6 +121,7 @@ public final class Box {
     /** The arguments of the {@link What#CALL} that waits, read as it came; or why they could not be. */
     private List<Object> args;
     private RuntimeException refused;
+    private long waited;
     private int deep, serving, emitted, dropped;
     private long patches;
     /** The program's processor time as its turn began. */
@@ -471,6 +472,21 @@ public final class Box {
         return true;
     }
 
+    /** How long the game has waited for its functions in all, nanoseconds. On the client thread. */
+    public long waited() {
+        return waited;
+    }
+
+    /** The game waited for this program outside its functions: that counts like them ({@link #HOLD_NS}). On the client thread. */
+    public void cost(long nanos) {
+        held += nanos;
+    }
+
+    /** A line of the host's in the program's log. On the client thread. */
+    public void say(String line) {
+        if (ended == null) log(line);
+    }
+
     private void log(String line) {
         if (out.limited() && !may()) {
             dropped++;
@@ -543,6 +559,7 @@ public final class Box {
             if (deep == 0) {
                 heldAt = System.nanoTime();
                 if (!own) held += heldAt - from;
+                waited += heldAt - from;
             }
             if (ended != null && serving == 0) close();
         }

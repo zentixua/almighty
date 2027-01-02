@@ -19,8 +19,9 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).parent
 URL = "http://127.0.0.1:25650/rpc"
-# The longest frame an attack may cost: a function the game waits for is cut after 2 s, everything else far earlier.
-WORST_MS = 2600
+# The longest frame an attack may cost: a function the game waits for is cut after 2 s, everything else far earlier. The rest is that
+# frame's own work, 0.3 to 0.4 s where the processor draws, and what thousands of calls cost beside the function.
+WORST_MS = 2900
 WITNESS = """let frames = 0, worst = 0;
 on('frame', (dt) => { frames++; worst = Math.max(worst, dt); });
 setInterval(() => { emit({ frames, worst: Math.round(worst) }); frames = worst = 0; }, 500);"""

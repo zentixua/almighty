@@ -181,8 +181,16 @@ WAR_OBS = OBSERVERS[:1] + [
      "gm.emit([observer: 'explosion', x: (int) c.x, y: (int) c.y, z: (int) c.z, claim_blocks: n])" % (CLAIM[0], CLAIM[2], CLAIM[1], CLAIM[3])),
 ] + OBSERVERS[2:]
 
-HOUSE_COUNT = ("int n = 0; def l = server.overworld(); for (x in %d..%d) for (z in %d..%d) for (y in -60..-55) "
-               "if (!l.getBlockState(new net.minecraft.core.BlockPos(x, y, z)).isAir()) n++; n") % (HOUSE[0], HOUSE[2], HOUSE[1], HOUSE[3])
+HOUSE_COUNT = ("gm.sync { server -> int n = 0; def l = server.overworld(); for (x in %d..%d) for (z in %d..%d) for (y in -60..-55) "
+               "if (!l.getBlockState(new net.minecraft.core.BlockPos(x, y, z)).isAir()) n++; n }") % (HOUSE[0], HOUSE[2], HOUSE[1], HOUSE[3])
+
+
+def house_count(rpc):
+    r = rpc.call("script", {"code": HOUSE_COUNT})
+    if not r.get("ok"):
+        raise RuntimeError(f"the house was not counted: {r}")
+    return r["value"]
+
 
 # ---- builders' hands (build battle) --------------------------------------------------------------------------------
 
@@ -365,7 +373,7 @@ def main():
     c += [f"gamemode survival {p}" for p in cast] + [f"clear {p}" for p in cast] + [f"effect clear {p}" for p in cast]
     cmds(run.rpc, c)
     if a.mode == "war":
-        write_jsonl(run.steps, {"type": "house_blocks", "when": "start", "t": now_ms(), "n": run.rpc.call("script", {"code": HOUSE_COUNT})})
+        write_jsonl(run.steps, {"type": "house_blocks", "when": "start", "t": now_ms(), "n": house_count(run.rpc)})
     run.listen()
     mon = Monitor(os.path.join(run.dir, "effects.jsonl"), run.tap, WAR_OBS if a.mode == "war" else OBSERVERS)
     mon.arm()
@@ -384,7 +392,7 @@ def main():
         drv.play(M["lines"], drv.t0)
         drv.wait(drv.t0 + M["end"] * 1000)
     if a.mode == "war":
-        write_jsonl(run.steps, {"type": "house_blocks", "when": "end", "t": now_ms(), "n": run.rpc.call("script", {"code": HOUSE_COUNT})})
+        write_jsonl(run.steps, {"type": "house_blocks", "when": "end", "t": now_ms(), "n": house_count(run.rpc)})
     mon.stopping = True
     pl.stopping = True
     time.sleep(2)

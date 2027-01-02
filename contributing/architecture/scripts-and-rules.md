@@ -177,7 +177,8 @@ turn. Tests: `DeclarativeTest`, `GmMindGameTests.aGuestsMindSetsItselfATimer`.
 `file` tool's own read), after the conditions on the event and before those on `files.*`, inside the measured time. What
 it read, and whether the conditions on it hold, is kept until one of those files or the policy changes, at most a second
 (`Rule.files`): reading, hashing and parsing the longest file takes 4 to 10 ms of the server thread, a fire that finds it
-kept about 4 µs, as one without files. The text never goes to a mind (`Declarative.fileToMind`): a note carries the rule's
+kept about 4 µs, as one without files. A program asks again before each step and condition (`Firing.seen`), so it sees its own
+writes too, and a step after a write reads the file anew, inside `budget_ms` (`GmProgramGameTests.aConditionOnAFileSeesWhatTheProgramItselfWrote`). The text never goes to a mind (`Declarative.fileToMind`): a note carries the rule's
 authority, a file may be anyone's words.
 A `file/<path>` event still carries no text: streams are kept on disk, and a purge must leave no copy.
 

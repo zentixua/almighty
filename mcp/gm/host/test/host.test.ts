@@ -111,7 +111,7 @@ test('lines reach the mind in order, enveloped; each is acked only after the tur
 });
 
 test('one person\'s lines handed over in one poll reach the mind as one turn, each unchanged, acked together with one reply', async () => {
-  const { bridge, claude, stopAll } = await setup();
+  const { bridge, claude, dir, stopAll } = await setup();
   claude.manual = true;
   const long = 'x'.repeat(256);
   bridge.push(line('alex', 'd1', long), line('alex', 'd2', 'and the rest'), line('alex', 'd3', 'hi', { source: { kind: 'player', name: 'Bea' } }));
@@ -128,6 +128,8 @@ test('one person\'s lines handed over in one poll reach the mind as one turn, ea
   q.finish();
   await waitFor(() => bridge.of('host.ack').length === 3, 'ack of the pair');
   assert.deepEqual(bridge.of('host.ack')[2], { mind: 'alex', delivery: 'd4', reply: 'ok', also: ['d5'] }, 'one person read: one reply for both');
+  const read = fs.readFileSync(path.join(dir, 'host.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.kind === 'result').at(-1).read;
+  assert.deepEqual(read, ['delivery:d4', 'delivery:d5'], 'the log names each line the turn read');
   await stopAll();
 });
 

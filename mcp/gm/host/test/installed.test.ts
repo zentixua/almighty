@@ -283,31 +283,83 @@ test('the archive for a panel: small enough to upload, the sign-in inside, and t
   assert.equal((await h.stop()).code, 0);
 });
 
-test('in a terminal it asks: who pays, who plays; a pasted key is not shown', async t => {
-  const dir = server('asked', { 'ops.json': JSON.stringify([{ uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5', name: 'Ann', level: 4 }]) });
+/** The command in a real terminal. */
+function inTerminal(cwd: string) {
   const [cmd, args] = line([]);
-  const p = spawnTerminal(cmd, args, { cwd: dir, env: env(), cols: 200, rows: 60 });
+  const p = spawnTerminal(cmd, args, { cwd, env: env(), cols: 200, rows: 60 });
   let raw = '', code: number | undefined;
   p.onData(d => { raw += d; });
   p.onExit(e => { code = e.exitCode; });
   const text = () => stripVTControlCharacters(raw);
-  const sees = (what: string, n = 1) => waitFor(() => text().split(what).length > n, what, 120_000).catch(e => { p.kill(); throw new Error(`${e.message}; the terminal: ${text()}`); });
+  const until = (done: () => boolean, what: string) => waitFor(done, what, 120_000).catch(e => { p.kill(); throw new Error(`${e.message}; the terminal: ${text()}`); });
+  return {
+    type: (keys: string) => p.write(keys), text,
+    sees: (what: string, n = 1) => until(() => text().split(what).length > n, what),
+    over: async () => { await until(() => code !== undefined, 'the end'); return code; },
+  };
+}
+
+test('in a terminal it asks: who pays, who plays; a pasted key is not shown', async t => {
+  const dir = server('asked', { 'ops.json': JSON.stringify([{ uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5', name: 'Ann', level: 4 }]) });
+  const { sees, type, text, over } = inTerminal(dir);
   await sees('Your choice');
-  p.write('2\r');
+  type('2\r');
   await sees('it stays hidden');
-  p.write('sk-ant-api-wrong\r');
+  type('sk-ant-api-wrong\r');
   await sees('does not accept');
   await sees('it stays hidden', 2);
-  p.write(`${GOOD}\r`);
+  type(`${GOOD}\r`);
   await sees('Who plays on this server?');
   await sees('Your choice', 2);
-  p.write('\r');
-  await waitFor(() => code !== undefined, 'the end', 120_000);
+  type('\r');
+  assert.equal(await over(), 0, text());
   t.diagnostic(text());
-  assert.equal(code, 0, text());
   assert.match(text(), /Done\. Start the server/);
   assert.doesNotMatch(text(), /sk-ant-api-(good|wrong)/);
   assert.match(read(dir, 'almighty-host', 'host.env'), new RegExp(GOOD));
+});
+
+test('with a subscription Claude Code itself signs in: its token where boxes can work, its own sign-in elsewhere', { skip: WINDOWS && 'its stand-in is a shell script' }, async t => {
+  const dir = server('plan', { 'server.properties': 'white-list=true\nonline-mode=false\n' }), root = path.join(dir, 'almighty-host');
+  // A stand-in for Claude Code, taken over from "another version" beside it, as a real one is.
+  const main = path.join(tmp, 'asked', 'almighty-host', `host-${VERSION}`, 'app');
+  const wanted = JSON.parse(read(main, 'claude.json'))[platform()].version;
+  const stand = path.join(root, 'host-0.0.0', 'app', 'node_modules', '@anthropic-ai', `claude-agent-sdk-${platform()}`);
+  fs.mkdirSync(stand, { recursive: true });
+  fs.writeFileSync(path.join(stand, 'package.json'), JSON.stringify({ version: wanted }));
+  fs.writeFileSync(path.join(stand, 'claude'), `#!/bin/sh
+mark="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/signed-in"
+case "$1 $2" in
+  "setup-token ") echo "Your token: ${TOKEN}" ;;
+  "auth login") printf 'Paste code here > '; read code; [ "$code" = right ] && : > "$mark" ;;
+  "auth status") [ -e "$mark" ] && echo '{"loggedIn": true}' || echo '{"loggedIn": false}' ;;
+esac
+`, { mode: 0o755 });
+  const { sees, type, text, over } = inTerminal(dir);
+  await sees('Your choice');
+  type('\r');
+  const token = process.platform === 'linux' && process.getuid!() !== 0;
+  if (token) {
+    await sees('Your token:');
+    await sees('Paste the token');
+    type(`${TOKEN.slice(0, 8)}\r${TOKEN.slice(8)}\r`);   // copied from a narrow window, with a line end in it
+  } else {
+    await sees('Paste code here');
+    type('right\r');
+  }
+  assert.equal(await over(), 0, text());
+  t.diagnostic(text());
+  const settings = read(root, 'host.toml');
+  assert.match(settings, /^budget_usd_per_hour = 0$/m);
+  assert.equal(/^model = "opus"$/m.test(settings), token);
+  assert.equal(fs.existsSync(path.join(root, 'host.env')), token);
+  if (token) return;
+  assert.ok(fs.existsSync(path.join(root, 'claude', 'signed-in')), 'kept in the server\'s folder');
+  fs.rmSync(path.join(root, 'claude', 'signed-in'));
+  const h = asTheMod(root, dir);
+  await h.until('Claude is not signed in');
+  assert.match(h.said(), /--pay/);
+  assert.equal((await h.stop()).code, 1);
 });
 
 test('--remove takes away what was installed and leaves the rest', async () => {

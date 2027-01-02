@@ -362,7 +362,7 @@ async function install(at: Place, o: Options, q: Questions) {
   if (way === 'subscription' && answers?.players === 'anyone') say(`Whom a Claude plan may serve: ${LEGAL}`);
   if (server && process.platform === 'linux' && to!.uid === 0) say('This server runs as root, so the game master has no workspace of its own there. In the game it can do everything.');
   if (server && !server.settled && !server.online && !server.loginMod) say('This server does not check accounts (online-mode=false), so nobody in the game counts as the owner.\n'
-    + 'You give the owner\'s orders in the server\'s console (gm <text>), or add the login mod MixAuth.');
+    + 'What only the owner may decide, you decide in the server\'s console (/almighty confirm, /almighty role and the rest), or you add the login mod MixAuth.');
   say(server ? `Done. Start the server (restart it, if it runs), join it and write:  /gm hello`
     : 'Done. Put Almighty into your game as any other mod (NeoForge or Fabric), open a world and write:  /gm hello');
 }

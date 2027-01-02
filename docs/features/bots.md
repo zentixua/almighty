@@ -18,10 +18,10 @@ when the way is free, else round and over what is in the way, in by a doorway, a
 through, and opens doors as on foot. It stops where it was told, height included, at most about 0.3 blocks off. Where no
 way leads, the game master is told so.
 
-Bots that meet get past each other, on foot, in flight or swimming, so that many can use one door, stair or bridge: two bots
-push each other only while both rest on the ground or in water, and one on its way walks through one that stands. Those sent
-to one spot spread out around it; only in flight can they end up in the same place. Players and mobs push bots and are pushed by them as usual, and a team's
-`collisionRule` against pushing holds for bots too.
+Bots that meet get past each other, on foot, in flight or swimming, so that many can use one door, stair or bridge:
+two bots push each other only while both rest on the ground or in water, and one on its way walks through one that
+stands. Those sent to one spot spread out around it; only in flight can they end up in the same place. Players and
+mobs push bots and are pushed by them as usual, and a team's `collisionRule` against pushing holds for bots too.
 
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.

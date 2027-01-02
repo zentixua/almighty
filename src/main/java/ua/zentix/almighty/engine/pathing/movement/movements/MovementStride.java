@@ -52,11 +52,7 @@ public final class MovementStride extends Movement {
 
     /** Ticks without getting nearer to the place: the move does not work then, and another way is looked for. Slow is not stuck. */
     private static final int LONG = 50;
-    /**
-     * Ticks without getting nearer, somebody in the way, before the body looks for a way round them. Of two that meet the
-     * one that came into the world later does so first and the other only after three times as long: both at once would step
-     * to the same side.
-     */
+    /** Ticks without getting nearer, somebody in the way, before the body looks for a way round them. */
     private static final int GIVES_WAY = 12;
     /** What counts as nearer, blocks. */
     public static final double NEARER = 0.2;
@@ -284,11 +280,11 @@ public final class MovementStride extends Movement {
         return tread.forward();
     }
 
-    /** Whether a living body stands ahead and it is this one's turn to give way: touching, wide ones push each other off as hard as they walk. */
+    /** Whether somebody who pushes stands ahead: touching, wide bodies push each other off as hard as they walk. */
     private boolean blocked(LivingEntity body, double dx, double dz) {
         for (Entity other : body.level().getEntities(body, body.getBoundingBox().inflate(0.1), ctx::inTheWay)) {
             boolean ahead = (other.getX() - body.getX()) * dx + (other.getZ() - body.getZ()) * dz > 0;
-            if (ahead && (body.getId() > other.getId() || ticks >= 3 * GIVES_WAY)) return true;
+            if (ahead) return true;
         }
         return false;
     }

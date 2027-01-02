@@ -50,6 +50,9 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   drawn changed the game's picture underneath, and smoke of Incoming, for one, was cut by an old picture until the window
   was resized.
 - **On 26.4.1, rounded corners of windows and labels of a program clip what is inside them.**
+- Voice no longer guesses among all languages: it listens for those of your computer, its keyboard layouts and your game,
+  so a short line comes less often in a language you do not speak. If you speak one that is not among them, write yours
+  in `voice.language` ([Voice for players](../players/voice.md#settings)).
 - A village or another structure of the game's (`place jigsaw`, `place structure`) no longer stops the server while the
   game master puts it down, at any depth: its pieces are found off the tick and placed over several ticks. A deep village
   could hold a server for over a minute, long enough for its watchdog to stop it. The answer says how many pieces there

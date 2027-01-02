@@ -32,12 +32,16 @@ public final class ScribeStream {
     static volatile URI api = ElevenLabs.API;
     private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    private final String language;
+    private String language;
     private final Listener listener;
     /** A chunk waiting for the socket, and whether it commits. */
     private record Pending(byte[] pcm, boolean commit) {}
 
     private final List<Pending> waiting = new ArrayList<>();
+    /** What was sent before the session started, kept for {@link #withoutLanguages}; null: no longer. */
+    private List<Pending> unheard;
+    /** The connection that counts: an earlier one's events and failures are nobody's. */
+    private int attempt;
     private byte[] last;
     private String token;
     private String model;
@@ -52,7 +56,13 @@ public final class ScribeStream {
     private CompletableFuture<?> sending = CompletableFuture.completedFuture(null);
 
     public ScribeStream(String language, Listener listener) {
+        this(language, false, listener);
+    }
+
+    /** {@code likely}: the languages are a guess ({@link SpokenLanguages}), which may hold a code the provider does not take. */
+    public ScribeStream(String language, boolean likely, Listener listener) {
         this.language = language;
+        this.unheard = likely && !SpokenLanguages.DETECTED.equals(language) ? new ArrayList<>() : null;
         this.listener = listener;
     }
 
@@ -127,11 +137,17 @@ public final class ScribeStream {
 
     private void send(byte[] chunk, boolean commit) {
         WebSocket s = socket;
+        int of = attempt;
+        if (unheard != null) unheard.add(new Pending(chunk, commit));
         String message = Scribe.chunk(chunk, chunk.length, rate, commit);
         samplesSent += chunk.length / 2;
         // One send at a time, in order (WebSocket allows a single outstanding send).
         sending = sending.thenCompose(v -> s.sendText(message, true)).exceptionally(e -> {
-            fail("network");
+            synchronized (this) {
+                // Before the session started a refusal may be on its way; the receiving side says how the connection ended.
+                if (of == attempt && unheard != null) return null;
+            }
+            fail(of, "network");
             return null;
         });
     }
@@ -139,19 +155,41 @@ public final class ScribeStream {
     private void connectIfReady() {
         if (closed || connecting || token == null || rate == 0) return;
         connecting = true;
+        int of = ++attempt;
         URI uri = ElevenLabs.realtime(api, token, model, rate, language, strategy);
-        HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8)).buildAsync(uri, new Receiver())
+        HTTP.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(8)).buildAsync(uri, new Receiver(of))
                 .whenComplete((ws, error) -> {
                     if (error != null) {
-                        fail("network");
+                        fail(of, "network");
                         return;
                     }
-                    opened(ws);
+                    opened(of, ws);
                 });
     }
 
-    private synchronized void opened(WebSocket ws) {
-        if (closed) {
+    /**
+     * The provider refused the address for a language it does not take. It does so before it looks at the token (seen on
+     * 02.01.2027: a dummy token is refused only when the language is good), so the same one opens a session that detects the
+     * language, and what was said goes there whole.
+     */
+    private synchronized boolean withoutLanguages(int of) {
+        if (closed || of != attempt || unheard == null) return false;
+        attempt++; // first: cutting the refused connection fails what is still being sent there
+        language = null;
+        waiting.addAll(0, unheard);
+        unheard = null;
+        samplesSent = 0;
+        WebSocket refused = socket;
+        socket = null;
+        if (refused != null) refused.abort();
+        sending = CompletableFuture.completedFuture(null);
+        connecting = false;
+        connectIfReady();
+        return true;
+    }
+
+    private synchronized void opened(int of, WebSocket ws) {
+        if (closed || of != attempt) {
             ws.abort();
             return;
         }
@@ -161,9 +199,10 @@ public final class ScribeStream {
         for (Pending p : backlog) send(p.pcm(), p.commit());
     }
 
-    private void fail(String key) {
+    private void fail(int of, String key) {
         boolean first;
         synchronized (this) {
+            if (of != attempt) return;
             first = !closed;
         }
         close();
@@ -173,6 +212,11 @@ public final class ScribeStream {
     /** Text frames may come in parts; each whole message is one event. */
     private final class Receiver implements WebSocket.Listener {
         private final StringBuilder text = new StringBuilder();
+        private final int of;
+
+        Receiver(int of) {
+            this.of = of;
+        }
 
         @Override
         public CompletionStage<?> onText(WebSocket ws, CharSequence data, boolean lastPart) {
@@ -180,7 +224,13 @@ public final class ScribeStream {
             if (lastPart) {
                 String whole = text.toString();
                 text.setLength(0);
-                listener.event(Scribe.parse(whole));
+                Scribe.Event event = Scribe.parse(whole);
+                if (event.kind() == Scribe.Kind.ERROR && "invalid_request".equals(event.text()) && withoutLanguages(of)) return null;
+                synchronized (ScribeStream.this) {
+                    if (of != attempt) return null;
+                    unheard = null;
+                }
+                listener.event(event);
             }
             ws.request(1);
             return null;
@@ -189,6 +239,7 @@ public final class ScribeStream {
         @Override
         public CompletionStage<?> onClose(WebSocket ws, int status, String reason) {
             synchronized (ScribeStream.this) {
+                if (of != attempt) return null;
                 closed = true;
             }
             listener.closed();
@@ -197,7 +248,7 @@ public final class ScribeStream {
 
         @Override
         public void onError(WebSocket ws, Throwable error) {
-            fail("network");
+            fail(of, "network");
         }
     }
 }

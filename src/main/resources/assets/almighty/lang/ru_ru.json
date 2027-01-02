@@ -334,7 +334,7 @@
   "almighty.configuration.microphone": "Микрофон",
   "almighty.configuration.microphone.tooltip": "Часть названия микрофона; пусто — системный по умолчанию.",
   "almighty.configuration.language": "Язык",
-  "almighty.configuration.language.tooltip": "Язык, на котором вы говорите (en, ru, uk …); auto — определить.",
+  "almighty.configuration.language.tooltip": "Языки, на которых вы говорите, основной первым (ru или ru, en, uk); другие не распознаются. auto — языки вашего компьютера, его раскладок клавиатуры и игры; если это только английский, язык определяется сам.",
   "almighty.configuration.show_hint": "Показывать подсказку о голосе",
   "almighty.voice.off.no_server": "На этом сервере нет голоса Almighty",
   "almighty.voice.off.no_key": "Голос выключен: владелец сервера не задал ключ распознавания речи",

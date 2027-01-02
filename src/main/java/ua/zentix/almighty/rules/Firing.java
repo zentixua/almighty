@@ -69,6 +69,14 @@ final class Firing implements Run.Host<Declarative.Action> {
         return fields;
     }
 
+    /** What its files hold is asked as they are now, not as they were at the event: another wrote one meanwhile, or an earlier step of its own. */
+    @Override
+    public JsonObject seen() throws Exception {
+        // The steps that cancel run while the event happens, on what its conditions just read.
+        if (!cancels && !rule.spec.decl().files().isEmpty()) rule.look(fields);
+        return fields;
+    }
+
     @Override
     public void keep(String name, JsonElement result) {
         fields.add(name, result);
@@ -130,6 +138,7 @@ final class Firing implements Run.Host<Declarative.Action> {
         }
         // What follows a call is late: no cancel stands there.
         if (cancels) return a.kind().equals("call") ? () -> false : Run.Doing.DONE;
+        seen();
         // It records into the rule's journal change: what a script's commands write is undoable too.
         Object[] done = {null};
         Exception failed = rule.rules.guard.recorded(rule.spec.creator(), rule.label(), () -> {

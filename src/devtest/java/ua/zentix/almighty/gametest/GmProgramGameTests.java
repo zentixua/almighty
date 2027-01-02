@@ -178,6 +178,30 @@ public final class GmProgramGameTests {
                 .thenSucceed();
     }
 
+    /** A condition on its files asks them as they are then: what an earlier step of the same tick wrote too, and what another writes ends the loop. */
+    @GameTest(template = "floor", batch = "gm_program_files", timeoutTicks = 200)
+    public static void aConditionOnAFileSeesWhatTheProgramItselfWrote(GameTestHelper h) {
+        GmServer gm = gm(h);
+        long after = gm.streams().last();
+        String file = "games/pg/phase.json", running = "{\"files.s.phase\":{\"ne\":\"running\"}}";
+        call(gm, "file", "{\"action\":\"write\",\"path\":\"%s\",\"text\":\"{\\\"phase\\\":\\\"go\\\"}\"}", file);
+        add(gm, "pg-files", "game/pg_files", "\"files\":{\"s\":\"" + file + "\"},\"when\":{\"files.s.phase\":\"go\"},\"then\":[{\"file\":{\"path\":\"" + file + "\",\"edit\":{\"phase\":\"running\"}}},"
+                + "{\"repeat\":[" + say("pg-files", "{files.s.phase}") + ",{\"wait\":2,\"until\":" + running + "}],\"until\":" + running + "}," + say("pg-files", "over") + "]");
+        event(gm, "pg_files", "{}");
+        int[] rounds = {0};
+        h.startSequence().thenExecuteAfter(9, () -> {
+            List<String> said = said(gm, "pg-files", after);
+            rounds[0] = said.size();
+            check(rounds[0] >= 3 && rounds[0] <= 6 && said.stream().allMatch("running"::equals), "it waits and goes round: " + said + errors(gm, "pg-files", after));
+            call(gm, "file", "{\"action\":\"edit\",\"path\":\"%s\",\"set\":{\"phase\":\"stop\"}}", file);
+        }).thenExecuteAfter(4, () -> {
+            List<String> said = said(gm, "pg-files", after);
+            remove(gm, "pg-files");
+            call(gm, "file", "{\"action\":\"purge\",\"path\":\"%s\"}", file);
+            check(said.size() <= rounds[0] + 2 && said.getLast().equals("over"), "another ends it by writing: " + said);
+        }).thenSucceed();
+    }
+
     /** A call is its creator's own: what they may not do is refused as theirs, what needs a yes too, and nobody is asked. */
     @GameTest(template = "floor", batch = "gm_program_rights", timeoutTicks = 4000)
     public static void aCallIsDecidedAsItsCreatorsAndAsksNobody(GameTestHelper h) throws Exception {

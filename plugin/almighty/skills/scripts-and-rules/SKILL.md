@@ -137,7 +137,7 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
     (`distance=..32`); below the owner whatever looks for entities, `@s` too, needs `others.observe`.
   - `{"repeat": [steps], "until": condition, "times": n}`: `until` is asked after each round; at most one round a tick, so put a
     `wait` in it where a tick is too often. `{"wait": 100}` waits that many ticks, `{"wait": 1200, "until": condition}` at most
-    that many. A condition on `files.*` asks the file as it is then: another rule or you can end a loop by writing it.
+    that many. Every step and condition sees `files.*` as they are then, an earlier step's own write too: another rule or you can end a loop by writing it.
   - A program that waits goes on after its event, one at a time for each player the events are about (16 together): events about them meanwhile, or about anybody past 16, only run the rule's `cancel`s (a claimed line is still handed on, or goes to the next claimer when it does not reach the `deliver`) and count as `busy` in `rule list`. One that is over (its `limit`, its time) is listed as `ending` until its program ends; `rule remove` ends it. It pauses and stops with the rule and its scope, ends after an hour of ticks and at a server
     restart: what must last is a rule on `clock:every`.
   - `{"alter": {"amount": 2, "affectedBlocks": {"remove": condition}}}` changes a loader event while it happens, where and when a

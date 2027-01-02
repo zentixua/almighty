@@ -63,3 +63,6 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   can take a lighter way next time; nothing is refused for it ([Methods](../develop/methods.md)).
 - After the model provider's usage limit the game master knows, once it reads on, that the limit is over, so it need not
   tell players that its work waits for the end the limit had named.
+- A game whose rule keeps its state in a file ("running") and repeats until that changes, such as waves of mobs, no longer
+  ends after its first round: each step sees what the rule itself has just written to the file
+  ([Scripts](../develop/scripts.md)).

@@ -26,6 +26,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** What an utterance's connection sends, read by a local WebSocket server (the JDK has only the client side). */
 class ScribeStreamTest {
@@ -38,18 +39,23 @@ class ScribeStreamTest {
     }
 
     private static Sent speak(String language) throws Exception {
-        return speak(language, false);
+        return speak(language, false, 320);
     }
 
-    /** {@code likely}: the languages are the computer's, and the provider refuses them at the first connection. */
-    private static Sent speak(String language, boolean likely) throws Exception {
+    /** {@code likely}: the languages are the computer's, and the provider refuses them with all it was sent unread. */
+    private static Sent speak(String language, boolean likely, int chunk) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             ScribeStream.api = URI.create("http://127.0.0.1:" + server.getLocalPort());
             CompletableFuture<Sent> sent = CompletableFuture.supplyAsync(() -> {
                 try {
                     if (likely) {
                         try (Socket s = server.accept()) {
-                            assertEquals(3, serve(s).messages().size());
+                            greet(s);
+                            // Until all has come or, of more than the buffers hold, the sending stands still.
+                            for (int come = 0, was = -1; come == 0 || come != was; Thread.sleep(150)) {
+                                was = come;
+                                come = s.getInputStream().available();
+                            }
                             byte[] refusal = "{\"message_type\":\"invalid_request\",\"error\":\"Invalid language code received\"}".getBytes(StandardCharsets.UTF_8);
                             s.getOutputStream().write(new byte[]{(byte) 0x81, (byte) refusal.length});
                             s.getOutputStream().write(refusal);
@@ -79,8 +85,8 @@ class ScribeStreamTest {
                     sent.completeExceptionally(new IOException("the stream failed: " + key));
                 }
             });
-            stream.audio(new byte[320], 320);
-            stream.audio(new byte[320], 320);
+            stream.audio(new byte[chunk], chunk);
+            stream.audio(new byte[chunk], chunk);
             stream.rate(16000);
             stream.token("sutkn_test");
             stream.end();
@@ -90,7 +96,8 @@ class ScribeStreamTest {
         }
     }
 
-    private static Sent serve(Socket s) throws Exception {
+    /** Answers the handshake; the request line. */
+    private static String greet(Socket s) throws Exception {
         DataInputStream in = new DataInputStream(s.getInputStream());
         String request = line(in), key = null;
         for (String h = line(in); !h.isEmpty(); h = line(in)) {
@@ -100,6 +107,12 @@ class ScribeStreamTest {
                 .digest((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").getBytes(StandardCharsets.US_ASCII)));
         s.getOutputStream().write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                 + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        return request;
+    }
+
+    private static Sent serve(Socket s) throws Exception {
+        String request = greet(s);
+        DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream()));
         List<JsonObject> messages = new ArrayList<>();
         StringBuilder text = new StringBuilder();
         while (messages.size() < 3) {
@@ -146,9 +159,12 @@ class ScribeStreamTest {
     /** A likely language the provider does not take costs no word: the same token, the same audio, no languages. */
     @Test
     void aRefusedLikelyLanguageLosesNothing() throws Exception {
-        Sent plain = speak("auto"), again = speak("gsw,de", true);
-        assertEquals(plain.request(), again.request());
-        assertEquals(plain.messages(), again.messages());
+        // The second size is more than the connection's buffers hold, so the refusal comes while it is being sent.
+        for (int chunk : new int[]{320, 8 << 20}) {
+            Sent plain = speak("auto", false, chunk), again = speak("gsw,de", true, chunk);
+            assertEquals(plain.request(), again.request());
+            assertTrue(plain.messages().equals(again.messages()), "other audio, of chunks of " + chunk);
+        }
     }
 
     /** The list a computer gives goes as one the player wrote. */

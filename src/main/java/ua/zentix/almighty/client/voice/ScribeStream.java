@@ -143,6 +143,10 @@ public final class ScribeStream {
         samplesSent += chunk.length / 2;
         // One send at a time, in order (WebSocket allows a single outstanding send).
         sending = sending.thenCompose(v -> s.sendText(message, true)).exceptionally(e -> {
+            synchronized (this) {
+                // Before the session started a refusal may be on its way; the receiving side says how the connection ended.
+                if (of == attempt && unheard != null) return null;
+            }
             fail(of, "network");
             return null;
         });
@@ -170,6 +174,7 @@ public final class ScribeStream {
      */
     private synchronized boolean withoutLanguages(int of) {
         if (closed || of != attempt || unheard == null) return false;
+        attempt++; // first: cutting the refused connection fails what is still being sent there
         language = null;
         waiting.addAll(0, unheard);
         unheard = null;

@@ -24,7 +24,8 @@ launcher needs microphone access (System Settings, Privacy and Security, Microph
 With `language = auto` the speech service listens for the languages of your computer, its keyboard layouts and your
 game, and for no others. If you speak one that is not among them, or your words come back in the wrong language, write
 the ones you speak in `language`, the main one first: `ru`, or `ru, en, uk`. Where all three are only English, which is
-also what they are before anyone chooses, the language is detected each time.
+also what they are before anyone chooses, the language is detected each time, as it is where the
+service does not know your main language.
 
 ## Where your voice goes
 

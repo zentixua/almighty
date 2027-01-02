@@ -116,3 +116,33 @@ jobs:
         if: always()
         run: |
           docker run --rm ${{ matrix.image }} true 2>/dev/null; docker run --rm --entrypoint sh --security-opt no-new-privileges --user 988 ${{ matrix.image }} -c 'unshare -Ur true && echo "user namespaces: yes" || echo "user namespaces: no"'
+  client:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: A real client and two worlds
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null; pip install --break-system-packages psutil 'portablemc<5' 2>&1 | tail -1
+          mkdir -p w/srv w/dl w/g/mods w/g/saves w/g/config
+          curl -sfLo w/dl/neo.jar https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar
+          curl -sfLo w/dl/a7.jar "https://github.com/zentixua/almighty/releases/download/v1.0.0-alpha.7/almighty-1.0.0-alpha.7+1.21.1-neoforge.jar"
+          (cd w/srv && java -jar ../dl/neo.jar --installServer > ../install.log 2>&1); bash $D/build.sh w/srv w/dl/a7.jar w/spike.jar
+          ALMIGHTY_NO_BOXES=1 ALMIGHTY_FROM=file://$PWD/$D bash $D/install.sh
+          python3 $D/drive.py w/run --base w/srv --almighty w/dl/a7.jar --spike w/spike.jar first | tail -3
+          cp -r w/run/world w/g/saves/A; cp -r w/run/world w/g/saves/B; rm -f w/g/saves/*/session.lock
+          portablemc --output human --main-dir $PWD/w/mc --work-dir $PWD/w/g start --dry neoforge:21.1.268 2>&1 | tail -3
+          C=$(find w/mc/libraries \( -path '*net/minecraft/client*' -o -path '*net/neoforged/neoforge/*' \) -name '*.jar' | sort -r | tr '\n' ':'); echo "$C"
+          mkdir w/c && (cd w/c && jar xf ../spike.jar) && javac -nowarn -proc:none --release 21 -cp "$C$(find w/srv/libraries -name '*.jar' | tr '\n' ':')" -d w/c $D/src-client/spike/*.java && jar --create --file w/g/mods/spike.jar -C w/c .
+          cp w/dl/a7.jar "w/g/mods/almighty-1.0.0-alpha.7+1.21.1-neoforge.jar"; printf '[bridge]\nintegrated = true\n' > w/g/config/almighty-common.toml
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nrenderDistance:2\nmaxFps:30\n' > w/g/options.txt
+      - name: World A, world B, world A, quit
+        run: |
+          (while sleep 0.5; do n=$(pgrep -fc 'launch.mjs' || true); [ "$n" = "$o" ] || echo "[processes] hosts running: $n"; o=$n; done) & 
+          timeout 240 xvfb-run -a -s '-screen 0 854x480x24' portablemc --output human --main-dir $PWD/w/mc --work-dir $PWD/w/g start --username Spike --jvm-args "-Xmx2G -Dspike.worlds=A,B,A" neoforge:21.1.268 > w/client.txt 2>&1 &
+          P=$!; tail -n +1 -F w/client.txt --pid=$P 2>/dev/null | grep --line-buffered -E '\[spike|bridge listening|FATAL|Exception' | cut -c1-220; sleep 2; pgrep -af 'launch.mjs|claude' || echo "nothing of the host left after the game"
+      - if: always()
+        run: tail -60 w/client.txt | cut -c1-300

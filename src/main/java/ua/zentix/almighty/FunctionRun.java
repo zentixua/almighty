@@ -31,7 +31,8 @@ import java.util.concurrent.CompletableFuture;
  * is; a {@code return} that is reached ends it, as in vanilla ({@link CommandRunner#run(String, CommandResultCallback)}).
  *
  * <p>The owner's, and one called in-process, is read as a whole first, as vanilla loads one (every line parses, passes the
- * deny list and is decided before any runs), then runs whole in the call's tick.
+ * deny list and is decided before any runs), then runs whole in the call's tick; the owner's lines after a structure
+ * are decided at their turn, as below.
  *
  * <p>Below the owner, and for a mind kept from a kind of effect, each line is decided by effect at its turn, since a line's targets depend on the lines before it. A refusal of the
  * first line is the call's (403); a later refused line stops the rest, and the call answers with what ran ({@code ok:
@@ -53,7 +54,9 @@ final class FunctionRun extends Job {
     private final Begun begun;
     private final Args a;
     /** The owner's, decided before its first line; null below the owner. */
-    private final Whole whole;
+    private Whole whole;
+    /** What its lines take from the quotas was taken before the first. */
+    private final boolean charged;
     /** Read again each tick: a role or ceiling lowered meanwhile holds for the lines still to come. */
     private Gate.Rights r;
     /** Whether the caller held the right to commands as it began; a function admitted by effect alone may lack it. */
@@ -84,7 +87,8 @@ final class FunctionRun extends Job {
         this.r = r;
         this.whole = whole;
         this.placing = placing;
-        this.held = whole == null && gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
+        this.charged = whole != null;
+        this.held = r != null && gm.gate().holds(a.caller(), a.raw(), Node.COMMAND);
         this.lines = lines;
     }
 
@@ -137,6 +141,7 @@ final class FunctionRun extends Job {
     }
 
     private void stop(String line, Throwable e) {
+        gm.dispatch().explained(a.caller(), a.raw(), e);
         stopped = e instanceof RpcException refusal && refusal.details() != null ? refusal.details().deepCopy() : new JsonObject();
         stopped.addProperty("ran_lines", ran);
         if (line != null) stopped.addProperty("line", line);
@@ -181,7 +186,7 @@ final class FunctionRun extends Job {
         }
         Args call = oneLine(a, line);
         // A line meeting another request's held box stops here as a refusal would.
-        var in = gm.effectDecisions().admit(a, r, "function", List.of(line), ran == 0 ? EffectDecisions.Ask.NOW : EffectDecisions.Ask.LATE, null, d -> {
+        var in = gm.effectDecisions().admit(a, r, "function", List.of(line), ran == 0 ? EffectDecisions.Ask.NOW : charged ? EffectDecisions.Ask.REST : EffectDecisions.Ask.LATE, null, d -> {
             // The call's volume bound over its lines so far: a line that would pass it stops here.
             volume += CommandVolume.of(d.effects());
             CommandVolume.check(volume);
@@ -219,10 +224,12 @@ final class FunctionRun extends Job {
         placing.clear();
         structure = null;
         judge(results.get(results.size() - 1));
+        // People moved and rights changed meanwhile: the owner's other lines are decided at their turn too. In-process nobody's are asked.
+        if (r != null) whole = null;
     }
 
     /** The call's parameters with {@code commands} set to one line (a function's line-by-line run): the rest is shared, not copied. */
-    static Args oneLine(Args a, String line) {
+    private static Args oneLine(Args a, String line) {
         JsonObject call = new JsonObject();
         for (var e : a.raw().entrySet()) if (!e.getKey().equals("lines") && !e.getKey().equals("args")) call.add(e.getKey(), e.getValue());
         JsonArray commands = new JsonArray();
@@ -259,7 +266,7 @@ final class FunctionRun extends Job {
             begun.within(() -> {
                 // Lost halfway, it ends: held for someone to adopt, its lines would still run as the caller.
                 if (held) gm.gate().require(a.caller(), a.raw(), Node.COMMAND, "the function's other lines");
-                if (whole == null) r = gm.gate().rights(a.caller(), a.raw());
+                if (r != null) r = gm.gate().rights(a.caller(), a.raw());
                 go(budget);
                 return null;
             });
@@ -277,7 +284,10 @@ final class FunctionRun extends Job {
 
     @Override
     protected void release() {
-        if (structure != null) gm.jobs().cancel(structure.id());
+        if (structure != null) {
+            gm.jobs().cancel(structure.id());
+            stands();
+        }
         if (!over()) stop(null, RpcException.conflict("Cancelled"));
         // Thousands of results are for the call that waits, not for the list of jobs or the feed.
         if (!unwatched()) answer = result();

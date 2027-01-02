@@ -80,7 +80,8 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   the world tick. React to events with `rule`.
 - Never load chunks (`level.getChunk`, own tickets): use `getChunkNow`; to keep a distant place loaded,
   `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
-- A command's result with `held_server_ms` held the whole server that long, for everyone on it; without it, less than a tick. Nobody cuts a
+- A command's result with `held_server_ms` held the whole server that long, for everyone on it; without it, less than a tick, but for work that goes on after
+  the answer (`job`, `reload`), which its own end tells of. Nobody cuts a
   command short, so for the next one like it look for a lighter way: smaller parts, `build`.
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
   waits for them. A rule gets its files from `files`, below. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`

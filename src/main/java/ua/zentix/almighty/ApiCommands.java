@@ -112,7 +112,7 @@ final class ApiCommands {
                 try {
                     EffectDecisions.undropped(dropped, gm.effects().read(CommandRunner.sourceFor(gm.server(), a, as), List.of(line), a.caller().requester()));
                 } catch (RpcException e) {
-                    return refused(line, e.getMessage());
+                    return refused(line, e);
                 }
             }
             return runner.run(line);
@@ -130,34 +130,30 @@ final class ApiCommands {
             for (int i = first; i < lines.size(); i++) {
                 JsonArray one;
                 try {
-                    one = late(lines.get(i));
+                    one = late(lines.get(i), i < shapes.size() ? shapes.subList(i, i + 1) : List.of());
                 } catch (RpcException | RuntimeException | LinkageError | StackOverflowError e) {
-                    one = one(refused(lines.get(i), String.valueOf(e.getMessage())));
+                    one = one(refused(lines.get(i), e));
                 }
                 for (JsonElement r : one) searches.told(r.getAsJsonObject());
                 if (rests(i + 1)) return;
             }
         }
 
-        /**
-         * One such line: people moved and rights changed meanwhile, so it is decided at its turn, as a function's is ({@link FunctionRun}), from where
-         * whoever it runs as is now. What it takes from the quotas the call took before its first line.
-         */
-        private JsonArray late(String line) throws RpcException {
-            if (effects == null) return gm.globalChanges().run(a.caller(), a.raw(), List.of(), List.of(line), only -> one(runner.run(line)));
-            Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
-            EffectDecisions.ByEffect decided = gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of(line), EffectDecisions.Ask.LATE);
-            gm.effectDecisions().places().call(FunctionRun.oneLine(a, line), decided);
-            var shape = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), r.owner(), true);
-            CommandRunner now = CommandRunner.call(gm.server(), a, decided.as(), searches);
-            return (JsonArray) undoable(decided.effects(), gm.globalChanges().run(a.caller(), a.raw(), shape, List.of(line), only -> one(now.run(line))));
+        /** One such line: people moved and rights changed meanwhile, so it meets all a call's commands meet, as they are at its turn. */
+        private JsonArray late(String line, List<CommandZones.Shape> asRead) throws RpcException {
+            if (effects == null) return gm.globalChanges().run(a.caller(), a.raw(), asRead, List.of(line), only -> one(runner.run(line)));
+            var in = gm.effectDecisions().admit(a, gm.gate().rights(a.caller(), a.raw()), "command", List.of(line), EffectDecisions.Ask.REST, null, d -> {});
+            CommandRunner now = CommandRunner.call(gm.server(), a, in.decided().as(), searches);
+            return (JsonArray) undoable(in.decided().effects(), gm.globalChanges().run(a.caller(), a.raw(), in.shapes(), List.of(line), only -> one(now.run(line))));
         }
 
-        private static JsonObject refused(String line, String why) {
-            JsonObject out = new JsonObject();
+        /** A line that did not run: why, and as a call's own refusal who can allow it. */
+        private JsonObject refused(String line, Throwable e) {
+            gm.dispatch().explained(a.caller(), a.raw(), e);
+            JsonObject out = e instanceof RpcException r && r.details() != null ? r.details().deepCopy() : new JsonObject();
             out.addProperty("command", line);
             out.addProperty("ok", false);
-            out.addProperty("error", why);
+            out.addProperty("error", String.valueOf(e.getMessage()));
             return out;
         }
     }

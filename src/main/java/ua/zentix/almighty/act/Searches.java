@@ -73,7 +73,8 @@ public final class Searches {
      * says what it reads and writes. What vanilla does itself on its workers are methods of world generation, not commands, and a command that calls
      * one is safe there only if all the rest of it is: these four were read for that, and their only writes to the world are two methods that can
      * be kept for later. A mod's command may touch the world on either side of such a call. Stopping any command at the call and going on
-     * with it later would take running commands on a thread that is not the server's, where chunks are refused or waited for without end.
+     * with it later would take running commands on a thread that is not the server's while that one stands still for them: there the game waits for
+     * chunks, and mods for the server, without end.
      */
     public static final Set<List<String>> COMMANDS = Set.of(List.of("locate", "biome"), List.of("locate", "structure"));
     /** Those that put a structure together and then write it. Java, not data, as {@link #COMMANDS}. */
@@ -272,7 +273,7 @@ public final class Searches {
         private final Deque<Structure> structures = new ArrayDeque<>();
         private int pieces;
         private BoundingBox box;
-        /** The longest of its steps in the world: what it held the server thread at a stretch. */
+        /** The longest it held the server thread at a stretch, in nanoseconds. */
         private long longest;
         /** What goes on once it is done: the lines after one that places. */
         private Runnable then;
@@ -296,6 +297,11 @@ public final class Searches {
         /** Whether vanilla reached the command (an {@code execute} may match nothing or fail). */
         boolean reached() {
             return !runs.isEmpty();
+        }
+
+        /** It held the server thread for {@code nanos}: as vanilla ran the line up to its last command, or in a turn of its job. */
+        void held(long nanos) {
+            longest = Math.max(longest, nanos);
         }
 
         /** One more of its commands (its own thread); true once none is left. */
@@ -348,6 +354,7 @@ public final class Searches {
                 out.add("from", corner(box.minX(), box.minY(), box.minZ()));
                 out.add("to", corner(box.maxX(), box.maxY(), box.maxZ()));
             }
+            CommandRunner.held(runs.get(0).context().getSource().getServer(), out, longest);
             result = out;
         }
 
@@ -407,7 +414,9 @@ public final class Searches {
             place.addProperty("ok", true);
             batch.lines.add(line);
             batch.told.add(job -> {
-                JsonObject out = place.deepCopy();
+                // Not what an earlier answer filled in, only what was said of the line as it was sent.
+                JsonObject out = new JsonObject();
+                if (place.has("undoable")) out.add("undoable", place.get("undoable"));
                 (line.result != null ? line.result.deepCopy() : job.open(line.command, line.place)).asMap().forEach(out::add);
                 return out;
             });
@@ -562,13 +571,18 @@ public final class Searches {
         @Override
         protected void step(Budget budget) {
             if (placing == null) return;
+            long start = System.nanoTime();
+            boolean all = steps(budget);
+            placing.held(System.nanoTime() - start);
+            if (all) placed();
+        }
+
+        /** The next steps of the line while {@code budget} lasts, one at least; true once it has no structure left. */
+        private boolean steps(Budget budget) {
             do {
                 if (now == null) {
                     now = placing.structures.poll();
-                    if (now == null) {
-                        placed();
-                        return;
-                    }
+                    if (now == null) return true;
                     try {
                         BoundingBox box = now.box();
                         lease = gm.areas().acquire(now.level, "place", box.minX(), box.minZ(), box.maxX(), box.maxZ(), 0);
@@ -581,15 +595,13 @@ public final class Searches {
                 }
                 if (!lease.isReady()) {
                     String refusal = lease.refusal();
-                    if (refusal == null && !wait.over()) return;
+                    if (refusal == null && !wait.over()) return false;
                     ends(refusal != null ? refusal : "Its chunks did not load: " + lease.ready() + " of " + lease.chunks() + " ready");
                     continue;
                 }
                 taken++;
-                long start = System.nanoTime();
                 try {
                     now.steps.remove().run();
-                    placing.longest = Math.max(placing.longest, System.nanoTime() - start);
                 } catch (RuntimeException | LinkageError | StackOverflowError e) {
                     LOG.warn("GM: /{} failed", placing.command, e);
                     ends("It stands in part: " + e);
@@ -597,6 +609,7 @@ public final class Searches {
                 }
                 if (now.steps.isEmpty()) ends(null);
             } while (budget.left());
+            return false;
         }
 
         @Override
@@ -623,7 +636,6 @@ public final class Searches {
             Line line = placing;
             placing = null;
             line.done();
-            CommandRunner.held(gm.server(), line.result, line.longest);
             if (line.then != null) {
                 batch.waiting = List.of();
                 begun.within(() -> {

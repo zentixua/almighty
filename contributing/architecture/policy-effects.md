@@ -133,7 +133,7 @@ What a call does: content limits, effects read from vanilla's parse and decided 
   runs it (selectors resolved once), as the requester's own source at `Decision.level` (a chat button's own tp too:
   the clicker's request, kind `self.move`, E0.7); a `function` runs line by line (at most `CommandRunner.MAX_LINES`; `FunctionRun`), and a `return` that is reached ends it
   (`CommandTree.line`, `GmDecideGameTests.aReachedReturnEndsAFunction`); the owner's is parsed, checked and decided as a whole first
-  and runs whole in its call's tick. Below the owner, past the GM's share of
+  and runs whole in its call's tick, but for the lines after a structure, which wait for it and are decided at their turn. Below the owner, past the GM's share of
   the call's tick the rest goes on as a job, in order, `GmDecideGameTests.aLongFunctionGoesOnOverTicks`; it ends when
   its caller loses the right to commands, and is never held or adopted; each line is
   decided at its turn: a refused first line refuses the call, a later one stops the rest and the call answers with

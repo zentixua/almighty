@@ -231,15 +231,23 @@ public final class GmPlaceGameTests {
         ServerLevel level = h.getLevel();
         var before = gm.policies().current();
         var alex = GmGameTests.player(h, "place-alex", java.util.UUID.randomUUID());
-        String a = at(h, 190_000, 190_000, 32);
+        String a = at(h, 190_000, 190_000, 32), b = at(h, 190_992, 190_000, 32);
         GmDecideGameTests.byEffect(h, gm, "survival-friends", alex.getUUID());
         String t = GmDecideGameTests.ticket(h, gm, alex, "a pyramid, please");
         var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", GmDecideGameTests.commands(t, a + "place structure minecraft:desert_pyramid ~ ~ ~",
                 "execute positioned 190000 " + GROUND + " 190000 run setblock ~ ~50 ~ minecraft:command_block"));
-        check(!answer.isDone(), "under way");
+        // An owner's function is decided as a whole before its first line, and no less at its later lines' turn.
+        JsonObject f = new JsonObject();
+        JsonArray of = new JsonArray();
+        of.add(b + "place structure minecraft:desert_pyramid ~ ~ ~");
+        of.add("execute positioned 190992 " + GROUND + " 190000 run setblock ~ ~50 ~ minecraft:command_block");
+        f.add("lines", of);
+        f.addProperty("for", t);
+        var function = gm.dispatch().invoke(GmDecideGameTests.GM, "function", f);
+        check(!answer.isDone() && !function.isDone(), "under way");
         GmDecideGameTests.byEffect(h, gm, "survival-friends", java.util.UUID.randomUUID());
         h.succeedWhen(() -> {
-            inRealTime(answer.isDone(), "building");
+            inRealTime(answer.isDone() && function.isDone(), "building");
             letGo();
             if (gm.policies().current() != before) {
                 GmDecideGameTests.restore(h, gm, before);
@@ -247,6 +255,10 @@ public final class GmPlaceGameTests {
             }
             JsonArray out = answer.join().getAsJsonArray();
             check(out.size() == 2 && !line(out, 1).get("ok").getAsBoolean() && line(out, 1).has("error"), "refused at its turn: " + out);
+            check(line(out, 1).has("who_can_allow"), "and says who can allow it: " + out);
+            JsonObject stopped = function.join().getAsJsonObject().getAsJsonObject("stopped");
+            check(stopped != null && stopped.get("ran_lines").getAsInt() == 1 && stopped.has("who_can_allow"), "a function too: " + function.join());
+            check(!level.getBlockState(new BlockPos(190_992, GROUND + 50, 190_000)).is(Blocks.COMMAND_BLOCK), "nor did its line run");
             check(!level.getBlockState(new BlockPos(190_000, GROUND + 50, 190_000)).is(Blocks.COMMAND_BLOCK), "and did not run");
         });
     }

@@ -32,7 +32,7 @@ build {"ops": [{"op": "template", "origin": [0, 64, 8], "template": "arena_west"
 ```
 - A village or another structure of the game's: `command` with `place structure <id>`, or `place jigsaw <pool> <target> <depth>` at any depth.
   Its pieces are found off the tick and put down over the next ticks: usually 1 to 5 s, a jigsaw of depth 20 up to a minute or more. The answer
-  has `pieces`, `from` and `to` once it stands (past 30 s the job's id), and the lines after it wait for it. In a rule or `gm.sync` the answer is
+  has `pieces`, `from` and `to` once it stands (a long one answers with the job's id first), and the lines after it wait for it. In a rule or `gm.sync` the answer is
   the job's id at once, and what follows runs before it stands. Undo does not take it away: `save` the place before.
   - A village with its houses is `place structure minecraft:village_plains` (or `_desert`, `_savanna`, `_snowy`, `_taiga`). `place jigsaw` of a village
     pool lays only its roads, lamps and trees, however deep: the game leaves no room for houses there.

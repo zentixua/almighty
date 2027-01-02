@@ -243,7 +243,7 @@ public final class CommandRunner {
     /** As above for a line of a function: {@code returned} hears what its {@code return} said, once it was reached. */
     public JsonObject run(String command, CommandResultCallback returned) {
         long start = System.nanoTime();
-        JsonObject result = line(command, returned);
+        JsonObject result = line(command, returned, start);
         held(server, result, System.nanoTime() - start);
         return result;
     }
@@ -256,7 +256,7 @@ public final class CommandRunner {
         if (nanos >= server.tickRateManager().nanosecondsPerTick()) result.addProperty("held_server_ms", nanos / 1_000_000);
     }
 
-    private JsonObject line(String command, CommandResultCallback returned) {
+    private JsonObject line(String command, CommandResultCallback returned, long start) {
         if (DenyList.plainStop(command)) return stop();
         String text = CommandWalk.unslash(command);
         Capture capture = new Capture();
@@ -314,7 +314,10 @@ public final class CommandRunner {
             if (!ran(result) && capture.any) result.addProperty("partly", true);
             if (recording != null) recording.after(ran(result) || capture.any, capture.success != null);
         }
-        if (search != null && search.reached()) return searches != null ? searches.add(search) : gm.searches().begin(gm, search);
+        if (search != null && search.reached()) {
+            search.held(System.nanoTime() - start);
+            return searches != null ? searches.add(search) : gm.searches().begin(gm, search);
+        }
         if (!ran(result)) hint(result, source, text);
         return result;
     }

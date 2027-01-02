@@ -131,7 +131,7 @@ export class FakeBridge {
     if (id === undefined) { res.writeHead(202).end(); return; }
     if (method === 'tools/call' && this.callMs) await new Promise(r => setTimeout(r, this.callMs));
     const result = method === 'initialize'
-      ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' } }
+      ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'almighty', version: '1' }, instructions: 'SERVER INSTRUCTIONS' }
       : method === 'tools/list' ? { tools: this.tools.map(name => ({ name, description: 'Say.', inputSchema: { type: 'object', properties: { text: { type: 'string' } } } })) }
         : method === 'tools/call' ? { content: [{ type: 'text', text: 'said' }] } : {};
     this.reply(res, 200, { jsonrpc: '2.0', id, result });

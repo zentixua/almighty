@@ -42,7 +42,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
-  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `say` refused, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
+  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
   the box's proxy, no token printed) and `engine.test.ts` (Claude Code's own shell and a subagent's, in a real box in CI).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
@@ -103,7 +103,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot body GameTest: `GmBotBodyGameTests` (#986): bodies of other sizes each through the gap they fit, one that grows on the way,
   steps, jumps and falls beyond a player's, very fast and very slow ones, the same course for five sizes, random rubble that is crossed or
-  refused but never walked on the spot, a horse, two that meet, a bot that something holds, and one that cannot walk at all.
+  refused but never walked on the spot, a horse, two that meet, a mob in its way, a bot that something holds, and one that cannot walk at all.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to
@@ -120,7 +120,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
 - Bot ways in flight GameTest: `GmBotFlightWayGameTests`: round a wall, over a house, in and out by a doorway, a hole in the roof, a window
   two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
-  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, two and eight bots from both sides of one doorway, who pushes whom, down from over the world's height.
+  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, two and eight bots from both sides of one doorway in flight, on foot and mixed, eight by one ladder, eight swimmers through one gap and to one point (`Almighty bots meet`), who pushes whom, down from over the world's height.
   It logs each trip (`Almighty flight way`).
 - One cell GameTest: `GmBotCellGameTests`: some fifty blocks on foot and in flight: stairs, slabs, logs, torches, doors, beds, chests, signs,
   candles, snow, whole states, what opens, what is in the way, no item, no hold, breaking; from inside the cell, under a roof, from afar, shut in, somebody in the cell;

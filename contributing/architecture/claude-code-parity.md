@@ -52,7 +52,7 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Part of the application | Here |
 |---|---|
 | Hand over a message while a turn runs (`priority: next`) | yes: it waits in Claude Code's own queue and is read at the turn's next step. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). A subagent reads its mind's `SendMessage` the same way, when its running call ends |
-| Keep the conversation free while work runs | Claude Code's own background subagents: the base instruction tells a mind why work goes to one; which kind is its choice. Only the mind speaks: a helper's `say` is refused (`Subscopes.stamp`), and its report goes to the mind. A line still waits for the step that runs |
+| Keep the conversation free while work runs | Claude Code's own background subagents: the base instruction tells a mind why work goes to one; which kind is its choice. Its report goes to the mind. A line still waits for the step that runs |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |

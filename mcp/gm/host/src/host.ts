@@ -511,8 +511,8 @@ export class Host implements MindEvents {
       + 'a helper keeps its conversation and goes on from there when you write to it. ' : ''}`
       + 'That changed none of your files, scopes or builds, and lines that came meanwhile still reach you. '
       + 'What runs on the Minecraft server itself (jobs, rules, scripts there) went on, but may have finished since, or ended '
-      + 'if the server restarted too; what was driven from a command of your own, bots too, stopped with it. If the model provider had refused you, it answers again: you '
-      + 'are reading this. So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.');
+      + 'if the server restarted too; what was driven from a command of your own, bots too, stopped with it. '
+      + 'So what you had begun, and nobody cancelled, is yours to go on with from where it stands now.');
   }
 
   /** The host's word that only sends a mind on with its own work (`Mind.due`). */

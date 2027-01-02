@@ -73,7 +73,8 @@ final class KeyboardLayouts {
      */
     private static List<String> mac() {
         NativeLibrary carbon = NativeLibrary.getInstance("Carbon");
-        Pointer key = carbon.getGlobalVariableAddress("kTISPropertyInputSourceLanguages").getPointer(0);
+        Pointer key = constant(carbon, "kTISPropertyInputSourceLanguages"), category = constant(carbon, "kTISPropertyInputSourceCategory");
+        CoreFoundation.CFStringRef keyboard = new CoreFoundation.CFStringRef(constant(carbon, "kTISCategoryKeyboardInputSource"));
         Function property = carbon.getFunction("TISGetInputSourceProperty");
         Pointer list = carbon.getFunction("TISCreateInputSourceList").invokePointer(new Object[]{null, (byte) 0});
         if (list == null) return List.of();
@@ -81,8 +82,10 @@ final class KeyboardLayouts {
         try {
             List<String> languages = new ArrayList<>();
             for (int i = 0; i < sources.getCount(); i++) {
-                Pointer of = property.invokePointer(new Object[]{sources.getValueAtIndex(i), key});
-                if (of == null) continue;
+                Pointer source = sources.getValueAtIndex(i), of = property.invokePointer(new Object[]{source, key});
+                Pointer kind = property.invokePointer(new Object[]{source, category});
+                // The character viewer and dictation stand in the list too.
+                if (of == null || kind == null || !CoreFoundation.INSTANCE.CFEqual(new CoreFoundation.CFStringRef(kind), keyboard)) continue;
                 CoreFoundation.CFArrayRef written = new CoreFoundation.CFArrayRef(of);
                 if (written.getCount() > 0) languages.add(new CoreFoundation.CFStringRef(written.getValueAtIndex(0)).stringValue());
             }
@@ -90,6 +93,10 @@ final class KeyboardLayouts {
         } finally {
             sources.release();
         }
+    }
+
+    private static Pointer constant(NativeLibrary library, String name) {
+        return library.getGlobalVariableAddress(name).getPointer(0);
     }
 
     /**

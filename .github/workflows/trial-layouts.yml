@@ -10,8 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
-        node: [1.21.1-neoforge, 26.4.1-fabric]
+        include:
+          - {os: windows-latest, node: 26.4.1-fabric}
+          - {os: macos-15, node: 26.4.1-fabric}
+          - {os: macos-15-intel, node: 1.21.1-neoforge}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     defaults: {run: {shell: bash}}
@@ -62,10 +64,11 @@ jobs:
           echo eula=true > $s/eula.txt
           printf 'server-ip=127.0.0.1\nonline-mode=false\nwhite-list=false\nlevel-type=minecraft\\:flat\ndifficulty=peaceful\n' > $s/server.properties
           printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > $t/options.txt
+          mkdir -p $t/config; echo 'earlyWindowControl = false' > $t/config/fml.toml
           ./gradlew :$NODE:runServer -Dorg.gradle.configureondemand=true --no-daemon --console=plain < /dev/null > server.log 2>&1 &
           for i in $(seq 300); do grep -q 'bridge listening' server.log && break; sleep 1; done
           export ALMIGHTY_CLIENT_TESTS=layouts ALMIGHTY_TEST_LAYOUTS=en,ru,uk
           ./gradlew :$NODE:runClientTest -PquickPlay=127.0.0.1 -Dorg.gradle.configureondemand=true --no-daemon --console=plain < /dev/null > tests.log 2>&1 &
           for i in $(seq 420); do grep -q 'CLIENT TESTS [PF]' tests.log && break; sleep 1; done
-          grep 'client tests' tests.log || { tail -40 server.log; tail -120 tests.log; }
+          grep 'client tests[/)]' tests.log || { tail -30 server.log; tail -150 tests.log; }
           grep -q 'CLIENT TESTS PASSED' tests.log

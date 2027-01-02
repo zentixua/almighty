@@ -51,5 +51,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   was resized.
 - **On 26.4.1, rounded corners of windows and labels of a program clip what is inside them.**
 - Voice no longer guesses among all languages: it listens for those of your computer, its keyboard layouts and your game,
-  so a short line comes less often in a language you do not speak. If you speak one that is not among them, write yours in
-  `voice.language` ([Voice for players](../players/voice.md#settings)).
+  so a short line comes less often in a language you do not speak. If you speak one that is not among them, write yours
+  in `voice.language` ([Voice for players](../players/voice.md#settings)).

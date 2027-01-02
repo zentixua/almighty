@@ -2,7 +2,7 @@
 
 Can an owner install Almighty with one command and have the game master start by itself? **Yes, on Linux, Windows,
 macOS, in the four Java panel images tried and in single player.** What does not follow by itself: boxes in panels and on Windows, boxes for a
-subscription signed in with `claude auth login`, and a clean rule for passing that sign-in's code through the game.
+subscription signed in with `claude auth login`, and a clear right to pass that sign-in's code through the game.
 
 Marks: **(run)** done in this spike; **(read)** in the named source; **(thought)** our reasoning. No real model was
 called: Claude Code ran against a stand-in on a local port that starts an answer and never ends it.
@@ -40,7 +40,7 @@ The mod side ran as a companion mod beside the released Almighty jar (alpha.6, a
 | 4 | Single player | **Works** | World A, world B, world A, quit: one host each time, connected 0.7 s after the world opened, gone 24 to 34 ms after it closed |
 | 5 | Boxes, host as the server's child, Ubuntu 24.04 | **Work after one sudo step** | Missing: three packages and one AppArmor profile. The step took 6 s. Carried along without sudo, AppArmor still refuses |
 | 5 | Can a boxed mind reach the server or the token | **No** | Same user, yet neither the folder nor the token exists inside; the server's process is invisible |
-| 6 | Boxes on macOS | **@MAC@** | see below |
+| 6 | Boxes on macOS | **Possible, a small change** | The host's existing boundary held on macOS, with nothing installed. Only our checks and two watches are tied to Linux: about 150 lines (estimate) |
 | 7 | Updating | **Works** | New jar in `mods/`, restart: connected after 16.2 s on Linux, 27.6 s on macOS, 113 s on Windows (npm again). Settings and session kept, old version removed |
 | 8 | Signing in from the game or console | **`claude auth login` works without a terminal**, up to the code | Prints the link, opens the browser on a PC, reads the code from its input. `claude setup-token` prints nothing without a terminal |
 
@@ -142,7 +142,28 @@ shell and no files.
 
 ## 6. Boxes on macOS
 
-@MACTEXT@
+The host's own runner and box rules, unchanged, started a box on both kinds of Mac. From inside (run; the Keychain
+held a made-up secret that every program outside could read):
+
+```text
+cannot: ls …/srv     cannot: cat …/config/almighty/token     cannot: ls /Users/runner     cannot: ls /tmp/
+cannot: sh -c echo x > "…/srv/x"     cannot: kill -0 1430     cannot: ps -axo pid,command (Operation not permitted)
+cannot: security find-generic-password -s almighty-spike -w …/login.keychain-db
+CAN:    sh -c echo x > "$PWD/x"     CAN: claude --version -> 2.1.358
+```
+
+With the Linux gate opened by hand, three faked programs and three system folders added, the host's own check passed on reaching the relay, refusing
+other local ports, hiding the secrets and writing the workspace. What stands between us and boxes there:
+
+| Where | What | Size (estimate) |
+|---|---|---|
+| `box.ts`, `setup.ts`, `main.ts` | Refuse anything but Linux; ask for bubblewrap, socat and ripgrep, which macOS does not need | 20 lines |
+| `box-spec.ts` | `/System`, `/private/var/select` and `/private/etc` must be readable, or Node.js inside fails on `openssl.cnf` | 3 lines |
+| `box.ts`, the canary | Two checks fail. One sees that a closed folder's entry exists: names asked for directly are visible on macOS, lists and contents are not. The other finds another `TMPDIR`; cause not looked into | 20 lines |
+| `box.ts`, memory watch | Reads `/proc`; `ps` gives the same numbers. No files in memory to count there | 50 lines |
+| `leftovers.ts` | Reads `/proc`; replaced by the record of started processes (section 1) | 40 lines |
+
+One difference stays: a box on macOS can tell whether a file of a known name exists. A whole session in such a box was not run.
 
 ## 7. Updating
 
@@ -240,4 +261,6 @@ closes worlds), `drive.py` (the runs of 1, 2, 3, 7), `boxes.mjs` (5, 6), `signin
 [Linux](https://github.com/zentixua/almighty/actions/runs/53280377221),
 [panels](https://github.com/zentixua/almighty/actions/runs/53280816113),
 [small panel archive, Intel Mac](https://github.com/zentixua/almighty/actions/runs/53281237388),
-[single player, Apple Mac](https://github.com/zentixua/almighty/actions/runs/53281365057).
+[single player, Apple Mac](https://github.com/zentixua/almighty/actions/runs/53281365057),
+[Windows](https://github.com/zentixua/almighty/actions/runs/53281398893). Later commits on this branch hold the runs
+for musl, the sudo line, macOS boxes and the Keychain.

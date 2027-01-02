@@ -391,6 +391,19 @@ public final class GmBotBodyGameTests {
         walked(h, walked(h, h.startSequence(), "lane one", a, f, GmBotWalkGameTests::arrived), "lane two", b, g, GmBotWalkGameTests::arrived).thenSucceed();
     }
 
+    /** Touching, a wide body and a mob push each other off as hard as it walks: it goes round one that stands in its line. */
+    @GameTest(template = "field", batch = "gm_bot_body_mob", timeoutTicks = 4000, skyAccess = true)
+    public static void goesRoundAMobInItsWay(GameTestHelper h) {
+        Vec3 at = h.absoluteVec(new Vec3(20.5, 2, 20.5));
+        var server = h.getLevel().getServer();
+        server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), String.format(java.util.Locale.ROOT, "summon minecraft:iron_golem %.2f %.2f %.2f {NoAI:1b,Tags:[\"body_mob\"]}", at.x, at.y, at.z));
+        Bot bot = sized(h, "GmBodyMob", 10.5, 20.5, 2.5);
+        walk(h, "round a mob", bot, "{\"wait\":3}," + to(h, 30, 2, 20, ""), r -> {
+            server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "kill @e[tag=body_mob]");
+            GmBotWalkGameTests.arrived(r);
+        });
+    }
+
     /** What the blocks say is open and still does not let the body through is left alone after a while: it takes the next gap. */
     @GameTest(template = "field", batch = "gm_bot_body_other", timeoutTicks = 4000, skyAccess = true)
     public static void heldInOneGapItTakesTheNext(GameTestHelper h) {
@@ -406,7 +419,7 @@ public final class GmBotBodyGameTests {
     }
 
     /**
-     * Two bodies sent at each other: on one line in the open and round the corner of a wall. Touching, wide bodies push each other off as hard as they walk: one has to give way.
+     * Two bodies sent at each other: on one line in the open and round the corner of a wall. Neither holds the other up.
      */
     @GameTest(template = "field", batch = "gm_bot_body_meet", timeoutTicks = 12000, skyAccess = true)
     public static void twoThatMeetGetPast(GameTestHelper h) {

@@ -10,6 +10,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
 import ua.zentix.almighty.engine.utils.Body;
 import ua.zentix.almighty.engine.utils.Room;
@@ -76,9 +77,9 @@ public final class IPlayerContext {
         return !others.isEmpty();
     }
 
-    /** Living things push each other off; what the body rides or carries does not. */
+    /** Living things push each other off; what the body rides or carries does not, nor does another bot ({@link BotPlayer#push}). */
     public boolean inTheWay(Entity other) {
-        return other instanceof LivingEntity && other.isPushable() && !other.isPassengerOfSameVehicle(mover());
+        return other instanceof LivingEntity && !(other instanceof BotPlayer) && other.isPushable() && !other.isPassengerOfSameVehicle(mover());
     }
 
     public void startAt(Room.Start start) {

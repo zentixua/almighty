@@ -146,8 +146,7 @@ public final class GmViewGameTests {
 
     /**
      * A picture's maps, placed as each row of the note's table says ({@code every_client}, "A picture"), are what a player
-     * looking as that row says sees, the right way round; the same picture gives the same maps again, and the world
-     * keeps them.
+     * looking as that row says sees, the right way round; the same picture gives the same maps again.
      */
     @GameTest(template = "floor", batch = "gm_view_picture", timeoutTicks = 30_000, skyAccess = true)
     public static void aPicturesMapsAreSeenAsTheNoteSays(GameTestHelper h) throws Exception {
@@ -210,7 +209,7 @@ public final class GmViewGameTests {
             for (JsonElement r : maps) {
                 for (JsonElement id : r.getAsJsonArray()) {
                     MapItemSavedData map = level.getMapData(new net.minecraft.world.level.saveddata.maps.MapId(id.getAsInt()));
-                    check(map != null && map.locked && map.isDirty(), "the world keeps the map, and no hand redraws it");
+                    check(map != null && map.locked, "the world has the map, and no hand redraws it");
                 }
             }
         }).thenSucceed();
@@ -226,6 +225,8 @@ public final class GmViewGameTests {
         java.nio.file.Path file = java.nio.file.Files.createTempDirectory("almighty-maps").resolve("maps.json");
         PictureMaps before = new PictureMaps(file);
         int id = before.ids(level, cut, n -> { })[0][0];
+        // In the tick that made it: a save of the world in between would have written it and taken the mark away.
+        check(level.getMapData(new net.minecraft.world.level.saveddata.maps.MapId(id)).isDirty(), "the next save writes the map");
         before.close();
         PictureMaps after = new PictureMaps(file);
         int again = after.ids(level, cut, n -> check(false, "nothing new is made"))[0][0];

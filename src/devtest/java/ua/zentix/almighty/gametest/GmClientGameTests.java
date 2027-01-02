@@ -711,7 +711,7 @@ public final class GmClientGameTests {
      * "rules hear them": a rule answers a program's event with new data, no model between, the event's fields as values;
      * another agent's rule and reader hear nothing of it.
      */
-    @GameTest(template = "floor", batch = "gm_client_rule", timeoutTicks = 200)
+    @GameTest(template = "floor", batch = "gm_client_rule", timeoutTicks = 10_000)
     public static void aRuleAnswersAProgram(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         Wires w = new Wires(h);

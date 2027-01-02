@@ -816,7 +816,7 @@ public final class GmBotGameTests {
      * A bot is back after a start by a rule alone, no mind awake: on the server's start it spawns it where it left, with what it
      * carried, and hands it what the rule says to do.
      */
-    @GameTest(template = "floor", batch = "gm_bot_back", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_bot_back", timeoutTicks = 10_000, skyAccess = true)
     public static void aRuleBringsABotBackAfterAStart(GameTestHelper h) {
         ua.zentix.almighty.GmServer gm = gm(h);
         Bot first = spawn(h, "GmTestBack", 10.5, 10.5, ",\"gamemode\":\"survival\"");

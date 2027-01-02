@@ -56,7 +56,9 @@ public final class PersonLines {
                 : gm.rules().claims().take("player/" + name, event, line);
         if (taken.rule() == null) {
             gm.status().end(player.getUUID(), true);
-            GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
+            // Someone alone whose game has no game master installed may chat without being told of it at every line.
+            boolean silent = "alone".equals(via) && "host".equals(taken.nobody()) && gm.host() != null && gm.host().absent();
+            if (!silent) GmMessages.tell(player, "almighty.gm.nobody." + taken.nobody());
             LOG.info("Almighty: nobody took {}'s line ({}{})", name, taken.nobody(), taken.error() != null ? ": " + taken.error() : "");
         } else if (taken.delivery() == null) {
             gm.status().end(player.getUUID(), true);

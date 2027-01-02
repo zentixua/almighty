@@ -26,9 +26,11 @@ public final class Mcp {
 
     private final SignIn signIn;
     private final String mcpUrl;
+    private final String ownUrl;
     private final boolean publicHttps;
 
-    private Mcp(SignIn signIn, String mcpUrl, boolean publicHttps) {
+    private Mcp(SignIn signIn, String mcpUrl, boolean publicHttps, String ownUrl) {
+        this.ownUrl = ownUrl;
         this.signIn = signIn;
         this.mcpUrl = mcpUrl;
         this.publicHttps = publicHttps;
@@ -86,15 +88,21 @@ public final class Mcp {
         bridge.context("/mcp", endpoint);
         bridge.context("/.well-known/", endpoints);
         bridge.context("/oauth/", endpoints);
-        String base = publicUrl != null && !publicUrl.isBlank() ? SignIn.stripSlash(publicUrl.strip())
-                : (bridge.tls() ? "https://" : "http://") + (host.equals("0.0.0.0") || host.equals("::") ? "127.0.0.1" : host.contains(":") ? "[" + host + "]" : host) + ":" + port;
-        Mcp mcp = new Mcp(signIn, base + "/mcp", base.startsWith("https://"));
+        String own = (bridge.tls() ? "https://" : "http://") + (host.equals("0.0.0.0") || host.equals("::") ? "127.0.0.1" : host.contains(":") ? "[" + host + "]" : host) + ":" + port;
+        String base = publicUrl != null && !publicUrl.isBlank() ? SignIn.stripSlash(publicUrl.strip()) : own;
+        // A certificate is for the public name.
+        Mcp mcp = new Mcp(signIn, base + "/mcp", base.startsWith("https://"), bridge.tls() ? base : own);
         LOG.info("Almighty ready - tell your AI agent: \"connect to my Minecraft server at {}\" (all ways: /almighty connect)", mcp.mcpUrl);
         return mcp;
     }
 
     public SignIn signIn() {
         return signIn;
+    }
+
+    /** The bridge for a program on this machine, as it really listens. */
+    public String ownUrl() {
+        return ownUrl;
     }
 
     public String mcpUrl() {

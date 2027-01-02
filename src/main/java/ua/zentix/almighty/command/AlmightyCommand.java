@@ -190,16 +190,15 @@ public final class AlmightyCommand {
 
     /** {@code /almighty minds}: one line per mind, live first (at most 20): state, opener, model, inbox, spend, held. */
     private static int minds(GmServer gm, CommandSourceStack source) {
-        Component text = minds(gm, gm.minds().host().present());
+        Component text = minds(gm, ua.zentix.almighty.mind.HostStatus.line(gm));
         source.sendSuccess(() -> text, false);
         return gm.minds().list(n -> true).size();
     }
 
-    /** What {@code /almighty minds} answers with the GM host connected or not. Public for GameTest. */
-    public static Component minds(GmServer gm, boolean connected) {
+    /** What {@code /almighty minds} answers, {@code host} being how the game master stands. Public for GameTest. */
+    public static Component minds(GmServer gm, Component host) {
         JsonArray all = gm.minds().list(n -> true);
-        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "Almighty minds: %d (host %s)", all.size(),
-                connected ? "connected" : "not connected"));
+        StringBuilder out = new StringBuilder(String.format(Locale.ROOT, "\nMinds: %d", all.size()));
         // #618: the host builds no box for its minds (they keep the bridge): why, and the fix.
         String noBox = gm.minds().host().workspaceLimit();
         if (noBox != null) out.append("\nNo workspace boxes: ").append(noBox);
@@ -216,20 +215,7 @@ public final class AlmightyCommand {
             if (m.has("held")) out.append(", held: ").append(m.get("held").getAsString());
             if (m.has("workspace_limit")) out.append(", no workspace box: ").append(m.get("workspace_limit").getAsString());
         }
-        net.minecraft.network.chat.MutableComponent text = Component.literal(out.toString());
-        if (!connected) text.append(startHost());
-        return text;
-    }
-
-    /** With no GM host connected: the one command that starts it (a click copies it), or for a development build its page. */
-    private static Component startHost() {
-        String command = Docs.hostCommand();
-        if (command == null) {
-            return Component.literal("\nStart the GM host: this is a development build, so build the host from the same source: "
-                    + Docs.url("install/gm-host.md", null));
-        }
-        return Component.literal("\nStart the GM host: with Node.js installed, run in the server's folder:\n")
-                .append(Component.literal(command).withStyle(st -> st.withClickEvent(Mc.copyToClipboard(command))));
+        return Component.literal("Almighty: ").append(host).append(out.toString());
     }
 
     /** {@code /almighty check pack <name>}: every kind the pack's files define, and what runs on its own. */

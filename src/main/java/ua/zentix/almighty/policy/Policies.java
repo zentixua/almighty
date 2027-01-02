@@ -47,14 +47,14 @@ public final class Policies {
         return file;
     }
 
-    /** First start: write the commented template with {@code preset} if there is no file. */
-    public void load(Policy.Preset preset) {
+    /** First start: write {@code template} ({@link Policy#template}) if there is no file. */
+    public void load(String template) {
         if (file == null) return;
         try {
             if (!Files.exists(file)) {
                 Files.createDirectories(file.getParent());
-                Files.writeString(file, Policy.template(preset), StandardCharsets.UTF_8);
-                LOG.info("Almighty: wrote {} (preset {})", file, preset.id());
+                Files.writeString(file, template, StandardCharsets.UTF_8);
+                LOG.info("Almighty: wrote {}", file);
             }
         } catch (IOException e) {
             LOG.error("Almighty: cannot write {}: {}", file, e.toString());

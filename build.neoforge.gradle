@@ -104,6 +104,8 @@ neoForge {
             loadedMods = [mods.almightyClientTest]
             gameDirectory = rootProject.file("run/${project.name}/clienttest")
             programArguments.addAll('--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester')
+            // A home without a game master, whoever runs this.
+            systemProperty 'user.home', rootProject.file("run/${project.name}/clienttest/home").path
             if (project.hasProperty('quickPlay')) programArguments.addAll('--quickPlayMultiplayer', project.quickPlay)
         }
         configureEach {

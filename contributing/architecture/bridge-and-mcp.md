@@ -26,7 +26,8 @@ The HTTP bridge, its lanes and agents, TLS, keyless OAuth sign-in and the MCP en
   `Tls.plainRefusal`: the bridge does not start, the log names the fix) unless the owner sets
   `bridge.allow_plain_http_off_loopback = true` (a container's private address). No self-signed generation (the JDK
   has no public certificate builder): owners put a reverse proxy or tunnel in front, or bring a certificate.
-  `bridge.integrated` starts the bridge on single-player/LAN worlds, loopback only.
+  `bridge.integrated` (on by default) starts the bridge on single-player/LAN worlds, loopback only. While `bridge.port` is its default and taken,
+  the next free port is used (`BridgeStart.open`): a second server of one machine, a world beside a home server.
 
 - `bridge/`: Java's own HTTP (`com.sun.net.httpserver`), with `sun.net.httpserver.nodelay` set (on Java 21 each answer
   otherwise waits 40 ms for the client's acknowledgement; the JDK reads it once, so another mod's earlier server keeps the

@@ -88,7 +88,7 @@ class PolicyTest {
     void badFileKeepsTheLastGoodPolicy(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         var file = dir.resolve("policy.toml");
         Policies p = new Policies(file);
-        p.load(Policy.Preset.PRIVATE);
+        p.load(Policy.template(Policy.Preset.PRIVATE));
         assertTrue(java.nio.file.Files.readString(file).contains("preset = \"private\""), "template written");
         java.nio.file.Files.writeString(file, "preset = \"friends\"");
         assertEquals(null, p.reload());
@@ -98,7 +98,7 @@ class PolicyTest {
         assertEquals(Policy.Preset.FRIENDS, p.current().preset(), "the previous policy stays");
         // At startup there is no previous policy: a broken file locks down instead of opening up.
         Policies fresh = new Policies(file);
-        fresh.load(Policy.Preset.PRIVATE);
+        fresh.load(Policy.template(Policy.Preset.PRIVATE));
         assertEquals(Policy.Preset.PUBLIC, fresh.current().preset());
         assertEquals(Role.GUEST, fresh.current().floor("gm"));
         assertTrue(fresh.current().owners().isEmpty());

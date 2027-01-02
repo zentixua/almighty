@@ -81,6 +81,16 @@ public final class ClientMc {
         mc.setScreen(screen);
     }
 
+    /** Opens a page in the player's browser. */
+    static void browse(String url) {
+        //? if >=26.3 {
+        /*com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(url));
+        *///?} else if >=26.1 {
+        /*net.minecraft.util.Util.getPlatform().openUri(url);
+        *///?} else
+        net.minecraft.Util.getPlatform().openUri(url);
+    }
+
     /** A multiline text box (the long-text box's), {@code placeholder} shown while empty. */
     static net.minecraft.client.gui.components.MultiLineEditBox multiLineBox(net.minecraft.client.gui.Font font, int x, int y,
                                                                             int width, int height, Component placeholder, Component message) {

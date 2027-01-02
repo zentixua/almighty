@@ -619,6 +619,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
 
     /** The file written on first start, with comments; {@code preset} chosen by {@link Policies}. */
     public static String template(Preset preset) {
+        return template(preset, null, Identity.Mode.AUTO);
+    }
+
+    /** With the {@code owner} (null: none yet) and how players are verified. */
+    static String template(Preset preset, UUID owner, Identity.Mode identity) {
         return """
                 # Almighty policy: who may make the game master do what. Edit by hand and run /almighty reload, or ask
                 # the game master to change it (when you, the owner, ask, it applies at once). A file with a mistake is
@@ -630,11 +635,11 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 preset = "%s"
 
                 # Owners by UUID (in game: /almighty whoami). Names are never trusted: anyone can take a name offline.
-                owners = []
+                owners = [%s]
 
                 # Which UUIDs count as verified: auto (as the server checks: Mojang, Floodgate, or MixAuth when online-mode is
                 # off), mojang, proxy (Velocity forwarding), offline.
-                identity = "auto"
+                identity = "%s"
 
                 # Time zone for audit days and the times the server shows (for example "Europe/Warsaw"). Unset: the
                 # machine's own zone.
@@ -710,6 +715,6 @@ public record Policy(Preset preset, Set<UUID> owners, Identity.Mode identity, Ma
                 # from = [5000, -64, 5000]
                 # to = [5400, 320, 5400]
                 # agent_may = ["build", "bots"]
-                """.formatted(preset.id());
+                """.formatted(preset.id(), owner == null ? "" : "\"" + owner + "\"", identity.name().toLowerCase(Locale.ROOT));
     }
 }

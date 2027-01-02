@@ -17,6 +17,8 @@ export interface Answer {
   usage?: Record<string, unknown>;
   /** Milliseconds before the answer goes on after its first event. */
   delay?: number;
+  /** The answer goes on only once this holds: for an order of events that no delay promises on a slow machine. */
+  after?: () => boolean;
   /** An HTTP error instead of an answer, with these headers. */
   status?: number;
   headers?: Record<string, string>;
@@ -66,6 +68,7 @@ export class FakeModel {
     ev({ type: 'message_start', message: { id: `msg_${n}`, type: 'message', role: 'assistant', model: req.model, content: [],
       stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 1, ...a.usage } } });
     if (a.delay) await new Promise(res => setTimeout(res, a.delay));
+    while (a.after && !a.after() && !r.destroyed) await new Promise(res => setTimeout(res, 5));
     blocks.forEach((b, index) => {
       ev({ type: 'content_block_start', index, content_block: b.type === 'text' ? { type: 'text', text: '' } : { ...b, input: {} } });
       ev({ type: 'content_block_delta', index, delta: 'text' in b ? { type: 'text_delta', text: b.text }

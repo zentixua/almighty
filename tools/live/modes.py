@@ -181,8 +181,8 @@ WAR_OBS = OBSERVERS[:1] + [
      "gm.emit([observer: 'explosion', x: (int) c.x, y: (int) c.y, z: (int) c.z, claim_blocks: n])" % (CLAIM[0], CLAIM[2], CLAIM[1], CLAIM[3])),
 ] + OBSERVERS[2:]
 
-HOUSE_COUNT = ("int n = 0; def l = server.overworld(); for (x in %d..%d) for (z in %d..%d) for (y in -60..-55) "
-               "if (!l.getBlockState(new net.minecraft.core.BlockPos(x, y, z)).isAir()) n++; n") % (HOUSE[0], HOUSE[2], HOUSE[1], HOUSE[3])
+HOUSE_COUNT = ("gm.sync { server -> int n = 0; def l = server.overworld(); for (x in %d..%d) for (z in %d..%d) for (y in -60..-55) "
+               "if (!l.getBlockState(new net.minecraft.core.BlockPos(x, y, z)).isAir()) n++; n }") % (HOUSE[0], HOUSE[2], HOUSE[1], HOUSE[3])
 
 # ---- builders' hands (build battle) --------------------------------------------------------------------------------
 

@@ -441,8 +441,8 @@ public final class GmBotGameTests {
             }
             String third = gm.bots().acts().damageRefusal(victim, blow);
             check(third != null && third.contains("others.harm"), "the third is over: " + third);
-            check(gm.effectDecisions().botSpeech("gm", null) == null, "said once");
-            String again = gm.effectDecisions().botSpeech("gm", null);
+            check(gm.effectDecisions().botSpeech(new ua.zentix.almighty.policy.Doer("gm", null)) == null, "said once");
+            String again = gm.effectDecisions().botSpeech(new ua.zentix.almighty.policy.Doer("gm", null));
             check(again != null && again.contains("chat.all"), "a bot's words are the game master's: " + again);
         } finally {
             GmGameTests.restoreProfile(h, gm);

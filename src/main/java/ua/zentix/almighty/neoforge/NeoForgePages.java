@@ -40,6 +40,8 @@ final class NeoForgePages {
         modBus.addListener((RegisterShadersEvent e) -> {
             try {
                 ShaderRegistry.register(e.getResourceProvider(), e::registerShader);
+                e.registerShader(new net.minecraft.client.renderer.ShaderInstance(e.getResourceProvider(), ResourceLocation.fromNamespaceAndPath(Almighty.ID, "page_depth"),
+                        com.mojang.blaze3d.vertex.DefaultVertexFormat.POSITION_TEX), ua.zentix.almighty.web.render.PageTarget::shader);
             } catch (java.io.IOException x) {
                 throw new java.io.UncheckedIOException(x);
             }

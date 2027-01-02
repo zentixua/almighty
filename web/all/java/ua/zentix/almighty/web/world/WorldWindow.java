@@ -36,6 +36,8 @@ import ua.zentix.almighty.web.spi.AuiServices;
 
 public class WorldWindow {
     public static final List<WorldWindow> windows = new ArrayList<>();
+    /** Run before a window in sight is drawn. */
+    public static Runnable drawing = () -> { };
     private static final float DEFAULT_NEAR_DEPTH_STEP = 0.00035f;
     private static final float DEFAULT_FAR_DEPTH_STEP = 0.0030f;
     private static final float DEFAULT_DEPTH_NEAR_DISTANCE = 2.0f;
@@ -736,6 +738,7 @@ public class WorldWindow {
             return;
         }
 
+        drawing.run();
         poseStack.translate(-viewportWidth / 2.0f, -viewportHeight / 2.0f, 0);
 
         PoseMatrices.set(poseStack, PoseMatrices.of(poseStack));

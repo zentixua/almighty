@@ -78,9 +78,10 @@ every game. The game goes on for the others.
 
 **Who:** anyone whose rights cover the work.
 
-Take over work the game master holds because the person it was for lost the rights it needs (you are offered
-[Adopt] when it happens, if you are an admin). Each piece that your own rights cover acts with your rights from now
-on, and your `/gm stop` stops it too (as the person's own still does).
+Take over work the game master holds because the person it was for lost the rights it needs (you are offered [Adopt]
+when it happens, if you are an admin). Each piece that your own rights cover acts with your rights from now on, and
+your `/gm stop` stops it too (as the person's own still does). A bot of the game master cannot adopt: work moves by a
+person's own act.
 
 ### /gm mute
 

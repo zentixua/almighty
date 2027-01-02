@@ -109,6 +109,18 @@ public final class Consistency {
             if (gm.areas() != null) gm.areas().used(level, b.lo()[0], b.lo()[2], b.hi()[0], b.hi()[2]);
         }
         if (caller.agent() == null || boxes.isEmpty()) return;
+        meet(caller, params, owner, boxes);
+        Journal.Change change = Journal.current();
+        String player = player(gm.server(), caller.requester());
+        for (Box b : boxes) {
+            Holds.Hold h = holds.take(change == null ? 0 : change.id, caller.requester(), player, caller.name(), caller.mind(), b.what(), b.dim(), b.lo(), b.hi());
+            // Nothing will end it.
+            if (change == null) holds.endNow(h);
+        }
+    }
+
+    /** Refuses {@link #claim} what it would be refused now. */
+    private void meet(Caller caller, JsonObject params, boolean owner, List<Box> boxes) throws RpcException {
         boolean override = params.get("override") instanceof JsonPrimitive o && o.isBoolean() && o.getAsBoolean();
         if (override && !owner) {
             throw new RpcException(403, "policy", "override: only the owner's work may write over a box another request holds");
@@ -119,13 +131,6 @@ public final class Consistency {
                 Holds.Hold h = holds.conflict(key, b.dim(), b.lo(), b.hi());
                 if (h != null) throw busy(h, b);
             }
-        }
-        Journal.Change change = Journal.current();
-        String player = player(gm.server(), caller.requester());
-        for (Box b : boxes) {
-            Holds.Hold h = holds.take(change == null ? 0 : change.id, caller.requester(), player, caller.name(), caller.mind(), b.what(), b.dim(), b.lo(), b.hi());
-            // Nothing will end it.
-            if (change == null) holds.endNow(h);
         }
     }
 
@@ -142,10 +147,10 @@ public final class Consistency {
      * The commands of a {@code command} or {@code function} call: the shape of each of its {@code lines} (null for one that
      * does not parse, a macro line, or one that runs nothing), and boxes claimed for those whose edit box is known before
      * they run (no {@code execute} that moves them). {@code parsed}: its lines that run something, in order, as
-     * {@code Effects.parse} read them.
+     * {@code Effects.parse} read them. {@code hold} false: others' holds are met, and none is taken.
      */
     public List<CommandZones.Shape> commands(Caller caller, JsonObject params, List<String> lines,
-                                             List<ParseResults<CommandSourceStack>> parsed, boolean owner) throws RpcException {
+                                             List<ParseResults<CommandSourceStack>> parsed, boolean owner, boolean hold) throws RpcException {
         List<CommandZones.Shape> shapes = new ArrayList<>();
         List<Box> boxes = new ArrayList<>();
         var next = parsed.iterator();
@@ -155,7 +160,8 @@ public final class Consistency {
             shapes.add(s);
             if (s != null && s.boxKnown()) boxes.add(new Box("command " + s.path().getFirst(), s.dim(), s.holdLo(), s.holdHi()));
         }
-        claim(caller, params, owner, boxes);
+        if (hold) claim(caller, params, owner, boxes);
+        else meet(caller, params, owner, boxes);
         return shapes;
     }
 

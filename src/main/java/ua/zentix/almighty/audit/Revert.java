@@ -61,6 +61,10 @@ final class Revert {
     /** Whom it may put back into creative or spectator mode. */
     private final Predicate<UUID> creative;
     private JournalFiles.Records rec;
+    private CreatureState.Read creatures = new CreatureState.Read(List.of(), 0, Set.of());
+    /** It was undone but for creatures nobody found: only they are looked for again. */
+    private final boolean rest;
+    private CreaturesBack herd;
     private final List<Piece> pieces = new ArrayList<>();
     /** Positions left for a block whose mod is gone: the change then stays revertible (the owner may force it, or the mod come back). */
     private int skipped;
@@ -79,6 +83,7 @@ final class Revert {
         this.server = gm.server();
         this.journal = gm.journal();
         this.documents = documents;
+        rest = meta.has("undone_by");
         this.id = id;
         this.only = only;
         this.history = only == null ? meta.getAsJsonObject("history") : null;
@@ -109,6 +114,14 @@ final class Revert {
         } catch (IOException e) {
             throw RpcException.notFound("Change " + id + " cannot be read: " + e.getMessage());
         }
+        var summoned = rec.entities();
+        if (rest) rec = rec.ofCreatures();
+        // Read here, not on the server thread: a herd's take their time. Whom the change itself summoned its undo takes away, or leaves to whoever
+        // had them since: nothing of them goes back.
+        if (only == null) {
+            Set<String> own = summoned.stream().map(s -> s.id().toString()).collect(java.util.stream.Collectors.toSet());
+            creatures = CreatureState.read(server, rec.creatures().stream().filter(t -> !own.contains(CreatureState.id(t))).toList());
+        }
         // A change that wrote only documents has those to put back and no record.
         if (rec.empty() && (only != null || !documents.has(id) && history == null)) {
             throw RpcException.conflict("Change " + id + " changed nothing that can be undone");
@@ -127,7 +140,7 @@ final class Revert {
             if (rec.before()[i] == null || rec.after()[i] == null && !force) skipped++;
             else if (only == null || only.block(dim(i), rec.pos()[i])) kept.add(i);
         }
-        if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
+        if (only == null && kept.isEmpty() && skipped > 0 && rec.players().isEmpty() && rec.creatures().isEmpty() && rec.entities().isEmpty() && rec.globals().isEmpty()
                 && rec.rules().isEmpty()) {
             throw RpcException.conflict("Change " + id + " wrote only blocks whose mod is gone: " + rec.missing());
         }
@@ -175,7 +188,7 @@ final class Revert {
         boolean reached = !others.has("incomplete");
         if (only == null) {
             if (!rec.globals().isEmpty()) others.add("globals", globals());
-            put(others, "files", () -> documents.has(id) ? gm.fileTree().revert(documents, id, by()) : null);
+            put(others, "files", () -> !rest && documents.has(id) ? gm.fileTree().revert(documents, id, by()) : null);
             put(others, "rules", () -> rec.rules().isEmpty() ? null : RuleUndo.revert(rec.rules(), gm.rules()));
             // One in an unloaded chunk leaves the change revertible (undo it again once that chunk is loaded).
             if (history == null && !edits.isEmpty()) reached &= edits(others);
@@ -197,7 +210,8 @@ final class Revert {
         for (String k : others.keySet()) out.add(k, others.get(k));
         out.addProperty("note", "what changed since is left: positions as conflicts in each job, what is a player's as conflicts per player (named in kept); "
                 + "summoned entities in unloaded chunks (entities.missing) or holding what a player gave them (entities.kept) stay"
-                + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online"));
+                + (whole ? "" : "; players offline (incomplete) are put back by undoing it again once they are online")
+                + (herd == null ? "" : "; creatures not found (missed.creatures_not_found) are dead or in a chunk that is not loaded: the change counts as undone, and undoing it again looks for them alone"));
         return out;
     }
 
@@ -209,6 +223,11 @@ final class Revert {
     /** Whether all of the change is put back, once its jobs have ended. */
     boolean reached() {
         return whole && jobs.stream().allMatch(j -> j.state() == Job.State.DONE);
+    }
+
+    /** Creatures it did not find: dead, or in a chunk that is not loaded. */
+    int lost() {
+        return herd == null ? 0 : herd.lost();
     }
 
     boolean whole() {
@@ -398,7 +417,8 @@ final class Revert {
     }
 
     /**
-     * Undoes what the change did to entities and players: the player deltas are restored as one plan ({@link
+     * Undoes what the change did to entities and players: what it summoned goes, the creatures it changed are as they were ({@link
+     * CreatureState}), and the player deltas are restored as one plan ({@link
      * PlayerSnapshot#restore}), each player once. The {@code entities} and {@code players} fields of the answer, and
      * {@code incomplete} when a player was offline (the change then stays revertible for them).
      */
@@ -427,13 +447,19 @@ final class Revert {
             // Their things are back (their own restore, or a place that was not reached): only their state is left.
             else if (!PlayerSnapshot.left(d, taken).isEmpty()) deltas.add(new PlayerSnapshot.Delta(d.player(), d.name(), List.of(), d.state()));
         }
+        // Of players at once, and before any creature: whoever waits for the blocks waits for them alone.
+        List<Job> blocks = List.copyOf(jobs);
+        if (!creatures.deltas().isEmpty() || creatures.unread() > 0) {
+            herd = new CreaturesBack(gm, Journal.current(), blocks, creatures, settled -> journal.settled(id, settled));
+            jobs.add(gm.jobs().submit(herd));
+        }
         if (deltas.isEmpty()) return out;
         JsonArray players = new JsonArray(), offline = new JsonArray();
         // The undo's own slot changes go into its change (a redo gives them back), recorded here at the operation.
         Map<UUID, ServerPlayer> online = new LinkedHashMap<>();
         for (var d : deltas) if (server.getPlayerList().getPlayer(d.player()) instanceof ServerPlayer p) online.put(p.getUUID(), p);
         var outcome = PlayerSnapshot.around(server, Journal.current(), online.values(),
-                () -> PlayerSnapshot.restore(server, deltas, null, taken, jobs.isEmpty(), creative));
+                () -> PlayerSnapshot.restore(server, deltas, null, taken, blocks.isEmpty(), creative));
         Journal.Change own = Journal.current();
         if (own != null) for (var d : outcome.fallen()) own.player(server, d);
         journal.markTaken(id, outcome.taken());
@@ -447,7 +473,7 @@ final class Revert {
             if (!outcome.later().containsKey(r.player())) journal.markTaken(id, List.of(PlayerSnapshot.stateOf(r.player())));
         }
         if (!outcome.later().isEmpty()) {
-            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), jobs, outcome.later(), creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
+            jobs.add(gm.jobs().submit(new PlacesBack(gm, Journal.current(), blocks, outcome.later(), creative, p -> journal.markTaken(id, List.of(PlayerSnapshot.stateOf(p))))));
             out.addProperty("places_pending", outcome.later().size());
         }
         out.add("players", players);

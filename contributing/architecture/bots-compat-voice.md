@@ -4,7 +4,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
 
 - `bot/`: player bots (`Bots`: who is here, their ticks in turns, their end; `BotLogin`: the way in, name protection; `BotActs`: rights for what a bot does in the world; `BotLabels`: the marker; `Bot`: connection, packet reception, inbox,
   hearing; the agent and the requester it was made for, whose it is to remove, `Gate.requireOwn`, #577; `BotPlayer`: bot player class; `BotConnection`: its end and the reason; the login step mods expect: `Platform.preLogin`; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
-  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot or on a mount that walks, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, `Ride` straight in a boat or another vehicle; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
+  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot or on a mount that walks, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, by the way `Airway` finds, `Ride` straight in a boat or another vehicle; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Cell`: one block into one cell, by what the game answers to `Placing` and from a place `Approach` finds, which `walk_to` with `reach` (`Reach`) uses too; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
   `view/EyeView`: first-person image (a map on an item frame drawn as its picture, as players see it); `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
   the mod id is not in bot data (UUID: `AgentBot:<name>`).
 
@@ -19,6 +19,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   `mixauth/MixAuthLogin` is the `policy/Logins.Mod` of MixAuth ([policy-gate](policy-gate.md)): it vouches for a bot and says
   who has still to log in. MixAuth has no API and owners' rights rest on what its classes mean, so only versions checked on a
   server are taken (`VERSIONS`); any other is `Logins.UNSUPPORTED`.
+  `iris/IrisShaders` (1.21.1) says whether a shader pack draws the world: pages in the world are drawn another way then ([clients](clients.md)).
   `ledger/LedgerHistory` reads who changed what in the world (#744) from Ledger (Fabric) or Neo-Ledger, its NeoForge port:
   one mod id and one interface, `LedgerApi` (beside it only the length of its queue, `ActionQueueService.size`, as
   `/ledger status` says it: the API has no word for rows not written yet). It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`

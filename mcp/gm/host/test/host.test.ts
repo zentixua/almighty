@@ -71,6 +71,19 @@ test('a host that stops sends the ack that is on its way, and ends after it', as
   await stopAll();
 });
 
+test('a host that stops before a mind has rested says nothing of its rest once its log is closed', async () => {
+  const { bridge, store, halt, stopAll } = await setup();
+  bridge.push(line('alex', 'd1', 'hi'));
+  await waitFor(() => bridge.of('host.ack').length === 1, 'answered');
+  await pause(50);
+  await halt();
+  const said: string[] = [];
+  store.ev = kind => { said.push(kind); };
+  await pause(timing.restMs + 100);
+  assert.deepEqual(said, []);
+  await stopAll();
+});
+
 test('lines reach the mind in order, enveloped; each is acked only after the turn that read it', async () => {
   const { bridge, claude, stopAll } = await setup();
   claude.manual = true;
@@ -877,11 +890,69 @@ test('a process that dies is resumed: unanswered lines go again and the mind hea
   await waitFor(() => claude.of('alex').length === 2 && claude.last('alex').seen.length === 1, 'resumed', 4000);
   const q2 = claude.last('alex');
   assert.equal(q2.options.resume, q1.sessionId);
-  assert.match(q2.seen[0].text, /delivery d1\] build$/);
+  assert.match(q2.seen[0].text, /delivery d1 · handed over again: the process ended while you were on it; what you did for it stands above\] build$/);
   q2.finish();
   await waitFor(() => bridge.of('host.ack').length === 1, 'ack');
   await waitFor(() => q2.seen.length === 2, 'the note');
   assert.match(q2.seen[1].text, /ended unexpectedly.*castle builder/);
+  await stopAll();
+});
+
+test('what the mind has not read when its process ends is told to it once: what it read, what works again and what it stopped is not', async () => {
+  const { bridge, claude, store, stopAll } = await setup();
+  claude.manual = true;
+  const q = () => claude.last('alex');
+  const unread = () => store.mind('alex').unread?.map(t => t.id) ?? [];
+  const task = (id: string) => ({ task_id: id, description: `the ${id}` });
+  bridge.push(line('alex', 'd1', 'build'));
+  await waitFor(() => q()?.seen.length === 1, 'line');
+  q().setTasks([task('wall'), task('moat'), task('gate')]);
+  q().setTasks([task('moat'), task('gate')]);
+  await waitFor(() => unread().join() === 'wall', 'the wall finished');
+  // The turn that ran may have read it or not; one that begins after it has it in front of it, though the mind never rests.
+  q().finish();
+  await waitFor(() => bridge.of('host.ack').length === 1, 'the turn\'s end');
+  assert.deepEqual(unread(), ['wall']);
+  bridge.push(line('alex', 'd2', 'and?'));
+  await waitFor(() => q().seen.length === 2, 'line 2');
+  q().finish();
+  await waitFor(() => unread().length === 0, 'the wall read');
+  // Finished and at work again, then finished for good; the gate is stopped.
+  q().setTasks([task('gate')]);
+  await waitFor(() => unread().join() === 'moat', 'the moat finished');
+  q().setTasks([task('gate'), task('moat')]);
+  await waitFor(() => unread().length === 0, 'the moat works again');
+  q().setTasks([task('moat')], 'stopped');
+  q().setTasks([]);
+  await waitFor(() => unread().join() === 'moat', 'only the moat');
+  bridge.push(line('alex', 'd3', 'so?'));
+  await waitFor(() => q().seen.length === 3, 'line 3');
+  q().setTasks([task('tower')]);
+  const first = q();
+  first.crash();
+  await waitFor(() => q() !== first && q().seen.length === 1, 'resumed', 4000);
+  // The next process ends too before the note is read: the note is made anew with what it took.
+  q().setTasks([task('roof')]);
+  await waitFor(() => store.mind('alex').tasks.length === 1, 'the roof');
+  const second = q();
+  second.crash();
+  await waitFor(() => q() !== second && q().seen.length === 1, 'resumed again', 6000);
+  q().finish();
+  await waitFor(() => q().seen.length === 2, 'the note');
+  const note = q().seen[1].text;
+  assert.match(note, /Finished before that, though you may not have read its result: the moat \(moat\);.* Stopped with it, unfinished: the tower; the roof;/);
+  assert.doesNotMatch(note, /wall|gate|DONE-REPORT|d99/);
+  // Stopped in the note's own turn, and the process ends before that turn does: no note names it again.
+  q().setTasks([task('tower')]);
+  q().setTasks([], 'stopped');
+  await waitFor(() => store.mind('alex').lost.every(t => t.id !== 'tower'), 'the tower given up');
+  const third = q();
+  third.crash();
+  await waitFor(() => q() !== third && q().seen.length === 1, 'resumed a third time', 9000);
+  assert.match(q().seen[0].text, /the roof/);
+  assert.doesNotMatch(q().seen[0].text, /tower/);
+  q().finish();
+  await waitFor(() => store.mind('alex').lost.length === 0, 'told');
   await stopAll();
 });
 
@@ -1109,6 +1180,7 @@ test('a stop Claude Code does not answer ends the process; the resumed session r
   bridge.push(line('alex', 'd1', 'raid'));
   await waitFor(() => claude.last('alex')?.seen.length === 1, 'line');
   const q1 = claude.last('alex');
+  q1.setTasks([{ task_id: 't1', description: 'waves' }, { task_id: 't0', description: 'the arena' }]);
   q1.setTasks([{ task_id: 't1', description: 'waves' }]);
   await waitFor(() => bridge.of('host.report').some(r => r.tasks.length === 1), 'task');
   claude.hangControl = true;
@@ -1119,7 +1191,8 @@ test('a stop Claude Code does not answer ends the process; the resumed session r
   const q2 = claude.last('alex');
   assert.equal(q2.options.resume, q1.sessionId);
   assert.match(q2.seen[0].text, /delivery d1/);
-  assert.match(q2.seen[1].text, /stop s1.*Background tasks stopped: waves/);
+  assert.match(q2.seen[1].text, /stop s1.*Background tasks stopped: waves\. Finished before that, though you may not have read its result: the arena\.$/);
+  assert.doesNotMatch(q2.seen[1].text, /DONE-REPORT|d99/);
   q2.finish();
   await waitFor(() => bridge.of('host.stopped').length === 1, 'stopped');
   await stopAll();
@@ -1643,6 +1716,10 @@ test('each subagent\'s bridge calls act in a scope of its own; stopping the suba
     'the main thread\'s calls are untouched');
   assert.deepEqual(await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', tool_name: 'Read', tool_input: {}, tool_use_id: 'u4' }), {},
     'only the bridge\'s tools');
+  const spoken = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker', tool_name: 'mcp__almighty__say', tool_input: {}, tool_use_id: 'u4b' });
+  assert.equal(spoken.hookSpecificOutput.permissionDecision, 'deny', 'only the mind speaks');
+  assert.match(spoken.hookSpecificOutput.permissionDecisionReason, /in your report.*`main` with SendMessage/, 'and the way is named');
+  assert.deepEqual(await run('PreToolUse', { tool_name: 'mcp__almighty__say', tool_input: {}, tool_use_id: 'u4c' }), {}, 'the mind does');
   const shell = { command: 'gm status', run_in_background: true };
   assert.deepEqual((await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker', tool_name: 'Bash', tool_input: shell, tool_use_id: 'u5' }))
     .hookSpecificOutput.updatedInput, { command: "export ALMIGHTY_SCOPE=mind:judge/game/worker-ac857e89\ngm status", run_in_background: true }, 'its shell knows the scope');

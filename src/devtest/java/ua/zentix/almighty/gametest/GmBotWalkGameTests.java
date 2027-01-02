@@ -38,6 +38,7 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
@@ -99,7 +100,7 @@ public final class GmBotWalkGameTests {
 
     /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
     static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -291,7 +292,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
@@ -533,7 +534,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
@@ -790,7 +791,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
@@ -889,6 +890,20 @@ public final class GmBotWalkGameTests {
             // The time is logged only: 3 s on 26.4.1 with the way counted, 0.14 s without, but a slow runner takes 2 s to bring up the Nether there.
             // What makes the server look at the way is the move it is handed, and that is the one the statistics count.
             check(walked < 5000, "the way through the portal counts as walked: " + walked + " cm");
+        }).thenSucceed();
+    }
+
+    /** What a bot walks and flies counts once, as a player's: the statistics name the blocks it went, and it tires by them. */
+    @GameTest(template = "field", batch = "gm_bot_walk_counted", timeoutTicks = 4000, skyAccess = true)
+    public static void itsWayCountsOnce(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkCounted", 5.5, 2, 10.5, "creative");
+        var f = act(h, "GmWalkCounted", to(h, 35, 2, 10, "") + ",{\"fly\":true}," + to(h, 5, 2, 10, ""));
+        h.startSequence().thenWaitUntil(() -> results(f, bot)).thenExecute(() -> {
+            int walked = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.WALK_ONE_CM)), flown = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.FLY_ONE_CM));
+            LogUtils.getLogger().info("Almighty way counted: 30 blocks each: {} cm walked, {} cm flown", walked, flown);
+            leave(h, "GmWalkCounted");
+            check(walked > 2700 && walked < 3600, "walked 30 blocks: " + walked + " cm");
+            check(flown > 2700 && flown < 3600, "flew 30 blocks: " + flown + " cm");
         }).thenSucceed();
     }
 

@@ -50,25 +50,12 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Drives one bot to a goal: copy the blocks around it over some ticks, search on the one worker all bots share, walk what
  * was found, and again from there until the goal. Everything but the search itself runs on the server thread.
  */
 public final class PathingBehavior {
-    /** One thread of the lowest priority for every bot's searches; a daemon, so it never holds up a stopping server. */
-    private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(task -> {
-        Thread thread = new Thread(task, "Almighty bot paths");
-        thread.setDaemon(true);
-        thread.setPriority(Thread.MIN_PRIORITY);
-        return thread;
-    });
-    private static final AtomicBoolean WARMED = new AtomicBoolean();
     /** A search ends after this many milliseconds with the best way so far, or after the second number without one. */
     private static final long SEARCH_MS = 500, SEARCH_LIMIT_MS = 2000;
     /** Chunks each way of the copy for a near goal: 25 columns, at least 32 blocks each way. */
@@ -83,8 +70,6 @@ public final class PathingBehavior {
     private static final double BORDER = 0.26;
     /** Ticks a body stands aside where there is no way round somebody. */
     private static final int STANDS = 30;
-    /** Columns of the copy per tick: at most 0.4 ms once warm. */
-    private static final int COLUMNS = 24;
     /** Lost paths, or paths walked to their end, in a row without coming nearer. */
     private static final int LOST = 6, NO_NEARER = 8;
     /** The same for a body that is not a player's: each lost way leaves out the move that did not work, so the next is another. */
@@ -109,9 +94,7 @@ public final class PathingBehavior {
     public final IPlayerContext ctx;
     private Goal goal;
     private CalculationContext context;
-    private BlockStateInterface.Copy copy;
-    private AStarPathFinder search;
-    private Future<PathCalculationResult> result;
+    private final Lookout<PathCalculationResult> lookout = new Lookout<>();
     private PathExecutor current;
     /** What the way walked, and the search under way, are for. */
     private Body body;
@@ -124,6 +107,7 @@ public final class PathingBehavior {
     private boolean renew;
     /** The goal is near: a small copy will do, unless the way out of it is longer ({@link #wide}). */
     private boolean close, wide, small;
+    private boolean whole;
     /** The search under way began while the bot walked, for a goal and a place it may have left since. */
     private boolean early;
     /** The goal moved since the last lost path. */
@@ -139,20 +123,14 @@ public final class PathingBehavior {
         this.ctx = baritone.getPlayerContext();
     }
 
-    /** Loads the engine's classes and block tables on the worker, once a JVM: 36 ms of a tick at the first walk otherwise. */
-    public static void warm() {
-        if (WARMED.compareAndSet(false, true)) WORKER.execute(Warm::run);
+    /** A goal that looks at the blocks itself: a search asks the copy it searches. */
+    public interface Seeing extends Goal {
+        Goal over(BlockStateInterface blocks);
     }
 
-    /** Returns once every search asked for so far has ended (GameTest: its ticks run without pauses and would outrun one). */
-    public static void awaitSearches() {
-        try {
-            WORKER.submit(() -> { }).get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (ExecutionException e) {
-            throw new IllegalStateException(e);
-        }
+    /** A way to the goal or none: not the best so far, to go on from there. */
+    public void wholeOnly() {
+        whole = true;
     }
 
     public void setGoal(Goal goal, boolean close) {
@@ -203,7 +181,7 @@ public final class PathingBehavior {
 
     /** Whether a new search is about to start: the goal may be named anew. */
     public boolean idle() {
-        return current == null && copy == null && result == null;
+        return current == null && lookout.idle();
     }
 
     /**
@@ -246,12 +224,7 @@ public final class PathingBehavior {
     }
 
     public void cancel() {
-        if (search != null) search.cancel();
-        // One still in the queue never runs: the other bots wait for the same worker.
-        if (result != null) result.cancel(false);
-        search = null;
-        result = null;
-        copy = null;
+        lookout.forget();
         current = null;
         renew = wide = moved = false;
         sunkTicks = aside = aloft = 0;
@@ -293,13 +266,13 @@ public final class PathingBehavior {
             cancel();
             return "";
         }
-        return result == null ? prepare() : found();
+        return lookout.searching() ? found() : prepare();
     }
 
     /** Somebody holds the body up: the present way is given up for one round them. */
     public void goRound() {
         // One found meanwhile knows nothing of them.
-        forget();
+        lookout.forget();
         round = true;
     }
 
@@ -309,18 +282,9 @@ public final class PathingBehavior {
         ctx.goRound(false);
         round = false;
         standing = 0;
-        forget();
+        lookout.forget();
         current = null;
         baritone.getInputOverrideHandler().clearAllKeys();
-    }
-
-    /** The search under way, not the way: that one may be in the middle of its tick. */
-    private void forget() {
-        if (search != null) search.cancel();
-        if (result != null) result.cancel(false);
-        search = null;
-        result = null;
-        copy = null;
     }
 
     /** "No way found", and for which body when it is not a player's. */
@@ -357,7 +321,7 @@ public final class PathingBehavior {
         } else if (context.room == null || !closer()) stalled++;
         boolean stuck = stalled > STALLED * body.slowness();
         if (!current.failed() && !current.finished() && !stuck) {
-            if (renew || copy != null || result != null) renew(safe);
+            if (renew || !lookout.idle()) renew(safe);
             return null;
         }
         // Losing a path is normal; losing it again and again without coming nearer is being stuck.
@@ -407,9 +371,9 @@ public final class PathingBehavior {
     private void renew(boolean safe) {
         if (safe && atGoal()) {
             cancel();
-        } else if (result == null) {
+        } else if (!lookout.searching()) {
             if (ctx.player().onGround() || ctx.player().isInWater()) search();
-        } else if (safe && result.isDone()) {
+        } else if (safe && lookout.done()) {
             PathExecutor old = current;
             // None: the old way is walked to its end, and the search from there says why.
             if (found() != null || current == old) return;
@@ -442,7 +406,7 @@ public final class PathingBehavior {
         double y = ctx.mover().getY();
         if (ctx.mover().onGround() || ctx.mover().isInWater()) {
             aloft = 0;
-            if (current == null && copy == null && !body.ordinary() && roomStart() == null) return "the bot does not fit where it stands: it has " + body;
+            if (current == null && !lookout.copying() && !body.ordinary() && roomStart() == null) return "the bot does not fit where it stands: it has " + body;
             search();
         } else if (y < falling) aloft = 0;
         // On a ladder it lets itself down; what does not come down at all waits for nothing.
@@ -481,13 +445,9 @@ public final class PathingBehavior {
 
     /** Some more of the copy; the search once it is whole. */
     private void search() {
-        // Begun elsewhere (a teleport, a pause in the middle of it): anew from here.
-        int cx = ctx.player().getBlockX() >> 4, cz = ctx.player().getBlockZ() >> 4;
-        if (copy == null || !copy.around(cx, cz)) {
-            small = close && !wide;
-            copy = new BlockStateInterface.Copy(cx, cz, small ? CLOSE : BlockStateInterface.RADIUS);
-        }
-        if (!copy.step(ctx.level(), COLUMNS)) return;
+        if (!lookout.copying()) small = close && !wide;
+        BlockStateInterface.Copy copy = lookout.copy(ctx.level(), ctx.player().getBlockX() >> 4, ctx.player().getBlockZ() >> 4, small ? CLOSE : BlockStateInterface.RADIUS, 0);
+        if (copy == null) return;
         renew = false;
         early = current != null;
         aimed = goal;
@@ -497,28 +457,18 @@ public final class PathingBehavior {
         BetterBlockPos start = body.ordinary() ? pathStart() : roomStart();
         if (start == null) start = ctx.playerFeet();
         CalculationContext searched = new CalculationContext(baritone, true);
+        Goal sought = goal instanceof Seeing seeing ? seeing.over(new BlockStateInterface(ctx.level(), copy)) : goal;
         ctx.copy = null;
-        copy = null;
         context = searched;
-        AStarPathFinder finder = new AStarPathFinder(start, start.x, start.y, start.z, goal, new Favoring(ctx, null, searched), searched);
-        search = finder;
+        AStarPathFinder finder = new AStarPathFinder(start, start.x, start.y, start.z, sought, new Favoring(ctx, null, searched), searched);
         searches++;
-        result = WORKER.submit(() -> finder.calculate(SEARCH_MS, SEARCH_LIMIT_MS));
+        lookout.search(() -> finder.calculate(SEARCH_MS, SEARCH_LIMIT_MS), finder::cancel);
     }
 
     private String found() {
-        if (!result.isDone()) return null;
-        PathCalculationResult done;
-        try {
-            done = result.get();
-        } catch (InterruptedException | ExecutionException e) {
-            Helper.LOG.warn("Path search failed", e);
-            return "the search for a way failed";
-        } finally {
-            result = null;
-            search = null;
-        }
-        if (done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
+        if (!lookout.done()) return null;
+        PathCalculationResult done = lookout.take();
+        if (done == null || done.getType() == PathCalculationResult.Type.EXCEPTION) return "the search for a way failed";
         if (small && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) {
             wide = renew = true;
             round = ctx.goesRound();
@@ -540,7 +490,7 @@ public final class PathingBehavior {
             renew = path != null;
             return null;
         }
-        if (path == null || path.length() < 2) return noWay();
+        if (path == null || path.length() < 2 || whole && done.getType() != PathCalculationResult.Type.SUCCESS_TO_GOAL) return noWay();
         // A body pressed against something stays so on a new way.
         if (current == null) stalled = 0;
         current = new PathExecutor(this, path);

@@ -166,7 +166,8 @@ public final class Decide {
             break;
         }
         if (unrestorable != null && a.ownerDecidesUnrestorable()) {
-            String why = Effect.words(unrestorable.kind()) + " that undo cannot bring back: an owner decides first";
+            String why = Effect.words(unrestorable.kind()) + (unrestorable.creature() && !"none".equals(unrestorable.undoable()) ? " on another player's creature" : " that undo cannot bring back")
+                    + ": an owner decides first";
             trace.add(UNRESTORABLE + ": asks an owner (" + unrestorable.command() + ")");
             return new Decision(Outcome.ASK_OWNER, UNRESTORABLE, why, Set.of(), level, trace);
         }

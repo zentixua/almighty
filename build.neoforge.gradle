@@ -181,6 +181,7 @@ dependencies {
     // MixAuth (Modrinth version id): bots past its login check (compat/mixauth). Not in the GameTest run: it would refuse every
     // mock player; checked on a real server.
     if (project.findProperty('compat_mixauth')) compileOnly "maven.modrinth:mixauth:${compat_mixauth}"
+    if (project.findProperty('compat_iris')) compileOnly "maven.modrinth:iris:${compat_iris}"
     // Neo-Ledger (CurseForge file id), the NeoForge port of Ledger: the world's history (compat/ledger). Its entry object is a
     // Kotlin CoroutineScope, which javac needs on the path; the jar needs neither. test_ledger: a node whose GameTests run
     // with it, by its Kotlin for Forge (Modrinth version id).

@@ -568,7 +568,9 @@ final class Controls {
             p.doCheckFallDamage(d.x, d.y, d.z, p.onGround());
             //?}
             p.setKnownMovement(d);
-            p.checkMovementStatistics(d.x, d.y, d.z);
+            // 1.21.1 has counted it already, as the server moved the body (ServerPlayer.travel): twice would also make it twice as hungry.
+            //? if >=26.1
+            /*p.checkMovementStatistics(d.x, d.y, d.z);*/
         }
     }
 

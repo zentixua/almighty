@@ -136,7 +136,7 @@ final class Steps {
         }
         if (a.has("menu_button")) return new MenuButton(a.integer("menu_button", 0, 255));
         if (a.has("close")) return new Close();
-        if (a.has("chat")) return new Chat(text(a.string("chat"), 256, "chat"));
+        if (a.has("chat")) return new Talk.Chat(text(a.string("chat"), 256, "chat"));
         if (a.has("sign")) {
             int[] pos = a.ints("sign", 3);
             List<String> lines = a.has("lines") ? a.strings("lines") : List.of();
@@ -150,6 +150,7 @@ final class Steps {
             return new Sign(new BlockPos(pos[0], pos[1], pos[2]), new ServerboundSignUpdatePacket(new BlockPos(pos[0], pos[1], pos[2]), a.bool("front", true), four[0], four[1], four[2], four[3]));
         }
         if (a.has("respawn")) return new Respawn();
+        if (a.has("press_button")) return Talk.PressButton.parse(a);
         if (a.has("press")) return new Press(a.string("press"));
         if (a.has("payload")) return Payload.parse(a);
         if (a.has("fly")) {
@@ -164,8 +165,9 @@ final class Steps {
             }
             return new PlayerCommand(action, a.integer("data", 0, 0, 100));
         }
+        if (a.has("cell")) return Cell.parse(a);
         if (a.has("walk_to")) return WalkTo.parse(a);
-        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: if, repeat, wait, find, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, sign, respawn, press, payload, fly, player_command, walk_to");
+        throw RpcException.badRequest("unknown step " + a.raw().keySet() + "; steps: if, repeat, wait, find, hold, release, look, turn, look_at, click, pick, slot, drop, swap_hands, menu, menu_button, close, chat, press_button, sign, respawn, press, payload, fly, player_command, cell, walk_to");
     }
 
     static Set<Controls.Key> keys(Args a, String name) throws RpcException {
@@ -198,6 +200,15 @@ final class Steps {
             if (!StringUtil.isAllowedChatCharacter(s.charAt(i))) throw RpcException.badRequest(name + ": the server does not accept § or control characters");
         }
         return s;
+    }
+
+    /** What a bot writes where others may read it: as the chat and sign steps take it, {@code lines}: but for line breaks. */
+    static void words(Bot bot, String at, String text, boolean lines) throws Failed {
+        for (int i = 0; i < text.length(); i++) {
+            if (!(lines && text.charAt(i) == '\n') && !StringUtil.isAllowedChatCharacter(text.charAt(i))) throw new Failed(at + "no § and no control characters");
+        }
+        String why = bot.ofOwner() ? null : ua.zentix.almighty.policy.Forgery.text(text, true);
+        if (why != null) throw new Failed(why);
     }
 
     /** Turn the head toward a point (yaw clockwise from above; pitch positive downward). */
@@ -372,7 +383,7 @@ final class Steps {
         }
     }
 
-    private static boolean ignored(JsonObject out, String why) {
+    static boolean ignored(JsonObject out, String why) {
         out.addProperty("ignored", why);
         return true;
     }
@@ -452,12 +463,7 @@ final class Steps {
                 String wrong = own.wrong().of(p, packet);
                 if (wrong != null) throw new Failed(id + ": " + wrong);
                 for (String text : own.texts().apply(packet)) {
-                    // As the chat and sign steps take it, but for the lines of a page.
-                    for (int i = 0; i < text.length(); i++) {
-                        if (text.charAt(i) != '\n' && !StringUtil.isAllowedChatCharacter(text.charAt(i))) throw new Failed(id + ": no § and no control characters");
-                    }
-                    String why = bot.ofOwner() ? null : ua.zentix.almighty.policy.Forgery.text(text, true);
-                    if (why != null) throw new Failed(why);
+                    words(bot, id + ": ", text, true);
                 }
             }
             // The network layer would disconnect a client for a packet longer than the codec consumed.
@@ -582,71 +588,10 @@ final class Steps {
         @Override
         public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
             out.addProperty("do", "close");
+            //? if >=26.1
+            /*if (bot.dialog != null) return Talk.escape(bot, p, out);*/
             if (p.containerMenu == p.inventoryMenu) return ignored(out, "no menu is open");
             bot.send(new ServerboundContainerClosePacket(p.containerMenu.containerId));
-            return true;
-        }
-    }
-
-    /**
-     * Chat and commands use packets, like a client. A bot cannot sign messages (it has no Mojang key): a server with
-     * {@code enforce-secure-profile} would reject chat and commands with signable text ({@code /msg}, {@code /me}),
-     * and clients of that server hide unsigned player messages. Then use the command-block text path: NeoForge chat
-     * event and broadcast as a "disguised" message; commands use the bot's source without a signature.
-     */
-    private record Chat(String text) implements Step {
-        @Override
-        public boolean tick(Bot bot, ServerPlayer p, JsonObject out) {
-            out.addProperty("do", "chat");
-            MinecraftServer server = Mc.server(p);
-            boolean unsigned = server.enforceSecureProfile() && p.getChatSession() == null;
-            if (!text.startsWith("/") && GmServer.of(server) instanceof GmServer gm) {
-                String why = gm.effectDecisions().botSpeech(bot.agent(), bot.requester());
-                if (why != null) {
-                    out.addProperty("refused", why);
-                    gm.bots().acts().refused(bot, "chat", why, bot.requester());
-                    return true;
-                }
-            }
-            if (text.startsWith("/")) {
-                String command = text.substring(1);
-                CommandSourceStack source = p.createCommandSourceStack();
-                // The deny list at run time, as CommandRunner checks every GM command: a bot's command reaches vanilla
-                // as its player, past the bridge's pre-check (the place it resolves ~ from is the bot's own here).
-                String denied = DenyList.botCommand(CommandTree.of(server), source, command);
-                // Below the owner, the content limits a GM command gets, on the parse (clicks, the marker; #591).
-                if (denied == null && GmServer.of(server) instanceof GmServer gm) {
-                    denied = gm.effectDecisions().botCommand(bot.agent(), bot.requester(), bot.mind(), source, command);
-                }
-                if (denied != null) {
-                    out.addProperty("refused", denied);
-                    // As every refused act: who can allow it in the bot's inbox, and the requester told.
-                    if (GmServer.of(server) instanceof GmServer gm) {
-                        gm.bots().acts().refused(bot, "chat /" + command, denied, bot.requester());
-                    }
-                    return true;
-                }
-                if (unsigned && Mc.signable(CommandTree.of(server).parse(command, source))) {
-                    out.addProperty("unsigned", true);
-                    server.getCommands().performPrefixedCommand(source, command);
-                } else {
-                    bot.send(new ServerboundChatCommandPacket(command));
-                }
-            } else if (unsigned) {
-                out.addProperty("unsigned", true);
-                Component decorated = Platform.get().decorateChat(p, Component.literal(text));
-                if (decorated != null) server.getPlayerList().broadcastChatMessage(PlayerChatMessage.system(text).withUnsignedContent(decorated), p, ChatType.bind(ChatType.CHAT, p));
-            } else {
-                //? if >=26.3 {
-                /*bot.send(new ServerboundChatPacket(text, bot.chatTime(), 0L, java.util.Optional.empty(),
-                        new LastSeenMessages.Update(bot.takeChatAcks(), new BitSet(), LastSeenMessages.Update.IGNORE_CHECKSUM)));
-                *///?} else if >=26.1 {
-                /*bot.send(new ServerboundChatPacket(text, bot.chatTime(), 0L, null,
-                        new LastSeenMessages.Update(bot.takeChatAcks(), new BitSet(), LastSeenMessages.Update.IGNORE_CHECKSUM)));
-                *///?} else {
-                bot.send(new ServerboundChatPacket(text, bot.chatTime(), 0L, null, new LastSeenMessages.Update(bot.takeChatAcks(), new BitSet())));
-                //?}
-            }
             return true;
         }
     }

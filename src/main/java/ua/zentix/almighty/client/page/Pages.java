@@ -222,6 +222,8 @@ public final class Pages {
 
     public static void tick() {
         Sounds.tick();
+        //? if <26.1
+        if (SHOWN.isEmpty()) ua.zentix.almighty.web.render.PageTarget.free();
         if (LIVE.isEmpty()) return;
         try {
             var w = Minecraft.getInstance().getWindow();
@@ -304,10 +306,15 @@ public final class Pages {
         g.guiRenderState.addPicturesInPictureState(picture);
         *///?} else {
         g.flush();
-        for (int i = 0; i < back.size(); i++) {
-            Document page = back.get(i);
-            float z = i * GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP;
-            PageGuard.run(page, () -> Base.drawOverlayDocument(g.pose(), page, z));
+        var own = ua.zentix.almighty.web.render.PageTarget.open(false);
+        try {
+            for (int i = 0; i < back.size(); i++) {
+                Document page = back.get(i);
+                float z = i * GuiItemDepths.FLAT_DOCUMENT_LAYER_STEP;
+                PageGuard.run(page, () -> Base.drawOverlayDocument(g.pose(), page, z));
+            }
+        } finally {
+            own.close();
         }
         //?}
     }
@@ -326,7 +333,23 @@ public final class Pages {
         RenderService.INSTANCE.setProjectionMatrix(new Matrix4f(projection));
         *///?}
         for (Sheet p : SHOWN) if (p.world != null) p.drawn();
+        //? if <26.1 {
+        // Under a shader pack a page in the world has to go through the game's own target to be seen; its corners do not clip there.
+        var own = new ArrayList<ua.zentix.almighty.web.spi.AuiRenderService.RenderStateScope>(1);
+        boolean through = ua.zentix.almighty.compat.Compat.shaderPack();
+        // The first that is in sight opens the target: it costs two copies of the world's depth.
+        WorldWindow.drawing = () -> {
+            if (!through && own.isEmpty()) own.add(ua.zentix.almighty.web.render.PageTarget.open(true));
+        };
+        try {
+        //?}
         for (WorldWindow w : List.copyOf(WorldWindow.windows)) PageGuard.run(w.document, () -> w.render(pose, view, projection, partial));
+        //? if <26.1 {
+        } finally {
+            WorldWindow.drawing = () -> { };
+            own.forEach(ua.zentix.almighty.web.spi.AuiRenderService.RenderStateScope::close);
+        }
+        //?}
         //? if >=26.1 && <26.3
         /*com.mojang.blaze3d.systems.RenderSystem.setProjectionMatrix(before, kind);*/
     }

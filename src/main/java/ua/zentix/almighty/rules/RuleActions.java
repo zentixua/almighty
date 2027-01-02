@@ -127,7 +127,7 @@ public final class RuleActions implements Guard {
             if (d == null) throw RpcException.notFound("No live mind " + mind);
             return d;
         }
-        if (!owner(c) && !gm.gate().holds(c.agent(), c.player(), Node.SPEAK_REPLY, c.mind())) {
+        if (!owner(c) && !gm.gate().holds(c.doer(), Node.SPEAK_REPLY)) {
             throw new RpcException(403, "policy", c.describe() + " may not " + Node.SPEAK_REPLY.description());
         }
         if (!gm.minds().isLive(mind)) open(c, mind, fields);
@@ -201,10 +201,10 @@ public final class RuleActions implements Guard {
         // The server's own rule (the owner's, the console's) adds nobody: the mind's owner stands.
         if (c.agent() == null) return c.player() == null ? java.util.List.of() : java.util.List.of(new Actor(c.player(), c.name()));
         ua.zentix.almighty.mind.Minds.Caps caps = c.mind() == null ? null : gm.minds().caps(c.mind());
-        String via = c.mind() != null ? caps == null ? null : caps.capAgent() : c.agent().equals(gm.minds().hostAgent()) ? null : c.agent();
-        Actor maker = c.player() != null ? new Actor(c.player(), c.name()) : Actor.FLOOR;
+        Actor maker = new Actor(c.player(), c.name(), c.via(), java.util.Set.of());
         // As a note the mind or agent that made the rule writes itself (PersonLines#actors).
-        return java.util.List.of(maker.through(via, caps == null ? java.util.Set.of() : caps.drop()));
+        if (caps != null) return java.util.List.of(caps.through(maker));
+        return java.util.List.of(maker.through(c.mind() != null || c.agent().equals(gm.minds().hostAgent()) ? java.util.Set.of() : java.util.Set.of(c.agent()), java.util.Set.of()));
     }
 
     /**
@@ -298,12 +298,12 @@ public final class RuleActions implements Guard {
         return switch (kind) {
             // It says who is near them, and how far.
             case "seen" -> (c.player() != null && c.player().toString().equals(ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
-                    || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind())) && gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_PLAYERS, c.mind());
+                    || gm.gate().holds(c.doer(), Node.OBSERVE_LINES)) && gm.gate().holds(c.doer(), Node.OBSERVE_PLAYERS);
             case "player", "to" -> {
                 String uuid = ua.zentix.almighty.platform.JsonFields.string(event, "uuid");
                 yield c.player() != null && c.player().toString().equals(uuid)
                         || claim && kind.equals("player") && linesGranted(c, stream.substring(7))
-                        || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
+                        || gm.gate().holds(c.doer(), Node.OBSERVE_LINES);
             }
             case "mind" -> c.mind() != null && stream.substring(5).equalsIgnoreCase(c.mind());
             case "file" -> {
@@ -313,7 +313,7 @@ public final class RuleActions implements Guard {
             }
             // What a program on a client reported: whoever made it, and the player whose client it is.
             case "client" -> gm.clients().hears(c, stream.substring(7), ua.zentix.almighty.platform.JsonFields.string(event, "uuid"))
-                    || gm.gate().holds(c.agent(), c.player(), Node.OBSERVE_LINES, c.mind());
+                    || gm.gate().holds(c.doer(), Node.OBSERVE_LINES);
             default -> true;
         };
     }
@@ -341,12 +341,12 @@ public final class RuleActions implements Guard {
 
     @Override
     public boolean owner(Declarative.Creator c) {
-        return c.agent() == null || gm.gate().role(c.agent(), c.player(), c.mind()) == Role.OWNER;
+        return c.agent() == null || gm.gate().role(c.doer()) == Role.OWNER;
     }
 
     @Override
     public String lacks(Declarative.Creator c, Node node) {
-        return gm.gate().holds(c.agent(), c.player(), node, c.mind()) ? null : "no " + node.key() + " any more";
+        return gm.gate().holds(c.doer(), node) ? null : "no " + node.key() + " any more";
     }
 
     @Override
@@ -365,12 +365,12 @@ public final class RuleActions implements Guard {
         GameEvents.Place at = place(e);
         if (at == null) return lacks(c, Node.RULES_EVERYWHERE) == null ? null
                 : "this event has no place in the world; a server-wide cancel needs " + Node.RULES_EVERYWHERE.key();
-        if (!gm.gate().holds(c.agent(), c.player(), Node.BUILD, c.mind())) return c.describe() + " may not build";
+        if (!gm.gate().holds(c.doer(), Node.BUILD)) return c.describe() + " may not build";
         int[] p = {at.pos().getX(), at.pos().getY(), at.pos().getZ()};
-        String zone = gm.gate().zoneDenies(gm.gate().role(c.agent(), c.player(), c.mind()), c.agent(), c.mind(), Node.BUILD,
+        String zone = gm.gate().zoneDenies(gm.gate().role(c.doer()), c.agent(), c.mind(), Node.BUILD,
                 ua.zentix.almighty.world.Dims.id(at.level()), p, p);
         if (zone != null) return zone;
-        return gm.claimRights().refusal(subject(c, gm.gate().role(c.agent(), c.player(), c.mind())), c.player(), at.level(), p[0], p[2], p[0], p[2]);
+        return gm.claimRights().refusal(subject(c, gm.gate().role(c.doer())), c.player(), at.level(), p[0], p[2], p[0], p[2]);
     }
 
     /**
@@ -388,7 +388,7 @@ public final class RuleActions implements Guard {
             for (var d : parsed) {
                 boolean all = Declarative.speaksToAll(d.to(), d.style(), c);
                 Node node = all ? Node.SPEAK_ALL : Node.SPEAK_REPLY;
-                if (!gm.gate().holds(c.agent(), c.player(), node, c.mind())) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
+                if (!gm.gate().holds(c.doer(), node)) throw new RpcException(403, "policy", c.describe() + " may not " + node.description());
                 if (d.text() != null) {
                     String forged = ua.zentix.almighty.policy.Forgery.text(d.text());
                     if (forged != null) throw new RpcException(403, "policy", "Rule text: " + forged);
@@ -431,7 +431,7 @@ public final class RuleActions implements Guard {
     }
 
     private Role askerRole(Declarative.Creator c) {
-        return c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+        return c.agent() == null ? Role.OWNER : gm.gate().role(c.doer());
     }
 
     /** Refused where the creator may not ask: zones and claims by the places a condition names; one that finds entities is asked where it stands. */
@@ -507,7 +507,7 @@ public final class RuleActions implements Guard {
         GameEvents.Place at = where(e, fields);
         net.minecraft.server.level.ServerLevel level = at.level();
         net.minecraft.world.phys.Vec3 pos = net.minecraft.world.phys.Vec3.atBottomCenterOf(at.pos());
-        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.agent(), c.player(), c.mind());
+        Role role = c.agent() == null ? Role.OWNER : gm.gate().role(c.doer());
         // A person's rule means the same whether they are here or away (#754, act/Absent): it runs as them, from where they
         // stand or left. Nobody's (the console's, a rule file, an agent unasked): as the GM, at the event's place. The
         // owner's at level 4; below the owner the decision by effect picks the level (decideRule).
@@ -535,8 +535,9 @@ public final class RuleActions implements Guard {
     /** A rule creator as the table's subject: their role under the agent's ceiling (the agent at its floor unasked). */
     public RightsTable.Subject subject(Declarative.Creator c,
                                                                           Role role) {
+        var r = gm.gate().rights(c.doer());
         return new RightsTable.Subject(role, c.player(),
-                c.player() == null || Identity.verified(c.player()), c.agent(), gm.policies().current().ceiling(c.agent()), 0,
+                c.player() == null || Identity.verified(c.player()), c.agent(), r == null ? Role.GUEST : r.ceiling(), 0,
                 Set.of(), List.of(), c.mind());
     }
 }

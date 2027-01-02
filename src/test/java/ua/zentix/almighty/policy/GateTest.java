@@ -407,9 +407,9 @@ public class GateTest {
         assertEquals(403, dropped.status());
         RpcException closed = assertThrows(RpcException.class, () -> g.check(gm.withMind("gone"), "status", new JsonObject()));
         assertEquals("mind", closed.code());
-        assertTrue(g.holds("gm", null, Node.OBSERVE_PLAYERS, null));
-        assertFalse(g.holds("gm", null, Node.OBSERVE_PLAYERS, "blind"), "a rule the mind made sees no more than the mind");
-        assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
+        assertTrue(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, null, java.util.Set.of()), Node.OBSERVE_PLAYERS));
+        assertFalse(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, "blind", java.util.Set.of()), Node.OBSERVE_PLAYERS), "a rule the mind made sees no more than the mind");
+        assertFalse(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, "gone", java.util.Set.of()), Node.OBSERVE_WORLD), "nor anything once it closed");
     }
 
     /** A friends server with an owner, a second owner, a builder and two members, and one mind {@code god} of the owner's. */
@@ -529,7 +529,7 @@ public class GateTest {
             assertTrue(all.details().get("plain").getAsString().contains("if this is what Artem asked for, name them in for"), "the way: " + all.details());
             w.allowed(FOR_OWNER);
             // Their own line, not a later note of a mind of theirs that may do less.
-            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through("gm", Set.of("engine"))));
+            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through(Set.of("gm"), Set.of("engine"))));
             w.allowed(FOR_OWNER);
             String area = "{\"x\":0,\"z\":0,\"radius\":1%s}";
             for (List<Gate.Request> both : List.of(List.of(line(w.ann), line(w.newcomer)), List.of(line(w.newcomer), line(w.ann)))) {
@@ -549,7 +549,7 @@ public class GateTest {
     @Test
     void whateverWokeItAMindKeepsWhatIsItsOwn() throws Exception {
         try (Work w = new Work()) {
-            Gate.Actor unknown = Gate.Actor.FLOOR, agent = unknown.through("gm", Set.of());
+            Gate.Actor unknown = Gate.Actor.FLOOR, agent = unknown.through(Set.of("gm"), Set.of());
             // An owner's rule that read the world; an agent's own note; a newcomer's line.
             for (Gate.Request q : List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, unknown)), note(agent), line(w.newcomer))) {
                 w.held = List.of(q);
@@ -597,7 +597,7 @@ public class GateTest {
             w.held = List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, Gate.Actor.FLOOR)));
             String said = w.refused(ENGINE).getMessage();
             assertTrue(said.contains("; this work serves the words of Olga (owner), then somebody unknown (member); the mind works for Artem (owner); somebody unknown lacks it. Your own work needs no script"), said);
-            w.held = List.of(note(Gate.Actor.FLOOR.through("ops", Set.of())), note(w.owner));
+            w.held = List.of(note(Gate.Actor.FLOOR.through(Set.of("ops"), Set.of())), note(w.owner));
             said = w.refused(ENGINE).getMessage();
             assertTrue(said.contains("the words of agent ops on its own (member); the mind works for Artem (owner); agent ops on its own lacks it"), said);
             w.worksFor = w.newcomer;

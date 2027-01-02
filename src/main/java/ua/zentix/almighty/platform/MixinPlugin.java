@@ -24,6 +24,8 @@ public final class MixinPlugin implements IMixinConfigPlugin {
         all.add("ChunkMapMixin");
         //? if >=26.3
         /*if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) all.add("client.PageWorldMixin");*/
+        //? if >=26.4
+        /*if (MixinEnvironment.getCurrentEnvironment().getSide() == MixinEnvironment.Side.CLIENT) all.addAll(List.of("client.StencilClearMixin", "client.StencilTestMixin"));*/
         return all;
     }
 

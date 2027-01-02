@@ -153,6 +153,48 @@ public final class Condition {
         return terms.isEmpty() ? ALWAYS : new Condition(terms);
     }
 
+    /** Another value for one in a condition; {@code op}: the operator it stands under, null: none. */
+    public interface Swap {
+        JsonElement of(JsonElement value, String field, String op, String at) throws RpcException;
+    }
+
+    /**
+     * {@code given}, a condition not yet parsed, with every value of the fields {@code field} accepts put through {@code swap}, alone
+     * and under the operators {@code ops}, each of the list of {@code in} by itself: what a caller may say shortly is compared whole.
+     */
+    public static JsonElement swapped(JsonElement given, String at, Predicate<String> field, Set<String> ops, Swap swap) throws RpcException {
+        if (given instanceof JsonArray a) {
+            JsonArray out = new JsonArray();
+            for (JsonElement e : a) out.add(swapped(e, at, field, ops, swap));
+            return out;
+        }
+        if (!(given instanceof JsonObject o)) return given;
+        JsonObject out = new JsonObject();
+        for (var e : o.entrySet()) {
+            JsonElement v = e.getValue();
+            String here = at + "." + e.getKey();
+            if (GROUPS.contains(e.getKey())) v = swapped(v, here, field, ops, swap);
+            else if (field.test(e.getKey())) {
+                if (v instanceof JsonObject told) {
+                    JsonObject of = new JsonObject();
+                    for (var op : told.entrySet()) of.add(op.getKey(), ops.contains(op.getKey()) ? each(op.getValue(), e.getKey(), op.getKey(), here + "." + op.getKey(), swap) : op.getValue());
+                    v = of;
+                } else v = swap.of(v, e.getKey(), null, here);
+            }
+            out.add(e.getKey(), v);
+        }
+        return out;
+    }
+
+    private static JsonElement each(JsonElement v, String field, String op, String at, Swap swap) throws RpcException {
+        if (!op.equals("in")) return swap.of(v, field, op, at);
+        // Refused as it is parsed.
+        if (!(v instanceof JsonArray a)) return v;
+        JsonArray out = new JsonArray();
+        for (JsonElement e : a) out.add(swap.of(e, field, op, at));
+        return out;
+    }
+
     private static void parse(JsonElement given, String at, int depth, int[] left, List<Term> into) throws RpcException {
         if (!(given instanceof JsonObject o)) throw RpcException.badRequest(at + ": an object of conditions on fields, such as {\"entity.name\": \"Steve\"}");
         if (depth > MAX_DEPTH) throw RpcException.badRequest(at + ": all, any and not nest at most " + MAX_DEPTH + " deep: say it with fewer, or in two conditions (a rule each)");

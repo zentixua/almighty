@@ -69,6 +69,16 @@ test('a call acts in the scope the shell was given, whatever its arguments say',
   assert.equal(calls[0].args.scope, 'mind:alex/worker-1');
 });
 
+test('a helper\'s shell has no `say`, as the helper itself has none; the mind\'s own has', UNIX, async () => {
+  answer = () => ({ result: text('{}') });
+  const refused = await gm(['say', '{"deliveries": []}'], '', { ALMIGHTY_SCOPE: 'mind:alex/worker-1' });
+  assert.equal(refused.code, 1);
+  assert.match(refused.err, /only the conversation you work for speaks/);
+  assert.equal(calls.length, 0);
+  await gm(['say', '{"deliveries": []}']);
+  assert.equal(calls[0].name, 'say');
+});
+
 test('through a box\'s proxy, with its password', UNIX, async () => {
   answer = () => ({ result: text('{}') });
   const seen: (string | undefined)[] = [];

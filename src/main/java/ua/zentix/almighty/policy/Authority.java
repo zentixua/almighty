@@ -227,12 +227,21 @@ final class Authority {
     /** An actor's rights in a mind (null: in none): the mind's caps, and the writer's agent and drops it came through. */
     private Rights rights(String agent, Actor a, MindCap cap) {
         Rights r = rights(agent, ticket(a, agent), cap);
-        if (a.via() == null && a.drop().isEmpty()) return r;
-        Policy policy = policies.current();
+        if (a.via().isEmpty() && a.drop().isEmpty()) return r;
         Set<String> drop = new HashSet<>(r.drop());
         drop.addAll(dropKeys(a.drop()));
-        return new Rights(r.agent(), a.via() == null ? r.ceiling() : Role.min(r.ceiling(), policy.ceiling(a.via())),
-                a.via() == null ? r.floor() : Role.min(r.floor(), policy.floor(a.via())), r.ticket(), drop, List.of(), r.mind());
+        return under(new Rights(r.agent(), r.ceiling(), r.floor(), r.ticket(), drop, List.of(), r.mind()), a.via());
+    }
+
+    /** {@code r} under the ceiling and the floor of every agent in {@code via} besides: limits add up. */
+    private Rights under(Rights r, Set<String> via) {
+        Policy policy = policies.current();
+        Role ceiling = r.ceiling(), floor = r.floor();
+        for (String agent : via) {
+            ceiling = Role.min(ceiling, policy.ceiling(agent));
+            floor = Role.min(floor, policy.floor(agent));
+        }
+        return new Rights(r.agent(), ceiling, floor, r.ticket(), r.drop(), r.with(), r.mind());
     }
 
     /** A principal as the gate's ticket: who it is, never a capability (no id: it reaches no other call). */
@@ -247,8 +256,12 @@ final class Authority {
 
     /** The rights of a mind's own turn, whoever's words its work holds; null: no live mind. */
     Rights own(Caller caller) {
-        MindCap cap = caller.mind() == null ? null : minds.apply(caller.mind());
-        return cap == null ? null : owned(caller.name(), cap);
+        return own(caller.name(), caller.mind());
+    }
+
+    Rights own(String agent, String mind) {
+        MindCap cap = mind == null ? null : minds.apply(mind);
+        return cap == null ? null : owned(agent, cap);
     }
 
     /**
@@ -294,7 +307,7 @@ final class Authority {
 
     /** An actor in a sentence: a person, an agent that wrote without a person behind it, or an author the server does not know. */
     private static String who(Actor a) {
-        return a.person() != null ? a.name() : a.via() != null ? "agent " + a.via() + " on its own" : "somebody unknown";
+        return a.person() != null ? a.name() : !a.via().isEmpty() ? "agent " + String.join(", ", a.via()) + " on its own" : "somebody unknown";
     }
 
     /** A live mind's caps, null for none; 403 for a mind that is not live. */
@@ -314,15 +327,15 @@ final class Authority {
         Role ceiling = policy.ceiling(agent), floor = policy.floor(agent);
         if (cap == null) return new Rights(agent, ceiling, floor, ticket);
         String subject = cap.capAgent() != null ? cap.capAgent() : agent;
-        return new Rights(subject, Role.min(ceiling, policy.ceiling(subject)), Role.min(floor, policy.floor(subject)), ticket,
-                dropKeys(cap.drop()), List.of(), cap.name());
+        // The agents whose words it was opened on bound all it does, whoever it serves.
+        return under(new Rights(subject, Role.min(ceiling, policy.ceiling(subject)), Role.min(floor, policy.floor(subject)), ticket,
+                dropKeys(cap.drop()), List.of(), cap.name()), cap.owner().via());
     }
 
-    /** The rights of whoever made a rule or a button, through {@code mind} if a mind made it; null once that mind closed. */
-    Rights creator(String agent, UUID player, String mind) {
-        Tickets.Ticket t = player == null ? null : new Tickets.Ticket("rule", player, null, agent, 0, 0, Identity.verified(player));
+    /** What {@code d} may do now; null once its mind closed. */
+    Rights rights(Doer d) {
         try {
-            return rights(agent, t, cap(mind));
+            return rights(d.agent(), new Actor(d.player(), null, d.via(), Set.of()), cap(d.mind()));
         } catch (RpcException closed) {
             return null;
         }

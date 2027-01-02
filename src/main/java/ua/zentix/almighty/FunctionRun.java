@@ -150,13 +150,15 @@ final class FunctionRun extends Job {
      */
     private record Whole(CommandRunner runner, List<CommandZones.Shape> shapes, List<List<Effect>> effects) {
         static Whole read(GmServer gm, Args a, Gate.Rights r, List<String> lines, Searches.Call placing) throws RpcException {
-            EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, true);
+            EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), lines, EffectDecisions.Ask.NOW);
             CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
             CommandRunner.checkFunction(gm.server(), a, as);
             var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
-                    decided == null ? gm.effects().parse(CommandRunner.sourceFor(gm.server(), a, as), lines) : decided.lines(), true);
+                    decided == null ? gm.effects().parse(CommandRunner.sourceFor(gm.server(), a, as), lines) : decided.lines(), true, true);
             List<List<Effect>> effects = new ArrayList<>(Collections.nCopies(lines.size(), List.of()));
             if (decided != null) {
+                // An owner's own takes from nobody's quotas; on a button of somebody who may less it is theirs to take.
+                gm.charges().charge(a.caller(), decided.takes());
                 gm.effectDecisions().record(decided);
                 // Each line's own, in their order: the same line many times over is not read against all its copies.
                 int i = 0;
@@ -178,15 +180,13 @@ final class FunctionRun extends Job {
             return;
         }
         Args call = oneLine(a, line);
-        EffectDecisions.ByEffect decided = gm.effectDecisions().decide(a.caller(), r, "function", a.raw(), List.of(line), ran == 0);
-        // The call's volume bound over its lines so far: a line that would pass it stops here.
-        volume += CommandVolume.of(decided.effects());
-        CommandVolume.check(volume);
-        // Box holds: a line meeting another request's held box stops here as a refusal would.
-        var shapes = gm.consistency().commands(a.caller(), a.raw(), List.of(line), decided.lines(), r.owner());
-        gm.effectDecisions().places().call(call, decided);
-        ApiCommands.charge(gm, a, decided);
-        run(line, CommandRunner.call(gm.server(), call, decided.as(), placing), shapes, decided.effects());
+        // A line meeting another request's held box stops here as a refusal would.
+        var in = gm.effectDecisions().admit(a, r, "function", List.of(line), ran == 0 ? EffectDecisions.Ask.NOW : EffectDecisions.Ask.LATE, null, d -> {
+            // The call's volume bound over its lines so far: a line that would pass it stops here.
+            volume += CommandVolume.of(d.effects());
+            CommandVolume.check(volume);
+        });
+        run(line, CommandRunner.call(gm.server(), call, in.decided().as(), placing), in.shapes(), in.decided().effects());
     }
 
     private void run(String line, CommandRunner runner, List<CommandZones.Shape> shapes, List<Effect> effects) throws RpcException {

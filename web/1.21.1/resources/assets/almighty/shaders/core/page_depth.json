@@ -1,0 +1,8 @@
+{
+  "about": "Written for Almighty",
+  "vertex": "almighty:page_depth",
+  "fragment": "almighty:page_depth",
+  "attributes": ["Position", "UV0"],
+  "samplers": [{"name": "Sampler0"}],
+  "uniforms": []
+}

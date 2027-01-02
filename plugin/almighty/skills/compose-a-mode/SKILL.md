@@ -22,12 +22,15 @@ command {"commands": ["bossbar remove war", "tag @a[tag=war] remove war"]}
    Who wants none of it for good ("never show her this") is a line in the house norms (the owner's to write; else in their `memory/`), and a `say` to each open mind.
 3. **What happens without a model?** A `rule`: on a stream, a game event, a time (`clock:at +10m`) or ticks, it
    calls your tools, looks, decides, waits and repeats, while every mind is busy or gone (note `scripts_and_rules`).
+   What the game announces, its rules do: who is out is out of play, a time limit counts from the start signal, a
+   deadline closes the entries.
 4. **Who judges?** A `mind`: its own Claude Code session with a brief, a model and a budget, for a role that must
    think apart (a judge, an NPC, the game's host). `drop` keeps a secret from it structurally.
 5. **What is kept?** `file`: the game's state in `games/<name>/`, private with `readers`; a saved mode in
    `skills/<name>.md` that any mind finds and runs later.
 6. **What belongs together?** A `scope`: open it when the mode is planned; everything made after joins it, so one
-   `scope stop` ends it all and `scope undo` takes its changes back.
+   `scope stop` ends it all and `scope undo` takes its changes back (a death and its drops stay), or only some of them
+   (`select`: by person, place, time).
 
 Joining: a person's own words to the game master ("count me in") or their click on a join button join them. A
 button's call can also write their grant to the game's mind (`rights/grants/<name>.json`, the `file` note): `lines`

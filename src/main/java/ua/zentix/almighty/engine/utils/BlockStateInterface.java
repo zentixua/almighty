@@ -27,6 +27,9 @@ import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.pathing.BetterWorldBorder;
 
+import java.util.Map;
+import java.util.WeakHashMap;
+
 /**
  * The only way the engine reads blocks (written for Almighty; {@code EngineSourceTest} holds it to that). On the server
  * thread it reads ready chunks ({@code getChunkNow}); a chunk that is not there counts as not loaded and is never loaded.
@@ -49,6 +52,7 @@ public class BlockStateInterface {
      * writes the same answer twice.
      */
     private static final VoxelShape[] SHAPES = new VoxelShape[Block.BLOCK_STATE_REGISTRY.size()];
+    private static final VoxelShape[] OUTLINES = new VoxelShape[SHAPES.length];
     private static final Footing[] FOOTINGS = new Footing[SHAPES.length];
     /** Some body, no entity in particular: a mod may answer {@code CollisionContext.empty()} with another shape than bodies meet. */
     private static final CollisionContext SOMEBODY = new CollisionContext() {
@@ -104,14 +108,19 @@ public class BlockStateInterface {
 
     /** @param forAnotherThread read the context's finished copy instead of the world */
     public BlockStateInterface(IPlayerContext ctx, boolean forAnotherThread) {
-        level = ctx.level();
+        this(ctx.level(), forAnotherThread ? java.util.Objects.requireNonNull(ctx.copy, "no copy to search") : null);
+    }
+
+    /** @param copy what is read instead of the world, for another thread; null: the world */
+    public BlockStateInterface(ServerLevel of, Copy copy) {
+        level = of;
         world = level;
         worldBorder = new BetterWorldBorder(level.getWorldBorder());
         minY = level.dimensionType().minY();
         height = level.dimensionType().height();
         maxY = minY + height - 1;
         access = new BlockStateInterfaceAccessWrapper(this);
-        copy = forAnotherThread ? java.util.Objects.requireNonNull(ctx.copy, "no copy to search") : null;
+        this.copy = copy;
     }
 
     /**
@@ -120,13 +129,21 @@ public class BlockStateInterface {
      */
     public static final class Copy {
         private final Long2ObjectOpenHashMap<PalettedContainer<BlockState>[]> columns = new Long2ObjectOpenHashMap<>();
-        private final int cx, cz, radius;
+        /** Columns copied lately, for whoever is near: a hundred bots at one place would else hold a hundred copies of it. */
+        private static final Map<ServerLevel, Long2ObjectOpenHashMap<Column>> LATELY = new WeakHashMap<>();
+        private static final int LATELY_MOST = 1024;
+
+        private record Column(PalettedContainer<BlockState>[] sections, long at) {}
+
+        private final int cx, cz, radius, age;
         private int next;
 
-        public Copy(int cx, int cz, int radius) {
+        /** @param age ticks a column copied for another bot may be old to serve; 0: every one is copied now */
+        public Copy(int cx, int cz, int radius, int age) {
             this.cx = cx;
             this.cz = cz;
             this.radius = radius;
+            this.age = age;
         }
 
         public boolean around(int x, int z) {
@@ -136,10 +153,25 @@ public class BlockStateInterface {
         /** Copies up to {@code count} more columns; true when all are done. */
         public boolean step(ServerLevel level, int count) {
             int side = 2 * radius + 1;
-            for (int end = Math.min(side * side, next + count); next < end; next++) {
+            long now = level.getGameTime();
+            var lately = age == 0 ? null : LATELY.computeIfAbsent(level, l -> new Long2ObjectOpenHashMap<>());
+            if (lately != null && next == 0) {
+                lately.values().removeIf(c -> now - c.at > age || now < c.at);
+                if (lately.size() > LATELY_MOST) lately.clear();
+            }
+            for (; count > 0 && next < side * side; next++) {
                 int x = cx - radius + next / side, z = cz - radius + next % side;
+                Column there = lately == null ? null : lately.get(key(x, z));
+                if (there != null && now - there.at <= age) {
+                    columns.put(key(x, z), there.sections);
+                    continue;
+                }
+                count--;
                 LevelChunk chunk = level.getChunkSource().getChunkNow(x, z);
-                if (chunk != null) columns.put(key(x, z), sections(chunk));
+                if (chunk == null) continue;
+                PalettedContainer<BlockState>[] sections = sections(chunk);
+                columns.put(key(x, z), sections);
+                if (lately != null) lately.put(key(x, z), new Column(sections, now));
             }
             return next == side * side;
         }
@@ -294,6 +326,19 @@ public class BlockStateInterface {
             shape = Shapes.INFINITY;
         }
         return SHAPES[id] = shape;
+    }
+
+    /** What a crosshair meets of a block; a mod's that needs its place in the world counts as a whole one. */
+    public static VoxelShape outline(BlockState state) {
+        int id = Block.BLOCK_STATE_REGISTRY.getId(state);
+        VoxelShape shape = OUTLINES[id];
+        if (shape != null) return shape;
+        try {
+            shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, SOMEBODY);
+        } catch (RuntimeException e) {
+            shape = Shapes.block();
+        }
+        return OUTLINES[id] = shape;
     }
 
     /** The top of a block's collision shape: below zero for none, infinite for a mod's shape that needs its place in the world. */

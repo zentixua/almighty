@@ -183,7 +183,7 @@ final class ApiViews {
             try {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
                 var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", there,
-                        List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+                        List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), ua.zentix.almighty.policy.effect.EffectDecisions.Ask.LATE);
                 gm.effectDecisions().places().call(new Args(there, a.caller()), read);
                 return null;
             } catch (RpcException e) {

@@ -693,6 +693,8 @@ final class GuardTest {
                 return null;
             });
             assertEquals(0, Guard.back(games));
+            java.util.function.IntSupplier later = () -> Guard.back(games);
+            assertEquals(0, ((java.util.function.IntSupplier) Guard.carry(later)).getAsInt(), "a lambda of that method's");
         } finally {
             Guard.lent(was);
         }
@@ -705,6 +707,8 @@ final class GuardTest {
 
         float seconds() { return 0; }
 
+        float ticks() { return 0; }
+
         float x() { return 0; }
     }
 
@@ -715,11 +719,12 @@ final class GuardTest {
         ClassNode raw = new ClassNode();
         raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/RawSizes", null, "java/lang/Object", null);
         raw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE, "put", "(FI)V", null, null).visitEnd();
-        for (String name : List.of("seconds", "x", "kind")) {
+        for (String name : List.of("seconds", "ticks", "x", "kind")) {
             var m = raw.visitMethod(Opcodes.ACC_PUBLIC, name, "(L" + of + ";)V", null, null);
             m.visitVarInsn(Opcodes.ALOAD, 1);
             m.visitMethodInsn(Opcodes.INVOKEVIRTUAL, of, name, name.equals("kind") ? "()B" : "()F", false);
             if (name.equals("seconds")) m.visitInsn(Opcodes.F2I);
+            if (name.equals("ticks")) m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Math", "round", "(F)I", false);
             m.visitInsn(Opcodes.POP);
             m.visitInsn(Opcodes.RETURN);
             m.visitMaxs(1, 2);
@@ -727,6 +732,7 @@ final class GuardTest {
         Addresses.note(raw);
         assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("kind")));
         assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("seconds")));
+        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("ticks")));
         assertFalse(Addresses.feeds(Sizes.class.getDeclaredMethod("x")));
     }
 

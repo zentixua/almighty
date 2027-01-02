@@ -88,8 +88,11 @@ class HooksTest {
     }
 
     private void stand(Class<?> in, String name, BiFunction<Object, Object[], Object> before, BiFunction<Object[], Object, Hooks.Result> after) throws Exception {
-        Method m = Arrays.stream(in.getDeclaredMethods()).filter(x -> x.getName().equals(name)).findFirst().orElseThrow();
-        assertTrue(Hooks.open(m), name);
+        stand(Arrays.stream(in.getDeclaredMethods()).filter(x -> x.getName().equals(name)).findFirst().orElseThrow(), before, after);
+    }
+
+    private void stand(Method m, BiFunction<Object, Object[], Object> before, BiFunction<Object[], Object, Hooks.Result> after) throws Exception {
+        assertTrue(Hooks.open(m), m.toString());
         Hooks.Stand s = new Hooks.Stand() {
             @Override
             public void told(Object self, Object[] args) {
@@ -363,12 +366,38 @@ class HooksTest {
         assertEquals(List.of(false, true, false), List.of(deaf[0], deaf[1], deaf[2]));
     }
 
-    /** Java puts such a method in the place of its call, in every player's game: it stays as it was, and the program is told what to do instead. */
+    /** After an answer the game's own functions are held, and what they call is heard all the same: a player's own collision asks through one. */
     @Test
-    void whatOnlyHandsOutAFieldTakesNone() throws Exception {
-        Method given = stood.getMethod("given");
-        assertFalse(Hooks.open(given));
-        assertTrue(Rewriter.hands(given));
+    void theGamesOwnFunctionIsHeardAfterAnAnswer() throws Exception {
+        stand(stood, "down", null, (args, result) -> new Hooks.Result(1));
+        boolean[] held = {false};
+        stand(stood, "twice", (self, args) -> {
+            held[0] = Guard.held();
+            return new Hooks.Result(100);
+        }, null);
+        assertEquals(101, run("through"));
+        assertTrue(held[0]);
+    }
+
+    /** Ways a method can be: static and private in an interface, two of one name, one that gives more than its parent's. Each is heard once a call. */
+    @Test
+    void everyKindOfMethodIsHeard() throws Exception {
+        Object plain = run("kinds");
+        assertEquals("1 2 3 4 own", plain);
+        List<Object> heard = new ArrayList<>();
+        Class<?> shape = stood.getClassLoader().loadClass("some.mod.Stood$Shape");
+        for (Class<?> c : List.of(shape, stood.getClassLoader().loadClass("some.mod.Stood$Square"), stood)) {
+            for (Method m : c.getDeclaredMethods()) {
+                if (!m.getName().startsWith("kind") || m.isBridge()) continue;
+                assertTrue(Hooks.open(m), m.toString());
+                stand(m, (self, args) -> {
+                    heard.add(m.getName() + args.length);
+                    return null;
+                }, null);
+            }
+        }
+        assertEquals(plain, run("kinds"));
+        assertEquals(List.of("kindStatic0", "kindPrivate0", "kindTwice1", "kindTwice2", "kindOf0"), heard);
     }
 
     /** Off the client thread a program hears of a call and changes nothing. */

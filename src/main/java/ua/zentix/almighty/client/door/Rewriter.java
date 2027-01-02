@@ -145,7 +145,7 @@ public final class Rewriter implements Opcodes {
         Class<?> c = m.getDeclaringClass();
         String owner = Type.getInternalName(c);
         return SEEN.contains(owner) && !BOX.matcher(owner).matches() && !Addresses.raw(owner) && !Modifier.isAbstract(m.getModifiers()) && !Modifier.isNative(m.getModifiers()) && !m.isBridge()
-                && !NOBODY.matcher(m.getName()).matches() && !hands(m) && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
+                && !NOBODY.matcher(m.getName()).matches() && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
     }
 
     /** Classes whose making asks the guard what it is made of: their final fields stay as they were made. */
@@ -166,10 +166,6 @@ public final class Rewriter implements Opcodes {
         boolean isInterface = (node.access & ACC_INTERFACE) != 0, any = false;
         for (MethodNode m : node.methods) {
             if (m.instructions.size() == 0 || (m.access & ACC_BRIDGE) != 0 || NOBODY.matcher(m.name).matches()) continue;
-            if (hands(m)) {
-                HANDS.add(node.name + "." + m.name + m.desc);
-                continue;
-            }
             if (closed.contains(m) || (node.version & 0xffff) < V1_8 || tooLong(m)) {
                 CLOSED.add(node.name + "." + m.name + m.desc);
                 continue;
@@ -180,24 +176,6 @@ public final class Rewriter implements Opcodes {
         if (!any) return;
         if (!isInterface) node.fields.add(new FieldNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, Hooks.FIELD, "Z", null, null));
         changed = true;
-    }
-
-    /** Methods that only hand out a field: Java puts one in the place of its call, and a question would make that dearer all over the game. Who wants another answer writes the field. */
-    private static final Set<String> HANDS = ConcurrentHashMap.newKeySet();
-
-    static boolean hands(Method m) {
-        return HANDS.contains(Type.getInternalName(m.getDeclaringClass()) + "." + m.getName() + Type.getMethodDescriptor(m));
-    }
-
-    private static boolean hands(MethodNode m) {
-        boolean field = false;
-        for (AbstractInsnNode i : m.instructions) {
-            int op = i.getOpcode();
-            if (op == GETFIELD || op == GETSTATIC) field = true;
-            else if (op >= IRETURN && op <= ARETURN) return field;
-            else if (op >= 0 && op != ALOAD && op != CHECKCAST) return false;
-        }
-        return false;
     }
 
     private static boolean tooLong(MethodNode m) {
@@ -213,7 +191,7 @@ public final class Rewriter implements Opcodes {
         Type[] args = Type.getArgumentTypes(m.desc);
         // By its name alone where the class has one of that name: what is said of each method weighs on every player's memory.
         boolean only = node.methods.stream().filter(x -> x.name.equals(m.name)).count() == 1;
-        Object[] about = only ? new Object[0] : new Object[]{Type.getMethodType(m.desc)};
+        Object[] about = only ? new Object[0] : new Object[]{m.desc};
         LabelNode body = new LabelNode();
         InsnList l = new InsnList();
         l.add(isInterface ? new FieldInsnNode(GETSTATIC, HOOKS, "interfaces", "Z") : new FieldInsnNode(GETSTATIC, node.name, Hooks.FIELD, "Z"));

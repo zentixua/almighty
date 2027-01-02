@@ -10,6 +10,8 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.InaccessibleObjectException;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
@@ -127,19 +129,19 @@ public final class Hooks {
 
     // ---- called by rewritten code ----
 
-    /** Links the question of a method, the first time something stands in its class. {@code of}: its type, where others have its name. */
+    /** Links the question of a method, the first time something stands in its class. {@code of}: its descriptor, where others have its name; as a text, for it may name a class that is not here. */
     public static CallSite here(MethodHandles.Lookup in, String name, MethodType type, Object... of) {
         try {
-            return new ConstantCallSite(HERE.bindTo(point(declared(in.lookupClass(), name, of.length == 0 ? null : (MethodType) of[0]))));
+            return new ConstantCallSite(HERE.bindTo(point(declared(in.lookupClass(), name, of.length == 0 ? null : (String) of[0]))));
         } catch (ReflectiveOperationException | LinkageError e) {
             // A class that names one of a mod that is not here tells nobody its methods, and works all the same.
             return new ConstantCallSite(MethodHandles.constant(boolean.class, false));
         }
     }
 
-    private static Method declared(Class<?> in, String name, MethodType of) throws NoSuchMethodException {
+    private static Method declared(Class<?> in, String name, String of) throws NoSuchMethodException {
         for (Method m : in.getDeclaredMethods()) {
-            if (m.getName().equals(name) && (of == null || of.returnType() == m.getReturnType() && Arrays.equals(of.parameterArray(), m.getParameterTypes()))) return m;
+            if (m.getName().equals(name) && (of == null || of.equals(Type.getMethodDescriptor(m)))) return m;
         }
         throw new NoSuchMethodException(in.getName() + "." + name);
     }
@@ -155,7 +157,7 @@ public final class Hooks {
 
     private static CallSite around(MethodHandles.Lookup in, String name, MethodType type, MethodType of, boolean isStatic) throws ReflectiveOperationException {
         Class<?> c = in.lookupClass();
-        Point p = point(declared(c, name, of));
+        Point p = point(declared(c, name, of.descriptorString()));
         MethodHandle own = isStatic ? in.findStatic(c, name, of) : in.findSpecial(c, name, of, c);
         p.own = own.asType(own.type().generic()).asSpreader(Object[].class, own.type().parameterCount());
         return new ConstantCallSite(AROUND.bindTo(p).asCollector(Object[].class, type.parameterCount()).asType(type));
@@ -355,6 +357,23 @@ public final class Hooks {
             return p.own.invokeExact(all);
         } finally {
             passes[0] = null;
+        }
+    }
+
+    /** A function of the game's own, made where a program only steered: it runs held, and programs hear what it calls as they hear the rest of the game. Here, for {@link #ours} looks for the other frames. */
+    record Games(Object to) implements InvocationHandler {
+        @Override
+        public Object invoke(Object self, Method m, Object[] args) throws Throwable {
+            if (m.getDeclaringClass() == Object.class) return Guard.plain(self, to, m, args);
+            if (!m.trySetAccessible()) throw new IllegalAccessException(m.toString());
+            int was = Guard.lend();
+            try {
+                return m.invoke(to, args);
+            } catch (InvocationTargetException e) {
+                throw e.getCause();
+            } finally {
+                Guard.lent(was);
+            }
         }
     }
 

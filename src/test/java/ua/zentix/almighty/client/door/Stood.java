@@ -9,17 +9,46 @@ public class Stood implements Runnable {
         default int sides() {
             return 3;
         }
+
+        default Object kindOf() {
+            return "the shape's";
+        }
+
+        static int kindStatic() {
+            return 1;
+        }
+
+        private int kindPrivate() {
+            return 2;
+        }
+
+        default int both() {
+            return kindPrivate();
+        }
     }
 
-    public static class Square implements Shape {}
+    public static class Square implements Shape {
+        @Override
+        public String kindOf() {
+            return "own";
+        }
+    }
 
     public String way;
     public Path to;
     public Object came;
     public java.util.function.Supplier<String> asked;
 
-    public Object given() {
-        return came;
+    int twice(int n) {
+        return 2 * n;
+    }
+
+    static int kindTwice(int a) {
+        return a;
+    }
+
+    static int kindTwice(int a, long b) {
+        return (int) (a + b);
     }
 
     @Override
@@ -29,6 +58,12 @@ public class Stood implements Runnable {
                 case "sum" -> sum(2, 3L, 0.5);
                 case "add" -> add(1, 2);
                 case "down" -> down(5);
+                case "through" -> {
+                    int n = down(0);
+                    java.util.function.IntUnaryOperator later = this::twice;
+                    yield n + later.applyAsInt(4);
+                }
+                case "kinds" -> Shape.kindStatic() + " " + new Square().both() + " " + kindTwice(3) + " " + kindTwice(1, 3L) + " " + ((Shape) new Square()).kindOf();
                 case "sides" -> new Square().sides();
                 case "write" -> write(name());
                 case "far" -> {

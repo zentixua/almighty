@@ -27,9 +27,15 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   of several with one name say `'add(double, double, double)'` as `game.look` writes it. `before(self, ...args)` gives nothing, a list of new
   arguments, or `{result: value}` to leave the method out; `after(result, self, ...args)` nothing or `{result: value}`. `{result: value}` in place of
   a function answers without asking: for a method called thousands of times a frame. A subclass with a method of its own is hooked by itself.
-  Your own calls go past hooks. No constructor, no method that only hands out a field (write the field), nothing that leads out of the game, and what you give must fit, else your program ends.
+  Your own calls go past hooks. No constructor, nothing that leads out of the game, and what you give must fit, else your program ends.
   `const off = game.hook(...)`, `off()` takes it away; with the program all go.
-  `game.hook(mc.player, 'getJumpPower()', null, r => ({result: r * 2}))`
+  ```js
+  game.hook(mc.player, 'canStandOnFluid', (self, fluid) => self.isShiftKeyDown() ? undefined : {result: true})   // walks on water, sneaks to sink
+  game.hook(mc.player, 'turn(double, double)', (self, x, y) => [-x, -y])                                       // a mirrored mouse
+  const seen = {}                                                                                            // which particles come most; past 200 of a kind, none
+  game.hook(mc.particleEngine, 'add(Particle)', (self, p) => { const kind = String(p).split(',')[0]; if ((seen[kind] = (seen[kind] ?? 0) + 1) > 200) return {result: null} })
+  ```
+  An event, a field or a setting that does the same is cheaper: each call of a hooked method waits for your function.
 - **A class of your own**: `const Mine = game.extend(game('net.minecraft.client.gui.screens.Screen'), {init(self) { self.super$init(); }, tick(self) { ... }})`,
   then `new Mine(...)` with the parent's constructors. An abstract method needs a function; `self.super$name(...)` is the parent's.
 - **Final fields** of an object are written like others and come back; not a record's or a class' own (`static final`): put a new object where the old one stands.

@@ -225,20 +225,15 @@ public final class Guard {
     }
 
     private static Object carried(Object to, Class<?>[] as) {
-        return Proxy.newProxyInstance(as[0].getClassLoader(), as, new Carried(to, key()));
+        // Made by the game's own work, which a program only steers, it is the game's own: held, and no call of the program's.
+        return Proxy.newProxyInstance(as[0].getClassLoader(), as, held() && !games() ? new Carried(to, key()) : new Hooks.Games(to));
     }
 
     /** @param key made by the player's key in a program's window, which it then goes on being */
     private record Carried(Object to, boolean key) implements InvocationHandler {
         @Override
         public Object invoke(Object self, Method m, Object[] args) throws Throwable {
-            if (m.getDeclaringClass() == Object.class) {
-                return switch (m.getName()) {
-                    case "equals" -> self == args[0];
-                    case "hashCode" -> System.identityHashCode(self);
-                    default -> to.toString();
-                };
-            }
+            if (m.getDeclaringClass() == Object.class) return plain(self, to, m, args);
             if (!m.trySetAccessible()) throw new IllegalAccessException(m.toString());
             hold();
             int[] held = HELD.get();
@@ -253,6 +248,15 @@ public final class Guard {
                 release();
             }
         }
+    }
+
+    /** What a carried one answers for itself. */
+    static Object plain(Object self, Object to, Method m, Object[] args) {
+        return switch (m.getName()) {
+            case "equals" -> self == args[0];
+            case "hashCode" -> System.identityHashCode(self);
+            default -> to.toString();
+        };
     }
 
     /** In the constructor of a class that is a task by itself, and for a window a program opened. */
@@ -833,9 +837,9 @@ public final class Guard {
      * gets nothing of the program's, and a refusal there would break the class for good.
      */
     private static boolean starting() {
-        String door = Door.class.getName(), carried = Carried.class.getName();
+        String door = Door.class.getName(), carried = Carried.class.getName(), games = Hooks.Games.class.getName();
         return StackWalker.getInstance().walk(frames -> frames
-                .takeWhile(f -> !f.getClassName().equals(door) && !f.getClassName().equals(carried))
+                .takeWhile(f -> !f.getClassName().equals(door) && !f.getClassName().equals(carried) && !f.getClassName().equals(games))
                 .anyMatch(f -> f.getMethodName().equals("<clinit>")
                         || f.getMethodName().equals("loadClass") && !Rewriter.seen(f.getClassName().replace('.', '/'))));
     }

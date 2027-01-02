@@ -207,7 +207,7 @@ public final class ClientTests {
         });
         STEPS.add(() -> stop("undo"));
         STEPS.add(() -> once("undo_after", "const before = " + remembered + ";\n"));
-        for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged", "hooks_shut", "hooks", "extend", "inert")) STEPS.add(() -> once(name, ""));
+        for (String name : List.of("names", "files", "threads", "hosts", "speech", "memory", "insides", "groovy", "account", "events_forged", "hooks_shut", "hooks", "tasks", "extend", "inert")) STEPS.add(() -> once(name, ""));
         // What a program puts in place of a method's answer goes to a caller nobody holds: here a mod and the game ask by themselves.
         List<String> steers = new ArrayList<>(List.of("copy", "paste", "beside", "file", "honest", "wrong", "throws", "slow", "frame"));
         //? if <26.3

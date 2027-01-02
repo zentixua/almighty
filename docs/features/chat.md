@@ -86,7 +86,7 @@ only when undo has something of it to take back. A player who left gets theirs a
 |---|---|
 | "Almighty is away right now; it will read your message when it is back." | The agent has not read the message within `feed.away_seconds` (30), or made no call for a minute |
 | "Almighty is paused by the server owner; it will read your message when it is back." | The owner paused the agent (`/almighty pause`) |
-| "No game master is connected to this server right now: Almighty will read your message once one connects." | No bridge runs (single-player without `bridge.integrated`, the bridge off) |
+| "No game master is connected to this server right now: Almighty will read your message once one connects." | No bridge runs (the bridge is off, or could not start) |
 | "Nobody is listening: …" with the reason | No rule takes the line, the GM host is not connected, or no mind can be opened |
 | "Almighty finished without answering you. Ask again, or say it another way." | A mind's turn ended with nothing for the player |
 

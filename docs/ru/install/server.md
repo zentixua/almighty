@@ -24,7 +24,7 @@
    /gm привет
    ```
 
-Ведущий ответит в чате. `/almighty minds` в консоли скажет `host connected`.
+Ведущий ответит в чате. `/almighty minds` в консоли скажет `game master connected`.
 
 ## Что она спросит
 

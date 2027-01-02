@@ -12,7 +12,7 @@ The mod looks for the host in `almighty-host` in the server's folder, then in yo
 server or the world. It stops with them, and the mod starts it again if it dies. If another host is already connected,
 such as one you run [as a service](service.md), the mod starts none.
 
-`/almighty minds` in the server console says `host connected`, or why it is not. The settings are in `host.toml`:
+`/almighty minds` in the server console says `game master connected`, or why it is not. The settings are in `host.toml`:
 [GM host settings](../reference/gm-host.md).
 
 ## Change how you pay

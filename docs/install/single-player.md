@@ -16,6 +16,9 @@ Play with the game master in a world on your own computer, alone or with friends
    /gm hello
    ```
 
+If the mod is there first, a window tells you that the game master is missing; its button opens the page with the
+command. You can install it while the game runs.
+
 The game master answers in chat. It starts when you open a world and stops when you leave it. In your own world you are
 the owner, so it does whatever you ask.
 

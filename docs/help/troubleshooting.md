@@ -15,9 +15,20 @@ or newer on 26.3, 0.170.0 or newer on 26.4.1).
 
 ### The console has no "Almighty ready" line
 
-The bridge runs only on a dedicated server, not in single-player (see `bridge.integrated`). Check `bridge.enabled` in
-`config/almighty-common.toml` and the log for "Almighty bridge failed to start": often port 25650 is taken, so change
-`bridge.port`.
+Check `bridge.enabled` in `config/almighty-common.toml`, and in single player `bridge.integrated`, and look in the log
+for "Almighty bridge failed to start". When port 25650 is taken, the next free one is used; a port you set yourself
+has to be free, so choose another `bridge.port`.
+
+### The game master does not answer
+
+Type `/almighty minds` in the server console, or in your own world. It says one of these:
+
+- `no game master is installed here`: run the command it prints.
+- `it ended`, with a reason: the log has more, in the lines marked `[game master]`. When Claude is not signed in,
+  [sign in again](../install/gm-host.md#change-how-you-pay).
+- `the bridge is off in single player`: an older version wrote `integrated = false` under `[bridge]` in
+  `config/almighty-common.toml`. Set it to `true` and open the world again.
+- `the one that was runs apart from this server (a service)`: start that [service](../install/service.md) again.
 
 ### The log says "bridge.host is … without TLS" and the bridge does not start
 

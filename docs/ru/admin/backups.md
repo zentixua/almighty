@@ -61,7 +61,7 @@
 
 ## Проверьте, что всё работает
 
-`/almighty agents` показывает ваших агентов, а `/almighty minds` отвечает `host connected`, когда хост вернулся.
+`/almighty agents` показывает ваших агентов, а `/almighty minds` отвечает `game master connected`, когда хост вернулся.
 
 Смотрите также: [Файлы](../reference/files.md) · [Обновление Almighty](../install/updating.md) ·
 [Журнал, откат и кнопка остановки](audit-and-undo.md) · [Приватность](privacy.md)

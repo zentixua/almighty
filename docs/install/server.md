@@ -24,7 +24,7 @@ Crafty. For the server's owner.
    /gm hello
    ```
 
-The game master answers in chat. `/almighty minds` in the console says `host connected`.
+The game master answers in chat. `/almighty minds` in the console says `game master connected`.
 
 ## What it asks
 

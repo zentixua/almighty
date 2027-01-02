@@ -20,17 +20,16 @@ the bridge without opening the bridge to the internet:
 
 ## The GM host on another machine
 
-The [GM host](../install/gm-host.md) can run on your own computer for a server elsewhere, for example where the hosting
-has no Node.js. With SSH, open a tunnel and leave it open:
+The [GM host](../install/gm-host.md) normally runs beside the server. To run it on a machine of its own, use the
+package from [Run the host as a service](../install/service.md) there, with the server's `config/almighty/token`
+copied to it. Keep a tunnel open for it, and leave `url` in `host.toml` as it is:
 
 ```sh
 ssh -N -L 25650:127.0.0.1:25650 you@server
 ```
 
-Then start the host on your computer in any folder that is not a server's: press Enter for the address
-`http://127.0.0.1:25650` and paste the token from the server's `config/almighty/token`. It is saved for your user
-only. While your computer is off, the game master does not answer. Without SSH the bridge needs its own HTTPS (below);
-give the host that address.
+Without SSH the bridge needs its own HTTPS (below); set `url` to that address. While that machine is off, the game
+master does not answer.
 
 ## A public HTTPS address
 

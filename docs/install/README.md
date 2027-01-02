@@ -61,7 +61,7 @@ of these. The command picks the jar.
 NeoForge for Minecraft 26.4.1 is itself a beta: its makers have no release build yet. Forge, Quilt, Paper and Spigot are
 not supported. Neither is free hosting such as Aternos, which offers only mods from its own library.
 
-The host takes about 500 MB on disk, 90 MB of memory while nobody talks to the game master, and about 165 MB more for
+The host takes about 550 MB on disk, 90 MB of memory while nobody talks to the game master, and about 165 MB more for
 each player it is answering.
 
 While Almighty is in alpha, only the latest release gets fixes

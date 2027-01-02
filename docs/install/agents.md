@@ -60,8 +60,8 @@ owner; change those [in the game or the console](../admin/permission-tasks.md).
 
 ## Check the result
 
-Start the server. Its console says that the game master is connected, and `/almighty minds` in the console says
-`host connected`. Then ask your user to write `/gm hello` in the game: installed means that the game master answers.
+Start the server. Its console says `Almighty: game master connected`, and so does `/almighty minds` there at any time.
+Then ask your user to write `/gm hello` in the game: installed means that the game master answers.
 
 Tell your user who owns the server, how they pay, and with a key the spending cap.
 

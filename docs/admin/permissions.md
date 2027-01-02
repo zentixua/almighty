@@ -23,7 +23,8 @@ Commands always go through vanilla's own permission checks: a request runs its c
 operator level, or at the level of their role if that is higher (owner 4, admin 3, builder 2, member and guest 0),
 never above the agent's ceiling. Unasked, the agent runs commands at the level of its floor.
 
-Owners are listed by UUID, never by name. On a server with no owner yet, the first verified level-4 operator who
+Owners are listed by UUID, never by name. On a new server the [install command](../install/server.md#what-it-asks) names
+the owner. On a server with no owner yet, the first verified level-4 operator who
 approves a sign-in in game becomes the owner ([Connect your agent](../connect/README.md#connect-and-approve)). Add more
 with `/almighty owner add <player>` in the console or in game as an owner (the player must have joined once).
 `/almighty role <player> <role> [duration]` raises a verified player to a role for a while, for example

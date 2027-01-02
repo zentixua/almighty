@@ -61,7 +61,7 @@ Players keep their memory and rights as long as their UUIDs stay the same: keep 
 
 ## Check that it works
 
-`/almighty agents` lists your agents, and `/almighty minds` says `host connected` once the host is back.
+`/almighty agents` lists your agents, and `/almighty minds` says `game master connected` once the host is back.
 
 See also: [Files](../reference/files.md) · [Update Almighty](../install/updating.md) ·
 [Audit, undo and the stop button](audit-and-undo.md) · [Privacy](privacy.md)

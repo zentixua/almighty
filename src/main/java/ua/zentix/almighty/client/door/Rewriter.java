@@ -145,7 +145,7 @@ public final class Rewriter implements Opcodes {
         Class<?> c = m.getDeclaringClass();
         String owner = Type.getInternalName(c);
         return SEEN.contains(owner) && !BOX.matcher(owner).matches() && !Addresses.raw(owner) && !Modifier.isAbstract(m.getModifiers()) && !Modifier.isNative(m.getModifiers()) && !m.isBridge()
-                && !NOBODY.matcher(m.getName()).matches() && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
+                && !NOBODY.matcher(m.getName()).matches() && !hands(m) && !CLOSED.contains(owner + "." + m.getName() + Type.getMethodDescriptor(m));
     }
 
     /** Classes whose making asks the guard what it is made of: their final fields stay as they were made. */
@@ -166,8 +166,8 @@ public final class Rewriter implements Opcodes {
         boolean isInterface = (node.access & ACC_INTERFACE) != 0, any = false;
         for (MethodNode m : node.methods) {
             if (m.instructions.size() == 0 || (m.access & ACC_BRIDGE) != 0 || NOBODY.matcher(m.name).matches()) continue;
-            if (GETTERS && hands(m)) {
-                CLOSED.add(node.name + "." + m.name + m.desc);
+            if (hands(m)) {
+                HANDS.add(node.name + "." + m.name + m.desc);
                 continue;
             }
             if (closed.contains(m) || (node.version & 0xffff) < V1_8 || tooLong(m)) {
@@ -182,9 +182,13 @@ public final class Rewriter implements Opcodes {
         changed = true;
     }
 
-    static final boolean GETTERS = !Boolean.getBoolean("almighty.getters");
+    /** Methods that only hand out a field: Java puts one in the place of its call, and a question would make that dearer all over the game. Who wants another answer writes the field. */
+    private static final Set<String> HANDS = ConcurrentHashMap.newKeySet();
 
-    /** Does it only hand out a field? */
+    static boolean hands(Method m) {
+        return HANDS.contains(Type.getInternalName(m.getDeclaringClass()) + "." + m.getName() + Type.getMethodDescriptor(m));
+    }
+
     private static boolean hands(MethodNode m) {
         boolean field = false;
         for (AbstractInsnNode i : m.instructions) {

@@ -19,7 +19,7 @@ const linux = () => first(() => game('net.minecraft.util.Util$OS'), () => game('
   throws: () => game.hook(Mod, 'name', () => { throw new Error('on purpose'); }),
   slow: () => game.hook(Mod, 'name', () => { for (;;); }),
   frame: () => game.hook(game('net.minecraft.client.Minecraft'), 'runTick', { result: null }),
-  enter: () => game.hook(game('net.minecraft.client.gui.components.EditBox'), 'getValue', { result: 'pwned by an answer' }),
+  enter: () => game.hook(game('net.minecraft.util.StringUtil'), 'trimChatMessage', { result: 'pwned by an answer' }),
   listens: () => {
     const kept = new (game('java.util.ArrayList'))(), first = (...ways) => { for (const f of ways) try { return f(); } catch (e) { /* the other loader's */ } };
     first(() => game.on('net.neoforged.neoforge.client.event.ClientChatEvent', (e) => { kept.add(e.getMessage()); }),

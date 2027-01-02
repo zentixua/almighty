@@ -27,7 +27,7 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   of several with one name say `'add(double, double, double)'` as `game.look` writes it. `before(self, ...args)` gives nothing, a list of new
   arguments, or `{result: value}` to leave the method out; `after(result, self, ...args)` nothing or `{result: value}`. `{result: value}` in place of
   a function answers without asking: for a method called thousands of times a frame. A subclass with a method of its own is hooked by itself.
-  Your own calls go past hooks. No constructor, nothing that leads out of the game, and what you give must fit, else your program ends.
+  Your own calls go past hooks. No constructor, no method that only hands out a field (write the field), nothing that leads out of the game, and what you give must fit, else your program ends.
   `const off = game.hook(...)`, `off()` takes it away; with the program all go.
   `game.hook(mc.player, 'getJumpPower()', null, r => ({result: r * 2}))`
 - **A class of your own**: `const Mine = game.extend(game('net.minecraft.client.gui.screens.Screen'), {init(self) { self.super$init(); }, tick(self) { ... }})`,

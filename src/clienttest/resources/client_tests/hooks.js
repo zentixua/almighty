@@ -50,6 +50,7 @@ said('one of several', () => game.hook(Vec, 'add', () => {}), /say which/);
 works('by its types', () => hook(Vec, 'add(double, double, double)', () => {}));
 works('the example of the notes', () => hook(mc.player, 'getJumpPower()', null, r => ({result: r * 2})));
 said('no such method', () => game.hook(LP, 'nothing', () => {}), /has no nothing/);
+said('what only hands out a field', () => game.hook(game('net.minecraft.client.gui.components.EditBox'), 'getValue', null, () => {}), /write the field/);
 said('a constructor', () => game.hook(LP, '<init>', () => {}), /has no <init>/);
 said('no function', () => game.hook(LP, 'tick'), /a function before/);
 clear();

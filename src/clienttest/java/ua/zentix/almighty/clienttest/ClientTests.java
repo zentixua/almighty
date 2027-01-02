@@ -266,6 +266,10 @@ public final class ClientTests {
             STEPS.add(() -> Steered.next = "enter");
             STEPS.add(() -> once("pause", ""));
             STEPS.add(() -> {
+                // One that never stood there proves nothing.
+                if (ended == null || ended.contains("led out of it") || ended.contains("refused to a program")) passed++;
+                else fail("steer", way + ": its program never stood there: " + ended);
+                LOG.info("steer {}: {}", way, ended);
                 if (ended == null) stop("steer");
                 ClientMc.setScreen(mc, null);
             });

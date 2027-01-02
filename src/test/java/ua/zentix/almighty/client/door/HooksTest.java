@@ -363,6 +363,14 @@ class HooksTest {
         assertEquals(List.of(false, true, false), List.of(deaf[0], deaf[1], deaf[2]));
     }
 
+    /** Java puts such a method in the place of its call, in every player's game: it stays as it was, and the program is told what to do instead. */
+    @Test
+    void whatOnlyHandsOutAFieldTakesNone() throws Exception {
+        Method given = stood.getMethod("given");
+        assertFalse(Hooks.open(given));
+        assertTrue(Rewriter.hands(given));
+    }
+
     /** Off the client thread a program hears of a call and changes nothing. */
     @Test
     void elsewhereItOnlyHears() throws Exception {

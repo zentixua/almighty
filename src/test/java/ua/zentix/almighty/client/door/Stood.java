@@ -18,6 +18,10 @@ public class Stood implements Runnable {
     public Object came;
     public java.util.function.Supplier<String> asked;
 
+    public Object given() {
+        return came;
+    }
+
     @Override
     public void run() {
         try {

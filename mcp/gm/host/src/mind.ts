@@ -143,9 +143,15 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
   'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
 
+/** A refusal stays in the conversation with the end it named, and a mind told people of a limit that was over: the word that it
+ * goes on (`Host.endedNote`) is read last, so this stands where every turn has it. */
+const LIMITS = 'You read on only while the model provider answers you: a usage limit of its named further up ' +
+  'is over, whatever end it gave, and need not hold anyone up. That goes for you and ' +
+  'for each helper on your model, as a fork is: one that it ended goes on when you write to it, if nobody cancelled its work.';
+
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${CHAT_BEFORE}`;
+  return `${toolsText(s, work)}\n\n${CHAT_BEFORE}\n\n${LIMITS}`;
 }
 
 function toolsText(s: Shape, work: string): string {

@@ -1716,10 +1716,6 @@ test('each subagent\'s bridge calls act in a scope of its own; stopping the suba
     'the main thread\'s calls are untouched');
   assert.deepEqual(await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', tool_name: 'Read', tool_input: {}, tool_use_id: 'u4' }), {},
     'only the bridge\'s tools');
-  const spoken = await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker', tool_name: 'mcp__almighty__say', tool_input: {}, tool_use_id: 'u4b' });
-  assert.equal(spoken.hookSpecificOutput.permissionDecision, 'deny', 'only the mind speaks');
-  assert.match(spoken.hookSpecificOutput.permissionDecisionReason, /in your report.*`main` with SendMessage/, 'and the way is named');
-  assert.deepEqual(await run('PreToolUse', { tool_name: 'mcp__almighty__say', tool_input: {}, tool_use_id: 'u4c' }), {}, 'the mind does');
   const shell = { command: 'gm status', run_in_background: true };
   assert.deepEqual((await run('PreToolUse', { agent_id: 'ac857e89ef75192c7', agent_type: 'almighty:worker', tool_name: 'Bash', tool_input: shell, tool_use_id: 'u5' }))
     .hookSpecificOutput.updatedInput, { command: "export ALMIGHTY_SCOPE=mind:judge/game/worker-ac857e89\ngm status", run_in_background: true }, 'its shell knows the scope');

@@ -73,19 +73,19 @@ conversation, which tells the people.
 between steps, so what is more than one or two quick calls goes at once to a helper, of the kind the mind chooses, as in any
 Claude Code.
 
-**One voice.** In Claude Code a subagent cannot speak to the person: its report goes to whoever started it, who tells. Here
-`say` is the way to people, and a subagent has the mind's tools, a fork the person's line too: helpers answered it a second time. So
-a subagent of any kind, or one of its own, has no `say`: the host's `PreToolUse` hook refuses it by `agent_id`
-(`Subscopes.stamp`), which is the only stock way that reaches a fork; the `worker` is not offered it (`disallowedTools`), and
-`gm say` in a helper's shell is refused too. The refusal names the way: the report, or `SendMessage` to `main`. What a rule or a
-script says is the game's and passes. The report wakes the mind or is read at its next step (`engine.test.ts`). **What a mind has not read when its process ends is told to it
+**A helper may speak.** In Claude Code a subagent cannot speak to the person: its report goes to whoever started it, who tells. Here
+`say` is the way to people and to other minds, and a helper has it too, in its own scope (`Subscopes.stamp`), so two may answer one
+line. Nothing decides who speaks; they settle it, knowing how it is. That minds and helpers are one game master to a person, and
+that what was told is in `to/<name>`, stands in the description of `say`: the one text every speaker has, since of the subagents only a
+fork has the mind's instruction (any other starts with its own definition, the mind's prompt and the tools). Neither the mind nor
+a helper is handed what the other said meanwhile: it is in `to/<name>`, which both read with the mind's token (`ApiStreams.reader`).
+The report wakes the mind or is read at its next step (`engine.test.ts`). **What a mind has not read when its process ends is told to it
 once.** Claude Code keeps a finished task's word in the process's memory, so the host keeps its name (`MindState.unread`; never
 its report, which holds others' words, a quoted envelope too) until a
 turn that began after it ends well, or the mind rests; one that works again or that was stopped is not kept. When the process ends,
 however it ends, these and the live tasks go over to `MindState.lost` (`carry`), which the word to go on or the stop line names; a
 helper tells its result again when written to. A line a turn was on goes in again under a new uuid (Claude Code passes over one its
-transcript has), and its envelope says so. The mod cannot hold this: only Claude Code knows who of a mind calls, and for a game master without our host the `worker`'s
-definition and the base are all there is.
+transcript has), and its envelope says so.
 
 The `almighty` MCP server is `alwaysLoad` (deferred, its tools were
 looked up again after every compaction). A person's line is human input (`origin: human`); a note
@@ -118,6 +118,8 @@ it either still here, where reading the stop drops it, or in its own turn, which
 (`recall`) the host takes it back, or ends the process when Claude Code already has it. What the hourly budget stopped gets no
 such word. While it waits the report names it as a task (`waits-to-go-on`) without `busy`: the mod keeps the work for whom it was,
 and a limit it was told of still holds, since nothing runs.
+That an earlier usage limit is over for the mind's own model is said in its instruction (`LIMITS`, `mind.ts`), not in this
+note: what the mind answers before the note needs it too. A helper on another model may still be limited.
 
 Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, and after the
 first poll (`goOn`) that word to each mind with work under way (`MindState.working`: busy, or the word was due; or tasks). It

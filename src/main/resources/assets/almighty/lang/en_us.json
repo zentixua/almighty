@@ -329,7 +329,7 @@
   "almighty.configuration.microphone": "Microphone",
   "almighty.configuration.microphone.tooltip": "Part of the microphone's name; empty: the system default.",
   "almighty.configuration.language": "Language",
-  "almighty.configuration.language.tooltip": "The language you speak (en, ru, uk …); auto: detected.",
+  "almighty.configuration.language.tooltip": "The languages you speak, the main one first (ru or ru, en, uk); no other is recognised. auto: those of your computer, its keyboard layouts and your game; detected where these are only English.",
   "almighty.configuration.show_hint": "Show the voice hint",
   "almighty.voice.off.no_server": "This server has no Almighty voice",
   "almighty.voice.off.no_key": "Voice is off: the server owner has not set a speech key",

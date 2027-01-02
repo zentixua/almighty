@@ -11,9 +11,8 @@ new server the first level-4 operator who approves in game becomes its owner, an
 own ([Quick start](../start/quick-start.md#4-approve-the-sign-in)).
 
 An app connected here gets the same 15 tools as the game master's minds, but it is not a mind: it acts with its own
-token's rights, and players' lines reach your own app only while the GM host is not running. Helpers that such an app
-starts (subagents) can write to players themselves; only the plugin's `worker` cannot, as no helper of the GM host
-can. The minds themselves run in the GM host ([Game master mode](../features/game-master.md)).
+token's rights, and players' lines reach your own app only while the GM host is not running. The minds themselves run in
+the GM host ([Game master mode](../features/game-master.md)).
 
 `/almighty connect` in the console (or in the game, as an operator) prints the address, these lines and clickable
 links for the apps that have install links.

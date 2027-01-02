@@ -12,6 +12,7 @@ env:
   PYTHONIOENCODING: utf-8
 jobs:
   run:
+    if: contains(github.event.head_commit.message, '[run]')
     strategy:
       fail-fast: false
       matrix:
@@ -148,3 +149,13 @@ jobs:
           P=$!; tail -n +1 -F w/client.txt --pid=$P 2>/dev/null | grep --line-buffered -E '\[spike|bridge listening|FATAL|Exception' | cut -c1-220; sleep 2; pgrep -af 'launch.mjs|claude' || echo "nothing of the host left after the game"
       - if: always()
         run: tail -60 w/client.txt | cut -c1-300
+  musl:
+    if: contains(github.event.head_commit.message, '[musl]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          docker run --rm -v $PWD/$D:/s:ro -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl; echo "== Alpine as it is"; bash /s/install.sh 2>&1 | head -4
+            apk add -q libstdc++; echo "== with libstdc++"; bash /s/install.sh; C=$(ls -d /root/.almighty-gm-host/runtime/host-*/node_modules/@anthropic-ai/claude-agent-sdk-linux*); echo $C; $C/claude --version; apk del -q libstdc++; echo "== Claude Code without libstdc++"; $C/claude --version 2>&1 | head -3'

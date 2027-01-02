@@ -240,7 +240,25 @@ public final class GmBotFlightWayGameTests {
         seq.thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
     }
 
-    /** Eight swimmers, half on each side of a wall in a pool, change places three times through its one gap. */
+    /** Four on the floor and four on a roof change places three times by its one ladder. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_ladder", timeoutTicks = 8000, skyAccess = true)
+    public static void upAndDownOneLadder(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        GmBotWalkGameTests.box(h, Blocks.STONE, 25, 2, 15, 40, 7, 40);
+        for (int y = 2; y <= 7; y++) place(h, 24, y, 27, "minecraft:ladder[facing=west]");
+        List<Vec3[]> ways = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            Vec3 low = new Vec3(17.5, 2, 22.5 + i / 2 * 3), high = new Vec3(31.5, 8, 22.5 + i / 2 * 3);
+            ways.add(i % 2 == 0 ? new Vec3[] {low, high} : new Vec3[] {high, low});
+        }
+        List<String> wrong = new ArrayList<>();
+        changePlaces(h, h.startSequence(), "ladder", ways, 600, wrong).thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
+    }
+
+    /**
+     * Eight swimmers, half on each side of a wall in a pool, change places three times through its one gap. Sent to one point they then
+     * make room for each other: too many in one place would be crushed ({@code maxEntityCramming}).
+     */
     @GameTest(template = "field", batch = "gm_bot_flight_way_pool", timeoutTicks = 8000, skyAccess = true)
     public static void fromBothSidesOfAPool(GameTestHelper h) {
         h.onEachTick(Lookout::awaitSearches);
@@ -256,7 +274,24 @@ public final class GmBotFlightWayGameTests {
             ways.add(i % 2 == 0 ? new Vec3[] {west, east} : new Vec3[] {east, west});
         }
         List<String> wrong = new ArrayList<>();
-        changePlaces(h, h.startSequence().thenIdle(20), "swim", ways, 900, wrong).thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
+        List<Bot> crowd = new ArrayList<>();
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        changePlaces(h, h.startSequence().thenIdle(20), "swim", ways, 900, wrong).thenExecute(() -> {
+            for (int i = 0; i < 8; i++) {
+                Vec3 at = h.absoluteVec(new Vec3(12.5 + i, 4, 22.5));
+                Bot bot = spawn(h, "GmMeetCrowd" + i, 5.5, 5.5 + i);
+                bot.player().teleportTo(at.x, at.y, at.z);
+                crowd.add(bot);
+                f.add(act(h, bot.name(), walkTo(h, new Vec3(17.5, 4, 28.5), "")));
+            }
+        }).thenWaitUntil(() -> f.forEach(GmBotFlightWayGameTests::done)).thenIdle(60).thenExecute(() -> {
+            double least = 99;
+            for (Bot a : crowd) for (Bot b : crowd) if (a != b) least = Math.min(least, a.player().distanceTo(b.player()));
+            LogUtils.getLogger().info("Almighty bots meet: 8 swimmers at one point, nearest {}", least);
+            crowd.forEach(bot -> leave(h, bot.name()));
+            check(least > 0.3, "swimmers stay in one place: " + least);
+            check(wrong.isEmpty(), wrong.toString());
+        }).thenSucceed();
     }
 
     private static boolean flies(String how, int i) {
@@ -290,9 +325,9 @@ public final class GmBotFlightWayGameTests {
         }).thenIdle(5);
     }
 
-    /** Two bots push each other only while both stand; anybody else is pushed as ever, and a team's rule against it still holds. */
+    /** Two bots push each other only while both rest; anybody else is pushed as ever, and a team's rule against it still holds. */
     @GameTest(template = "field", batch = "gm_bot_flight_way_pushes", timeoutTicks = 2000, skyAccess = true)
-    public static void botsPushEachOtherOnlyWhileBothStand(GameTestHelper h) {
+    public static void botsPushEachOtherOnlyWhileBothRest(GameTestHelper h) {
         record Pair(String what, boolean flies, boolean otherFlies, String other, String rule, boolean pushed) {}
         List<Pair> all = List.of(new Pair("two bots in flight", true, true, "bot", null, false), new Pair("one in flight, one on foot", true, false, "bot", null, false),
                 new Pair("two bots that stand", false, false, "bot", null, true), new Pair("one that stands and one on its way", false, false, "walker", null, false), new Pair("one in flight and a villager", true, false, "villager", null, true),

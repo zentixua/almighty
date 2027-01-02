@@ -280,7 +280,7 @@ public final class MovementStride extends Movement {
         return tread.forward();
     }
 
-    /** Whether a living body stands ahead: touching, wide ones push each other off as hard as they walk. */
+    /** Whether somebody who pushes stands ahead: touching, wide bodies push each other off as hard as they walk. */
     private boolean blocked(LivingEntity body, double dx, double dz) {
         for (Entity other : body.level().getEntities(body, body.getBoundingBox().inflate(0.1), ctx::inTheWay)) {
             boolean ahead = (other.getX() - body.getX()) * dx + (other.getZ() - body.getZ()) * dz > 0;

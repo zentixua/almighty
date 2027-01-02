@@ -24,7 +24,7 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   and see the spot, and places the block turned as asked. It can also go to where a chest, a lever or a sign can be
   clicked. What keeps it from that, it says ([Bots](../features/bots.md)).
 - Bots that meet no longer block each other in a doorway, a passage or on a ladder, on foot, in flight or swimming: two
-  bots push each other only while both stand. Players and mobs push and are pushed as before ([Bots](../features/bots.md)).
+  bots push each other only while both rest. Players and mobs push and are pushed as before ([Bots](../features/bots.md)).
 - On 1.21.1 a bot's way counts once in its statistics and for its hunger, no longer twice.
 - A bot reads a menu's numbers, a mod's included: how far a furnace or a brewing stand is, what an anvil asks. It also
   sees what the buttons of an enchanting table, a stonecutter and a loom choose between. For programs that read `bot

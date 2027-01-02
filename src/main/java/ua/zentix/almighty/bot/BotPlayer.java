@@ -28,19 +28,19 @@ public final class BotPlayer extends ServerPlayer {
     }
 
     /**
-     * Two bots push each other apart only while both stand. The server lets each of two bodies push both, every tick and the more the more
+     * Two bots push each other apart only while both rest. The server lets each of two bodies push both, every tick and the more the more
      * bodies there are, which is as strong as a key: bots that met in a doorway held each other there. One on its way steers by its keys, and in
      * the air nothing would stop it once pushed. Who pushes at all is asked before, so a team's own rule ({@code collisionRule}) still holds;
      * people and mobs push and are pushed as ever.
      */
     @Override
     public void push(net.minecraft.world.entity.Entity other) {
-        if (!(other instanceof BotPlayer bot) || stands() && bot.stands()) super.push(other);
+        if (!(other instanceof BotPlayer bot) || rests() && bot.rests()) super.push(other);
     }
 
-    /** On the ground, without a key that moves it along. */
-    private boolean stands() {
-        return onGround() && xxa == 0 && zza == 0;
+    /** Without a key that moves it along, on the ground or in water, which soon stop what was pushed. */
+    private boolean rests() {
+        return xxa == 0 && zza == 0 && (onGround() || isInWater() && isAffectedByFluids());
     }
 
     @Override

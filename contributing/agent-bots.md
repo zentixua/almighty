@@ -116,13 +116,13 @@ again (a new click for `attack`/`use`).
   - No headway: 160 ticks on a way within one block of one place end the step, whatever holds the body (`Walk`), and `stuck`
     names the block or the one it stands against (`WalkTo.against`). A body that never comes down to the ground
     (levitation) ends it after 100. Searching, waiting for chunks and standing beside whom it follows do not count.
-- Bots that meet (`BotPlayer.push`): two bots push each other only while both stand, on the ground and without a key of walking.
+- Bots that meet (`BotPlayer.push`): two bots push each other only while both rest: no key that moves them along, and ground or water to stop them.
   - Why they hung: on the server each of two touching bodies pushes both, in its own turn. That is up to 0.077 a tick for ordinary bodies
     that touch, against 0.049 of a key of flight, 0.02 of a swimmer's and 0.098 of a walker's, and it adds up with each body more. The push is
     there as long as they touch, so nobody gets through by pressing on.
   - Measured (2.1.2027), a doorway one wide and two high, half the bots on each side, four trips each (trips done, ticks):
 
-    | | Vanilla's push | Not between two in flight (#1119) | While both stand |
+    | | Vanilla's push | Not between two in flight (#1119) | While both rest |
     |---|---|---|---|
     | 12 on foot | 48 of 48, 1203 | as vanilla | 48 of 48, 820 |
     | 12 in flight | 47 of 48, 1311 | 48 of 48, 515 | 48 of 48, 516 |
@@ -136,10 +136,13 @@ again (a new click for `attack`/`use`).
     Stairs, a bridge and a passage one wide and big bodies gain 14 to 48 % of the ticks. Ridden mounts are the same: vanilla never pushes one.
     With 100 on foot a server tick takes 6.1 to 6.7 ms, 9.0 to 9.2 with vanilla's push.
   - Other rules measured. Never between bots: as quick, but 20 sent to one spot on foot stand in one another for good, 0.05 blocks apart
-    (now 0.78, with vanilla's push 0.78). While neither holds a key, in the air too: those who hover at one spot slide 2 to 10 blocks
+    (now 0.78, as with vanilla's push). While neither holds a key, in the air too: those who hover at one spot slide 2 to 10 blocks
     off it, since nothing stops them. Each pushed only in the other's turn, as a person's client has it: 355 of 400 with 100 in
     flight. Standing aside for who comes (#1119): 32 of 39 trips with 8.
-  - The price: in flight and in water bots can stay in one place, and a bot on its way goes through one that stands.
+  - The price: in flight bots can stay in one place, and a bot on its way goes through one that stands.
+  - Vanilla hurts who stands among 24 others or more (`maxEntityCramming`), and counts them whether they push or not. In survival: 100 on foot
+    through the doorway, no damage; 60 who swim to one point, none, with vanilla's push 6 died; 60 on foot to one point, one hit in
+    all. Bots that rest in water without pushing were crushed: 6 of 30, 36 of 60. That is why water counts as rest.
 - Flight (`FlyTo`, `Flight`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts.
   - The body's numbers come from the game each tick (`Flight.of`): a key's push from its flying speed, and the part of the
     speed kept: 0.91 across (26.4: by `air_drag_modifier`) and 0.6 up or down. Let go at speed `v`, an ordinary bot glides

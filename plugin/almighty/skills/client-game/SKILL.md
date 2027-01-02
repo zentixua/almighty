@@ -32,7 +32,8 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   Your own calls go past hooks. No constructor, nothing that leads out of the game, and what you give must fit, else your program ends.
   `const off = game.hook(...)`, `off()` takes it away; with the program all go.
   ```js
-  game.hook(mc.player, 'canStandOnFluid', (self, fluid) => self.isShiftKeyDown() ? undefined : {result: true})   // walks on water, sneaks to sink
+  const solid = game('net.minecraft.world.phys.shapes.Shapes').box(0, 0, 0, 1, 0.9, 1)                         // walks on water and lava
+  game.hook(game('net.minecraft.world.level.block.LiquidBlock'), 'getCollisionShape', {result: solid})
   game.hook(mc.player, 'turn(double, double)', (self, x, y) => [-x, -y])                                       // a mirrored mouse
   const seen = {}                                                                                            // which particles come most; past 200 of a kind, none
   game.hook(mc.particleEngine, 'add(Particle)', (self, p) => { const kind = String(p).split(',')[0]; if ((seen[kind] = (seen[kind] ?? 0) + 1) > 200) return {result: null} })

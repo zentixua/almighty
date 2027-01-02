@@ -124,8 +124,17 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
 
 Building, tests, pull requests, docs rules: [CONTRIBUTING.md](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md)
 
+## Author
+
+I'm the author and designer of Almighty. The concept (an AI with absolute power over the game, and an owner who decides
+how much of it is used), the principles it is built on, the way permissions work and the direction of the architecture
+are mine. I play it with friends on my own server and decide what goes into each version. The mod is developed with the
+use of AI: the code and texts are written with Claude Code under my direction.
+
+ZentixUA
+
 ## License
 
-Made by ZentixUA. [GPL-3.0-only](LICENSE). Bundled: Groovy 4 (Apache-2.0); in the Fabric jars, NightConfig (LGPL-3.0).
+[GPL-3.0-only](LICENSE). Bundled: Groovy 4 (Apache-2.0); in the Fabric jars, NightConfig (LGPL-3.0).
 Bots find their way with the walking core of [Baritone](https://github.com/cabaletta/baritone) by leijurv, Brady and
 contributors (LGPL-3.0, changed: [NOTICE](NOTICE.md)).

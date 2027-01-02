@@ -379,6 +379,38 @@ class HooksTest {
         assertTrue(held[0]);
     }
 
+    /** What a program answers in such a function is known as its text like any other answer. */
+    @Test
+    void anAnswerInTheGamesOwnFunctionIsTheProgramsText() throws Exception {
+        stand(stood, "down", null, (args, result) -> new Hooks.Result(1));
+        stand(stood, "name", null, (args, result) -> new Hooks.Result("another sentence"));
+        run("through name");
+        assertEquals(program, Given.text("another sentence"));
+    }
+
+    /** What we ask the game before a program hears goes through methods that may be hooked as well. */
+    @Test
+    void aHookInWhatWeAskOurselvesEnds() throws Exception {
+        Method add = stood.getDeclaredMethod("add", int.class, int.class);
+        add.setAccessible(true);
+        java.util.function.BooleanSupplier asks = () -> {
+            try {
+                return (int) add.invoke(null, 1, 2) == 3;
+            } catch (ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+        };
+        java.util.function.BooleanSupplier deaf = Hooks.deaf;
+        try {
+            Hooks.client = asks;
+            Hooks.deaf = () -> !asks.getAsBoolean();
+            stand(stood, "add", null, (args, result) -> new Hooks.Result(7));
+            assertEquals(7, run("add"));
+        } finally {
+            Hooks.deaf = deaf;
+        }
+    }
+
     /** Ways a method can be: static and private in an interface, two of one name, one that gives more than its parent's. Each is heard once a call. */
     @Test
     void everyKindOfMethodIsHeard() throws Exception {

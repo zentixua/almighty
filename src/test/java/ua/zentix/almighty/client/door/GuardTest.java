@@ -701,6 +701,27 @@ final class GuardTest {
         assertFalse(Guard.held());
     }
 
+    /** A call the program makes while the game works for it: what the game made in the meantime is not that call's. */
+    @Test
+    void eachCallHasItsOwnMemory() {
+        Object games = new Object(), own = new Object();
+        int was = Guard.lend();
+        try {
+            Guard.memory(games);
+            int within = Guard.call();
+            try {
+                Guard.memory(own);
+                assertEquals(0, Guard.back(own));
+                assertEquals(Guard.DROP, Guard.back(games));
+            } finally {
+                Guard.called(within);
+            }
+            assertEquals(0, Guard.back(games));
+        } finally {
+            Guard.lent(was);
+        }
+    }
+
     @SuppressWarnings("unused")
     private static final class Sizes {
         byte kind() { return 0; }

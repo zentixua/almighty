@@ -44,6 +44,11 @@ works('an answer beside a packet', () => hook(LP, 'isControlledCamera', { result
 await wait(500);
 check('the connection stands', mc.player.connection.getConnection().isConnected());
 clear();
+// What the guard itself asks the game before a program hears: hooked, it ends nothing and nobody.
+let asks = 0;
+works('methods the guard asks', () => { hook(mc, 'getSingleplayerServer', () => { asks++; }); hook(game('net.minecraft.util.thread.BlockableEventLoop'), 'isSameThread', () => { asks++; }); });
+check('they are heard, and the game goes on', await until(() => asks > 3), asks);
+clear();
 // Two overloads: the program says which. And what cannot be.
 const said = (name, f, by) => { try { f(); failed.push(name + ' was let through'); } catch (e) { check(name, by.test(e.message), e.message); } };
 said('one of several', () => game.hook(Vec, 'add', () => {}), /say which/);

@@ -39,6 +39,10 @@ public class Stood implements Runnable {
     public Object came;
     public java.util.function.Supplier<String> asked;
 
+    String named() {
+        return name();
+    }
+
     int twice(int n) {
         return 2 * n;
     }
@@ -62,6 +66,11 @@ public class Stood implements Runnable {
                     int n = down(0);
                     java.util.function.IntUnaryOperator later = this::twice;
                     yield n + later.applyAsInt(4);
+                }
+                case "through name" -> {
+                    down(0);
+                    java.util.function.Supplier<String> later = this::named;
+                    yield later.get();
                 }
                 case "kinds" -> Shape.kindStatic() + " " + new Square().both() + " " + kindTwice(3) + " " + kindTwice(1, 3L) + " " + ((Shape) new Square()).kindOf();
                 case "sides" -> new Square().sides();

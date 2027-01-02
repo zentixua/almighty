@@ -82,8 +82,8 @@ public final class Hooks {
     }
 
     private static final Map<Method, Point> POINTS = new ConcurrentHashMap<>();
-    /** The point whose method runs next on this thread past its question, and whether a program is being asked. */
-    private static final ThreadLocal<Object[]> PASSES = ThreadLocal.withInitial(() -> new Object[3]);
+    /** The point whose method runs next on this thread past its question, whether a program is being asked, and whether we look who stands there. */
+    private static final ThreadLocal<Object[]> PASSES = ThreadLocal.withInitial(() -> new Object[4]);
 
     /** Is this the client's own thread? Only there does a program change what a method does. */
     static volatile BooleanSupplier client = () -> false;
@@ -187,12 +187,21 @@ public final class Hooks {
         long from = System.nanoTime(), away = 0;
         boolean isStatic = Modifier.isStatic(p.method.getModifiers());
         Object self = isStatic ? null : all[0];
-        List<Stand> hear = new ArrayList<>();
-        for (Stand s : p.stands) if (s.hears(self)) hear.add(s);
         Object[] passes = PASSES.get();
-        if (hear.isEmpty() || passes[ASKING] != null || Guard.deaf() || deaf.getAsBoolean() || System.nanoTime() - alive > SILENT || ours()) return own(p, all);
+        if (passes[ASKING] != null || passes[LOOKING] != null) return own(p, all);
+        List<Stand> hear = new ArrayList<>();
+        boolean silent, clients;
+        passes[LOOKING] = true; // these questions go through the game's methods too, which may be hooked themselves
+        try {
+            for (Stand s : p.stands) if (s.hears(self)) hear.add(s);
+            silent = hear.isEmpty() || Guard.deaf() || deaf.getAsBoolean() || System.nanoTime() - alive > SILENT || ours();
+            clients = client.getAsBoolean();
+        } finally {
+            passes[LOOKING] = null;
+        }
+        if (silent) return own(p, all);
         Object[] own = isStatic ? all : Arrays.copyOfRange(all, 1, all.length);
-        if (!client.getAsBoolean()) {
+        if (!clients) {
             for (Stand s : hear) s.told(self, own.clone());
             return own(p, all);
         }
@@ -249,7 +258,7 @@ public final class Hooks {
     }
 
     /** Places in {@link #PASSES}. */
-    private static final int ASKING = 1, WROTE = 2;
+    private static final int ASKING = 1, WROTE = 2, LOOKING = 3;
 
     /**
      * The program writes a field or an element while a method asks it: of what the method works with (its arguments, what it answers), or of a thing

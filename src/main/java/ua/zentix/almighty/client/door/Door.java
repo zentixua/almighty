@@ -57,7 +57,7 @@ final class Door {
     /** What the program asked for, or an exception whose text the program reads. */
     Object call(String op, List<Object> args) {
         if (!host.clientThread()) throw new IllegalStateException("the door opens on the client thread only");
-        Guard.hold();
+        int within = Guard.call();
         Guard.calls++;
         try {
             if (!args.isEmpty() && args.getFirst() instanceof Values.Ref(Options options)) lists(options);
@@ -131,7 +131,7 @@ final class Door {
             throw refusal(e);
         } finally {
             Guard.calls--;
-            Guard.release();
+            Guard.called(within);
         }
     }
 

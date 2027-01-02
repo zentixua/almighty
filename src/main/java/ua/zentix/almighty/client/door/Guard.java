@@ -111,6 +111,20 @@ public final class Guard {
         ACTIVE.incrementAndGet();
     }
 
+    /** Holds the thread for one call of a program's, with a number of its own even within another hold: what this very call makes is its own ({@link #back}). {@link #called} ends it. */
+    static int call() {
+        hold();
+        int[] held = HELD.get();
+        int was = held[HOLD];
+        held[HOLD] = HOLDS.incrementAndGet();
+        return was;
+    }
+
+    static void called(int was) {
+        HELD.get()[HOLD] = was;
+        release();
+    }
+
     static void release() {
         ACTIVE.decrementAndGet();
         HELD.get()[0]--;
@@ -132,7 +146,7 @@ public final class Guard {
 
     /** A program gave the game a value it asked for ({@link Given}). {@code inside}: {@link Given#near(Given.Program, int)}. */
     static void touch(Object given, int inside, Given.Program by) {
-        if (held()) return;
+        if (held() && !games()) return; // given to the program's own call
         int[] held = HELD.get();
         // More than a number, it may come far: till the player's key that is at work ends, nothing is said for the player.
         boolean text = Given.remember(by, given);
@@ -143,7 +157,7 @@ public final class Guard {
 
     /** A program changed, in place, what the asking method works with. */
     static void changed(int inside, Given.Program by) {
-        if (held()) return;
+        if (held() && !games()) return;
         Given.near(by, inside, true);
         int[] held = HELD.get();
         if (held[KEYS] > 0) held[KEYS] = 2;

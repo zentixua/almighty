@@ -1,4 +1,4 @@
-// The notes' three examples of game.hook, as they stand there, and what comes of each in the game.
+// The notes' three examples of game.hook (fewer particles here), and what comes of each in the game.
 const wait = (ms) => new Promise((yes) => setTimeout(yes, ms));
 const P = game('net.minecraft.core.BlockPos'), B = game('net.minecraft.world.level.block.Blocks'), at = mc.player.blockPosition(), put = [];
 const block = (x, y, z, what) => { const p = new P(at.getX() + x, at.getY() + y, at.getZ() + z); mc.level.setBlock(p, what.defaultBlockState(), 2); put.push(p); };

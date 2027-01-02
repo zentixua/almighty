@@ -892,6 +892,7 @@ for (const how of ['the provider answers again', 'the host is restarted'])
     const next = () => model.holding(how === 'the host is restarted' ? 'has been started again' : 'Your last turn failed at the model provider');
     await waitFor(() => next().length, 'the next turn, with no new line', SLOW);
     assert.match(said(next()[0]), /terminated early due to an API error/, 'and what became of the fork is there');
+    assert.match(JSON.stringify(next()[0].system), /a usage limit of its named further up is over/, 'beside the refusal\'s own end of the limit');
   });
 
 test('a line and a note read in the middle of a turn say who wrote them, word for word', async () => {

@@ -61,3 +61,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
 - The game master sees what each command cost: one that held the server for a tick or longer says for how long
   (`held_server_ms`), whether it is the game's or a mod's, sent in a call, a function, a script or a rule's script. So it
   can take a lighter way next time; nothing is refused for it ([Methods](../develop/methods.md)).
+- After the model provider's usage limit the game master knows, once it reads on, that the limit is over, so it need not
+  tell players that its work waits for the end the limit had named.

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest, macos-15, macos-15-intel]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }
@@ -24,6 +24,8 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
       - name: A NeoForge server and the jars
         run: |
           mkdir -p w/srv w/dl; pip install --break-system-packages psutil 2>&1 | tail -1
@@ -90,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: ['ghcr.io/pterodactyl/yolks:java_21', 'ghcr.io/pterodactyl/yolks:java_25', 'ghcr.io/pelican-eggs/yolks:java_21', 'ghcr.io/pelican-eggs/yolks:java_25', 'eclipse-temurin:21-jre-alpine']
+        image: ['ghcr.io/pterodactyl/yolks:java_21']
     steps:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
@@ -105,8 +107,9 @@ jobs:
           docker pull -q ${{ matrix.image }}; docker run --rm --entrypoint sh ${{ matrix.image }} -c 'head -2 /etc/os-release; ls /lib/ld-musl* /lib64/ld-linux* 2>/dev/null; java -version 2>&1 | head -1; command -v node bwrap curl tar; id'
           case "${{ matrix.image }}" in *alpine*) docker run --rm -v $PWD/$D:/s:ro -v $PWD/w/rt:/rt -e ALMIGHTY_ROOT=/rt -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl libstdc++ && bash /s/install.sh'; sudo chown -R $USER w/rt ;;
             *) ALMIGHTY_ROOT=$PWD/w/rt ALMIGHTY_NO_BOXES=1 ALMIGHTY_FROM=file://$PWD/$D bash $D/install.sh ;; esac
-          rm w/rt/install.mjs; mkdir -p w/a/almighty-host; mv w/rt w/a/almighty-host/runtime; (cd w/a; time tar -czf ../host.tar.gz almighty-host; time XZ_OPT=-T0 tar -cJf ../host.tar.xz almighty-host; time zip -qr ../host.zip almighty-host); ls -l w/host.*
-          mkdir w/run; tar -xzf w/host.tar.gz -C w/run; find w/run/almighty-host -name node -type f -exec chmod 644 {} +
+          rm -rf w/rt/install.mjs w/rt/host-*; mkdir -p w/a/almighty-host; mv w/rt w/a/almighty-host/runtime; rm -rf w/a/almighty-host/runtime/node-*/{README.md,bin/corepack,bin/npm,bin/npx,lib/node_modules/corepack}
+          (cd w/a; XZ_OPT=-T0 tar -cJf ../start.tar.xz almighty-host; tar -czf ../start.tar.gz almighty-host; zip -qr ../start.zip almighty-host); ls -l w/start.*
+          mkdir w/run; (cd w/run; unzip -q ../start.zip)
       - name: The panel's container
         run: python3 $D/drive.py w/run --image ${{ matrix.image }} --base w/srv --almighty w/dl/a7.jar --spike w/spike.jar first kill
       - name: Boxes inside

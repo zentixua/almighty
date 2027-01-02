@@ -48,24 +48,21 @@ final class ApiCommands {
                 // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
-                    if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
+                    if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), EffectDecisions.Ask.NOW);
                     return gm.stopServer();
                 }
                 // An agent's call is decided by effect in this task, then run. In-process (the console, the server,
                 // GameTest) nothing is decided or charged: level 4.
-                EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
-                CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-                if (decided != null) {
-                    gm.effectDecisions().places().call(a, decided);
-                    searches.admit(decided.effects());
-                    Landings.loaded(gm, begun, decided.effects());
+                if (r == null) {
+                    CommandRunner.As as = CommandRunner.As.GM;
+                    var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines), true, true);
+                    return commandsRecorded(gm, a, as, shapes, lines, searches, Set.of());
                 }
-                // Box holds and the global lane: refused where another request's work is held, before anything is charged.
-                var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
-                        decided == null ? gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines) : decided.lines(), r == null || r.owner());
-                if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches, Set.of());
-                charge(gm, a, decided);
-                return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches, r.kept() ? r.dropped() : Set.of()));
+                var in = gm.effectDecisions().admit(a, r, "command", lines, EffectDecisions.Ask.NOW, null, d -> {
+                    searches.admit(d.effects());
+                    Landings.loaded(gm, begun, d.effects());
+                });
+                return undoable(in.decided().effects(), commandsRecorded(gm, a, in.decided().as(), in.shapes(), lines, searches, r.kept() ? r.dropped() : Set.of()));
             }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
@@ -77,12 +74,6 @@ final class ApiCommands {
             Begun begun = Begun.here(server);
             return ProfileNames.known(gm, begun, lines, () -> FunctionRun.run(gm, begun, a, r, commands(lines))).thenCompose(out -> out);
         });
-    }
-
-    /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
-    static void charge(GmServer gm, Args a, EffectDecisions.ByEffect decided) throws RpcException {
-        gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes());
-        gm.effectDecisions().record(decided);
     }
 
     /**

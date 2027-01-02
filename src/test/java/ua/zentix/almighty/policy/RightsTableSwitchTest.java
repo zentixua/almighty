@@ -336,16 +336,16 @@ class RightsTableSwitchTest {
                         Gate g = gate(Policy.parse(toml), false);
                         for (java.util.UUID who : List.of(owner, admin, builder, member, told)) {
                             for (Node n : Node.values()) {
-                                assertEquals(Nodes.holds(who, n) && Nodes.roleHolds(ceiling, n), g.holds("gm", who, n),
+                                assertEquals(Nodes.holds(who, n) && Nodes.roleHolds(ceiling, n), g.holds(new ua.zentix.almighty.policy.Doer("gm", who), n),
                                         n + " for " + Nodes.role(who) + " under " + ceiling + " on " + preset + ", plugin " + plugin);
                             }
                         }
                     }
                 }
                 Gate g = gate(Policy.parse("preset = \"friends\"\n[agents.gm.grant]\nmember = [\"bots.admin\"]\n"), false);
-                assertTrue(g.holds("gm", member, Node.BOTS_ADMIN), "the owner's grant through gm, plugin " + plugin);
-                assertFalse(g.holds("other", member, Node.BOTS_ADMIN), "through gm only");
-                assertEquals(!plugin, g.holds("gm", told, Node.BOTS_ADMIN), "the plugin's own no stands above it");
+                assertTrue(g.holds(new ua.zentix.almighty.policy.Doer("gm", member), Node.BOTS_ADMIN), "the owner's grant through gm, plugin " + plugin);
+                assertFalse(g.holds(new ua.zentix.almighty.policy.Doer("other", member), Node.BOTS_ADMIN), "through gm only");
+                assertEquals(!plugin, g.holds(new ua.zentix.almighty.policy.Doer("gm", told), Node.BOTS_ADMIN), "the plugin's own no stands above it");
             }
         } finally {
             Nodes.handler(null);

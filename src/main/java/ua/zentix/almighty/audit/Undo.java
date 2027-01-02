@@ -24,6 +24,7 @@ import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.policy.Role;
 import ua.zentix.almighty.rules.RuleUndo;
+import ua.zentix.almighty.scope.ScopeMethods;
 import ua.zentix.almighty.scope.ScopePaths;
 import ua.zentix.almighty.work.Job;
 import ua.zentix.almighty.work.Jobs;
@@ -95,11 +96,12 @@ public final class Undo {
         Set<Long> cancelling = new HashSet<>();
         for (JsonElement e : journal.list(UNDO_SINCE_MAX, x -> x.get("time").getAsLong() >= since && x.has("undone_by") && whose.test(x))) {
             cancelling.add(e.getAsJsonObject().get("undone_by").getAsLong());
+            if (e.getAsJsonObject().get("undone_rest_by") instanceof JsonArray more) for (JsonElement by : more) cancelling.add(by.getAsLong());
         }
         Predicate<JsonObject> concerned = e -> e.get("time").getAsLong() >= since && !e.has("undone_by")
                 && !cancelling.contains(e.get("id").getAsLong()) && whose.test(e);
         JsonObject summary = new JsonObject();
-        List<Long> ids = concerned(concerned, summary);
+        List<Long> ids = concerned(journal.entries(concerned), summary);
         JsonObject params = new JsonObject();
         if (force) params.addProperty("force", true);
         return chain(ids, null, params, summary);
@@ -109,27 +111,52 @@ public final class Undo {
      * {@code scope undo}: every change acting in {@code scope} or below it that {@code select} accepts,
      * not yet undone and not itself an undo (a redo is the owner's), newest first through the same chain as
      * {@link #undoSince}, each with {@code caller}'s own right to revert it (another requester's change still needs
-     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Open rule changes of
-     * the scope close first; changes still being written are named in {@code open}. Server thread.
+     * {@code undo.any}: a scope never widens rights; such a change is listed in {@code failed}). Changes still being written are named
+     * in {@code open}, those nobody can say of whether they are meant in {@code undecided}. Server thread.
      */
-    public CompletableFuture<JsonObject> undoScope(String scope, Caller caller,
-                                                   Predicate<JsonObject> select) {
-        Predicate<String> in = p -> ScopePaths.within(p, scope);
-        gm.ruleChanges().close(in);
-        Predicate<JsonObject> concerned = e -> e.get("scope") instanceof JsonPrimitive sp
-                && in.test(sp.getAsString()) && !e.has("undone_by") && !Journal.isUndo(e) && select.test(e);
-        JsonObject summary = new JsonObject();
-        summary.addProperty("scope", scope);
-        List<Long> ids = concerned(concerned, summary);
-        return chain(ids, caller, new JsonObject(), summary);
+    public CompletableFuture<JsonObject> undoScope(String scope, Caller caller, ChangeChoice select) {
+        return ofScope(scope, select).thenCompose(chosen -> {
+            JsonObject summary = new JsonObject();
+            if (scope != null) summary.addProperty("scope", scope);
+            List<Long> ids = concerned(chosen.changes(), summary);
+            unjudged(chosen, summary);
+            return chain(ids, caller, new JsonObject(), summary);
+        });
     }
 
-    /** The changes {@code which} keeps, newest first; {@code summary} hears them ({@code changes}) and those still written ({@code open}). */
-    private List<Long> concerned(Predicate<JsonObject> which, JsonObject summary) {
+    /** Names in {@code out} what of {@code chosen} no undo takes: changes still being written, and those nobody can judge; and what kinds there are when none is of the asked one. */
+    public static void unjudged(ChangeChoice.Chosen chosen, JsonObject out) {
+        if (!chosen.kinds().isEmpty()) {
+            JsonArray kinds = new JsonArray();
+            chosen.kinds().forEach(kinds::add);
+            out.add("kinds", kinds);
+        }
+        for (var e : java.util.Map.of("open", chosen.open(), "undecided", chosen.undecided()).entrySet()) {
+            if (e.getValue().isEmpty()) continue;
+            JsonArray ids = new JsonArray();
+            e.getValue().stream().limit(ScopeMethods.MAX_CHOSEN).forEach(ids::add);
+            out.add(e.getKey(), ids);
+            if (e.getValue().size() > ids.size()) out.addProperty(e.getKey() + "_count", e.getValue().size());
+        }
+    }
+
+    /**
+     * What {@link #undoScope} takes ({@code scope} null: of every tree): looked for on another thread, answered on the server's. The open minute
+     * changes of its rules close first, asked for a list too: what a rule does after the list then stands in a change of its own (the next fire
+     * opens it), which the list's {@code between} leaves out, where one still open would take it along. Server thread.
+     */
+    public CompletableFuture<ChangeChoice.Chosen> ofScope(String scope, ChangeChoice select) {
+        Predicate<String> in = p -> scope == null || ScopePaths.within(p, scope);
+        gm.ruleChanges().close(in);
+        return CompletableFuture.supplyAsync(() -> select.in(journal, e -> e.get("scope") instanceof JsonPrimitive sp && in.test(sp.getAsString())
+                && !e.has("undone_by") && !Journal.isUndo(e), states(server))).thenApplyAsync(chosen -> chosen, server);
+    }
+
+    /** The changes of {@code entries} that can be undone; {@code summary} hears them ({@code changes}) and those still written ({@code open}). */
+    private static List<Long> concerned(List<JsonObject> entries, JsonObject summary) {
         List<Long> ids = new ArrayList<>();
         JsonArray open = new JsonArray(), changes = new JsonArray();
-        for (JsonElement el : journal.list(UNDO_SINCE_MAX, which)) {
-            JsonObject e = el.getAsJsonObject();
+        for (JsonObject e : entries) {
             if (e.has("open")) {
                 open.add(e.get("id"));
             } else {
@@ -147,12 +174,12 @@ public final class Undo {
      * reported in {@code failed} and the rest go on. Completes on the server thread with {@code summary} plus
      * {@code reverted}, the sums of the changes' reports ({@link RevertReport}): {@code kept} (changed since) and
      * {@code missed}, each by part ({@code missed.unrecorded}: the changes the journal held only in part), {@code conflicts}
-     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code missing_mod} and {@code failed}.
+     * (all of {@code kept}), {@code moved} (the players it put back where they were), {@code creatures_left_in} (changes whose creatures were not all found), {@code missing_mod} and {@code failed}.
      */
     private CompletableFuture<JsonObject> chain(List<Long> ids, Caller caller, JsonObject params, JsonObject summary) {
         JsonArray reverted = new JsonArray(), failed = new JsonArray();
         JsonObject missing = new JsonObject(), kept = new JsonObject(), missed = new JsonObject();
-        JsonArray unrecorded = new JsonArray(), moved = new JsonArray();
+        JsonArray unrecorded = new JsonArray(), moved = new JsonArray(), lost = new JsonArray();
         CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
         for (long id : ids) {
             chain = chain.thenCompose(v -> CompletableFuture.supplyAsync(() -> {
@@ -191,6 +218,7 @@ public final class Undo {
                         RevertReport.sum(kept, report.getAsJsonObject("kept"));
                         RevertReport.sum(missed, report.getAsJsonObject("missed"));
                         if (report.getAsJsonObject("missed").has("unrecorded")) unrecorded.add(id);
+                        if (report.getAsJsonObject("missed").has("creatures_not_found")) lost.add(id);
                         if (report.has("moved")) for (JsonElement who : report.getAsJsonArray("moved")) if (!moved.contains(who)) moved.add(who);
                         if (ok) reverted.add(id);
                         else {
@@ -214,6 +242,10 @@ public final class Undo {
             if (!moved.isEmpty()) summary.add("moved", moved);
             if (!missing.isEmpty()) summary.add("missing_mod", missing);
             if (!failed.isEmpty()) summary.add("failed", failed);
+            if (!lost.isEmpty()) {
+                summary.add("creatures_left_in", lost);
+                summary.addProperty("note", "creatures_left_in: changes with creatures that were not found, dead or in a chunk that is not loaded; build {undo_change: <id>} looks for them again");
+            }
             return summary;
         });
     }
@@ -234,6 +266,11 @@ public final class Undo {
             if (d.has("block_entities")) result.add("block_entities", d.get("block_entities"));
             // Whoever went back to their place by a job (PlacesBack).
             if (d.has("players")) result.add("places", d.get("players"));
+            if (d.get("creatures") instanceof JsonObject of) {
+                JsonObject creatures = of.deepCopy();
+                creatures.add("state", d.get("state"));
+                result.add("creatures", creatures);
+            }
         }
         result.add("report", RevertReport.of(result, jobs, partial));
     }
@@ -288,7 +325,7 @@ public final class Undo {
         JsonObject meta = journal.describe(id);
         if (meta == null) throw RpcException.notFound("No change " + id + " (old changes are dropped beyond the journal's days and size)");
         // Undone by an owner's /almighty undo, outside any call, the change id is 0: no "by change 0".
-        if (meta.has("undone_by")) {
+        if (Journal.done(meta)) {
             long by = meta.get("undone_by").getAsLong();
             throw RpcException.conflict("Change " + id + " was already undone" + (by > 0 ? " by change " + by : ""));
         }
@@ -314,7 +351,7 @@ public final class Undo {
             if (checked) mayPutBackRules(id, revert.rules(), caller, params);
             // Checked again now that this revert holds the id: another may have finished while the file was read.
             JsonObject again = journal.describe(id);
-            if (again == null || again.has("undone_by")) throw RpcException.conflict("Change " + id + " was already undone");
+            if (again == null || Journal.done(again)) throw RpcException.conflict("Change " + id + " was already undone");
         } catch (RpcException | RuntimeException | Error e) {
             reverting.remove(id);
             throw e;
@@ -337,7 +374,7 @@ public final class Undo {
             // Marked undone only when every piece has finished; a failed piece leaves the change revertible again.
             CompletableFuture.allOf(revert.jobs().stream().map(Job::done).toArray(CompletableFuture[]::new)).thenRun(() -> server.execute(() -> {
                 if (revert.history() == null) {
-                    if (revert.reached()) journal.undone(id, by);
+                    if (revert.reached()) journal.undone(id, by, revert.lost());
                     reverting.remove(id);
                     return;
                 }
@@ -453,7 +490,7 @@ public final class Undo {
      * would hand back is the owner's identity, which no right gives.
      */
     private void mayPutBackRules(long id, List<JsonObject> rules, Caller caller, JsonObject params) throws RpcException {
-        String owners = RuleUndo.ownerOnly(rules, c -> c.agent() == null || gate.role(c.agent(), c.player()) == Role.OWNER);
+        String owners = RuleUndo.ownerOnly(rules, c -> c.agent() == null || gate.role(new ua.zentix.almighty.policy.Doer(c.agent(), c.player(), null, c.via())) == Role.OWNER);
         if (owners != null && !gate.rights(caller, params).owner()) {
             throw new RpcException(403, "policy", "Change " + id + " removed the owner's rule " + owners + ": putting it back needs the owner");
         }

@@ -42,7 +42,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
-  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
+  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `say` refused, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
   the box's proxy, no token printed) and `engine.test.ts` (Claude Code's own shell and a subagent's, in a real box in CI).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
@@ -87,7 +87,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
   finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge);
   a bot's advancements are written only when they changed, and are there after its death, a failed write, a lost file, a reload and its coming back;
-  spawned again with `pos` it leaves its fall, fire, frost, breath, glide, saddle and death behind, without `pos` it falls, hovers, glides or rides on.
+  spawned again with `pos` or in another dimension it leaves its fall, fire, frost, breath, glide, saddle, bed and death behind, without `pos` it falls, hovers, glides or rides on.
   LuckPerms itself is not in the run: checked on real servers (#762). MixAuth neither (it would refuse every mock player): `Gt.loginMod` stands in
   for it, and #874 holds the check on a real server.
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
@@ -116,6 +116,13 @@ The unit tests and GameTests behind the promises in the other architecture pages
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
   a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
+- Bot ways in flight GameTest: `GmBotFlightWayGameTests`: round a wall, over a house, in and out by a doorway, a hole in the roof, a window
+  two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
+  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, two and eight bots from both sides of one doorway, who pushes whom, down from over the world's height.
+  It logs each trip (`Almighty flight way`).
+- One cell GameTest: `GmBotCellGameTests`: some fifty blocks on foot and in flight: stairs, slabs, logs, torches, doors, beds, chests, signs,
+  candles, snow, whole states, what opens, what is in the way, no item, no hold, breaking; from inside the cell, under a roof, from afar, shut in, somebody in the cell;
+  a claim asked once; `walk_to` with `reach`.
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

@@ -86,8 +86,8 @@ public final class PlayerSnapshot {
         }
     }
 
-    /** A player as they are now: copies, so later changes to the live stacks do not show here; {@code lying}: what fell beside them, {@code level} and {@code around}: where. */
-    record Live(ServerPlayer player, ServerLevel level, AABB around, Map<Integer, ItemStack> slots, Map<UUID, ItemStack> lying, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
+    /** A player as they are now: copies, so later changes to the live stacks do not show here; {@code lying}: what fell beside them, {@code level}, {@code stands} and {@code around}: where. */
+    record Live(ServerPlayer player, ServerLevel level, net.minecraft.core.BlockPos stands, AABB around, Map<Integer, ItemStack> slots, Map<UUID, ItemStack> lying, Map<PlayerState.Field<?>, Map<String, Object>> state) {}
 
     static Live capture(ServerPlayer p) {
         Map<Integer, ItemStack> slots = new java.util.TreeMap<>();
@@ -98,7 +98,7 @@ public final class PlayerSnapshot {
         ServerLevel level = Mc.level(p);
         AABB around = p.getBoundingBox().inflate(DROP_REACH);
         lying(p, level, around, lying);
-        return new Live(p, level, around, slots, lying, PlayerState.read(p));
+        return new Live(p, level, p.blockPosition(), around, slots, lying, PlayerState.read(p));
     }
 
     /** Only what is not empty: a slot left out is empty. */
@@ -142,7 +142,7 @@ public final class PlayerSnapshot {
         b.lying.forEach((id, stack) -> {
             if (!a.lying.containsKey(id)) slots.add(new Slot(DROPPED, ItemStack.EMPTY, stack, Optional.of(id)));
         });
-        List<PlayerState.Part<?>> state = PlayerState.diff(a.state, b.state);
+        List<PlayerState.Part<?>> state = PlayerState.diff(b.player, a.state, b.state);
         if (slots.isEmpty() && state.isEmpty()) return null;
         return new Delta(b.player.getUUID(), Mc.name(b.player.getGameProfile()), slots, state);
     }
@@ -165,7 +165,10 @@ public final class PlayerSnapshot {
             try {
                 if (b.player.isRemoved() || b.player.isDeadOrDying()) continue;
                 Delta d = diff(b, afterwards(b));
-                if (d != null) change.player(server, d);
+                if (d == null) continue;
+                // Where they were sent from; where they are now it says itself.
+                change.stood(Mc.id(b.level.dimension()).toString(), b.stands, d.player());
+                change.player(server, d);
             } catch (RuntimeException e) {
                 com.mojang.logging.LogUtils.getLogger().warn("Almighty journal: could not record {}: {}",
                         Mc.name(b.player.getGameProfile()), e.toString());
@@ -362,9 +365,9 @@ public final class PlayerSnapshot {
             }
             List<PlayerState.Part<?>> rest = state.stream().<PlayerState.Part<?>>filter(x -> !x.amount()).toList();
             if (rest.isEmpty()) continue;
-            Map<PlayerState.Part<?>, PlayerState.Back> done = PlayerState.restore(p, rest, blocksDone, creative);
+            var done = PlayerState.restore(p, rest, blocksDone, creative);
             if (done.isEmpty()) later.put(d.player(), rest);
-            done.forEach((part, how) -> {
+            done.orElse(Map.of()).forEach((part, how) -> {
                 boolean ok = how == PlayerState.Back.DONE;
                 c[ok ? 0 : 1]++;
                 (ok ? back : kept).computeIfAbsent(d.player(), k -> new ArrayList<>()).add(part.name());

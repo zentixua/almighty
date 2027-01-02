@@ -46,7 +46,7 @@ class WordsTest {
 
     @Test
     void authorsKeepWhatBoundsThem() {
-        Actor bound = AUTHOR.through("other", Set.of("command"));
+        Actor bound = AUTHOR.through(Set.of("other"), Set.of("command"));
         JsonObject line = Words.by(event("\"text\":\"hi\""), List.of(bound));
         assertEquals(List.of(bound), Words.of(line));
         assertEquals(List.of(bound, Actor.FLOOR), Words.of(Words.withUnknown(line)), "with a file's text in it");

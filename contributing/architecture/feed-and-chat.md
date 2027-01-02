@@ -15,16 +15,18 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
-  (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
-  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level; not yet the places it touches and the sender's quota, which are asked of the clicker;
-  `EffectDecisions.senderRefusal`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
+  (`ChatActions.asSender`): a command or function is refused when the sending agent's own call would be (for the
+  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.asSender`), and, for a clicker above the sender, by the whole path such a call takes (`EffectDecisions.admit`, the one place for a
+  command call, a function's line and this: places, others' held boxes, the sender's quotas: what it takes is fixed there and taken from them, once, when the click's own call is let through, `Charges.Bill`; `GmMarkupGameTests.aButtonsCommandMeetsAllItsSendersOwnWould`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
   sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. Where whoever clicks may do more than the
   sender, a call that is no command only sets off the sender's own call, with the sender's rights as they are at the click (`ChatActions.sendersOwn`): they could make it without the click, so nobody gains by it, and
   every check of their own call holds (quotas, ownership, the server's own words, questions, undo). What it makes is theirs; the audit has a `click` with who clicked (outcome `clicked`) just before it, and the clicker
-  a receipt without [Undo]. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
+  a receipt without [Undo], or that it waits while the sender's person is asked. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
   sides and different rights in it (a permission plugin), the call is the clicker's, and the sender needs the call's node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
-  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A bot's press is its driver's own call
+  ([Bots and vision](../agent-bots.md)). A person's click is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
   another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its

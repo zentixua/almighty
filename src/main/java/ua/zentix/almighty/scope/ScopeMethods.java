@@ -1,17 +1,24 @@
 package ua.zentix.almighty.scope;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import ua.zentix.almighty.GmServer;
+import ua.zentix.almighty.audit.ChangeChoice;
+import ua.zentix.almighty.audit.Journal;
+import ua.zentix.almighty.audit.Undo;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.policy.Confirmations;
 import ua.zentix.almighty.policy.Gate;
 import ua.zentix.almighty.policy.Node;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 
@@ -70,15 +77,25 @@ public final class ScopeMethods {
         });
         m.put("scope.undo", a -> {
             // Each change is asked whose it is when it is reverted (Undo.revert): a scope never widens rights.
-            String path = mine(gm, a);
-            Predicate<JsonObject> select = select(a);
+            String named = a.has("name") ? mine(gm, a) : null;
             Caller caller = a.caller();
-            return gm.onMain(() -> gm.undo().undoScope(path, caller, select)).thenCompose(f -> f).thenApply(o -> o);
+            long now = Confirmations.madeAt();
+            Predicate<UUID> sees = sees(gm, a);
+            return gm.onMain(() -> {
+                ChangeChoice select = ChangeChoice.of(gm, a, now, sees);
+                if (named == null && !select.narrows()) throw RpcException.badRequest("name: which scope to undo, or select: which changes of all your scopes");
+                return gm.undo().undoScope(named != null ? named : tree(caller), caller, select);
+            }).thenCompose(f -> f).thenApply(o -> o);
         });
         m.put("scopes", a -> {
             Caller caller = a.caller();
             String under = a.has("name") ? ScopePaths.resolve(caller.principal(), a.string("name")) : null;
             if (under != null) may(gm, a, under);
+            // Where and to whom its work was done, as the method changes tells it.
+            if (a.has("select")) {
+                gm.gate().require(caller, a.raw(), Node.OBSERVE_WORLD, "what a scope changed, and where");
+                return chosen(gm, a, under != null ? under : tree(caller)).thenApply(o -> o);
+            }
             String root = caller.principal();
             // Where this call acts: its own scope when it carries one (a mind's subagent sees its own), else the principal's.
             String current = caller.scope() != null ? caller.scope() : scopes.current(caller);
@@ -119,31 +136,45 @@ public final class ScopeMethods {
         gm.gate().require(c, a.raw(), Node.UNDO_ANY, "scope " + path + " belongs to " + ScopePaths.root(path));
     }
 
-    /**
-     * {@code select}: only some changes, {@code {"kind": "build|command|rule|…", "since": epoch ms}}; kind is the
-     * change's method ({@code rule} for any rule's fires).
-     */
-    static Predicate<JsonObject> select(Args a) throws RpcException {
-        if (!a.has("select")) return e -> true;
-        JsonObject s = a.object("select");
-        for (String k : s.keySet()) {
-            if (!k.equals("kind") && !k.equals("since")) throw RpcException.badRequest("select: kind and since only");
+    /** Changes an answer names of those {@code select} means, and of those left open or undecided; the counts are of all. */
+    public static final int MAX_CHOSEN = 100;
+
+    /** Where a caller who names no scope looks: their own tree, in-process callers (the owner's console) every one. */
+    private static String tree(Caller caller) {
+        return caller.agent() == null ? null : caller.principal();
+    }
+
+    /** Whose place a call may be told by which changes a box means: null, everybody's (observe.players); else at most the asking person's own. */
+    private static Predicate<UUID> sees(GmServer gm, Args a) throws RpcException {
+        List<UUID> lacking = gm.gate().lacking(a.caller(), a.raw(), Node.OBSERVE_PLAYERS);
+        return lacking.isEmpty() ? null : who -> lacking.stream().allMatch(who::equals);
+    }
+
+    /** What an undo of {@code path} with the call's {@code select} would take back, without doing it. */
+    private static CompletableFuture<JsonObject> chosen(GmServer gm, Args a, String path) throws RpcException {
+        long now = Confirmations.madeAt();
+        Predicate<UUID> sees = sees(gm, a);
+        return gm.onMain(() -> {
+            ChangeChoice select = ChangeChoice.of(gm, a, now, sees);
+            return gm.undo().ofScope(path, select).thenApply(chosen -> chosen(gm, path, select, chosen));
+        }).thenCompose(f -> f);
+    }
+
+    private static JsonObject chosen(GmServer gm, String path, ChangeChoice select, ChangeChoice.Chosen chosen) {
+        JsonObject out = new JsonObject();
+        if (path != null) out.addProperty("scope", path);
+        out.add("select", select.fixed());
+        out.addProperty("count", chosen.changes().size());
+        JsonArray list = new JsonArray();
+        for (JsonObject e : chosen.changes().subList(0, Math.min(MAX_CHOSEN, chosen.changes().size()))) {
+            Journal.OWN.forEach(e::remove);
+            e.remove("bytes");
+            if (e.has("requester")) e.addProperty("for", gm.people().nameOf(UUID.fromString(e.get("requester").getAsString())));
+            list.add(e);
         }
-        String kind = s.get("kind") instanceof JsonPrimitive k && k.isString() ? k.getAsString() : null;
-        if (s.has("kind") && kind == null) throw RpcException.badRequest("select.kind: a method name (build, command, rule …)");
-        long since;
-        if (s.has("since")) {
-            if (!(s.get("since") instanceof JsonPrimitive t && t.isNumber())) throw RpcException.badRequest("select.since: epoch milliseconds");
-            since = s.get("since").getAsLong();
-        } else {
-            since = Long.MIN_VALUE;
-        }
-        return e -> {
-            String method = e.get("method").getAsString();
-            int space = method.indexOf(' ');
-            String k = space < 0 ? method : method.substring(0, space);
-            return (kind == null || kind.equals(k)) && e.get("time").getAsLong() >= since;
-        };
+        out.add("changes", list);
+        Undo.unjudged(chosen, out);
+        return out;
     }
 
     /** The journal's changes by scope (count, undone, still open, newest), for the scopes {@code visible} accepts. */

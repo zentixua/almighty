@@ -72,7 +72,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   new ones after (type 7; nothing ticks between); `PLAYERS` (an entry whose kind acts on players and whose table says some of it
   comes back: `give`, `clear`, `item … entity`, `loot give|replace entity`, `enchant`, `teleport`, `spreadplayers`, `rotate`, `gamemode`, `effect`,
   `experience`, `damage`) copies the online non-bot players its selectors match and who runs it (all online players for a
-  random selector) before and after (type 5); `SETTINGS` are the shared settings (below) and, where a score holder argument names
+  random selector) before and after (type 5), and the other creatures they match (type 14, below); `SETTINGS` are the shared settings (below) and, where a score holder argument names
   someone, their scores in the objectives it names (#576; also those an `execute store … score` writes), as type 9 records
   (`Change.setting`: a score's first step at once, all after it as one record at the end, so a rule's count stays small, a setting's likewise (`Globals.then`: a time set again and again too, the ticks the clock ran in between kept); an undo that finds the last of them changed since leaves the older ones; a trigger open to its player opens again, a score's own name or number format is lost and said; an undo puts scores back
   before the objectives they are in; over 1000 scores (`Journal.SETTINGS_MAX`) none of the command's are read and the change is partial, since an undo sets each back by a command, in one tick); `PARTIAL` (the table says none or
@@ -90,7 +90,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   at the command). A GM datapack's functions are not recorded at all (they run on the tick, not as the GM's own
   operation; `PackKinds` reads every line that changes anything as `undoable.none`, which the owner decides; the pack
   file itself is a document and its undo removes it). Never recorded: explosions, fire and fluids spreading, falling
-  blocks landing, entities killed, moved or rewritten, what a neighbour does after a write (a torch outside the box
+  blocks landing, entities killed, what a creature holds, what a neighbour does after a write (a torch outside the box
   popping off), bots' work, what of a player `PlayerState` does not name.
 
 - `audit/Journal` (step 8): every call with effects opens a change (`Dispatch.Around`); what its operations record on
@@ -141,7 +141,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   changes the same way (`Revert.others`, so a redo gives them back). Copied are every slot vanilla's
   `/item` reaches on a player and `clear` empties (the inventory, the ender chest, the cursor and the crafting grid: what an
   undo gives back there goes into the inventory once the screen is closed), a stack that fell beside them for want of
-  room as a slot of its own, by its entity, known by whom `/give` keeps it for (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`), and `audit/PlayerState`: a list of fields (game mode, effects, tags, experience, health, food,
+  room as a slot of its own, by its entity, known by whom `/give` keeps it for (`PlayerSnapshot.Slot.dropped`; `GmUndoGameTests.aGiftThatFellIsTakenBack`), and `audit/PlayerState`: a list of fields (game mode, effects, attributes, tags, experience, health, food,
   place), each read as values by key, so a new one is one entry there and no command has a case of its own. What differs is
   one delta record per player, and the index lists `players`. A value goes back only while it is what the change left: a
   mode or an effect nobody changed (an effect with as much time left as it must have by the player's own clock, so a potion of their own is not taken for it; the one it replaced comes back less the time that ran, with the weaker ones it hid), a place while the player is within 16 blocks across of where they were sent and nothing was built there since, and of an amount only the
@@ -170,7 +170,7 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   back only if everything it gave can be taken back (half a trade never duplicates). An offline player's part stays
   pending (`incomplete`; the change is not marked undone); a player who died in the call is not recorded (drops).
   The victim's restore (F7, `audit/Affected`, `feed/Restore`): the index keeps each change's `area` (chunks per
-  dimension, a box beyond 64; left out of `changes`); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
+  dimension, a box beyond 64; left out of `changes`, as are `acted` and `stood`, the same of what is no block write, by which `scope undo` finds a place: summons, type 12 records, edited block entities, and apart from them where the players it changed stood, type 13); `/gm restore` (menu `[Done to me]`) lists the last 24 h of
   changes not made for that player that touched them: their slots (index `items`), blocks in a claim they belong to
   (`Claims.claimedFor`: strangers kept out, they may build), blocks in chunks their own requests built in, entities
   tagged near them (32 blocks). `/almighty restore <change>` (their own typing or click) reverts only their part
@@ -190,14 +190,30 @@ The audit log, pause and stop, the change journal behind every undo, and holds a
   (`GmJournalGameTests.aBlastInsideACallIsNotUndoneAndDuplicatesNothing`). A falling block is ordinary building: undoable, and where it lands is kept
   (a conflict, never a duplicate; `fallenSandIsKeptAndNothingDuplicated`). A GM bot that lights or places an
   explosive, sets fire or empties a full bucket meets the same row at its act (`BotActs.useSpreads`).
-  Entities the GM kills, moves or rewrites are not recorded and do not come back (undo reverts only what the GM's own
-  operations recorded): `kill`, `damage`, `data … entity`, `attribute`,
-  `enchant`, `item|loot replace entity` and `tag` of entities read `undoable: none`; whatever the table says, a command
-  that changes any target that is not an online player (a pet, a named mob, a vehicle, a GM bot: `EffectReader`'s
+  Creatures (`audit/CreatureState`, record type 14): what a command matched that is no player is read before and after it by the
+  fields of `PlayerState` that are of it (place, tags, effects, attributes, name, health), however many a command reaches, and undone by the
+  same `Part.restore`; the entry's `undoable.entities` says how much of it that is: journal (`tag`, `effect`), partial (`tp`, `rotate`,
+  `spreadplayers`, `attribute`, `damage`, `data … entity`) or none (`kill`, `enchant`, `item|loot replace entity`, `ride`: nothing is read). One that died, or is dying
+  as the undo comes (`Entity.isAlive`, the same as when it is recorded), stays dead (`aDyingOneStaysDead`), and one that somebody has since (its owner, whoever leads or rides it, its name: `CreatureState.people`) stays whole
+  (`GmCreatureUndoGameTests.neverOneThatDiedOrIsSomebodys`; a name does not tell who gave it, so a later change of the game master's own counts too until it is undone), one led away over 16 blocks stays where it is.
+  Another dimension makes a new body of it, on which the rest goes back (`oneComesBackFromAnotherDimensionWhole`). Where it stood partly in a block before, that block is no obstacle
+  (`Place.within`, `oneGoesBackIntoTheBlockItStoodIn`). One that is not found though the chunk it was left in is there is dead or has gone on into a chunk that is not loaded,
+  which nobody can tell: `missed.creatures_not_found`. The change then counts as undone (`undone_by`), so no list and no "undo the last" meets it again, its entry keeps how many
+  (`creatures_not_found`), and undoing it once more by its number looks for them alone (`Journal.undone`, `oneThatIsNotFoundIsLookedForAgain`). A record that cannot be read, or not whole, of a mod that is gone, counts the same; what could be read
+  goes back. `scope undo` names such changes in `creatures_left_in`. The file of a change a crash cut is taken back to its last whole record at the next start
+  (`JournalFiles.mend`), or what an undo writes after the cut would not be read. The fields are read without saving the creature
+  (`AttributesAccess`, `LastingModifiersAccess`, `HiddenEffectAccess`) and the records written out on the disk's thread (`Journal.Change.written`): an
+  effect on 1000 creatures records in 12 to 20 ms of a call of 25 to 40, on 5000 in 48 of 64 (`aHerdIsUndoneOverTicks`); past the journal's size bound the
+  change is `truncated`. The undo is a job within the tick budget (`CreaturesBack`; `creatures` in its description, `left` while it runs). It waits for the
+  change's blocks before it sends anybody back; a chunk that is not loaded, where a creature was left or came from, it leases through `Areas`, in the
+  background (`oneGoesBackToAPlaceThatIsNotLoaded`). Once one has not come within `ChunkWait` no other is waited for: the job fails, naming how many it did not
+  reach, and the change stays revertible, without what is back already (record type 15, with its records: a herd is too many for its line in the index). Those that
+  wait go in the order of their chunks, and a chunk is held only while the next of them needs it. An effect's time runs only while the
+  creature's chunk ticks, so its clock is read loosely (`Running.loose`). A command that changes such a target (`EffectReader`'s
   `entityChanged`, leaving out where a teleport lands, a ride's vehicle, a damage's attacker and an item or loot
-  source) reads `none`, since only players are snapshotted. Below the owner a mob's kill or move still runs without
+  source) reads no more than that, a GM bot `none`. Below the owner a mob's kill or move still runs without
   asking (`Effect.unrestorable`: entities are not others' things nor the world); another player's pet or a named mob
-  (target `others`) asks the owner (`GmUndoKindGameTests.movedAndRewrittenMobsStayAsTheyAre`). A command call that ran one marks its change partial (`effects`, below). What the change
+  (target `others`) asks the owner whatever of it comes back (`Effect.creature`) (`GmUndoKindGameTests.movedAndRewrittenMobsGoBack`). A command call that ran one marks its change partial (`effects`, below). What the change
   summoned is still removed by its undo (its tag), and what it summoned hurts as its requester's blow (G110, G118:
   the summoner of a vex, an arrow's shooter; a mob the GM only moved or angered is not attributed).
   Global settings (E3.2, `world/Globals`): a command the effect tables name a shared setting of (time, weather, a game rule,

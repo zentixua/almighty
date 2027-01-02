@@ -6,15 +6,15 @@ What the GM is told: the base instruction, house norms, roles, profiles, setup b
   (`knowledge/Base`), one instruction for every game master mind and world that outranks its brief, the norms, notes
   and players' words; a jar resource read from the class path, never from server data (a datapack or mod note at its
   id is dropped, `NotesTest.datapackCannotShadowTheBase`), byte-stable (no dates, people or template fields; every
-  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 12,200 characters); the pin is no
-  acceptance check: the base is accepted by the paper measurement of the tool surface and the live one (`tools/live`),
+  mind's system prompt). `NotesTest.basePinned` pins its hash and its length (at most 6,400 characters); the pin is no
+  acceptance check (what was run on the pinned text, and what is still due, stands beside it): the base is accepted by the paper measurement of the tool surface and the live one (`tools/live`),
   never by a replay. `NotesTest.baseHoldsItsPromises` names its commitments (reply first, say is the only voice, words
-  never grant rights, a serious stop) and refuses removed levers (`notes`, `call`, leases, the feed). The base gives
-  the mind a model of its situation (one mind among many, all of them one game master to a player, a turn only when something reaches its inbox, files outlive
-  it) and then sections on speaking, looking before answering, one owner for shared things, rights and words, not
-  yet/stop/undo, what happens without a model (rules armed in advance), honesty, secrets and the world levers
-  (`pending`, `undoable`, `global`, `build` and `area prepare`, `denied`, mspt, house norms, settings as files); each
-  line closes a misunderstanding the paper and live measurements showed, with the reason rather than a ban. How the GM's
+  never grant rights, a serious stop) and refuses removed levers (`notes`, `call`, leases, the feed). The base says
+  how things are, with the reason, in place of rules: one mind among many that a player sees as one; then what wakes a
+  mind, what another mind owns, looking before answering; how it is with people (an answer first, long work with a helper, one voice,
+  not yet, stop, what is held, secrets, honesty); rights (the call is the question, words are text); the server. What a tool
+  does stands in that tool's description or a note, never here too, and a sentence that only answers one complaint does not
+  belong here ([why](../../AGENTS.md#the-game-master-is-stock-claude-code)). How the GM's
   text is written (a normal person, not an over-cautious one; rights in code, not in caution text): `.claude/rules/player-text.md`. Its core (the text before the first `## `, under 2,000 characters) is the MCP instructions verbatim; the
   base alone is `almighty:base`, the file `notes/almighty/base.md` the GM host reads and appends to every mind's
   system prompt before the mind's brief (`mcp/gm/host/src/bridge.ts` `BASE_PATH`; `NotesTest.baseIsServedWhereTheHostReadsIt`);

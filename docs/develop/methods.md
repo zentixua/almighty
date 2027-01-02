@@ -102,11 +102,11 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `scopes` | `name?` | Your scopes and what runs in them | `scope {action: "list"}` | `knowledge` |
+| `scopes` | `name?`, `select?` | Your scopes and what runs in them; with `select`, the changes an undo of it would take: `count`, the newest 100 in `changes`, `open`, `undecided` (the newest 100 of each, the number in `open_count`, `undecided_count` when there are more), and `select` with the time fixed (`between`), for that undo | `scope {action: "list"}` | `knowledge` (`observe.world` for `select`) |
 | `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` (`undo.any` for the budget of a running scope made for someone else) |
 | `scope.use` | `name` | The scope your calls now act in | `scope {action: "use"}` | `knowledge` |
 | `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` (`undo.any` for work made for someone else) |
-| `scope.undo` | `name`, `select?` | What was reverted | `scope {action: "undo"}` | `build` |
+| `scope.undo` | `name?` (needed without `select`), `select?` `{from, to, dimension, since, until, between, where}` | What was reverted, and `open`, `undecided`: changes left because they are still being written or nobody can tell whether they are meant | `scope {action: "undo"}` | `build` |
 | `minds` | none | Minds you opened (every mind with `undo.any`) | `mind {action: "list"}` | `knowledge` |
 | `mind.open` | `name`, `brief`, `model?`, `effort?`, `drop?`, `budget_usd?`, `ttl_hours?`, `delivery?`, `batch_s?` | The mind | `mind {action: "open"}` | `minds` |
 | `mind.set` | `name`, and any of `mind.open`'s | The mind | `mind {action: "set"}` | `minds` |

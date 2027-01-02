@@ -95,6 +95,15 @@ public abstract class Job {
     /** The admin whose approval let its call run (an ask_admin answer): re-checked instead of the requester. */
     java.util.UUID approvedBy;
 
+    /** The other agents whose words its call was on, each of which bounds it. */
+    java.util.Set<String> via = java.util.Set.of();
+
+    /** Whose rights it is re-checked by: the admin's who approved it, else its requester's. */
+    public ua.zentix.almighty.policy.Doer doer() {
+        String mind = ua.zentix.almighty.scope.ScopePaths.mind(scope);
+        return approvedBy != null ? new ua.zentix.almighty.policy.Doer(agent, approvedBy, mind, java.util.Set.of()) : new ua.zentix.almighty.policy.Doer(agent, requester, mind, via);
+    }
+
     /** Why it is held, or null. */
     public String heldFor() {
         return heldFor;
@@ -120,6 +129,7 @@ public abstract class Job {
     void adopt(java.util.UUID requester, java.util.UUID approvedBy) {
         this.requester = requester;
         this.approvedBy = approvedBy;
+        this.via = java.util.Set.of();
         this.watched = true;
         this.checkedChanges = -1;
     }

@@ -39,7 +39,7 @@ class FactsTest {
         for (int i = 0; i < args.length; i += 2) a.put((String) args[i], (Effect.Arg) args[i + 1]);
         return new Effect(path.replace('.', ' '), true, List.of(path.split("\\.")), path, kind, also, target, Map.of(), false,
                 "minecraft:overworld", List.of(), ua.zentix.almighty.policy.ContentLimits.Amounts.NONE, 0, 1, null, 0, 0, null,
-                List.of(), true, false, Map.of(), false, a, Effect.Unusual.NONE);
+                List.of(), true, false, Map.of(), false, a, Effect.Unusual.NONE, false);
     }
 
     static Effect fx(String path, String kind, EffectTable.Target target, Object... args) {
@@ -144,7 +144,7 @@ class FactsTest {
         return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(),
                 e.args().values().stream().filter(Effect.Arg::place).map(a -> java.util.Arrays.stream(a.text().split(" ")).mapToInt(Integer::parseInt).toArray()).toList(),
                 e.amounts(), 0, 1, null, 0, 0, "journal", List.of(), true, false, Map.of(), false, e.args(),
-                new Effect.Unusual(new java.util.TreeSet<>(blocks), new java.util.TreeSet<>(filled)));
+                new Effect.Unusual(new java.util.TreeSet<>(blocks), new java.util.TreeSet<>(filled)), false);
     }
 
     /**
@@ -182,7 +182,7 @@ class FactsTest {
         Effect plan = new Effect("build", true, List.of("build"), "build", "blocks", Set.of(), NONE, Map.of(), false, "minecraft:the_nether",
                 List.of(new int[] {0, 64, 0}, new int[] {9, 70, 9}), new ua.zentix.almighty.policy.ContentLimits.Amounts(0, 1204, 0), 0, 1, null, 0, 0,
                 "journal", List.of(), true, false, Map.of(), false, Map.of("clears", text("60"), "saves", text("2")),
-                new Effect.Unusual(new java.util.TreeSet<>(Set.of("tnt")), new java.util.TreeSet<>(Set.of("chest"))));
+                new Effect.Unusual(new java.util.TreeSet<>(Set.of("tnt")), new java.util.TreeSet<>(Set.of("chest"))), false);
         assertEquals("change 1204 blocks, clear blocks (60), save places as templates (2) at 0 64 0 … 9 70 9 in minecraft:the_nether (includes tnt, chest with contents)", Facts.english(Facts.of("build", new JsonObject(), "Alex", List.of(plan))));
         assertEquals("изменить 1204 блока, убрать блоки (60), сохранить места как шаблоны (2) в 0 64 0 … 9 70 9, измерение minecraft:the_nether (в том числе: tnt, chest с содержимым)",
                 fallbacks(Facts.component(Facts.of("build", new JsonObject(), "Alex", List.of(plan)), "ru_ru")));

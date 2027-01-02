@@ -265,7 +265,13 @@ public final class Api {
             String name = a.string("name");
             long after = a.longValue("after", 0, 0, Long.MAX_VALUE);
             java.util.function.Predicate<java.util.UUID> heard = ApiStreams.heardBy(gm, a.caller());
-            return gm.onMain(() -> gm.bots().get(name).describe(after, heard));
+            return gm.onMain(() -> {
+                Bot bot = gm.bots().get(name);
+                // What was sent to another's bot is another's lines.
+                boolean lines = ua.zentix.almighty.policy.Gate.own(a.caller(), bot.spawner, bot.spawnedFor, bot.scope)
+                        || gm.gate().holds(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.OBSERVE_LINES);
+                return bot.describe(after, heard, lines);
+            });
         });
         m.put("bot.spawn", a -> {
             BotLogin.Spec spec = BotLogin.Spec.parse(a);
@@ -308,7 +314,7 @@ public final class Api {
         m.put("rule.remove", a -> {
             // Without undo.any (an admin's by default), only rules made for you (the same player, or the same agent unasked).
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
+            boolean admin = me.agent() == null || gm.gate().holds(me.doer(), ua.zentix.almighty.policy.Node.UNDO_ANY);
             return gm.onMain(() -> gm.rules().remove(a, c -> {
                 gm.gate().requireEnds(a.caller(), "rule.remove", a.raw(), c.scope());
                 return admin || sameCreator(c, me, a.caller().mind());
@@ -317,7 +323,7 @@ public final class Api {
         m.put("rules", a -> {
             // Yours (every rule for an admin), and every rule that takes people's lines: who routes whose lines.
             ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-            boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
+            boolean admin = me.agent() == null || gm.gate().holds(me.doer(), ua.zentix.almighty.policy.Node.UNDO_ANY);
             String query = a.string("query", null);
             boolean detail = a.bool("detail", false);
             return gm.onMain(() -> {
@@ -378,7 +384,7 @@ public final class Api {
         if (a.caller().agent() == null) return ua.zentix.almighty.rules.Declarative.Creator.OWNER.in(scope);
         ua.zentix.almighty.policy.Gate.Rights r = gm.gate().rights(a.caller(), a.raw());
         return (r.ticket() == null ? new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), null, null)
-                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope);
+                : new ua.zentix.almighty.rules.Declarative.Creator(r.agent(), r.ticket().player(), r.ticket().name())).in(scope).through(gm.lines().limits(a.caller(), r.agent()));
     }
 
     /**
@@ -390,12 +396,12 @@ public final class Api {
     private static ua.zentix.almighty.rules.Declarative.Creator keptForServer(GmServer gm, Args a, ua.zentix.almighty.rules.Declarative.Creator c) throws RpcException {
         gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.RULES_SERVER, "a rule kept for the server outlives this world");
         ua.zentix.almighty.mind.Minds.Caps caps = a.caller().mind() == null ? null : gm.minds().caps(a.caller().mind());
-        // Every drop, a file:<path> too, which the gate's own set leaves out; and what bounds a note this call serves: the drops
-        // of the mind that wrote it, the ceiling of another agent it came through.
+        // Every drop, a file:<path> too, which the gate's own set leaves out; and the drops of the mind whose note this call serves.
+        // The agents the words came through go with the rule.
         boolean less = caps != null && !caps.drop().isEmpty()
-                || a.caller().acts() != null && a.caller().acts().stream().anyMatch(by -> !by.drop().isEmpty() || by.via() != null && !by.via().equals(c.agent()));
+                || a.caller().acts() != null && a.caller().acts().stream().anyMatch(by -> !by.drop().isEmpty());
         if (less) {
-            throw new RpcException(403, "policy", "This work is for a mind or an agent held to less than the person's own rights, and a rule kept for the server would outlive that: the person asks for it themself, or whoever opened the mind");
+            throw new RpcException(403, "policy", "This work is for a mind held to less than the person's own rights, and a rule kept for the server would outlive that: the person asks for it themself, or whoever opened the mind");
         }
         return c.in("agent:" + (c.agent() != null ? c.agent() : ua.zentix.almighty.bridge.Agents.RESERVED));
     }
@@ -413,9 +419,9 @@ public final class Api {
             throw new RpcException(403, "policy", "A rule cannot be made through an admin's approval: rules act for their own creator");
         }
         // A change leaves the scope it is in; whom it acts for is who makes the change (setRule).
-        ua.zentix.almighty.rules.Declarative.Creator creator = from != null ? from.creator() : creator(gm, a);
+        ua.zentix.almighty.rules.Declarative.Creator creator = from != null ? from.creator().through(creator(gm, a).via()) : creator(gm, a);
         if (RuleSpec.Keep.of(a.raw()) == RuleSpec.Keep.SERVER) creator = keptForServer(gm, a, creator);
-        boolean owner = creator.agent() == null || gm.gate().role(creator.agent(), creator.player(), creator.mind()) == ua.zentix.almighty.policy.Role.OWNER;
+        boolean owner = creator.agent() == null || gm.gate().role(creator.doer()) == ua.zentix.almighty.policy.Role.OWNER;
         // Only the owner's rule files are rules from a file (rules/RuleFiles): a call never makes one.
         a.raw().remove("file");
         RuleSpec spec = from == null ? RuleSpec.parse(a, creator, owner, System.currentTimeMillis()) : RuleSpec.changed(from.of(creator), a, owner, System.currentTimeMillis(), on, lives);
@@ -426,7 +432,10 @@ public final class Api {
             throw e;
         }
         ua.zentix.almighty.rules.Declarative.Creator mine = creator;
-        boolean admin = owner || gm.gate().holds(creator.agent(), creator.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, creator.mind());
+        String narrower = from == null || owner || gm.gate().role(creator.doer()).atLeast(gm.gate().role(from.creator().doer())) ? null
+                : "from now on this rule does no more than agent " + String.join(", ", creator.via().stream().sorted().toList()) + " may, through which the change came;"
+                + " rule.add under the same name, asked for directly, gives it its person's own rights again";
+        boolean admin = owner || gm.gate().holds(creator.doer(), ua.zentix.almighty.policy.Node.UNDO_ANY);
         java.util.List<String> templates = new java.util.ArrayList<>();
         // At the owner's level unasked, the templates meet the owner's line (EffectDecisions.ownersLineOfRule).
         if (!owner || creator.agent() != null && (creator.player() == null || !gm.gate().dropped(creator.mind()).isEmpty())) {
@@ -444,7 +453,8 @@ public final class Api {
             if (!templates.isEmpty()) gm.effectDecisions().decideRuleTemplates(mine, templates);
             String unread = gm.ruleActions().mayAsk(spec);
             JsonObject out = from != null ? gm.rules().change(from, spec) : gm.rules().add(spec, c -> admin || sameCreator(c, mine, a.caller().mind()));
-            if (note != null || unread != null) out.addProperty("note", note == null ? unread : unread == null ? note : note + "; " + unread);
+            String notes = java.util.stream.Stream.of(note, unread, narrower).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("; "));
+            if (!notes.isEmpty()) out.addProperty("note", notes);
             return out;
         }).whenComplete((added, refused) -> {
             if (refused != null) spec.close();
@@ -461,7 +471,7 @@ public final class Api {
         java.util.List<String> changed = given.keySet().stream().filter(RULE_FIELDS::contains).toList();
         if (changed.isEmpty()) throw RpcException.badRequest("rule set: the fields to change, such as paused: true or limit: 5 (null takes one away)");
         ua.zentix.almighty.rules.Declarative.Creator me = creator(gm, a);
-        boolean admin = me.agent() == null || gm.gate().holds(me.agent(), me.player(), ua.zentix.almighty.policy.Node.UNDO_ANY, me.mind());
+        boolean admin = me.agent() == null || gm.gate().holds(me.doer(), ua.zentix.almighty.policy.Node.UNDO_ANY);
         if (changed.equals(java.util.List.of("paused"))) {
             boolean on = !given.get("paused").isJsonNull() && a.bool("paused", false);
             // Whoever may remove it may let it rest.

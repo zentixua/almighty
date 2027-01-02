@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.bot.BotPlayer;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.audit.Journal;
 import ua.zentix.almighty.bridge.Dispatch;
@@ -197,6 +198,7 @@ public final class Decisions {
     public Answer decide(String nonce, ServerPlayer by, boolean allow) {
         UUID id = by == null ? null : by.getUUID();
         String lang = GmMessages.language(by);
+        if (by instanceof BotPlayer) return bot(lang);
         if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
         Confirmations.Pending p = confirmations.byNonce(nonce, id);
         if (p == null) return refused("almighty.decide.gone", lang, "no such request");
@@ -280,6 +282,7 @@ public final class Decisions {
     public Answer grant(String nonce, ServerPlayer by, boolean always) {
         UUID id = by == null ? null : by.getUUID();
         String lang = GmMessages.language(by);
+        if (by instanceof BotPlayer) return bot(lang);
         if (confirmations.guessLocked(id)) return refused("almighty.decide.locked", lang, "too many wrong codes");
         Confirmations.Pending p = confirmations.byNonce(nonce, id);
         if (p == null) return refused("almighty.decide.gone", lang, "no such request");
@@ -298,6 +301,11 @@ public final class Decisions {
         String log = "granted " + (p.grantKinds == null ? p.node.key() : String.join(", ", p.grantKinds)) + " to " + p.grantRole.id() + (always ? " always" : " until 06:00") + "; " + run.log();
         return new Answer(Prompts.line(always ? "almighty.grant.always" : "almighty.grant.tonight", lang,
                 GmMessages.raw("almighty.grant.role." + p.grantRole.id(), lang), p.what != null ? p.what : p.node.description()), log, true);
+    }
+
+    /** An answer is a person's own word: a bot, whose hand the game master moves, gives none, whatever way it came. */
+    private static Answer bot(String lang) {
+        return refused("almighty.decide.not_yours", lang, "a bot answers no question");
     }
 
     private static Answer refused(String key, String lang, String log) {

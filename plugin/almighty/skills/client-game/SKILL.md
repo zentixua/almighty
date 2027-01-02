@@ -42,6 +42,8 @@ game.table(mc.level.entitiesForRendering(), 'getId()', 'getX()');  // the same o
   const shot = await game.shot();
   try { return await media.put('media/shot.png', await game.png(shot)); } finally { game.close(shot); }
   ```
+- **What the game draws into** other mods copy by its format: giving the game's targets another depth (`enableStencil()` on `mc.getMainRenderTarget()`, 1.21.1) spoils
+  their pictures and the Fabulous graphics until the window is resized. A target of your own (`TextureTarget`) may have any.
 - **Commands of client mods**: `game.command('name args')`.
 - **At its end** all fields and settings a program wrote come back. What it did by calls does not: `game.atEnd(object, 'method', ...args)`
   leaves a call for the end.

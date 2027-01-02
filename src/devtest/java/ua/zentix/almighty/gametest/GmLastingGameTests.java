@@ -213,7 +213,7 @@ public final class GmLastingGameTests {
             // Nor does one it asks by a note: the owner's companion works for it then.
             String theirs = gm.minds().companion(owner, "ls-owner");
             gm.minds().note(theirs, ua.zentix.almighty.stream.Streams.Source.SERVER, params("{\"type\":\"note\",\"origin\":\"note\",\"text\":\"keep a rule\"}"),
-                    java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(owner, "ls-owner").through(null, java.util.Set.of("file:notes/secret.md"))));
+                    java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(owner, "ls-owner").through(java.util.Set.of(), java.util.Set.of("file:notes/secret.md"))));
             gm.minds().host().poll(null, 0);
             no = refused(gm, GM.withMind(theirs), "rule.add", rule, "\"server\"");
             check(no.status() == 403 && no.getMessage().contains("outlive"), "a note of a mind with less: " + no.getMessage());

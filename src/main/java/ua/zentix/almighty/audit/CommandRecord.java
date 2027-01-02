@@ -68,7 +68,8 @@ import java.util.function.Supplier;
  * <li>{@code AT}: the entities around where it spawns ({@code summon}'s {@code pos}) are listed before; the ones new
  * after it are tagged and recorded (type 7). Nothing ticks between the two, so only the command added them.</li>
  * <li>{@code PLAYERS}: the online players its selectors match (every online player for a random selector) and those who
- * run it are copied before and after, slots and state (type 5, {@link PlayerSnapshot}).</li>
+ * run it are copied before and after, slots and state (type 5, {@link PlayerSnapshot}); the other creatures it matches by the
+ * state alone (type 14, {@link CreatureState}).</li>
  * <li>{@code SETTINGS}: the setting the command shares with the whole server (the time, the weather, a game rule, the
  * difficulty, the border: {@link Globals}), or whatever else one shares ({@link SharedSettings}: teams, objectives, boss bars,
  * storage and the like), is read before and after it (type 9). Cost: a game rule is read by vanilla's own query, twice; the others say theirs.</li>
@@ -162,6 +163,7 @@ public final class CommandRecord {
         final List<Box> boxes = new ArrayList<>();
         final List<At> ats = new ArrayList<>();
         final Map<UUID, ServerPlayer> players = new LinkedHashMap<>();
+        final Map<UUID, Entity> creatures = new LinkedHashMap<>();
         /** Whose scores, by name, and in which objectives. */
         final Map<String, ScoreHolder> holders = new LinkedHashMap<>();
         final Set<String> objectives = new LinkedHashSet<>();
@@ -188,13 +190,14 @@ public final class CommandRecord {
         }
 
         boolean empty() {
-            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && holders.isEmpty() && settings.isEmpty() && shared.isEmpty() && !allPlayers;
+            return boxes.isEmpty() && ats.isEmpty() && players.isEmpty() && creatures.isEmpty() && holders.isEmpty() && settings.isEmpty() && shared.isEmpty() && !allPlayers;
         }
 
         void add(Plan p) {
             boxes.addAll(p.boxes);
             ats.addAll(p.ats);
             players.putAll(p.players);
+            creatures.putAll(p.creatures);
             holders.putAll(p.holders);
             objectives.addAll(p.objectives);
             settings.addAll(p.settings);
@@ -533,6 +536,7 @@ public final class CommandRecord {
     private static void players(Plan plan, CommandContextBuilder<CommandSourceStack> last, List<CommandSourceStack> sources, EffectTable t,
                                 EffectTable.Match match) {
         boolean named = false;
+        EffectTable.Undoable creatures = t.undoable(match, EffectTable.Target.ENTITIES, match.entry().kind(EffectTable.Target.ENTITIES));
         for (ParsedArgument<CommandSourceStack, ?> a : last.getArguments().values()) {
             if (PlayerState.acts(a.getResult())) plan.unrestorable = true;
             if (!(a.getResult() instanceof EntitySelector s)) continue;
@@ -551,9 +555,8 @@ public final class CommandRecord {
                 for (Entity e : found) {
                     if (e instanceof ServerPlayer p && !(p instanceof ua.zentix.almighty.bot.BotPlayer)) {
                         plan.players.put(p.getUUID(), p);
-                    } else if (t.undoable(match, EffectTable.Target.ENTITIES, match.entry().kind(EffectTable.Target.ENTITIES)) != EffectTable.Undoable.JOURNAL) {
-                        // A mob's or a bot's slots are not recorded: undo does not give them back.
-                        plan.unrestorable = true;
+                    } else {
+                        creature(plan, e, creatures);
                     }
                 }
             }
@@ -561,7 +564,7 @@ public final class CommandRecord {
         // Whoever runs it too: a bare clear acts on them, and in tp Bob the player named is only where they go.
         for (CommandSourceStack src : sources) {
             if (src.getEntity() instanceof ServerPlayer p) plan.players.put(p.getUUID(), p);
-            else if (!named && src.getEntity() != null) plan.unrestorable = true;
+            else if (!named && src.getEntity() != null) creature(plan, src.getEntity(), creatures);
         }
         UUID asker = Journal.current() == null ? null : Journal.current().requester;
         for (EffectTable.Target who : List.of(EffectTable.Target.SELF, EffectTable.Target.OTHERS)) {
@@ -569,6 +572,13 @@ public final class CommandRecord {
             // Only some of it comes back (a move once they have walked on, a mode with what was done in it, an effect on another).
             if (there && t.undoable(match, who, match.entry().kind(who)) != EffectTable.Undoable.JOURNAL) plan.unrestorable = true;
         }
+    }
+
+    /** One more creature to read; its slots, and a bot, are not recorded. */
+    private static void creature(Plan plan, Entity e, EffectTable.Undoable undoable) {
+        if (undoable != EffectTable.Undoable.JOURNAL || !CreatureState.of(e)) plan.unrestorable = true;
+        if (undoable == EffectTable.Undoable.NONE || !CreatureState.of(e)) return;
+        plan.creatures.put(e.getUUID(), e);
     }
 
     /** Whether a selector picks at random ({@code @r}, {@code sort=random}): who it picks now is not who it picks when run. */
@@ -595,6 +605,7 @@ public final class CommandRecord {
         }
         Collection<ServerPlayer> targets = plan.allPlayers ? server.getPlayerList().getPlayers() : plan.players.values();
         List<PlayerSnapshot.Live> players = PlayerSnapshot.capture(targets);
+        List<CreatureState.Live> creatures = CreatureState.capture(plan.creatures.values());
         Map<ScoreAt, Globals.Score> scores = plan.holders.isEmpty() ? null : scores(server, plan);
         List<Globals.Recorded> settings = plan.settings.stream().map(k -> Globals.before(server, k)).filter(java.util.Objects::nonNull).toList();
         // A setting nothing here can set back (a mod's or a datapack's own, another dimension's clock).
@@ -617,6 +628,7 @@ public final class CommandRecord {
                 }
             });
             PlayerSnapshot.record(server, change, players);
+            CreatureState.record(server, change, creatures);
             record(server, change, settings);
             SharedSettings.record(server, change, plan.shared, plan.named, shared, () -> {
                 // Forks before a failing one have written.

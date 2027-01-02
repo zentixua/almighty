@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.TntBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import ua.zentix.almighty.policy.Doer;
 import ua.zentix.almighty.Almighty;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Agents;
@@ -86,11 +87,12 @@ public final class BotActs {
     private String refusal(ServerPlayer player, Act act, ServerLevel level, BlockPos pos, Entity target, boolean counted) {
         Bot bot = bots.of(player);
         if (bot == null) return null;
-        String agent = bot.agent();
+        Doer d = bot.doer();
+        String agent = d.agent();
         // The console's and in-process callers' programs act with the owner's rights.
         if (agent == null || Agents.RESERVED.equals(agent)) return null;
-        UUID requester = bot.requester();
-        String mind = bot.mind();
+        UUID requester = d.player();
+        String mind = d.mind();
         ItemStack held = player.getMainHandItem();
         String kind = kind(act, held, level, pos, target, requester);
         String dim = Dims.id(level);
@@ -99,17 +101,17 @@ public final class BotActs {
         java.util.Set<String> dropped = gm.gate().dropped(mind);
         // TNT set down is a block too, as a command placing it is.
         String gone = kind == null ? null : dropped.contains(kind) ? kind : act == Act.PLACE && dropped.contains("blocks") ? "blocks" : null;
-        String why = gone != null ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(gone) : gm.gate().actorRefusal(agent, requester, mind, kind, Node.BOTS, dim, at);
+        String why = gone != null ? ua.zentix.almighty.policy.effect.EffectDecisions.droppedWords(gone) : gm.gate().actorRefusal(d, kind, Node.BOTS, dim, at);
         // Who may not build does not change blocks by a bot's hand either; eating, a door or a blow is no building.
-        if (why == null && ("blocks".equals(kind) || "world.explosive".equals(kind))) why = gm.gate().dropped(agent, requester, mind, Node.BUILD);
-        if (why == null && kind != null && asksOwner(act, kind, player, held)) why = gm.gate().unrestorableRefusal(agent, requester, kind);
-        if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) why = gm.gate().actorRefusal(agent, requester, mind, null, Node.BUILD, dim, at);
-        boolean owner = gm.gate().role(agent, requester) == Role.OWNER;
+        if (why == null && ("blocks".equals(kind) || "world.explosive".equals(kind))) why = gm.gate().dropped(d, Node.BUILD);
+        if (why == null && kind != null && asksOwner(act, kind, player, held)) why = gm.gate().unrestorableRefusal(d, kind);
+        if (why == null && act != Act.ATTACK && act != Act.USE_ENTITY) why = gm.gate().actorRefusal(d, null, Node.BUILD, dim, at);
+        boolean owner = gm.gate().role(d) == Role.OWNER;
         // Inside another request's hold, as a build there would be (409 busy).
         if (why == null && !owner && (act == Act.BREAK || act == Act.PLACE) && gm.consistency() != null) {
             why = gm.consistency().heldAgainst(Holds.owner(mind, requester, agent), dim, pos);
         }
-        if (why == null) why = gm.claimRights().refusal(gm.gate().subject(agent, requester), requester, level, at[0], at[2], at[0], at[2]);
+        if (why == null) why = gm.claimRights().refusal(gm.gate().subject(d), requester, level, at[0], at[2], at[0], at[2]);
         if (why == null && !owner) why = charge(agent, requester, act, kind, held, counted);
         if (why != null) refused(bot, act.name().toLowerCase(Locale.ROOT) + " at " + at[0] + " " + at[1] + " " + at[2], why, requester);
         return why;

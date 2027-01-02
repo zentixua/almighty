@@ -120,6 +120,28 @@ again (a new click for `attack`/`use`).
   - The body's numbers come from the game each tick (`Flight.of`): a key's push from its flying speed, and the part of the
     speed kept: 0.91 across (26.4: by `air_drag_modifier`) and 0.6 up or down. Let go at speed `v`, an ordinary bot glides
     `v / 0.09` and `v / 0.4` further, and one press moves the end of its glide by 0.54 blocks across and 0.375 up or down.
+  - The way (`Airway`, `AirSearch`, #1111): straight while that is free, which is asked of the live world and costs no search;
+    else from corner to corner of a way searched off the tick (`Lookout`, the same copy, worker and queue as walking; a flier
+    takes columns another bot copied within the last second: 100 bots in one town held 0.9 MB of copies instead of 10).
+    - The search has its own loop. The core's ends by a clock and with a way to anywhere, and makes each step a movement of
+      feet. This one takes the core's nodes and open set and asks `Room` where a body of any size fits in the air.
+    - Two searches take turns, from the bot and from the goal, and the way is where they meet. One that runs dry without
+      meeting ground it cannot read proves `no way found`: a closed house in a few hundred cells, where the air outside
+      would take seconds. Together they give up after 60,000 cells, a big body after fewer (`Room.bulk`), since all bots share the worker. A way that leads only to the edge of what is loaded is
+      flown, and looked for again there.
+    - Steps a straight line can replace are joined with room to spare, since a slanting flight leaves its line by up to half
+      a block. At a corner in the open the bot runs on past it as far as it is free; into a narrow place it goes from rest.
+    - A gap lower than the body and a press (a window two blocks high) is entered pressed against the wall above or below
+      it, by single presses: a tick moves the body less than the gap leaves it, so it slips in as it passes the height.
+      Where a press moves it more than that, the gap counts as shut.
+    - What hurts and the body touches as it starts, or at the goal, is flown through, with all that hangs together with it: a
+      lava lake (`Room.spare`, `spread`). A portal only when the body is in it at the start or its point is: beside one it stops
+      a little off (`Room.aside`).
+    - A way is left for the straight line only where that is seen free to its end, or past what shut it (`Airway.past`).
+    - Two bots, one of them in flight, do not push each other (`BotPlayer.push`): of 48 trips of 8 bots from both sides of one doorway all
+      arrived in 453 ticks, before 46 in 1847. Standing aside for who comes was tried and was worse.
+    - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
+      the second time on without joined steps round that place; after eight times it says `stuck`.
   - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the
     stop). Up and down the air itself stops a body within a few ticks, so there the key only goes up in time.
   - The end of a glide moves by whole presses, whenever they are made, so presses along one line end only at every 0.54
@@ -148,6 +170,29 @@ again (a new click for `attack`/`use`).
     of theirs, which counts elevenfold, would make it sprint into them. Their speed is smoothed over some ticks, since a
     client's movement packets do not come evenly. `GmBotFlightGameTests` measures the legs and logs them (`Almighty #689
     flight`).
+- One cell (`Cell`, #1113): this block, there.
+  - The game is asked, no list of blocks: `Placing` lets `BlockItem.getPlacementState` (`mixin/BlockItemAccess`) say what each click on
+    each neighbour's face would place, for the looks that differ, with the bot's look and sneak key stood so for the question. From where
+    the bot is some twenty questions mostly do; else up to some hundreds, 64 a tick at about 4 µs.
+  - What cannot stay is refused before any click (`Placing.falls`): a lever on a ceiling that is not there, sand over a hole. A click
+    would leave it otherwise.
+  - Of the rest each named property is the placer's choice or the game's. The game's is what the neighbours make of the wanted block as
+    soon as it stands there (`Block.updateFromNeighbourShapes`: a fence's sides, the shape of stairs), and what no click brings, not even
+    one on a face that is not there (`Placing.imagine`: a second slab, the bend of a rail, a lamp's light). The step clicks without regard
+    to it and looks again: what is otherwise then goes into `differs`. A choice that only a face that is not there would bring (a log that
+    lies, on a bare floor) is refused, and so is a direction that is only turned from what a click brings (`turned`: a bed asks for
+    room inside `getStateForPlacement`, so the way that has none is never answered).
+  - Nothing is written while it is asked: `updateShape` may change the world (bamboo), so it gets a level that reads only (`Unwritten`).
+  - Where no place does for crouching eyes, the same is looked for standing, on what does nothing when it is used
+    (`Placing.standing`, `inert`).
+  - More clicks on the block itself (a double slab, candles, snow) go on while the game says each brings it nearer.
+  - Every click is made sneaking, since what a mod's block does when used is not known, unless only a click without brings the block (a
+    chest beside a chest). In flight jump goes with sneak, or the bot would sink.
+  - Mods' code never runs on the worker: the search asks `Sight`, geometry over outline shapes.
+- To where something can be clicked (`Approach`, #1113): from afar near the point, then a search whose goal is any place from which `Sight`
+  holds. On foot that is a goal of the core that sees the copy (`PathingBehavior.Seeing`), in flight `AirSearch` with a test of its own.
+  `walk_to` with `reach` (`Reach`) and `cell` use it. The crosshair decides at the end; a place where it fails is left out of the next of
+  four tries.
 - `pick` (`Pick`, #690) sends the client's packets: 1.21.1 works the item out on the client (carried item or
   `ServerboundPickItemPacket`, a new one through `ServerboundSetCreativeModeSlotPacket`), 26.x names the target
   (`ServerboundPickItemFromBlockPacket`/`FromEntityPacket`) and the server does the rest. A new item is decided as the
@@ -179,7 +224,24 @@ again (a new click for `attack`/`use`).
   `CollisionMessage.receiveServer`; dismount and boost use `press` with the key name (`CommandMessage.receiveServer`).
   Airborne dismount requires a second press within a second, as on the client. IA disables vanilla sneak dismount
   for its vehicles.
-- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`offers`, `cost`, `costs`).
+- `press_button` (`Talk`, `Buttons`, `OpenDialog` on 26.x) does what the client does at a click: a command goes the way of the `chat` step
+  (deny list, content limits, drops), a custom click to the server, a link or a text only into the result.
+  The game master's own button (`almighty act <id>`, `ChatActions.pressed`) is the call of whoever drives the bot, as if they made it
+  directly: their caller unchanged, so nobody gets by a press what they are refused, and what it leaves (a rule, a mind) is theirs. The
+  button's sender bounds it as in a person's click, the driver being the one who clicks: where the driver may do more than the sender, a call that is no
+  command is the sender's own ([Feed and chat](architecture/feed-and-chat.md)). The bot is only the body: a command runs by `execute as <bot> at @s run …`, judged as the
+  driver's own: below the owner it is refused where zones or claims protect places (`CommandZones`), as any `execute as` is, and where
+  the driver's level does not reach `execute` (a member in the `public` profile, whose bot presses such buttons only for what is no command). The bot's role plays no part, since the driver could do it all without the bot. The bot hears that it was done, or why not. The audit has a `click` with the bot, the button
+  and its `driver` just before the call. A bot the server itself drives (a script's or the console's program) is refused and told the way: call the
+  method (`GmBotButtonGameTests.aPressIsItsDriversOwnCall`).
+  A press answers no question: `Decisions` takes no answer from a bot and `/gm adopt` moves nothing to one, whatever way it came. It is no click of a person either
+  (`Tickets.isOwn`), so below the owner it writes no grant; an owner's own call may write theirs, and so their own button pressed by their bot, never a weaker sender's
+  (`GmBotButtonGameTests.aBotsPressIsNobodysConsent`).
+  The bot's inbox has what a button shows on pointing at it (`shows`: of the game master's own, the call; only for whoever's bot it is
+  and for `observe.lines`, `GmBotButtonGameTests.whatAButtonCallsIsNotForEverybody`) and the refusal's own words.
+  A command an operator bot types or presses that it could not run without that level is bounded by its driver's kinds of effect as well
+  (`EffectDecisions.botCommand`, `GmBotButtonGameTests.anOperatorBotIsBoundByItsDriver`).
+- `payload` sends the game's own packets of a menu as well (`ClientPackets`: a row names the codec, what must be open and which of its texts others read, which pass `Forgery`), with the right `bots` as `menu` has; one a step sends is refused with that step's name, and any other of the game's, since nothing here can tell what it would do. `state` shows what such a choice is made by (`MenuView`): `offers`; `numbers`, every number the menu sends its screen, a mod's too, by name for the game's own menus and by its place for others; `choices`, what `menu_button` picks between.
 - Client mod packets use the `payload` step (id and bytes after the id in base64): decode using the serverbound
   packet codec (`ServerboundCustomPayloadPacket.STREAM_CODEC` on `RegistryFriendlyByteBuf` with server registries
   and a NeoForge connection, like the network layer); handle with the mod's normal handler through the bot's

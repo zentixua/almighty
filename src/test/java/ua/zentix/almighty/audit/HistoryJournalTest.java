@@ -74,6 +74,8 @@ class HistoryJournalTest {
         j.history(c.id, mine, false);
         mine.addProperty("state", "done");
         assertEquals("giving", j.describe(c.id).getAsJsonObject("history").get("state").getAsString());
+        // Its line may still be on the way to the disk: the folder goes with the test.
+        j.written();
     }
 
     /** Waiting until it is on disk is the caller's alone: the server thread, which takes the journal every tick, never waits with it. */

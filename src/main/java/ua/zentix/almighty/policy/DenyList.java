@@ -87,6 +87,9 @@ public final class DenyList {
             List.of("datapack", "enable"), RELOAD_WHY,
             List.of("datapack", "disable"), RELOAD_WHY));
 
+    /** Of the denied, what a bot says or presses in its own name. */
+    private static final List<List<String>> BOTS_OWN = List.of(List.of("gm"), List.of("almighty", "act"));
+
     static {
         for (List<String> search : Searches.COMMANDS) DENIED.put(search, SEARCH_WHY);
     }
@@ -234,7 +237,9 @@ public final class DenyList {
         return command(dispatcher, source, command, false);
     }
 
-    /** As {@link #command} for a bot's own typed command: its {@code /gm} is its own message (rehearsals), allowed. */
+    /** As {@link #command} for a bot's own command, typed or by a button: its {@code /gm} is its own message (rehearsals) and
+     * {@code /almighty act} a press on a button sent to it, which runs as the bot ({@code act/ChatActions}). Nothing else of {@code /almighty}:
+     * its answers (confirm, deny, grant) are a person's own word. */
     public static String botCommand(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command) {
         return command(dispatcher, source, command, true);
     }
@@ -247,7 +252,7 @@ public final class DenyList {
         return stop != null ? stop : parsed(parsed, false);
     }
 
-    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean botGm) {
+    private static String command(CommandDispatcher<CommandSourceStack> dispatcher, CommandSourceStack source, String command, boolean bot) {
         if (command == null) return null;
         // As vanilla reads it: a command line loses one slash, a function line is trimmed (String.trim: control
         // characters too, so "\u0001stop" runs stop). Every reading is checked.
@@ -259,7 +264,7 @@ public final class DenyList {
         String stop = spelledStop(command);
         if (stop != null) return stop;
         for (String text : readings) {
-            String why = parsed(dispatcher.parse(text, CommandWalk.full(source)), botGm);
+            String why = parsed(dispatcher.parse(text, CommandWalk.full(source)), bot);
             if (why != null) return why;
         }
         return null;
@@ -280,7 +285,7 @@ public final class DenyList {
     }
 
     /** One reading on the parse; a text vanilla does not parse as a whole command never runs, so it is not refused. */
-    private static String parsed(ParseResults<CommandSourceStack> parsed, boolean botGm) {
+    private static String parsed(ParseResults<CommandSourceStack> parsed, boolean bot) {
         if (!CommandWalk.complete(parsed)) return null;
         String text = parsed.getReader().getString();
         CommandSourceStack at = parsed.getContext().getSource();
@@ -310,7 +315,7 @@ public final class DenyList {
         }
         for (int n = 1; n <= Math.min(2, path.size()); n++) {
             String why = DENIED.get(path.subList(0, n));
-            if (why != null && !(botGm && why == GM_WHY)) return shown + why;
+            if (why != null && !(bot && BOTS_OWN.stream().anyMatch(own -> path.size() >= own.size() && path.subList(0, own.size()).equals(own)))) return shown + why;
         }
         String root = path.isEmpty() ? "" : path.get(0);
         if (root.equals("gamerule") && path.size() > 1) {

@@ -91,7 +91,7 @@ class SavedMindsTest {
         assertFalse(judge.busy);
         List<Mind.Delivery> notes = new ArrayList<>(judge.inbox.values());
         assertEquals(List.of("d3", "d4"), notes.stream().map(d -> d.id).toList());
-        assertEquals(List.of(new Gate.Actor(BOB, "Bob", "builder", Set.of("web"))), notes.getFirst().by, "with its writer's limits");
+        assertEquals(List.of(new Gate.Actor(BOB, "Bob", Set.of("builder"), Set.of("web"))), notes.getFirst().by, "with its writer's limits");
         assertTrue(notes.getFirst().rule);
         assertEquals(List.of(Gate.Actor.FLOOR), notes.getLast().by);
         assertFalse(notes.getLast().rule);

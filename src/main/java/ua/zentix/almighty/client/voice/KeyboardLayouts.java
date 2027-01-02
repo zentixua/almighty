@@ -48,7 +48,7 @@ final class KeyboardLayouts {
             };
         } catch (Exception | LinkageError e) {
             // A system without the library, a display or the list of layouts: the other sources stay.
-            LOG.debug("The keyboard layouts could not be read", e);
+            LOG.info("The keyboard layouts could not be read: {}", e.toString());
             return List.of();
         }
     }
@@ -105,6 +105,7 @@ final class KeyboardLayouts {
      */
     private static List<String> linux() throws Exception {
         List<String> groups = groups();
+        LOG.info("TRIAL groups {} display {} root {}", groups, System.getenv("DISPLAY"), System.getenv("XKB_CONFIG_ROOT"));
         if (groups.isEmpty()) return List.of();
         String root = System.getenv("XKB_CONFIG_ROOT");
         return described(Path.of(root == null ? "/usr/share/X11/xkb" : root, "rules", "evdev.xml"), groups);

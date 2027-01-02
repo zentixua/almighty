@@ -118,7 +118,8 @@ it either still here, where reading the stop drops it, or in its own turn, which
 (`recall`) the host takes it back, or ends the process when Claude Code already has it. What the hourly budget stopped gets no
 such word. While it waits the report names it as a task (`waits-to-go-on`) without `busy`: the mod keeps the work for whom it was,
 and a limit it was told of still holds, since nothing runs.
-Since it is read last, that a limit named earlier is over stands in the mind's instruction (`LIMITS`, `mind.ts`), not in it.
+That an earlier usage limit is over for the mind's own model is said in its instruction (`LIMITS`, `mind.ts`), not in this
+note: what the mind answers before the note needs it too. A helper on another model may still be limited.
 
 Restart: `host.minds` again (the mod redelivers unacked deliveries with their effects), resume by session id, and after the
 first poll (`goOn`) that word to each mind with work under way (`MindState.working`: busy, or the word was due; or tasks). It

@@ -416,6 +416,8 @@ public final class EffectDecisions {
         NOW,
         /** It is refused: nobody can be asked any more. */
         LATE,
+        /** As {@link #LATE}, for a line of a call that was decided as a whole: what all its lines take and do was charged and recorded before the first. */
+        REST,
         /** Nothing: it is asked for the sender of a button, and the call itself, the clicker's, asks. */
         CLICKED
     }
@@ -443,8 +445,10 @@ public final class EffectDecisions {
         // The click's own call takes it, once it is let through.
         if (ask == Ask.CLICKED) gm.charges().affords(a.caller().name(), a.caller().requester(), d.takes());
         else {
-            gm.charges().charge(a.caller(), d.takes());
-            record(d);
+            if (ask != Ask.REST) {
+                gm.charges().charge(a.caller(), d.takes());
+                record(d);
+            }
         }
         return new Admitted(d, shapes);
     }
@@ -505,7 +509,7 @@ public final class EffectDecisions {
                 boolean ownersYes = running != null && method.equals(running.method) && running.kind == Confirmations.Kind.REQUESTER
                         && running.confirmer != null && Nodes.role(running.confirmer) == Role.OWNER;
                 if (!ownersOwn && !ownersYes && ask != Ask.CLICKED) {
-                    if (ask == Ask.LATE) throw RpcException.conflict("Not run: " + d.reason() + ", and a function asks only before its first line; send it as a call of its own");
+                    if (ask != Ask.NOW) throw RpcException.conflict("Not run: " + d.reason() + ", and that is asked only before a call's first line; send it as a call of its own");
                     askOwner(caller, r, method, params, d, list);
                 }
             }
@@ -939,7 +943,7 @@ public final class EffectDecisions {
         if (Logins.player(server, r.ticket().player()) == null) {
             throw Absent.away(r.ticket().name(), "\"" + listed + "\" waits for their yes (confirm_first), which nobody else gives for them");
         }
-        if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first) and a function asks only for its first line; send it as a call of its own");
+        if (!mayAsk) throw RpcException.conflict("Not run: \"" + listed + "\" waits for the player's yes (confirm_first), and that is asked only before a call's first line; send it as a call of its own");
         Confirmations.Pending p = gm.decisions().confirmations().ask(Confirmations.Kind.REQUESTER, caller, method, params, r.ticket().player(),
                 Node.COMMAND, r.ticket().player(), r.ticket().name(), null, list);
         // What undo covers, from the effects read: the requester's [Undo] reverts block writes, so the question says so

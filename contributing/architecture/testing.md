@@ -50,6 +50,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
+- Structures off the tick: GameTest `GmPlaceGameTests` (an ancient city whole as vanilla's own command builds it, at most one
+  step past the budget in any tick, its chunks loaded by the job; the lines after it in a call and a function; a rule's line; a cancel).
 - Player names off the tick: GameTest `GmProfileNamesGameTests` (vanilla's own name cache over a stand-in for Mojang that says on
   which thread it was asked: a call, a function, a rule and what it says, an offline-mode server, a name nobody has, a line to a stranger; an
   approval, a pause, a stop, a right taken away and a removed rule while the name is looked up); `DispatchTest` (a call

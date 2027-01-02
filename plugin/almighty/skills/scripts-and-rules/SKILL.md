@@ -82,6 +82,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   the world tick. React to events with `rule`.
 - Never load chunks (`level.getChunk`, own tickets): use `getChunkNow`; to keep a distant place loaded,
   `gm.command('forceload add <x> <z>')` (the server loads it first) or `area prepare`.
+- A command's result with `held_server_ms` held the whole server that long, for everyone on it; without it, less than a tick, but for work that goes on after
+  the answer (`job`, `reload`), whose own end says how it went. Nobody cuts a
+  command short, so for the next one like it look for a lighter way: smaller parts, `build`.
 - Never sleep, start processes or read and write files on the server thread (a rule, a `gm.sync` block): the world
   waits for them. A rule gets its files from `files`, below. A script call's own code runs on its own thread and may, as long as the script has no `gm.sync`
   block. Read the world with `view` or `blocks`. A copy of a world elsewhere is plain files: read it in a script call
@@ -91,7 +94,9 @@ rules until the server stops (lasting game state belongs in files); `event`, `ru
   public fields work; the error shows how to call one of its own. In a string write `"${e.toString()}"`, not `"$e"`.
 - To stop the server: `gm.command('stop')`, with its countdown.
 - A rule's script and a `gm.sync` block are interrupted at their limit (`budget_ms`; `sync_ms`) only where they repeat
-  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. Commands are recorded in the
+  something, never in a Java call they made (a block past it says `script_overrun`); what was done stays. So one call into the
+  game's code holds the whole server until it returns: finding a village's pieces (`JigsawPlacement.addPieces`) takes seconds, at depth 20 up to a
+  minute. The commands `place structure` and `place jigsaw` find them off the tick (`building`). Commands are recorded in the
   change journal (`build {undo_change}` reverts them): block writes, container edits, what they did to online
   players (items, place, game mode, effects, tags, experience, health, food), entities spawned, global settings (time, weather,
   game rules). Not recorded: entities killed, moved or rewritten; a mod's container edit makes the undo partial.

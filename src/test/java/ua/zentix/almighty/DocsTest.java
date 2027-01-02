@@ -27,7 +27,7 @@ class DocsTest {
 
     @Test
     void theJarCarriesItsRef() {
-        // gradle.properties says main; a release build (-Pdocs_ref=v<mod_version>) carries its tag.
+        // gradle.properties says main; a release build (docs_ref=v<mod_version>) carries its tag.
         assertTrue(Docs.REF.equals("main") || Docs.REF.startsWith("v"), Docs.REF);
         assertNotNull(Docs.class.getResource("/assets/almighty/docs.properties"), "the expanded template is in the jar");
     }

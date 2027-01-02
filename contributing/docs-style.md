@@ -110,7 +110,7 @@ breadcrumbs or previous/next links: GitHub shows the path, a site generates both
   only `docs/`.
 - Anything that ships with a release links the docs at its tag (`blob/v<version>/docs/...`): release notes, store
   pages (`store.py` writes the URLs) and links in the jar (`ua.zentix.almighty.Docs.url`: the release build passes
-  `-Pdocs_ref=v<version>`, every other build links `main`). `main` documents the next release.
+  `docs_ref=v<version>`, every other build links `main`). `main` documents the next release.
 - A link from the mod names its page in the lang files (a `*.page` key: the anchor differs per language) or in a
   `Docs.url("<page>")` literal; `docs_check.py` resolves both, and every `blob/main/` URL in `src/`, `mcp/`, `plugin/`,
   `.github/` and the store descriptions, to a file and its heading.

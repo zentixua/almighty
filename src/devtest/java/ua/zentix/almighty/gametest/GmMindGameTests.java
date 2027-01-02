@@ -1325,7 +1325,7 @@ public final class GmMindGameTests {
 
     /**
      * {@code /almighty minds} says how to start the GM host only while none is connected: a release (its gate runs this
-     * with {@code -Pdocs_ref=v...}) gives its own command, a development build no release file, which cannot exist.
+     * with {@code docs_ref=v...}) gives its own command, a development build no release file, which cannot exist.
      */
     @GameTest(template = "floor", batch = "gm_mind_start_host")
     public static void mindsSaysHowToStartTheHost(GameTestHelper h) {

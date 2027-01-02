@@ -29,6 +29,7 @@ export interface ServerFolder {
 const read = (f: string) => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
 const ls = (d: string) => { try { return fs.readdirSync(d); } catch { return []; } };
 const list = (f: string): Record<string, unknown>[] => { try { const v = JSON.parse(read(f)); return Array.isArray(v) ? v : []; } catch { return []; } };
+const real = (f: string) => { try { return fs.realpathSync(f); } catch { return path.resolve(f); } };
 const newest = (d: string) => ls(d).map(n => ({ n, t: fs.statSync(path.join(d, n)).mtimeMs })).sort((a, b) => b.t - a.t)[0]?.n;
 
 /** 21.1.268 is for 1.21.1, 26.1.2.30 for 26.1.2, 26.3.0.118 for 26.3. */
@@ -74,8 +75,8 @@ export function serverFolder(dir: string, services = '/etc/systemd/system'): Ser
     settled: has('config/almighty/policy.toml'),
     operator: operators.length === 1 ? { uuid: operators[0].uuid, name: operators[0].name } : undefined,
     service: ls(services).filter(f => f.endsWith('.service')).find(f => {
-      const unit = read(path.join(services, f));
-      return unit.includes('almighty-gm-host') && unit.includes(token);
+      const unit = [path.join(services, f), ...ls(path.join(services, `${f}.d`)).map(d => path.join(services, `${f}.d`, d))].map(read).join('\n');
+      return unit.includes('almighty-gm-host') && (unit.match(/\/[^\s:"]*\/config\/almighty\/token/g) ?? []).some(t => real(t) === real(token));
     }),
   };
 }

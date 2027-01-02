@@ -106,8 +106,9 @@ function line(args: string[]): [string, string[]] {
 }
 
 /** Runs the command where there is no terminal: a session of its own has none. */
-async function run(cwd: string, ...args: string[]) {
-  const [cmd, a] = line(args);
+async function run(cwd: string, ...args: string[]) { return runAs([], cwd, ...args); }
+async function runAs(prefix: string[], cwd: string, ...args: string[]) {
+  const [cmd, ...a] = [...prefix, ...line(args).flat()];
   const c = spawn(cmd, a, { cwd, env: env(), stdio: ['ignore', 'pipe', 'pipe'], detached: !WINDOWS, windowsHide: true });
   let said = '';
   for (const s of [c.stdout, c.stderr]) s.on('data', d => { said += d; });
@@ -134,7 +135,9 @@ function asTheMod(root: string, dir: string, image?: string) {
   fs.mkdirSync(path.dirname(token), { recursive: true });
   fs.writeFileSync(token, 'host-token\n');
   const [node, main] = (JSON.parse(read(root, 'host.json')).run as string[]).map(p => path.join(root, p));
-  const given = { ALMIGHTY_URL: bridge.url, ALMIGHTY_TOKEN_FILE: token, ALMIGHTY_SERVER: dir };
+  const given = { ALMIGHTY_URL: bridge.url, ALMIGHTY_TOKEN_FILE: token, ALMIGHTY_SERVER: dir,
+    // Somebody's own, in the environment the server was started with: never what pays.
+    ANTHROPIC_API_KEY: 'somebody-elses', CLAUDE_CODE_USE_BEDROCK: '1' };
   const inside = (p: string) => p.replace(dir, '/home/container');
   const c = image
     ? spawn('docker', ['run', '--rm', '-i', '--network', 'host', '--read-only', '--tmpfs', '/tmp:size=100m', '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
@@ -249,6 +252,44 @@ test('a server without account checks gets no owner, and its owner hears how to 
   assert.deepEqual(JSON.parse(read(dir, 'config', 'almighty', 'install.json')), { players: 'friends' });
 });
 
+test('with sudo all of it is the folder\'s owner\'s, and root follows no link of theirs', { skip: WINDOWS && 'no sudo there' }, async () => {
+  const dir = server('owned'), root = path.join(dir, 'almighty-host'), me = process.getuid!();
+  const sudo = me === 0 ? [] : ['sudo', '-n', 'env', ...Object.entries(env()).filter(([k]) => /^(HOME|ALMIGHTY_DOWNLOADS|ANTHROPIC_BASE_URL|NODE_EXTRA_CA_CERTS)$/.test(k)).map(([k, v]) => `${k}=${v}`)];
+  const uid = me || 1500;
+  const own = (f: string) => { if (!me) fs.lchownSync(f, uid, uid); };
+  for (const f of ['', 'run.sh', 'server.properties']) own(path.join(dir, f));
+  if (!me) fs.chmodSync(tmp, 0o755);
+  const pay = ['--pay', 'key', '--key', GOOD, '--players', 'anyone', '--owner', 'jeb_'];
+  const r = await runAs(sudo, dir, ...pay);
+  assert.equal(r.code, 0, r.said);
+  const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map(e => path.join(e.parentPath, e.name));
+  assert.deepEqual(files.filter(f => fs.lstatSync(f).uid !== uid), []);
+  // A file only root may read, put in place of the settings by the server's user.
+  const secret = path.join(tmp, 'roots');
+  fs.writeFileSync(secret, '# only root reads this\n', { mode: 0o600 });
+  if (me) assert.equal(spawnSync('sudo', ['-n', 'chown', '0', secret]).status, 0);
+  fs.unlinkSync(path.join(root, 'host.toml'));
+  fs.symlinkSync(secret, path.join(root, 'host.toml'));
+  own(path.join(root, 'host.toml'));
+  const again = await runAs(sudo, dir, ...pay);
+  assert.equal(again.code, 1, again.said);
+  assert.ok(fs.lstatSync(path.join(root, 'host.toml')).isSymbolicLink());
+  if (me) spawnSync('sudo', ['-n', 'chown', String(me), secret]);
+});
+
+test('a modpack\'s jar and a newer one are left alone; a mistyped owner ends the command', async () => {
+  const mine = jar('0.9.0', '1.21.1', 'neoforge'), newer = jar(NEXT, '1.21.1', 'neoforge');
+  for (const [name, files, kept] of [['pack', { 'packwiz.json': '{}', [`mods/${mine}`]: 'mine' }, mine], ['newer', { [`mods/${newer}`]: 'mine' }, newer], ['older', { [`mods/${mine}`]: 'mine' }, jar(VERSION, '1.21.1', 'neoforge')]] as [string, Record<string, string>, string][]) {
+    const dir = server(name, { ...files, 'config/almighty/policy.toml': '' });
+    const r = await run(dir, '--pay', 'key', '--key', GOOD);
+    assert.equal(r.code, 0, r.said);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'mods')), [kept]);
+  }
+  const typo = await run(server('typo', { 'mods/mixauth-1.jar': '' }), '--pay', 'key', '--key', GOOD, '--players', 'friends', '--owner', 'no such name!');
+  assert.equal(typo.code, 1);
+  assert.match(typo.said, /no Minecraft account/);
+});
+
 test('two installs at once into one home both end well', async () => {
   const play = path.join(tmp, 'play');
   fs.mkdirSync(play);
@@ -280,6 +321,7 @@ test('the archive for a panel: small enough to upload, the sign-in inside, and t
   await h.until('connected to the server');
   t.diagnostic(h.said());
   assert.match(h.said(), /fetching Claude Code from Anthropic/);
+  assert.match(h.said(), /models paid with a subscription token/, 'what the owner chose, not a key of the server\'s environment');
   assert.equal((await h.stop()).code, 0);
 });
 

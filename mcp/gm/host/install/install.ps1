@@ -18,7 +18,10 @@
   New-Item -ItemType Directory $tmp | Out-Null
   Write-Host "Downloading Almighty $version"
   Invoke-WebRequest -UseBasicParsing "$from/v$version/$file" -OutFile "$tmp\$file"
-  if ((Get-FileHash "$tmp\$file" -Algorithm SHA256).Hash -ne $sum) { throw "$file did not arrive whole. Run the command again." }
+  # Not Get-FileHash: started from PowerShell 7, this one does not find it.
+  $stream = [IO.File]::OpenRead("$tmp\$file")
+  try { $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)) -replace '-' } finally { $stream.Dispose() }
+  if ($hash -ne $sum) { throw "$file did not arrive whole. Run the command again." }
   & $tar -xzf "$tmp\$file" -C $tmp
   if ($LASTEXITCODE) { throw 'The archive could not be unpacked.' }
   # A proxy set for this shell holds for the installer as well.

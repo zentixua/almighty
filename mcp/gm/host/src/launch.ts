@@ -80,9 +80,12 @@ async function launch() {
   point(root, VERSION);
   for (const d of tidy(root)) if (d.startsWith('host-')) say(`${d} removed: nothing uses it any more`);
 
+  // Who pays is what the owner chose at the installation, and so is every variable of Claude Code's: what the server or the game
+  // was started with is somebody's own work, and a key there would be billed without the cap that goes with a key.
+  for (const k of Object.keys(process.env)) if (/^(ANTHROPIC|CLAUDE)/i.test(k)) delete process.env[k];
   const secrets = path.join(root, 'host.env');
-  if (fs.existsSync(secrets)) process.loadEnvFile(secrets);   // what is set already stays
-  if (own) process.env.CLAUDE_CONFIG_DIR ??= path.join(root, 'claude');
+  if (fs.existsSync(secrets)) process.loadEnvFile(secrets);
+  if (own) process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude');
   if (!envCredential() && signedOut()) {
     throw new Error('Claude is not signed in, so the game master cannot answer. Run the install command again with --pay');
   }

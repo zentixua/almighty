@@ -194,7 +194,7 @@ game runs as; the first found is used. In single player `<server>` is the game's
 almighty-host/               (on a player's PC ~/.almighty-host/)
   host.json                  {"run": ["host-<v>/node/bin/node", "host-<v>/app/dist/src/launch.js"]}: all the mod reads
   host-<v>/node, app         one version: its own Node.js, the host with its packages and Claude Code; replaced as a whole
-  host.toml, host.env        the owner's settings and the model's credential; updates never touch them
+  host.toml, host.env        the owner's settings, the model's credential and any variable of Claude Code's; updates never touch them
   claude/                    Claude Code's own sign-in, in a server's folder (on a PC it is the user's ~/.claude)
   state/<server>/            the host's state for one server (`server`: the one whose folder this is)
 ```
@@ -203,7 +203,8 @@ almighty-host/               (on a player's PC ~/.almighty-host/)
 working directory and in the environment `ALMIGHTY_URL` (the bridge as it really listens, port included), `ALMIGHTY_TOKEN_FILE`
 and `ALMIGHTY_SERVER` (the server's folder), all absolute. It first makes `run[0]` executable if it is not: a panel's file manager may
 have dropped that. It starts none while a host is connected, and gives one that runs as a service 5 seconds to
-connect (a waiting host asks every 2). The mod never downloads, updates or signs in, and passes no secret on.
+connect (a waiting host asks every 2). The mod never downloads, updates or signs in, and passes no secret on. Variables of Claude Code's that the server itself
+was started with are not the host's: it drops them and takes those in `host.env`.
 
 **Output.** What the host writes (stdout and stderr, whole lines of plain text, few) is for the server's console and log.
 

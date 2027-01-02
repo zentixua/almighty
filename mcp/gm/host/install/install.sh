@@ -14,7 +14,10 @@ main() {
   case $(uname -m) in x86_64 | amd64) cpu=x64 ;; aarch64 | arm64) cpu=arm64 ;; *) echo "Almighty's host needs a 64-bit Intel, AMD or ARM processor, not $(uname -m)." >&2; exit 1 ;; esac
   # A translated shell on an Apple processor says x86_64.
   if [ $system = darwin ] && [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" = 1 ]; then cpu=arm64; fi
-  if [ $system = linux ] && ! ls /lib*/ld-linux-* /lib/*/ld-linux-* > /dev/null 2>&1; then
+  # glibc's loader: /lib64 on most, /lib/<machine> on Debian's kind.
+  local glibc=''
+  for file in /lib*/ld-linux-* /lib/*/ld-linux-*; do [ -e "$file" ] && glibc=1; done
+  if [ $system = linux ] && [ -z "$glibc" ]; then
     echo "Almighty's host needs a Linux with glibc (Debian, Ubuntu, Fedora and most others), not Alpine." >&2; exit 1
   fi
   case $system-$cpu in
@@ -25,7 +28,7 @@ main() {
   esac
   file=almighty-host-$version-$system-$cpu.tar.gz
   # Where programs may run: some servers let none start from /tmp.
-  for dir in "${TMPDIR:-/tmp}" "${HOME:-/var/tmp}"; do
+  for dir in "${TMPDIR:-/tmp}" /var/tmp "${HOME:-/tmp}"; do
     tmp=$(mktemp -d "${dir%/}/almighty-install.XXXXXX" 2> /dev/null) || continue
     printf '#!/bin/sh\n' > "$tmp/try" && chmod +x "$tmp/try" && "$tmp/try" 2> /dev/null && break
     tmp=''

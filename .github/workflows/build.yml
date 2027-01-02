@@ -231,6 +231,14 @@ jobs:
           echo "ALMIGHTY_PANEL_IMAGE=$IMAGE" >> "$GITHUB_ENV"
         env:
           IMAGE: ghcr.io/pterodactyl/yolks:java_21
+      # The script's look at the system, on another kind of Linux and on one without glibc.
+      - name: The script on Fedora and Alpine
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          v=$(sed -n 's/^mod_version=//p' ../../../gradle.properties)
+          mkdir -p "$RUNNER_TEMP/r/v$v" && cp archives/*linux-x64.tar.gz "$RUNNER_TEMP/r/v$v/" && cp archives/install.sh "$RUNNER_TEMP/r/"
+          docker run --rm -v "$RUNNER_TEMP/r:/r:ro" -e ALMIGHTY_DOWNLOADS=file:///r fedora:latest bash /r/install.sh --help | grep -- --panel
+          docker run --rm -v "$RUNNER_TEMP/r:/r:ro" alpine:latest sh -c 'apk add -q bash && ! bash /r/install.sh' 2>&1 | grep 'needs a Linux with glibc'
       - run: npm run test:installed
 
   # The GM host on Windows and macOS: its tests (what does not exist there, such as a box, is skipped with the reason

@@ -56,6 +56,13 @@ test('a server whose host runs as a service is told from others', () => {
   const units = folder({ 'almighty-gm-host.service': `ExecStart=/usr/bin/node /srv/almighty-gm-host/x\nLoadCredential=token:${path.join(dir, 'config', 'almighty', 'token')}\n`, 'other.service': 'almighty-gm-host' });
   assert.equal(serverFolder(dir, units)!.service, 'almighty-gm-host.service');
   assert.equal(serverFolder(folder({ 'run.sh': 'neoforged/neoforge/21.1.268/' }), units)!.service, undefined);
+  // Its token named in a drop-in, by another path to the same server.
+  fs.mkdirSync(path.join(dir, 'config', 'almighty'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'config', 'almighty', 'token'), 't');
+  const link = path.join(tempDir('link-'), 'srv');
+  fs.symlinkSync(dir, link, 'junction');
+  const dropped = folder({ 'gm.service': 'ExecStart=almighty-gm-host', 'gm.service.d/own.conf': `LoadCredential=token:${link}/config/almighty/token\n` });
+  if (process.platform !== 'win32') assert.equal(serverFolder(dir, dropped)!.service, 'gm.service');
 });
 
 test('versions are compared as SemVer does', () => {
@@ -72,6 +79,8 @@ test('a key gets a cap in dollars, a subscription none; another payer changes th
   assert.match(settingsFor(login), /^budget_usd_per_hour = 0$/m);
   const mine = '# mine\nbudget_usd_per_hour = 12\nmax_live = 3\n\n[claude_code]\nmodel = "haiku"\n';
   assert.equal(settingsFor(token, mine), mine.replace('12', '0'));
+  assert.equal(settingsFor(key, mine), mine, 'a new key leaves the owner\'s own cap');
+  assert.equal(settingsFor(key, '  budget_usd_per_hour = 0\n'), 'budget_usd_per_hour = 5\n');
   assert.match(secretsOf(token)!, /^CLAUDE_CODE_OAUTH_TOKEN=t$/m);
   assert.equal(secretsOf(login), undefined, 'Claude Code keeps its own sign-in');
 });

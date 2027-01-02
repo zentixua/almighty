@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, parseEnv } from 'node:util';
+import { parse as parseToml } from 'smol-toml';
 import { asRoot, boxesNeed } from './box-setup.js';
 import { why } from './bridge.js';
 import { writePanel } from './panel.js';
@@ -20,6 +21,8 @@ const DOCS = `https://github.com/zentixua/almighty/blob/v${VERSION}/docs`;
 const KEYS = 'https://platform.claude.com/settings/keys';
 const LEGAL = 'https://code.claude.com/docs/en/legal-and-compliance';
 const DOLLARS = 5;
+/** The folder the install script unpacks this into. */
+const UNPACKED = /^almighty-install\.\w{6}$/;
 const USAGE = `Installs Almighty, the AI game master, or updates it. In a Minecraft server's folder: the mod and its host. Elsewhere:
   --server <folder>            the server, when this is not its folder
   --player                     this computer is for playing: the host alone, for your own worlds
@@ -55,6 +58,7 @@ function options(): Options {
   among('players', ['friends', 'anyone']);
   among('arch', ['x64', 'arm64']);
   if ([o.server !== undefined, o.player, o.panel].filter(Boolean).length > 1) throw new Refused('Give one of --server, --player and --panel');
+  if (o.remove && o.panel) throw new Refused('--remove takes away what is on this machine: remove it from a panel\'s server in its file manager');
   if (o.key && (o.token || o.pay === 'subscription') || o.token && o.pay === 'key') throw new Refused('Give a key or a subscription, not both');
   if (o.key) o.pay = 'key';
   if (o.token) o.pay = 'subscription';
@@ -128,22 +132,30 @@ function jarFor(server: ServerFolder, files: Iterable<string>): string {
   return jar.f;
 }
 
-/** Everything in a server's folder is its owner's: the server runs as that user, and the secret is readable by nobody else. */
+/** Everything in a server's folder is its owner's: the server runs as that user, and only they can read the secret (on Windows:
+ * whoever may read the folder). Undefined: no such thing here. */
 function ownerOf(dir: string): { uid: number; gid: number } | undefined {
   if (process.platform === 'win32') return undefined;
   const { uid, gid } = fs.statSync(dir), me = process.getuid!();
   if (me !== uid && me !== 0) {
-    let name = String(uid);
-    try { name = spawnSync('id', ['-un', name], { encoding: 'utf8' }).stdout.trim() || name; } catch { /* the number */ }
+    const name = spawnSync('id', ['-un', String(uid)], { encoding: 'utf8' }).stdout?.trim() || uid;
     throw new Refused(`${dir} belongs to the user ${name}. Run this command as that user or with sudo:\n  curl -fsSL ${SITE}/install.sh | sudo bash\nNothing was installed.`);
   }
   return { uid, gid };
 }
 
-function give(file: string, to: { uid: number; gid: number } | undefined) {
-  if (!to || process.getuid!() !== 0) return;
-  fs.lchownSync(file, to.uid, to.gid);
-  if (fs.lstatSync(file).isDirectory()) for (const f of fs.readdirSync(file)) give(path.join(file, f), to);
+/** Under sudo the rest is done as the folder's owner: what that user may write into, root neither runs nor follows. */
+function become(to: { uid: number; gid: number } | undefined) {
+  if (!to || to.uid === 0 || process.getuid!() !== 0) return;
+  const unpacked = path.resolve(APP, '..', '..', '..');
+  const hand = (file: string) => {
+    fs.lchownSync(file, to.uid, to.gid);
+    if (fs.lstatSync(file).isDirectory()) for (const f of fs.readdirSync(file)) hand(path.join(file, f));
+  };
+  if (UNPACKED.test(path.basename(unpacked))) { hand(unpacked); process.env.HOME = unpacked; }
+  process.setgroups!([to.gid]);
+  process.setgid!(to.gid);
+  process.setuid!(to.uid);
 }
 
 // ---- the mod ----------------------------------------------------------------------------------------------------------
@@ -159,7 +171,7 @@ async function unlocked(q: Questions, what: string, act: () => void | Promise<vo
   }
 }
 
-async function installJar(server: ServerFolder, jar: string, sum: string, q: Questions, to: ReturnType<typeof ownerOf>) {
+async function installJar(server: ServerFolder, jar: string, sum: string, q: Questions) {
   const mods = path.join(server.dir, 'mods');
   if (server.packwiz) {
     say(server.jars.length ? 'The mod itself comes with your modpack, which keeps it up to date: left as it is.'
@@ -168,11 +180,10 @@ async function installJar(server: ServerFolder, jar: string, sum: string, q: Que
   }
   const newer = server.jars.find(f => compareVersions(f.slice('almighty-'.length, f.lastIndexOf('+')), VERSION) > 0);
   if (newer) return say(`mods/${newer} is newer than ${VERSION}: left as it is.`);
-  if (!fs.existsSync(mods)) { fs.mkdirSync(mods); give(mods, to); }
+  fs.mkdirSync(mods, { recursive: true });
   if (!server.jars.includes(jar)) {
     const on = progress(), file = path.join(mods, jar);
     await downloadTo(file, releaseUrl(VERSION, jar), sum, s => on('Almighty', s));
-    give(file, to);
   }
   // Two of them do not load. The new one stands already, so nothing is lost when an old one cannot go.
   for (const old of server.jars) if (old !== jar) await unlocked(q, `mods/${old}`, () => fs.rmSync(path.join(mods, old)));
@@ -185,7 +196,6 @@ async function installJar(server: ServerFolder, jar: string, sum: string, q: Que
     if (!f) throw new Error(`Fabric API for ${server.game} was not found (${found}: HTTP ${r.status})`);
     const file = path.join(mods, path.basename(f.filename));
     await downloadTo(file, f.url, `sha512-${Buffer.from(f.hashes.sha512, 'hex').toString('base64')}`);
-    give(file, to);
     say(`mods/${path.basename(f.filename)} (Almighty needs it)`);
   }
 }
@@ -256,14 +266,16 @@ export function writePrivate(file: string, text: string) {
 export const secretsOf = (p: Pay) => p.kind === 'login' ? undefined
   : `# What pays for Claude. Another: run the install command with --pay.\n${p.kind === 'key' ? 'ANTHROPIC_API_KEY' : 'CLAUDE_CODE_OAUTH_TOKEN'}=${p.secret}\n`;
 
-/** `host.toml` for who pays now; of an older one everything else stays. A subscription has limits of its own and no cap in dollars. */
+/** `host.toml` for who pays now; of an older one everything else stays, and so does the owner's own cap for a key. A subscription
+ * has limits of its own and no cap in dollars. */
 export function settingsFor(p: Pay, old?: string): string {
-  const cap = `budget_usd_per_hour = ${p.kind === 'key' ? DOLLARS : 0}`;
+  const kept = old === undefined ? {} : parseToml(old) as { budget_usd_per_hour?: number; claude_code?: unknown };
+  const cap = `budget_usd_per_hour = ${p.kind !== 'key' ? 0 : Number(kept.budget_usd_per_hour) || DOLLARS}`, line = /^[ \t]*budget_usd_per_hour[ \t]*=.*$/m;
   let text = old ?? `# Almighty's host. Yours to change; an update leaves it as it is. Every setting: ${DOCS}/reference/gm-host.md\n\n`
     + `# US dollars the game master may spend in an hour; 0: no cap.\n${cap}\n`;
-  if (old !== undefined) text = /^budget_usd_per_hour\s*=.*$/m.test(old) ? old.replace(/^budget_usd_per_hour\s*=.*$/m, cap) : `${cap}\n${old}`;
+  if (old !== undefined) text = line.test(old) ? old.replace(line, cap) : `${cap}\n${old}`;
   // Claude Code cannot see the plan behind such a token, and takes Sonnet.
-  if (p.kind === 'token' && !/^\s*\[claude_code\]/m.test(text)) text += '\n[claude_code]\nmodel = "opus"\n';
+  if (p.kind === 'token' && !kept.claude_code) text += '\n[claude_code]\nmodel = "opus"\n';
   return text;
 }
 
@@ -280,7 +292,7 @@ async function aboutServer(o: Options, q: Questions, server?: ServerFolder): Pro
   if (o.owner) owner = await accountOf(o.owner, server);
   else if (owner) say(`The owner is ${owner.name}, this server's operator.`);
   while (!owner) {
-    if (o.owner && !server?.loginMod) throw new Refused(`There is no Minecraft account named ${o.owner}.`);
+    if (o.owner && (!server || server.online)) throw new Refused(`There is no Minecraft account named ${o.owner}.`);
     const name = o.owner ?? await q.ask('--owner <name>', 'Your name in Minecraft (the game master obeys you above all): ');
     owner = name ? await accountOf(name, server) : undefined;
     if (!owner && server && !server.online) {
@@ -310,7 +322,7 @@ function boxes(to: { uid: number; gid: number }, q: Questions) {
   const run = () => asRoot(need.script!);
   if (able) q.terminal ? q.terminal.lend(run) : run();
   say(able && !boxesNeed(...(process.getuid!() === 0 ? [to.uid, to.gid] : [])) ? 'The workspace is ready.'
-    : 'It goes on without: the game master sees, builds and runs everything in the game. Run this command again to try once more.');
+    : 'It goes on without: the game master sees, builds and runs everything in the game. Run this command again with --pay to try once more.');
 }
 
 async function install(at: Place, o: Options, q: Questions) {
@@ -318,11 +330,11 @@ async function install(at: Place, o: Options, q: Questions) {
   const files = server && await sums(VERSION), jar = server && jarFor(server, files!.keys());
   const to = server ? ownerOf(server.dir) : undefined;
   if (server?.service) {
-    await installJar(server, jar!, files!.get(jar!)!, q, to);
+    become(to);
+    await installJar(server, jar!, files!.get(jar!)!, q);
     return say(`\nThis server's host runs as a service (${server.service}) and stays as it is. Restart the server.`);
   }
   const root = server ? inServer(server.dir) : inHome();
-  if (fs.lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Refused(`${root} is a link: remove it first.`);
   const settings = path.join(root, 'host.toml'), secrets = path.join(root, 'host.env');
   const known = fs.existsSync(settings);
   const ours = server && !server.settled && !fs.existsSync(path.join(server.dir, 'config', 'almighty', 'install.json'));
@@ -331,13 +343,20 @@ async function install(at: Place, o: Options, q: Questions) {
   const way = known && !o.pay ? undefined : await wayToPay(o, q);
   let pays = way === 'key' ? await signIn(way, o, false, '', undefined, q) : undefined;
   const answers = ours ? await aboutServer(o, q, server) : undefined;
-  say();
   const boxed = process.platform === 'linux' && (to?.uid ?? process.getuid!()) !== 0;
+  if (boxed && way) boxes(to ?? { uid: process.getuid!(), gid: process.getgid!() }, q);
+  become(to);
+  say();
+  // Before the mod is there: should the sign-in fail and the server start, it knows its owner all the same.
+  if (answers) {
+    const dir = path.join(server!.dir, 'config', 'almighty');
+    fs.mkdirSync(dir, { recursive: true });
+    writePrivate(path.join(dir, 'install.json'), JSON.stringify(answers) + '\n');
+  }
   await installVersion(root, VERSION, progress(), path.dirname(APP));
   const app = path.join(root, `host-${VERSION}`, 'app');
   say(`${root} (the host ${VERSION})`);
-  if (server) await installJar(server, jar!, files!.get(jar!)!, q, to);
-  if (boxed && way) boxes(to ?? { uid: process.getuid!(), gid: process.getgid!() }, q);
+  if (server) await installJar(server, jar!, files!.get(jar!)!, q);
 
   const config = server && path.join(root, 'claude');
   if (config) fs.mkdirSync(config, { recursive: true, mode: 0o700 });
@@ -347,14 +366,7 @@ async function install(at: Place, o: Options, q: Questions) {
     if (text) writePrivate(secrets, text); else fs.rmSync(secrets, { force: true });
     writePrivate(settings, settingsFor(pays, known ? fs.readFileSync(settings, 'utf8') : undefined));
   }
-  if (answers) {
-    const dir = path.join(server!.dir, 'config'), file = path.join(dir, 'almighty', 'install.json');
-    for (const d of [dir, path.dirname(file)]) if (!fs.existsSync(d)) { fs.mkdirSync(d); give(d, to); }
-    writePrivate(file, JSON.stringify(answers) + '\n');
-    give(file, to);
-  }
   point(root, VERSION);
-  give(root, to);
 
   say();
   if (pays?.kind === 'key') say(`The game master spends ${DAY}. To change it: budget_usd_per_hour in ${settings}`);
@@ -394,7 +406,7 @@ async function panel(o: Options, q: Questions) {
 
 async function remove(at: Place, q: Questions) {
   const server = at.kind === 'server' ? at.server : undefined;
-  if (server) ownerOf(server.dir);
+  if (server) become(ownerOf(server.dir));
   const root = server ? inServer(server.dir) : inHome();
   const jars = server && !server.packwiz ? server.jars : [];
   if (!fs.existsSync(root) && !jars.length) throw new Refused(`Almighty is not installed in ${server?.dir ?? inHome()}.`);
@@ -419,7 +431,7 @@ async function remove(at: Place, q: Questions) {
 /** The folder the script unpacked this into goes when the work is done, and with it those of earlier runs: Windows keeps the
  * running program's file, a stopped script all of it. */
 function tidyUp() {
-  const unpacked = path.resolve(APP, '..', '..', '..'), ours = /^almighty-install\.\w{6}$/;
+  const unpacked = path.resolve(APP, '..', '..', '..'), ours = UNPACKED;
   if (!ours.test(path.basename(unpacked))) return;
   const drop = (dir: string) => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* in use */ } };
   process.on('exit', () => {

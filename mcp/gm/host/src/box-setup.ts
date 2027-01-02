@@ -16,6 +16,8 @@ export function boxesNeed(uid?: number, gid?: number): { programs: string[]; scr
   const manager = MANAGERS.find(([p]) => has(p))?.[1];
   if (programs.length && !manager) return { programs };
   const restricted = (() => { try { return fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1'; } catch { return false; } })();
+  // Something else forbids it (a container, the kernel's settings): root's password would buy nothing.
+  if (!programs.length && !restricted) return { programs };
   return { programs, script: [
     'set -e',
     programs.length ? `${manager} ${programs.join(' ')}` : '',

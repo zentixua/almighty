@@ -1,0 +1,195 @@
+# Temporary: the runs of contributing/design/one-step-install/SPIKE.md. Never to be merged.
+name: one-step-install spike
+on:
+  push:
+    branches: [claude/exciting-babbage-i3hffd]
+    paths: [contributing/design/one-step-install/**, .github/workflows/one-step-spike.yml]
+permissions:
+  contents: read
+env:
+  D: contributing/design/one-step-install/spike
+  PYTHONUNBUFFERED: 1
+  PYTHONIOENCODING: utf-8
+jobs:
+  run:
+    if: contains(github.event.head_commit.message, '[run]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13' }
+      - name: A NeoForge server and the jars
+        run: |
+          mkdir -p w/srv w/dl; pip install --break-system-packages psutil 2>&1 | tail -1
+          curl -sfLo w/dl/neo.jar https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar
+          for v in 6 7; do curl -sfLo w/dl/a$v.jar "https://github.com/zentixua/almighty/releases/download/v1.0.0-alpha.$v/almighty-1.0.0-alpha.$v+1.21.1-neoforge.jar"; done
+          (cd w/srv && java -jar ../dl/neo.jar --installServer > ../install.log 2>&1); ls w/srv
+      - name: The install command, no Node.js in PATH (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          cd w/srv; export ALMIGHTY_NO_BOXES=1 ALMIGHTY_VERSION=1.0.0-alpha.6 PATH=/usr/bin:/bin:/usr/sbin:/sbin
+          command -v node || echo "no node in PATH"
+          time (curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$D/install.sh" | bash)
+          ls mods; du -sm ~/.almighty-gm-host/runtime/*
+      - name: The install command (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          cd w/srv; $env:ALMIGHTY_VERSION = '1.0.0-alpha.6'; $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          if (Get-Command node -ErrorAction SilentlyContinue) { 'node in PATH' } else { 'no node in PATH' }
+          Measure-Command { irm "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/$env:GITHUB_SHA/$env:D/install.ps1" | iex | Out-Host } | Select-Object TotalSeconds | Out-Host
+          dir mods; dir "$HOME\.almighty-gm-host\runtime"
+      - name: Build the mod side
+        run: |
+          (find w/srv/libraries -name '*-srg.jar'; find w/srv/libraries -name '*.jar') | tr '\n' "$([ "$RUNNER_OS" = Windows ] && echo ';' || echo ':')" > w/cp.txt
+          mkdir -p w/cls && javac -nowarn -proc:none --release 21 -cp "$(cat w/cp.txt)w/dl/a7.jar" -d w/cls $D/src/spike/*.java && cp -r $D/src/META-INF w/cls/ && jar --create --file w/spike.jar -C w/cls .
+      - name: Start, stop, kill, crash, update
+        run: |
+          py=$(command -v python3 || command -v python)
+          "$py" $D/drive.py w/run --base w/srv --almighty w/dl/a6.jar --spike w/spike.jar --update w/dl/a7.jar ${{ runner.os == 'Windows' && 'host both' || 'update' }}
+      - name: Signing in without a terminal
+        if: always()
+        run: |
+          py=$(command -v python3 || command -v python); h=$("$py" -c 'import os; print(os.path.expanduser("~"))')
+          "$py" $D/signin.py "$(ls "$h"/.almighty-gm-host/runtime/host-*/node_modules/@anthropic-ai/claude-agent-sdk-*/claude* | head -1)"
+      - name: The same tree as one archive, in place of npm
+        if: always() && runner.os != 'Linux'
+        run: |
+          cd "$HOME/.almighty-gm-host/runtime"; T=tar; [ "$RUNNER_OS" = Windows ] && T=/c/Windows/System32/tar.exe
+          find . -type f | wc -l; $T -czf ../all.tgz host-* node-*; ls -l ../all.tgz; mkdir ../again; time $T -xzf ../all.tgz -C ../again
+      - name: Boxes on Linux
+        if: always() && runner.os == 'Linux'
+        run: |
+          R=~/.almighty-gm-host/runtime; N=$(ls -d $R/node-*)/bin/node; H=$(ls -d $R/host-*)/node_modules/almighty-gm-host; S=$PWD/w/run
+          sudo apt-get remove -y -qq bubblewrap socat ripgrep > /dev/null 2>&1 || true
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone; ls /etc/apparmor.d | grep -i -E 'bwrap|userns' || echo "no bwrap profile"
+          echo "== 1. nothing installed"; $N $D/boxes.mjs $H $S | head -4
+          echo "== 2. the three programs carried along, no sudo"; mkdir -p deb ~/.local/bin; sudo apt-get update -qq; (cd deb; apt-get download -qq bubblewrap socat ripgrep; ls -l; for f in *.deb; do dpkg -x $f ~/.local/pkg; done)
+          du -ch ~/.local/pkg/usr/bin/* | tail -4
+          for b in bwrap socat rg; do ln -sf ~/.local/pkg/usr/bin/$b ~/.local/bin/$b; done
+          $N $D/boxes.mjs $H $S | head -6; ~/.local/bin/bwrap --unshare-user --ro-bind / / true || true
+          echo "== 3. the carried bwrap, with a profile for its path"; printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile almighty-bwrap %s/.local/pkg/usr/bin/bwrap flags=(unconfined) {\n  userns,\n}\n' ~ | sudo tee /etc/apparmor.d/almighty-bwrap > /dev/null; sudo apparmor_parser -r /etc/apparmor.d/almighty-bwrap
+          $N $D/boxes.mjs $H $S | grep -E '^(ok|FAIL)' | head -5
+          sudo apparmor_parser -R /etc/apparmor.d/almighty-bwrap; sudo rm /etc/apparmor.d/almighty-bwrap; rm -r ~/.local/pkg ~/.local/bin/{bwrap,socat,rg}
+          echo "== 4. the install command with its one sudo step"; (cd w/srv && time (curl -fsSL "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/$D/install.sh" | bash)); $N $D/boxes.mjs $H $S
+      - name: Boxes on macOS
+        if: always() && runner.os == 'macOS'
+        run: |
+          R=~/.almighty-gm-host/runtime; N=$(ls -d $R/node-*)/bin/node; H=$(ls -d $R/host-*)/node_modules/almighty-gm-host; S=$PWD/w/run
+          security add-generic-password -a spike -s almighty-spike -w made-up-secret -A; security find-generic-password -s almighty-spike -w
+          echo "== the host's own boundary"; $N $D/boxes.mjs $H $S || true
+          echo "== the host's own probe with its Linux gate open and the three programs it does not need faked"
+          mkdir -p ~/.local/bin; for b in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > ~/.local/bin/$b; chmod +x ~/.local/bin/$b; done
+          sed -i '' "s/process.platform !== 'linux'/false/" $H/dist/src/*.js
+          sed -i '' "s#PROGRAM_ROOTS = \[#&'/System', '/private/var/select', '/private/etc', #" $H/dist/src/box-spec.js; grep -n "PROGRAM_ROOTS = " $H/dist/src/box-spec.js
+          printf 'url = "http://127.0.0.1:1"\ntoken_file = "%s/config/almighty/token"\n' "$S" > w/h.toml
+          ANTHROPIC_API_KEY=not-a-key $N $H/dist/src/main.js --config w/h.toml --check || true
+          security delete-generic-password -s almighty-spike > /dev/null
+  panel:
+    if: contains(github.event.head_commit.message, '[panel]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ghcr.io/pterodactyl/yolks:java_21']
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: Server, archive, mod side
+        run: |
+          mkdir -p w/srv w/dl; pip install --break-system-packages psutil 2>&1 | tail -1
+          curl -sfLo w/dl/neo.jar https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar
+          curl -sfLo w/dl/a7.jar "https://github.com/zentixua/almighty/releases/download/v1.0.0-alpha.7/almighty-1.0.0-alpha.7+1.21.1-neoforge.jar"
+          (cd w/srv && java -jar ../dl/neo.jar --installServer > ../install.log 2>&1); bash $D/build.sh w/srv w/dl/a7.jar w/spike.jar
+          docker pull -q ${{ matrix.image }}; docker run --rm --entrypoint sh ${{ matrix.image }} -c 'head -2 /etc/os-release; ls /lib/ld-musl* /lib64/ld-linux* 2>/dev/null; java -version 2>&1 | head -1; command -v node bwrap curl tar; id'
+          case "${{ matrix.image }}" in *alpine*) docker run --rm -v $PWD/$D:/s:ro -v $PWD/w/rt:/rt -e ALMIGHTY_ROOT=/rt -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl libstdc++ && bash /s/install.sh'; sudo chown -R $USER w/rt ;;
+            *) ALMIGHTY_ROOT=$PWD/w/rt ALMIGHTY_NO_BOXES=1 ALMIGHTY_FROM=file://$PWD/$D bash $D/install.sh ;; esac
+          rm -rf w/rt/install.mjs w/rt/host-*; mkdir -p w/a/almighty-host; mv w/rt w/a/almighty-host/runtime; rm -rf w/a/almighty-host/runtime/node-*/{README.md,bin/corepack,bin/npm,bin/npx,lib/node_modules/corepack}
+          (cd w/a; XZ_OPT=-T0 tar -cJf ../start.tar.xz almighty-host; tar -czf ../start.tar.gz almighty-host; zip -qr ../start.zip almighty-host); ls -l w/start.*
+          mkdir w/run; (cd w/run; unzip -q ../start.zip)
+      - name: The panel's container
+        run: python3 $D/drive.py w/run --image ${{ matrix.image }} --base w/srv --almighty w/dl/a7.jar --spike w/spike.jar first kill
+      - name: Boxes inside
+        if: always()
+        run: |
+          docker run --rm ${{ matrix.image }} true 2>/dev/null; docker run --rm --entrypoint sh --security-opt no-new-privileges --user 988 ${{ matrix.image }} -c 'unshare -Ur true && echo "user namespaces: yes" || echo "user namespaces: no"'
+  client:
+    if: contains(github.event.head_commit.message, '[client]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - name: A real client and two worlds
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq xvfb libgl1-mesa-dri libglx-mesa0 > /dev/null; pip install --break-system-packages psutil 'portablemc<5' 2>&1 | tail -1
+          mkdir -p w/srv w/dl w/g/mods w/g/saves w/g/config
+          curl -sfLo w/dl/neo.jar https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.268/neoforge-21.1.268-installer.jar
+          curl -sfLo w/dl/a7.jar "https://github.com/zentixua/almighty/releases/download/v1.0.0-alpha.7/almighty-1.0.0-alpha.7+1.21.1-neoforge.jar"
+          (cd w/srv && java -jar ../dl/neo.jar --installServer > ../install.log 2>&1); bash $D/build.sh w/srv w/dl/a7.jar w/spike.jar
+          ALMIGHTY_NO_BOXES=1 ALMIGHTY_FROM=file://$PWD/$D bash $D/install.sh
+          python3 $D/drive.py w/run --base w/srv --almighty w/dl/a7.jar --spike w/spike.jar first | tail -3
+          cp -r w/run/world w/g/saves/A; cp -r w/run/world w/g/saves/B; rm -f w/g/saves/*/session.lock
+          portablemc --output human --main-dir $PWD/w/mc --work-dir $PWD/w/g start --dry neoforge:21.1.268 2>&1 | tail -3
+          C=$(find w/mc/libraries \( -path '*net/minecraft/client*' -o -path '*net/neoforged/neoforge/*' \) -name '*.jar' | sort -r | tr '\n' ':'); echo "$C"
+          mkdir w/c && (cd w/c && jar xf ../spike.jar) && javac -nowarn -proc:none --release 21 -cp "$C$(find w/srv/libraries -name '*.jar' | tr '\n' ':')" -d w/c $D/src-client/spike/*.java && jar --create --file w/g/mods/spike.jar -C w/c .
+          cp w/dl/a7.jar "w/g/mods/almighty-1.0.0-alpha.7+1.21.1-neoforge.jar"; printf '[bridge]\nintegrated = true\n' > w/g/config/almighty-common.toml
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nrenderDistance:2\nmaxFps:30\n' > w/g/options.txt
+      - name: World A, world B, world A, quit
+        run: |
+          (while sleep 0.5; do n=$(pgrep -fc 'launch.mjs' || true); [ "$n" = "$o" ] || echo "[processes] hosts running: $n"; o=$n; done) & 
+          timeout 240 xvfb-run -a -s '-screen 0 854x480x24' portablemc --output human --main-dir $PWD/w/mc --work-dir $PWD/w/g start --username Spike --jvm-args "-Xmx2G -Dspike.worlds=A,B,A" neoforge:21.1.268 > w/client.txt 2>&1 &
+          P=$!; tail -n +1 -F w/client.txt --pid=$P 2>/dev/null | grep --line-buffered -E '\[spike|bridge listening|FATAL|Exception' | cut -c1-220; sleep 2; pgrep -af 'launch.mjs|claude' || echo "nothing of the host left after the game"
+      - if: always()
+        run: tail -60 w/client.txt | cut -c1-300
+  musl:
+    if: contains(github.event.head_commit.message, '[musl]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          docker run --rm -v $PWD/$D:/s:ro -e ALMIGHTY_NO_BOXES=1 -e ALMIGHTY_FROM=file:///s alpine:3.20 sh -c 'apk add -q bash curl; echo "== Alpine as it is"; bash /s/install.sh 2>&1 | head -4
+            apk add -q libstdc++; echo "== with libstdc++"; bash /s/install.sh; C=$(ls -d /root/.almighty-gm-host/runtime/host-*/node_modules/@anthropic-ai/claude-agent-sdk-linux*); echo $C; $C/claude --version; apk del -q libstdc++; echo "== Claude Code without libstdc++"; $C/claude --version 2>&1 | head -3'
+  sudo-line:
+    if: contains(github.event.head_commit.message, '[sudo]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get remove -y -qq bubblewrap socat ripgrep > /dev/null 2>&1 || true; sudo apt-get update -qq
+          ALMIGHTY_NO_BOXES=1 bash $D/install.sh; mkdir -p srv/config/almighty; echo made-up > srv/config/almighty/token
+          grep "^sudo sh -c" contributing/design/one-step-install/SPIKE.md > line.sh; cat line.sh; bash line.sh | tail -2
+          R=~/.almighty-gm-host/runtime; $R/node-*/bin/node $D/boxes.mjs $R/host-*/node_modules/almighty-gm-host $PWD/srv
+  keychain:
+    if: contains(github.event.head_commit.message, '[key]')
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          bash $D/install.sh; mkdir -p srv/config/almighty; echo made-up > srv/config/almighty/token
+          K=~/Library/Keychains/login.keychain-db; ls $K; security default-keychain
+          security add-generic-password -a spike -s almighty-spike -w made-up-secret -A $K
+          echo "== outside"; security find-generic-password -s almighty-spike -w $K
+          R=~/.almighty-gm-host/runtime; $R/node-*/bin/node $D/boxes.mjs $R/host-*/node_modules/almighty-gm-host $PWD/srv
+          security delete-generic-password -s almighty-spike $K > /dev/null

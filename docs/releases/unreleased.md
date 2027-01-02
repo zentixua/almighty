@@ -12,3 +12,8 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   or chat. Esc held for 3 seconds ends every program that does this.
 - A sentence a program brought into the game and the player takes into the chat line with Tab counts as the program's: it
   is not sent in the player's name. A single name or id from the list is the player's own choice, as before.
+
+## Fixed
+
+- **`/almighty minds` gives the command that starts the GM host again** while none is connected, and links in the mod
+  open the docs of its own version. In 1.0.0-alpha.7 it called itself a development build and linked the docs of `main`.

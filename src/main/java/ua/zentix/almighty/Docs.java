@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 /**
  * Links from the mod into its public docs (docs-style.md, "Links"): {@code https://github.com/zentixua/almighty/blob/
  * <ref>/docs/<page>}, with {@code docs/ru/} for a Russian reader. The ref is fixed when the jar is built: the release
- * tag {@code v<mod_version>} for a release build (the release workflow passes {@code -Pdocs_ref}), {@code main} for
+ * tag {@code v<mod_version>} for a release build (the release workflow passes {@code docs_ref}), {@code main} for
  * every other build, so a released jar keeps pointing at the docs of its own release even after a page moves on main.
  * The ref comes from {@code assets/almighty/docs.properties}, expanded from {@code src/main/templates}; a jar without
  * it (or with a malformed one) links {@code main}. The same ref names the release the GM host comes from. docs_check.py checks that every page a lang file or this source

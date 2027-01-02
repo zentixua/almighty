@@ -279,18 +279,19 @@ jobs:
           path: ~/mc-assets
           key: mc-assets-${{ steps.keys.outputs.game }}
 
+      # A release build's jar links the docs at its tag v<mod_version> (ua.zentix.almighty.Docs, docs_ref in
+      # gradle.properties); every other build links main. Said to every Gradle run of this job, since the client's tests
+      # build the jar again when a property differs, and the release job attaches what stands there at the end.
+      - name: The docs this jar links
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main' }}
+        run: echo "ORG_GRADLE_PROJECT_docs_ref=v$(sed -n 's/^mod_version=//p' gradle.properties)" >> "$GITHUB_ENV"
+
       # One Gradle run for the jar, the unit tests and GameTest: configured once, and with the configuration cache
       # Gradle runs independent tasks of one project side by side, so the unit tests run while the GameTest server
       # does. Configure on demand leaves the other nodes unconfigured.
-      # A release build's jar links the docs at its tag v<mod_version> (ua.zentix.almighty.Docs, docs_ref in
-      # gradle.properties); every other build links main. The release job attaches these very jars.
       - name: Build, unit tests and GameTest
-        env:
-          RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main' }}
         run: |
-          ref=main
-          if [ "$RELEASE" = true ]; then ref="v$(sed -n 's/^mod_version=//p' gradle.properties)"; fi
-          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer -Pdocs_ref="$ref" \
+          ./gradlew :${{ matrix.node }}:build :${{ matrix.node }}:runGameTestServer \
             ${{ needs.plan.outputs.client == 'true' && format(':{0}:downloadAssets', matrix.node) || '' }} \
             --configuration-cache -Dorg.gradle.configureondemand=true --console=plain
           grep -E 'All [0-9]+ required tests passed' run/${{ matrix.node }}/gametest/logs/latest.log
@@ -550,6 +551,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=$(sed -n 's/^mod_version=//p' gradle.properties)
+          for jar in build/libs/*.jar; do
+            unzip -p "$jar" assets/almighty/docs.properties | grep -qx "ref=v$v" || { echo "::error::$jar is not a release build: its docs link is not v$v"; exit 1; }
+          done
           # The notes without their language line, their links to the docs made absolute at the tag (relative ones break
           # on the release page), then the load gate's table (this build's figures); loadtest.json is the next baseline.
           base="https://github.com/zentixua/almighty/blob/v$v"

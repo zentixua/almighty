@@ -6,6 +6,7 @@ import org.objectweb.asm.Type;
 
 import javax.crypto.SecretKey;
 
+import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
@@ -56,6 +57,8 @@ final class Reach {
             "net\\.neoforged\\.neoforge\\.event\\.(server\\..*|tick\\.ServerTick.*|ServerChatEvent|CommandEvent|RegisterCommandsEvent|entity\\.player\\.PlayerEvent\\$PlayerLogged.*)",
             "net\\.fabricmc\\.fabric\\.api\\.(event\\.lifecycle|message|entity\\.event|networking)\\.v1\\.([a-z]+\\.)*(Fabric)?Server(?!bound).*",
             "net\\.fabricmc\\.fabric\\.api\\.command\\.v2\\.CommandRegistrationCallback",
+            // A mod's jar as a whole: a program reads what is in it as the game does, by a resource's name.
+            "net\\.neoforged\\.fml\\.jarcontents\\..*",
             // Where the player connects is the player's to choose.
             "net\\.minecraft\\.client\\.gui\\.screens\\.ConnectScreen",
             "net\\.minecraft\\.server\\.(MinecraftServer|level\\.Server|players\\.|commands\\.|network\\.|dedicated\\.|rcon\\.).*"));
@@ -105,9 +108,8 @@ final class Reach {
         Class<?> c = m.getDeclaringClass();
         if (!open(c)) return false;
         String internal = Type.getInternalName(Extended.made(c) ? c.getSuperclass() : c);
-        if (Addresses.shapes(m)) return false;
         return switch (m) {
-            case Field f -> !SECRET.contains(c.getName() + "." + f.getName()) && (!Addresses.raw(internal) || Addresses.plain(Type.getDescriptor(f.getType())));
+            case Field f -> !SECRET.contains(c.getName() + "." + f.getName()) && !Addresses.handle(internal, f.getName()) && (!Addresses.raw(internal) || Addresses.plain(Type.getDescriptor(f.getType())));
             // They hold the client thread for as long as somebody else likes: then(), or getNow.
             case Executable e when internal.startsWith("java/util/concurrent/Comp") && name(e).matches("join|get|resultNow|exceptionNow") -> false;
             // Its function would run on threads nobody holds.
@@ -155,8 +157,36 @@ final class Reach {
     private static final Map<Name, List<Field>> FIELDS = new ConcurrentHashMap<>();
     private static final Pattern OF_ANY = Pattern.compile("toString|equals|hashCode|getClass");
 
+    private static volatile int learned;
+
+    /** A class loaded since may have shown that a number is an address, or that a question touches memory: found anew then. */
+    private static void fresh() {
+        int now = Addresses.learned();
+        if (now == learned) return;
+        learned = now;
+        METHODS.clear();
+        FIELDS.clear();
+    }
+
+    /**
+     * What the game gave, for a program. An array of numbers that a class over raw memory goes by is a copy: written into, the game's own
+     * would send it past the end of its memory.
+     */
+    static Object given(Member by, Object v) {
+        return v != null && v.getClass().isArray() && v.getClass().getComponentType().isPrimitive()
+                && (Addresses.measures(Type.getInternalName(by.getDeclaringClass())) || Addresses.feeds(by)) ? copy(v) : v;
+    }
+
+    private static Object copy(Object array) {
+        int n = Array.getLength(array);
+        Object made = Array.newInstance(array.getClass().getComponentType(), n);
+        System.arraycopy(array, 0, made, 0, n);
+        return made;
+    }
+
     /** The methods of that name a program may call, the class' own first. */
     static List<Method> methods(Class<?> in, boolean isStatic, String name) {
+        fresh();
         return METHODS.computeIfAbsent(new Name(in, isStatic, name), n -> findMethods(in, isStatic, name));
     }
 
@@ -182,6 +212,7 @@ final class Reach {
 
     /** The field a name means, or null. */
     static Field field(Class<?> in, boolean isStatic, String name) {
+        fresh();
         List<Field> found = FIELDS.computeIfAbsent(new Name(in, isStatic, name), n -> {
             for (Class<?> c : family(in)) {
                 if (!open(c)) continue;

@@ -7,6 +7,7 @@ import ua.zentix.almighty.act.Deliveries;
 import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Method;
 import ua.zentix.almighty.bridge.RpcException;
+import ua.zentix.almighty.diagnose.Seen;
 import ua.zentix.almighty.mcp.ResultBudget;
 import ua.zentix.almighty.policy.Node;
 import ua.zentix.almighty.stream.Streams;
@@ -22,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>Who reads what ({@link #reader}): an event is readable by whoever could have received it. A person's line
  * ({@code player/<p>}) by the agent it was delivered to (or that took it over while its agent was away), and of a
- * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender
+ * line to the GM host's agent by the mind it was delivered to; what a person was shown ({@code to/<p>}) by its sender, how their game ran ({@code seen/<p>}) by themselves,
  * and a mind holding a line of theirs it may still act for (it serves them now); both by
  * holders of {@code observe.lines} (a rights-table row, admin by default), and a line with no agent (a control such as
  * {@code gm_stop}) by every agent that person may reach. A mind's inbox ({@code mind/<m>}) by that mind and the
@@ -85,6 +86,9 @@ final class ApiStreams {
             JsonObject seen = mine.view(e);
             return seen != null && where.holds(seen) ? seen : null;
         };
+        // One who follows it with wait gets each minute as it ends.
+        List<String> records = wait > 0 ? List.of() : streams.stream().filter(s -> s.toLowerCase(java.util.Locale.ROOT).startsWith("seen/")).toList();
+        if (!records.isEmpty()) told(gm, e -> Streams.matches(records, e.get("stream").getAsString()) && mine.view(e) != null);
         JsonObject page;
         try {
             page = gm.streams().read(streams, after, latest ? PART : limit, wait * 1000L, reader);
@@ -123,6 +127,20 @@ final class ApiStreams {
         return CompletableFuture.completedFuture(page);
     }
 
+    /** The minute that runs in the players' records ends before it is read, for whom this caller may read. */
+    private static void told(GmServer gm, java.util.function.Predicate<JsonObject> may) {
+        try {
+            gm.onMain(() -> {
+                gm.seen().closeFor(may);
+                return null;
+            }).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            // A server that stands still: what is told already is answered.
+        }
+    }
+
     /**
      * What this caller may read of each event (the class comment), redacted where it may read the event but not
      * where another player is. Runs for every event a read examines (outside the streams' lock): nothing here waits
@@ -141,6 +159,7 @@ final class ApiStreams {
         // A mind serves the people whose lines reached it (asked once per person, before nothing waits).
         Map<UUID, Boolean> serving = new java.util.HashMap<>();
         ua.zentix.almighty.documents.FileAccess.Who files = gm.asker().of(a);
+        boolean all = gm.gate().rights(a.caller(), a.raw()).owner();
         return e -> {
             String stream = e.get("stream").getAsString();
             String kind = stream.contains("/") ? stream.substring(0, stream.indexOf('/')) : stream;
@@ -182,8 +201,8 @@ final class ApiStreams {
                     // Whom the names stand for is the check's; a reader is told names, as by a read.
                     if (meta != null) e.getAsJsonObject("meta").remove("ids");
                 }
-                case "client" -> {
-                    // What a program on a client reported: whoever made the program, and whom its player's lines reach; not
+                case "client", "seen" -> {
+                    // What a player's client says: whom its player's lines reach, and of a program whoever made it; not
                     // a mind that dropped the program's path, which the stream has too.
                     if (mind != null && gm.minds().hidden(mind, stream)) return null;
                     if (!lines && !a.caller().principal().equals(ua.zentix.almighty.platform.JsonFields.string(e, "by"))
@@ -192,7 +211,10 @@ final class ApiStreams {
                 default -> {
                 }
             }
+            // What somebody's script or command answered, at its job's end: as job tells it.
+            if (!all && ua.zentix.almighty.stream.Words.anothers(e, me, self, mind)) ua.zentix.almighty.stream.Words.strip(e);
             if (!players) hidePlace(e, self, me);
+            if (kind.equals("seen")) Seen.shown(e, players);
             return ua.zentix.almighty.stream.Words.shown(e);
         };
     }

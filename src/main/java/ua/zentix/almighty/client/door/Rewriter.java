@@ -108,7 +108,7 @@ public final class Rewriter implements Opcodes {
     public static void begin(Predicate<String> library) throws ClassNotFoundException {
         ClassLoader loader = Rewriter.class.getClassLoader();
         // The rewriter must not wait for its own classes while it works on the first one.
-        for (String own : List.of("Exits", "Exits$Out", "Addresses", "Guard", "Hooks")) Class.forName(Rewriter.class.getPackageName() + "." + own, true, loader);
+        for (String own : List.of("Exits", "Exits$Out", "Addresses", "Addresses$Origins", "Guard", "Hooks")) Class.forName(Rewriter.class.getPackageName() + "." + own, true, loader);
         Set<String> packages = new HashSet<>();
         for (Package p : loader.getDefinedPackages()) packages.add(p.getName().replace('.', '/'));
         early = Set.copyOf(packages);
@@ -235,7 +235,13 @@ public final class Rewriter implements Opcodes {
                     "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/invoke/MethodType;I)Ljava/lang/invoke/CallSite;", false);
 
     private boolean all() {
+        for (MethodNode m : node.methods) sizes(m); // as it came: what is added below would not be followed
         for (MethodNode m : List.copyOf(node.methods)) references(m);
+        List<MethodNode> own = switch (node.name) {
+            case MEMORY -> memory();
+            case MESH -> mesh();
+            default -> List.of();
+        };
         boolean task = (node.access & ACC_INTERFACE) == 0
                 && (TASK_CLASS.matcher(node.superName).matches() || node.interfaces.stream().anyMatch(i -> TASK.matcher(i).matches()));
         for (MethodNode m : List.copyOf(node.methods)) {
@@ -252,13 +258,117 @@ public final class Rewriter implements Opcodes {
             if (task && constructor) {
                 made(m, "mark");
             }
+            if (!own.isEmpty() && m.name.matches("close|discard")) around(m, "back", "leave", 0);
             if (task && !constructor && !isStatic && TASK_RUNS.matcher(m.name).matches()) around(m, "enter", "leave", 0);
             if (!isStatic && OWN.matcher(node.name + "." + m.name).matches()) around(m, "own", "sent", 0);
             if (!isStatic && (REBUILDS.matcher(m.name + m.desc).matches() && (node.name.equals("net/minecraft/client/gui/screens/Screen") || m.name.equals("resize")))) around(m, "rebuild", "rebuilt", 0);
             if (!isStatic && INPUT.matcher(node.name + "." + m.name).matches()) around(m, "screen", "leave", 0);
         }
         points();
+        node.methods.addAll(own);
         return changed;
+    }
+
+    /**
+     * The size of a piece of a mesh's memory is reckoned without an overflow, in whichever class and through whatever locals: what is written
+     * goes by the numbers it is made of.
+     */
+    private void sizes(MethodNode m) {
+        for (AbstractInsnNode i : Addresses.reckoned(node.name, m, c -> c.owner.equals(MEMORY) && c.name.equals("reserve") && c.desc.equals("(I)J"))) {
+            m.instructions.set(i, switch (i.getOpcode()) {
+                case IMUL -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "multiplyExact", "(II)I", false);
+                case IADD -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "addExact", "(II)I", false);
+                case ISUB -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "subtractExact", "(II)I", false);
+                case L2I -> new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "toIntExact", "(J)I", false);
+                default -> new MethodInsnNode(INVOKESTATIC, GUARD, "shifted", "(II)I", false);
+            });
+            changed = true;
+        }
+    }
+
+    // ---- the memory a mesh is written into: its writer goes by numbers a program can have chosen, and by a place that can have moved ----
+
+    private static final String MEMORY = "com/mojang/blaze3d/vertex/ByteBufferBuilder", MESH = "com/mojang/blaze3d/vertex/BufferBuilder";
+    /** Our fields there: how often the memory moved or was given back; the thread that last took a piece; how often it had moved when the mesh got its place. */
+    private static final String MOVED = "almighty$moved", TAKER = "almighty$taker", SINCE = "almighty$since";
+    /** Our methods there: a piece behind another one; the place of the vertex, read and written. */
+    private static final String BEHIND = "almighty$behind", PLACE = "almighty$place";
+    /** More memory than was asked for. A vertex' last part may be written longer than its layout says, by less than this. */
+    private static final long SPARE = 16;
+
+    private boolean has(String... fields) {
+        return Arrays.stream(fields).allMatch(name -> node.fields.stream().anyMatch(f -> f.name.equals(name)));
+    }
+
+    /** The memory itself: every piece taken is asked about ({@link Guard#piece}), and its moves are counted. */
+    private List<MethodNode> memory() {
+        if (!has("pointer", "writeOffset")) return List.of();
+        String offset = node.fields.stream().filter(f -> f.name.equals("writeOffset")).findFirst().orElseThrow().desc;
+        node.fields.add(new FieldNode(ACC_PUBLIC | ACC_SYNTHETIC, MOVED, "I", null, null));
+        node.fields.add(new FieldNode(ACC_PRIVATE | ACC_SYNTHETIC, TAKER, "J", null, null));
+        for (MethodNode m : node.methods) {
+            for (AbstractInsnNode i : m.instructions.toArray()) {
+                if (i instanceof MethodInsnNode c && c.owner.equals("org/lwjgl/system/MemoryUtil$MemoryAllocator") && c.name.matches("malloc|realloc")) m.instructions.insertBefore(i, list(new LdcInsnNode(SPARE), new InsnNode(LADD)));
+            }
+            if (m.name.equals("<init>")) made(m, "memory");
+            if (m.name.matches("resize|close")) {
+                m.instructions.insert(list(new VarInsnNode(ALOAD, 0), new InsnNode(DUP), field(GETFIELD, MOVED, "I"), new InsnNode(ICONST_1), new InsnNode(IADD), field(PUTFIELD, MOVED, "I")));
+            }
+            if (m.name.equals("reserve") && m.desc.equals("(I)J")) {
+                InsnList l = list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "pointer", "J"));
+                l.add(offset(offset));
+                l.add(list(new VarInsnNode(ILOAD, 1), new VarInsnNode(ALOAD, 0), field(GETFIELD, TAKER, "J"), new MethodInsnNode(INVOKESTATIC, GUARD, "piece", "(JJIJ)J", false),
+                        new VarInsnNode(ALOAD, 0), new InsnNode(DUP_X2), new InsnNode(POP), field(PUTFIELD, TAKER, "J")));
+                // 1.21.1 adds the two up as ints, without a thought of an overflow.
+                if (offset.equals("I")) l.add(list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "writeOffset", "I"), new VarInsnNode(ILOAD, 1), new MethodInsnNode(INVOKESTATIC, "java/lang/Math", "addExact", "(II)I", false), new InsnNode(POP)));
+                m.instructions.insert(l);
+            }
+        }
+        MethodNode behind = new MethodNode(ACC_PUBLIC | ACC_SYNTHETIC, BEHIND, "(I)J", null, null);
+        behind.instructions.add(offset(offset));
+        behind.instructions.add(list(new VarInsnNode(ILOAD, 1), new MethodInsnNode(INVOKESTATIC, GUARD, "behind", "(JI)V", false),
+                new VarInsnNode(ALOAD, 0), new VarInsnNode(ILOAD, 1), new MethodInsnNode(INVOKEVIRTUAL, node.name, "reserve", "(I)J", false), new InsnNode(LRETURN)));
+        behind.visitMaxs(3, 2);
+        changed = true;
+        return List.of(behind);
+    }
+
+    private InsnList offset(String type) {
+        InsnList l = list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "writeOffset", type));
+        if (type.equals("I")) l.add(new InsnNode(I2L));
+        return l;
+    }
+
+    /** Its writer: the place it writes to is still the memory's ({@link Guard#still}), and each part of a vertex lies in the vertex ({@link Guard#within}). */
+    private List<MethodNode> mesh() {
+        if (!has("vertexPointer", "vertexSize", "buffer")) return List.of();
+        node.fields.add(new FieldNode(ACC_PRIVATE | ACC_SYNTHETIC, SINCE, "I", null, null));
+        for (MethodNode m : node.methods) {
+            if (m.name.startsWith("<") || (m.access & ACC_STATIC) != 0) continue; // a constructor has no memory yet
+            for (AbstractInsnNode i : m.instructions.toArray()) {
+                if (i instanceof FieldInsnNode f && f.owner.equals(node.name) && f.name.equals("vertexPointer")) {
+                    m.instructions.set(i, new MethodInsnNode(INVOKESPECIAL, node.name, PLACE, f.getOpcode() == GETFIELD ? "()J" : "(J)V", false));
+                } else if (i.getOpcode() == IALOAD || i instanceof MethodInsnNode c && c.name.equals("offset") && c.desc.equals("()I")) {
+                    m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "vertexSize", "I"), new MethodInsnNode(INVOKESTATIC, GUARD, "within", "(II)I", false)));
+                } else if (m.name.equals("endLastVertex") && i instanceof MethodInsnNode c && c.owner.equals(MEMORY) && c.name.equals("reserve")) {
+                    c.name = BEHIND; // a copy of the vertex before it
+                }
+            }
+        }
+        FieldInsnNode moved = new FieldInsnNode(GETFIELD, MEMORY, MOVED, "I");
+        MethodNode read = new MethodNode(ACC_PRIVATE | ACC_SYNTHETIC, PLACE, "()J", null, null), write = new MethodNode(ACC_PRIVATE | ACC_SYNTHETIC, PLACE, "(J)V", null, null);
+        read.instructions.add(list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "vertexPointer", "J"), new VarInsnNode(ALOAD, 0), field(GETFIELD, "buffer", "L" + MEMORY + ";"), moved.clone(null),
+                new VarInsnNode(ALOAD, 0), field(GETFIELD, SINCE, "I"), new MethodInsnNode(INVOKESTATIC, GUARD, "still", "(JII)J", false), new InsnNode(LRETURN)));
+        read.visitMaxs(4, 1);
+        write.instructions.add(list(new VarInsnNode(ALOAD, 0), new VarInsnNode(LLOAD, 1), field(PUTFIELD, "vertexPointer", "J"),
+                new VarInsnNode(ALOAD, 0), new VarInsnNode(ALOAD, 0), field(GETFIELD, "buffer", "L" + MEMORY + ";"), moved, field(PUTFIELD, SINCE, "I"), new InsnNode(RETURN)));
+        write.visitMaxs(3, 3);
+        changed = true;
+        return List.of(read, write);
+    }
+
+    private FieldInsnNode field(int op, String name, String type) {
+        return new FieldInsnNode(op, node.name, name, type);
     }
 
     /** The few places of the game itself where a program's doing takes on the player's name or outlives the call. */
@@ -316,8 +426,32 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/network/chat/ClickEvent$RunCommand", "net/minecraft/network/chat/ClickEvent$Custom", "net/minecraft/network/chat/ClickEvent$ShowDialog" -> {
                 if (m.name.equals("<init>")) atStart(m, new LdcInsnNode(node.name.substring(node.name.indexOf('$') + 1)), ask("click", OBJECT));
             }
+            case "com/mojang/blaze3d/vertex/VertexFormat", "com/mojang/renderpearl/api/vertex/VertexFormat" -> { // whoever writes vertices goes by it, other mods too
+                if (!m.name.equals("<init>")) break;
+                ASKS.add(node.name);
+                int at = 1;
+                for (Type t : Type.getArgumentTypes(m.desc)) {
+                    if (t.getSort() == Type.INT) break;
+                    at++;
+                }
+                atStart(m, new VarInsnNode(ALOAD, at - 1), new VarInsnNode(ILOAD, at), new MethodInsnNode(INVOKESTATIC, GUARD, "layout", "(Ljava/util/List;I)V", false));
+            }
+            case "com/mojang/blaze3d/vertex/MeshData$SortState" -> { // it writes one after the other what a sorter, which anyone may be, has answered
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof MethodInsnNode c) || !c.name.equals("sort") || !c.owner.equals("com/mojang/blaze3d/vertex/VertexSorting")) continue;
+                    String points = c.desc.substring(1, c.desc.indexOf(')'));
+                    m.instructions.insert(i, list(new VarInsnNode(ALOAD, 0), field(GETFIELD, "centroids", points), new MethodInsnNode(INVOKESTATIC, GUARD, "sorted", "([IL" + OBJECT + ";)[I", false)));
+                    changed = true;
+                }
+            }
             case "com/mojang/blaze3d/platform/NativeImage" -> { // whose it is to give back (Bytes.close)
                 if (m.name.equals("<init>")) made(m, "mine");
+                // In the middle of its pixels it asks a function, which anyone may be: it keeps its memory until then.
+                if (m.desc.contains("Ljava/util/function/IntUnaryOperator;")) {
+                    m.access |= ACC_SYNCHRONIZED;
+                    around(m, "walk", "walked", 0);
+                }
+                if (m.name.equals("close") && m.desc.equals("()V")) atStart(m, new VarInsnNode(ALOAD, 0), ask("closing", OBJECT));
                 // It frees first and forgets the place after: Bytes, on the client thread, must not read between the two.
                 if (m.name.equals("close") && m.desc.equals("()V")) {
                     m.access |= ACC_SYNCHRONIZED;
@@ -546,7 +680,7 @@ public final class Rewriter implements Opcodes {
         List<Object> locals = new ArrayList<>(List.of(node.name));
         for (Type t : args) locals.add(frame(t));
         locals.add(INTEGER);
-        if (Set.of("packet", "line", "kept", "draft").contains(before)) {
+        if (Set.of("packet", "line", "kept", "draft", "back").contains(before)) {
             Label go = new Label();
             outer.visitVarInsn(ILOAD, entered);
             outer.visitIntInsn(BIPUSH, Guard.DROP);

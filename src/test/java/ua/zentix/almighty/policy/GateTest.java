@@ -35,7 +35,7 @@ public class GateTest {
     /** Every method of Api (kept in step by GmGateGameTests, which checks the live table). */
     static final List<String> METHODS = List.of("status", "players", "player", "entities", "command", "function", "say",
             "blocks", "map", "look", "build", "undo", "jobs", "job", "cancel", "area.prepare", "area.release", "areas", "bots",
-            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.remove", "rules",
+            "bot", "bot.spawn", "bot.remove", "bot.act", "see", "script", "rule.add", "rule.set", "rule.remove", "rules",
             "event.types", "events", "audit", "pending", "changes", "file");
 
     private final Agents agents = Agents.of(Map.of("gm", "g".repeat(32), "mod", "m".repeat(32)));
@@ -150,12 +150,19 @@ public class GateTest {
     void nodesFollowParameters() throws Exception {
         assertEquals(Node.OBSERVE_WORLD, Methods.node("see", json("{\"who\":\"Robo\"}"), n -> n.equals("Robo")), "a bot's eyes");
         assertEquals(Node.OBSERVE_PLAYERS, Methods.node("see", json("{\"who\":\"Bob\"}"), n -> false), "a player's eyes");
-        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"script\":\"x\"}"), n -> false));
+        assertEquals(Node.ENGINE, Methods.node("rule.add", json("{\"then\":[{\"script\":\"x\"}]}"), n -> false));
         assertEquals(Node.RULES, Methods.node("rule.add", json("{\"event\":\"x\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"gamemode\":\"creative\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.spawn", json("{\"marker\":false}"), n -> false));
         assertEquals(Node.BOTS, Methods.node("bot.spawn", json("{\"gamemode\":\"survival\"}"), n -> false));
         assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"x:y\"}]}"), n -> false));
+        // The game's own of a menu is a click like any other, and one a step sends is refused for that step; what nobody can judge is not.
+        for (String own : List.of("select_trade", "minecraft:rename_item", "minecraft:chat_command")) {
+            assertEquals(Node.BOTS, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + own + "\"}]}"), n -> false), own);
+        }
+        for (String other : List.of("minecraft:set_command_block", "minecraft:brand", "{it.name}", "mod:select_trade")) {
+            assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"payload\":\"" + other + "\"}]}"), n -> false), other);
+        }
         // Wherever a program holds it.
         for (String in : List.of("{\"repeat\":[%s],\"times\":1}", "{\"if\":{\"health\":1},\"then\":[%s]}", "{\"if\":{\"health\":1},\"then\":[{\"slot\":1}],\"else\":%s}")) {
             assertEquals(Node.BOTS_ADMIN, Methods.node("bot.act", json("{\"actions\":[{\"wait\":1}," + in.replace("%s", "{\"payload\":\"x:y\"}") + "]}"), n -> false), in);
@@ -400,9 +407,9 @@ public class GateTest {
         assertEquals(403, dropped.status());
         RpcException closed = assertThrows(RpcException.class, () -> g.check(gm.withMind("gone"), "status", new JsonObject()));
         assertEquals("mind", closed.code());
-        assertTrue(g.holds("gm", null, Node.OBSERVE_PLAYERS, null));
-        assertFalse(g.holds("gm", null, Node.OBSERVE_PLAYERS, "blind"), "a rule the mind made sees no more than the mind");
-        assertFalse(g.holds("gm", null, Node.OBSERVE_WORLD, "gone"), "nor anything once it closed");
+        assertTrue(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, null, java.util.Set.of()), Node.OBSERVE_PLAYERS));
+        assertFalse(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, "blind", java.util.Set.of()), Node.OBSERVE_PLAYERS), "a rule the mind made sees no more than the mind");
+        assertFalse(g.holds(new ua.zentix.almighty.policy.Doer("gm", null, "gone", java.util.Set.of()), Node.OBSERVE_WORLD), "nor anything once it closed");
     }
 
     /** A friends server with an owner, a second owner, a builder and two members, and one mind {@code god} of the owner's. */
@@ -522,7 +529,7 @@ public class GateTest {
             assertTrue(all.details().get("plain").getAsString().contains("if this is what Artem asked for, name them in for"), "the way: " + all.details());
             w.allowed(FOR_OWNER);
             // Their own line, not a later note of a mind of theirs that may do less.
-            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through("gm", Set.of("engine"))));
+            w.held = List.of(line(w.owner), line(w.newcomer), note(w.owner.through(Set.of("gm"), Set.of("engine"))));
             w.allowed(FOR_OWNER);
             String area = "{\"x\":0,\"z\":0,\"radius\":1%s}";
             for (List<Gate.Request> both : List.of(List.of(line(w.ann), line(w.newcomer)), List.of(line(w.newcomer), line(w.ann)))) {
@@ -542,7 +549,7 @@ public class GateTest {
     @Test
     void whateverWokeItAMindKeepsWhatIsItsOwn() throws Exception {
         try (Work w = new Work()) {
-            Gate.Actor unknown = Gate.Actor.FLOOR, agent = unknown.through("gm", Set.of());
+            Gate.Actor unknown = Gate.Actor.FLOOR, agent = unknown.through(Set.of("gm"), Set.of());
             // An owner's rule that read the world; an agent's own note; a newcomer's line.
             for (Gate.Request q : List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, unknown)), note(agent), line(w.newcomer))) {
                 w.held = List.of(q);
@@ -590,7 +597,7 @@ public class GateTest {
             w.held = List.of(new Gate.Request(Gate.Request.Kind.RULE, List.of(w.second, Gate.Actor.FLOOR)));
             String said = w.refused(ENGINE).getMessage();
             assertTrue(said.contains("; this work serves the words of Olga (owner), then somebody unknown (member); the mind works for Artem (owner); somebody unknown lacks it. Your own work needs no script"), said);
-            w.held = List.of(note(Gate.Actor.FLOOR.through("ops", Set.of())), note(w.owner));
+            w.held = List.of(note(Gate.Actor.FLOOR.through(Set.of("ops"), Set.of())), note(w.owner));
             said = w.refused(ENGINE).getMessage();
             assertTrue(said.contains("the words of agent ops on its own (member); the mind works for Artem (owner); agent ops on its own lacks it"), said);
             w.worksFor = w.newcomer;

@@ -12,11 +12,14 @@ answer lists them in `without`, and you reach them with `say`, dialogs, boss bar
   starts again at each join. Read the answer: `running`, `failed` (each with its reason: fix the code and write it again),
   `notes` (a key that is the player's own for the game or a mod: your program does not hear it there; take one of the free keys it names),
   `without`, and `held` when it is on nobody's client now (its scope is paused, or a right is gone).
+- **What a program has:** `game` (the running game), `data` (yours, live), `on('data' | 'frame' | 'tick' | 'close' | 'key:<KEY>', fn)`, `emit(value)` (an event on the
+  stream `client/<name>`, for a rule or `events`), `media`, `setTimeout`, `setInterval`, `console.log`.
 - **Change what it shows:** write `data` alone. It is merged in (`null` takes a field out) and the program hears `on('data', fn)`; nothing
   restarts. Sending `code` starts it anew and keeps the data unless you send that too.
 - **A key** is often taken in a modpack: then its own action happens too, and a window of that mod may cover yours. See first what
   holds it: `script {on: "Alex", code: "const held = []; for (const k of game.mc.options.keyMappings) if (String(k.saveString()).endsWith('.j')) held.push(k.getName()); return held"}`.
-  Or give a button in chat that writes `data`, and let the program hear `on('data', fn)`.
+  Or give a button in chat that writes `data`, and let the program hear `on('data', fn)`. A button that starts a program names its `players`:
+  left out, they are whoever the call is for, which is you when somebody of a higher role clicks.
 - **Pictures and large data by name:** `file {action: "write", path: "media/map.png", text: {url: "https://..."}}`: the server reads
   the address and says what came (`{base64: "..."}` or a text works too; 8 MB). A page shows it as `media/map.png`; a program reads
   `await media.text("media/level.json")`, `media.json(...)` or `media.bytes(...)` (2 MB). Write it again and pages show the new one, no code sent.

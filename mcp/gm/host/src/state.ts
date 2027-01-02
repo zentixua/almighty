@@ -1,6 +1,6 @@
 // The host's own small state (one JSON file, written atomically) and its append-only log. The mod keeps what
 // matters (minds, cursor, deliveries, acks, session ids); this file only survives what the mod cannot know: the last
-// cursor seen (crash safety), each mind's live background tasks (to tell it which ones a restart ended), each
+// cursor seen (crash safety), whether each mind was at work and its live background tasks (to tell it what a restart ended), each
 // session's cost total so far (spend is reported as differences) and the hourly spend window.
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -16,8 +16,14 @@ export interface MindState {
   opened?: number;
   /** Live background tasks as last reported by the process. */
   tasks: Task[];
-  /** Tasks a host restart ended; kept until the mind's turn that read the notice ends. */
-  lost: Task[];
+  /** What the mind has not read when its process ends is told to it once. Here: tasks that finished in the running process, whose word
+   * to the mind Claude Code keeps in that process's memory; `turn`: a turn has begun since, which reads it. */
+  unread?: (Task & { turn?: boolean })[];
+  /** What the process took with it when it ended: its live tasks and what was `unread` (`finished`). Kept until the turn that
+   * read the host's note of it, or the stop line, ends. */
+  lost: (Task & { finished?: boolean })[];
+  /** Its work was not over when last seen: it was busy, or a note of the host waited to send it on. */
+  working?: boolean;
   /** The mind's named subagents, [name, id]: the conversation it resumes still calls them by name. */
   names?: [string, string][];
   /** The session's cumulative `total_cost_usd` last seen. Absent: a session is resumed whose total is not known. */
@@ -31,6 +37,8 @@ const CLOSED_KEPT = 1000;
 
 export interface HostState {
   cursor?: number;
+  /** When a host was last there for the minds (epoch ms): it had their list, and asked the server for more. */
+  alive?: number;
   minds: Record<string, MindState>;
   /** The totals of closed minds' sessions, [session id, usd], oldest first: a mind comes back with its session when the
    * server returns to its world, and what it cost then is not spent again. */

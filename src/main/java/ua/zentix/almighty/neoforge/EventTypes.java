@@ -121,7 +121,8 @@ final class EventTypes {
         Class<?> type;
         try {
             type = Class.forName(className, false, EventTypes.class.getClassLoader());
-        } catch (ClassNotFoundException | LinkageError e) {
+        } catch (ClassNotFoundException | LinkageError | RuntimeException e) {
+            // A client's event asked for on a server is a plain RuntimeException of the loader's.
             throw RpcException.notFound("Event class " + className + " failed to load: " + e);
         }
         if (!Event.class.isAssignableFrom(type)) throw RpcException.badRequest(className + " is not an event");
@@ -147,7 +148,7 @@ final class EventTypes {
                 if (IModBusEvent.class.isAssignableFrom(type)) row.put("mod_bus", true);
                 if (java.lang.reflect.Modifier.isAbstract(type.getModifiers())) row.put("abstract", true);
             } catch (ClassNotFoundException | LinkageError | RuntimeException ex) {
-                // For a client's event on a server the loader throws a RuntimeException.
+                // A client's event on a dedicated server too: the loader refuses it with a RuntimeException.
                 row.put("error", "failed to load");
             }
             out.add(row);

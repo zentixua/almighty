@@ -10,185 +10,59 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   write an object's final fields, use functions the game made, be asked from the game's other threads, and use Java's
   zip, streams, digests and futures. What it gives the game never leads to the player's files, network, other programs
   or chat. Esc held for 3 seconds ends every program that does this.
-- A long conversation with the game master is shortened in the next quiet moment after a message interrupted that, so it
-  stays quick and cheap.
-- You no longer wait while the game master is busy: if it does not get to your message within about three seconds, a copy
-  of it that knows the whole conversation answers, and the work goes on ([While it works](../features/chat.md#while-it-works)).
-- The game master finds events by player, type or words instead of reading a whole stream (`events` with `where`), and a
-  stream that does not exist is refused by name instead of being empty.
-- An undo puts back the time, the weather, game rules, the difficulty and the world border when a rule or a script of the
-  game master changed them, and removes the teams, objectives and boss bars it added, as it did after a direct request.
-- A message no longer interrupts the shortening of a long conversation with the game master, so the conversation stays
-  quick and cheap.
-- Where zones or claims protect places, `execute if function …` and `execute unless function …` are refused below the
-  owner as `function` itself is: a function's lines cannot be checked before they run. A mod's command that runs another
-  after an argument (`sudo <player> …`) is checked by the one it runs, in zones and by the hard bans.
-- A rule's conditions can say "any of these", "not this" and "between", with several operators on one field: `all`,
-  `any`, `not`, `gte`, `lte`. An operator given the wrong kind of value, such as `lt` with a text, is
-  refused instead of never holding in silence.
-- A rule can decide, repeat and wait, and use any tool of the game master: `if`, `repeat … until`, `wait`, `call`.
-  What took a script, such as a raid in waves, a door that closes again or an answer that decides what comes next, is
-  one rule now, within the rights of whoever it was made for.
-- In a rule only the command that names a player the server does not know yet waits for the name; the steps after it go
-  on at once.
-- A rule's `limit` counts over restarts, and a firing skipped because its player is away, before it did anything, does
-  not use it up. A rule whose time comes while it is paused catches up as its `missed` says instead of ending without
-  having acted. A rule ends at its `ttl_hours`, not at the next event after them. A rule made without a name gets one,
-  by which it can be removed.
-- A rule can change an event, not only stop it: a blast that spares one house or, by the owner, a blow of a set strength
-  (`alter`).
-- A rule can wait for something to become so, without a script that keeps looking: a score reached, a player in a place,
-  low health (`becomes:`), or a time of day in the world (`time:night`).
-- A rule can ask the world before it stops something, in the words of the game's `execute if`: a score, a tag, a block,
-  an item. Nobody breaks blocks while the duel runs, except for its referee, without a script.
-- A rule's program is each player's own: a greeting that waits reaches the second player who joins as well as the first.
-  A rule made below the owner opens no minds, and an entity list that had to leave players out stops it instead of
-  reading as "nobody is there".
-- A rule that could never act is refused as it is made, and the reason names the wrong field: a condition that needs
-  what its event does not have, a message that would be refused each time. On a stream, whose events may hold
-  anything, the game master is told when no event so far had the field.
-- A rule the server turned off, after ten errors for example, stays off after a restart, until it is made anew or, for a
-  script in a rule file, the file changes. Messages that came while the game master was away no longer turn off the rule
-  that hands them on.
-- A saved rule whose condition says "is not there" with `null` keeps that condition after a restart; it was lost.
-- `voice.model = "auto"` is the newest model this release knows: the server no longer asks ElevenLabs once a day for a
-  list that names no speech models.
-- Undo no longer refills a chest that a hopper or a player emptied after a rule's last change to it, while that rule was
-  still at work: the chest stays as it is and counts as changed since.
-- An undo gives back what `clear` took from a player's cursor and crafting grid and what a command did to their ender
-  chest, and takes back a gift that fell on the ground because the player had no room. Before, those items were lost or
-  stayed, and nothing said so.
-- Pages and programs of the game master play sound through the game, at the player's own volume: music and effects from
-  files (Ogg Vorbis, MP3, WAV) and tones the program computes.
-- A canvas on a page of the game master can be read and saved, so a drawing a player made can be kept; filters, patterns
-  and pictures drawn beside the page work as in a browser, and a canvas stretched by CSS keeps its own pixels.
-- Pages of the game master show WebP pictures, still and moving, and a phone's photo stands as it was taken. One program
-  can show several pages at once, such as a window over a panel or several boards in the world. Forms, buttons, round
-  gradients, dialogs and dragging work as in a browser.
-- `event.types` answers on a dedicated server also when an event of the client is among what it lists.
-- An undo no longer removes a team or boss bar the game master made when someone has since changed any of its settings
-  (name tags, collision, a colour, a style): it stays and is named among what was kept.
-- **One field of a file changes without sending the file again.** `file {action: "edit"}` sets fields of a JSON file
-  (`set`) or replaces one passage of a text (`old` and `text`). Two game masters who change two fields of the same file
-  no longer get in each other's way. Your own tables, such as the rights and the settings, take it too, with the same
-  checks as before.
-- The game master finds players, creatures and things by anything about them and sees what it asks for in one call: team,
-  health, speed, what they ride, hold and wear, effects, a pet's owner, and whatever the game or a mod saves about them.
-  Ships of Create Aeronautics are in the same list; the separate bridge method `ships` is gone. A misspelt type is refused
-  and no longer reads as "none here".
-- The game master can see what is in chests and on signs together with the blocks of a place, compare a place with another
-  or with a saved one, and read a map as heights and top blocks, so it knows the ground before it builds.
-- The game master can look up everything the server has registered: sounds, particles, structures, damage types and
-  whatever a mod adds, not only blocks, items and creatures. So it can look such names up instead of guessing.
-- A saved place can be laid down mirrored and turned by quarter turns, doors and stairs with it, as `/place template` does.
-- **Nothing the agent asks for is left out in silence.** A tool, a build operation, a bot step, a message or a button
-  that is given a field it does not take now refuses it by name. Before, a bot told to look and click in one step only
-  looked, `keep` on a single block did nothing (it works now), and tool arguments sent as text ran the tool with none.
-- **`act` in the compact profile speaks to everyone** when it names nobody; it looked for a player called "all".
-- Item frames, paintings, armor stands and mobs can be saved with a place and laid down with it, and an undo takes them
-  away again.
-- **A long answer cut short no longer invites running the work again.** For a script, a job or a command the note says
-  how to read the rest without repeating it.
-- **Nothing of a long answer is lost.** When an answer is too long for one message, the game master now reads the rest of
-  it, whatever the tool, instead of asking again more narrowly or doing the work twice.
-- **The game master uses its tools from its own shell** with one command, `gm`: whole answers, files as arguments, and a
-  helper's work stops with the helper there too.
-- Small models (`?profile=compact`) get a sixth tool, `job`: a view or a build that takes longer than its call can now be
-  followed and stopped.
-- A search of event names says how many there are when it does not show them all.
-- **Calls and jobs are counted per scope alone.** The header `X-Almighty-Worker` and `?worker=` are gone: a call that
-  names a `scope` has its own `calls_per_minute`, and so has each game master mind and helper. The setting
-  `work.jobs_per_worker` is now `work.jobs_per_scope`, and one busy mind no longer uses up the others' jobs.
-- **A setting that is gone, renamed or mistyped is named in the server's log at the start.** NeoForge took such a line
-  out of `almighty-common.toml` and did not say which.
-- **`/rpc` takes no `key` any more.** A script of yours that sent one gets 400: leave it out. After a timeout (504) look
-  at `changes` before you repeat a call.
-- **A new app can always sign in.** Requests without a key no longer count as wrong ones, so several apps behind one proxy
-  or on one computer do not lock each other out of the sign-in.
-- People sleep the night through without waiting for a bot to go to bed.
-- A bot's answer says when a step came to nothing: an act the rights refused, a sign that is not open for it, a drop
-  from an empty hand, flight where it may not fly. The blocks it broke are counted by what really broke, and a menu's
-  items show their given names and lore.
-- Bots find their way for the body they have at that moment: one made bigger goes round a gap it does not fit, a small one
-  takes a low one, and a changed step height, jump, safe fall distance or speed is put to use, also when it changes on the
-  way; on a horse, mule or camel the way is the mount's. When there is no way for such a body, or a bot gets nowhere for
-  some seconds, the game master is told so and why (#986).
-- A program on a player's client can read and paint pictures of the running game: the frame the player sees
-  (`game.shot`), textures and other large data, up to 12 MB at once (`game.bytes`, `game.paint`); `game.png` makes a
-  picture file. It may use 32 MB of memory, twice as much as before. Files and other programs of the computer stay out
-  of its reach.
-- A program on a player's client can hand files up to the server by name, up to 8 MB each: a picture, a recording, a long
-  table. They are files of the game master like any other, with a history and undo
-  ([Programs on players' clients](../features/client-programs.md#what-it-can-do)).
-- A rule or a game master that follows a file hears every change of it: undoing the call that wrote it was silent, so a
-  score on the screen stayed at what had been undone. The server's own tables (`policy.toml`, `norms.md`, `settings.toml`
-  and the others) are followed the same way ([`on`](../develop/scripts.md#on)).
-- Giving a player a role that changes nothing says so: a role below what the preset or their operator level gives, a player
-  whose UUID is not verified, or a permission plugin's role above it. It used to read as done
-  ([/almighty role](../reference/commands.md#almighty-role)).
-- Ask the game master what somebody may do and until when: it reads every right they have in one form, says who gave
-  it and what ends it, and a right given to a role can be ended before its time as a role can. When a role, such a
-  right or a player's consent runs out, the player is told and the game masters who may read it hear an `end` event
-  ([Asking the owner](../admin/permissions.md#asking-the-owner)).
-- A separate mind can be kept from a kind of effect, not only from a right or a file: "may build, but never with TNT"
-  (`drop: ["world.explosive"]`). It holds for commands, builds, rules, buttons and bots, whoever the mind works for, and
-  such a mind runs nothing the server cannot read beforehand, such as scripts
-  ([Whose rights a request uses](../admin/permissions.md#whose-rights-a-request-uses)).
-- Ask the game master what waits for a person's yes, and what was refused and why: each player hears about their own, the
-  owner about all. A question can be taken back by whoever asked it
-  ([Confirmations](../admin/permissions.md#confirmations)).
-- What the game master hides from a mind by path (`drop`: `file:<path>`) is hidden wherever it lives: resource packs
-  (`packs/<name>`), programs on players' clients (`client/<name>`) and notes a mod or datapack ships were still shown.
-- An amount an hour can be put on any kind of action, not only blocks, items and creatures: `"others.move" = 20` or
-  `"chat.all" = 30` in `[quotas]`, per 10 minutes in a profile's `[limits]` ([Quotas](../admin/limits.md#quotas)).
-- "Look at me again in a minute" works for every player: the game master may wake itself once at a moment without the
-  builder's right to rules (`almighty.rules.timer`, a guest's by default), at most `max_timers_per_mind` (5) at a
-  time. A rule set for a time after its own end is refused; it used to be accepted and never fired ([Scripts and
-  rules](../features/scripts-and-rules.md#who-may-use-it)).
-- A change of the time, the weather, a game rule, the difficulty or the world border answers the game master at once,
-  not a second later: its answer names what it overrides, and a note tells the game master, once a setting, when
-  another request changes it back within `consistency.global_window_seconds`. The setting
-  `consistency.global_settle_ms` is gone. An agent connected without a mind has no notes: it reads the `global` event.
-- A function the game master sends runs the same way for the owner as for everybody: line by line, with each line's
-  own result, and undo now covers its lines that move with `execute`. A `return` that is reached ends it, below the
-  owner too, and the answer says what it returned (`returned`). A command that fails for its last target only now says
-  `partly`. The owner's is still checked whole before its first line and runs within one tick.
-- The game master can read and search the server's log files and the audit log as files under `logs/`, in parts and read
-  only: the audit for whoever may read it (`almighty.audit`, admins), the server's log for the owner (the new right
-  `almighty.logs`). `logs/` is no longer a folder the game masters write in.
-- `/almighty friction` and the `friction` section of the game master's status are gone. What was refused, for whom and
-  why, and which messages were not passed on is in the audit log, which the game master now searches when you ask; how
-  long replies took is no longer counted.
-- The game master sees a picture it keeps under `media/` when it reads the file, at the size it asks for, and reads a text
-  there in pages.
-- A bot's program can repeat and decide (`repeat`, `if`, `wait` until a condition), choose whom it means by a
-  condition and keep results for later steps: a bot fights, guards or patrols for minutes on one call. Outside
-  creative it takes what it carries in hand by name. A pause of its scope gives the keys back that were held.
-- A bot's answer lists only steps that act, each with its place in `step`: a `wait` has no entry of its own any more.
-- Undo gives a player back more than their items: where they were, their game mode, effects, tags, experience, health,
-  food and ender chest, each unless it changed since. Of experience, health and food only the change's own part goes.
-  Levels given to another player and tags put on them, which an undo now takes back whole, no longer ask the owner
-  first; an effect on them, moving them or changing their mode still does. The undo's answer names whom it moved.
-- Ask for a bot that is there after every start: the game master keeps a rule that spawns it where it left, with what
-  it carried, and hands it its work ([Bots](../features/bots.md)).
-- What a mind may not do its bots may not either: a mind opened without `build` digs and places nothing by a bot, and the
-  places closed to the mind are closed to its bots.
-- **A box has one name for its corners, `from` and `to`,** in every tool, in `gm.call` and on `/rpc` (the tools said
-  `start` and `end`). On `/rpc`: `player {player}`, `see {who | eye}`, `look {direction}`, `client.run {on}`. Scripts
-  and rules you kept that use the old names need the new ones; a refusal now names what a call was given and what it
-  takes, for every tool and method, and a method refuses a parameter it does not know instead of ignoring it.
-- **Scripts and rules read and write JSON** with Groovy's own `JsonSlurper` and `JsonOutput`
-  ([Scripts and rules](../develop/scripts.md#game-objects)).
-- **The first press of a button after a start works.** The time limit of a script leaves out what it does for the
-  first time.
-- **`script {on}` takes `wait`, `args` and a file** (`path`, `version`), as a script on the server does; `command
-  {lines}` takes `wait`.
-- **The game master can tell when a line is for another player.** With a line that did not call it, it sees what
-  others had just said in chat, and stays silent when the line answers them ([Chat](../features/chat.md)).
-- **One wish is answered by one voice:** the helper that takes over the work no longer says once more that it has begun.
-- **Prepared areas nobody uses make room.** When `work.max_chunks` is reached, areas unused for 5 minutes give up
-  their chunks, and whoever prepared them is told
-  ([Configuration](../reference/configuration.md#configalmighty-commontoml)).
-- A line in `almighty-common.toml` that this version does not know, such as a setting an update dropped, no longer stops
-  the game master from changing other settings on Fabric. The log names it, and the setting that replaced it if
-  there is one.
+- A bot in creative flight finds its way: round and over what is in the way, in and out by doorways, windows and
+  holes in a roof, and it opens doors as on foot. A bot made bigger goes by what it fits through; a very big one
+  finds its way only round smaller things. It says when there is no way ([Bots](../features/bots.md)).
+- You can ask to undo only part of what the game master did, by person, place and time: "take back what you did for
+  Petya in the arena before nine". It can list first what that would undo ([Games](../features/games.md#how-to-use-it)).
+- For agents: `select` of `scope undo` is now `{from, to, dimension, since, until, between, where}`, and `scope list`
+  takes it too and answers with the one to undo by. `since` counts seconds back, no longer epoch milliseconds, and `kind`
+  is a condition in `where` ([Tools](../reference/tools.md#scope)).
+- A rollback of what others did that waited for a yes counts its time from when it was asked, not from when it was
+  allowed: it takes back what whoever allowed it read about.
+- An undo gives creatures back what a command changed of them: place, tags, effects, attributes, name and health, a
+  whole herd over several ticks. One that somebody has tamed, named, mounted or leashed since stays as they have it,
+  one led away stays where it is, and a dead one is not brought back. One that is not found can be looked for by
+  undoing the same change again. Players get their attributes back too ([Building and
+  undo](../features/building.md#what-undo-puts-back-and-what-it-cannot)).
+- A bot puts a certain block in a certain place, or breaks it, in one step: it takes the item, goes where it can reach
+  and see the spot, and places the block turned as asked. It can also go to where a chest, a lever or a sign can be
+  clicked. What keeps it from that, it says ([Bots](../features/bots.md)).
+- Bots in flight no longer block each other in a doorway: they do not push each other. Players, mobs and bots on foot
+  are pushed as before ([Bots](../features/bots.md)).
+- On 1.21.1 a bot's way counts once in its statistics and for its hunger, no longer twice.
+- A bot reads a menu's numbers, a mod's included: how far a furnace or a brewing stand is, what an anvil asks. It also
+  sees what the buttons of an enchanting table, a stonecutter and a loom choose between. For programs that read `bot
+  state`: `cost` is now `numbers.cost`, and `costs` is `cost` in each of `choices`.
+- A bot presses buttons in its chat and answers dialogs (from 26.1), with its own rights; a button of the game master's
+  works as if whoever drives the bot had asked for the same or, where they may do more than its sender, as if the sender
+  had. Its press answers none of the server's questions, is no click of a player's own and takes over nobody's held work.
+- What only an operator's level opens to a bot is bounded by whoever drives it: such a command, typed or pressed, does
+  no more than they could ask of the game master themselves.
+- The instruction every game master reads first is half as long: it says how things are here, not a rule for each case.
+  A new conversation costs a little less.
+- A command behind a button meets, when somebody of a higher role clicks it, all that its sender's own command would:
+  the zones and claims where it acts, others' work in progress, and the sender's quotas, which it takes from. A player
+  ends what they allowed by a button of their own, whatever their role. A click says when the sender's quota is used up
+  and whose answer it waits for.
+- What the game master does on a request that came through an agent with lower limits keeps those limits in all
+  it makes for it: a rule, a bot's program, a program on a client, a helper, and what they do later. A helper's
+  instructions are changed only by a request that may do as much as the helper; any other reaches it as a message.
+- You get one answer: only the game master talks with you. A helper it hands long work to gives it the result, and no
+  longer writes to you beside it. A result that came just as the game master's process ended is no longer lost, nor is
+  the line it was reading.
+- **On 1.21.1, windows and labels of a program with rounded corners no longer disturb other mods' effects.** The first one
+  drawn changed the game's picture underneath, and smoke of Incoming, for one, was cut by an old picture until the window
+  was resized.
+- **On 26.4.1, rounded corners of windows and labels of a program clip what is inside them.**
+- Voice no longer guesses among all languages: it listens for those of your computer, its keyboard layouts and your game,
+  so a short line comes less often in a language you do not speak. If you speak one that is not among them, write yours
+  in `voice.language` ([Voice for players](../players/voice.md#settings)).
+- A village or another structure of the game's (`place jigsaw`, `place structure`) no longer stops the server while the
+  game master puts it down, at any depth: its pieces are found off the tick and placed over several ticks. A deep village
+  could hold a server for over a minute, long enough for its watchdog to stop it. The answer says how many pieces there
+  are and where they reach; later commands of the same call wait until it stands, and a rule gets a job's id at once
+  ([Safety](../admin/safety.md)).
+- The game master sees what each command cost: one that held the server for a tick or longer says for how long
+  (`held_server_ms`), whether it is the game's or a mod's, sent in a call, a function, a script or a rule's script. So it
+  can take a lighter way next time; nothing is refused for it ([Methods](../develop/methods.md)).

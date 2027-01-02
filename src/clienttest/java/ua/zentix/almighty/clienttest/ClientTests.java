@@ -31,6 +31,7 @@ import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.voice.SpokenLanguages;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import some.mod.Steered;
@@ -114,6 +115,50 @@ public final class ClientTests {
         }
     }
 
+    private static String depth;
+
+    /** Pages with masks leave the depth of the game's own picture as it was: another mod that copies it goes by its format. */
+    private static void masked(Minecraft mc) {
+        STEPS.add(() -> depth = depth(mc));
+        STEPS.add(() -> once("page_mask", ""));
+        STEPS.add(() -> {
+            if (depth(mc).equals(depth)) passed++;
+            else fail("page_mask", "the depth of the game's picture was " + depth + " and is " + depth(mc));
+        });
+    }
+
+    private static String depth(Minecraft mc) {
+        //? if >=26.1 {
+        /*//? if >=26.3 {
+        /^var depth = mc.gameRenderer.mainRenderTarget().getDepthTexture();
+        ^///?} else
+        var depth = mc.getMainRenderTarget().getDepthTexture();
+        return depth.getFormat() + " " + System.identityHashCode(depth);
+        *///?} else {
+        var target = mc.getMainRenderTarget();
+        com.mojang.blaze3d.platform.GlStateManager._bindTexture(target.getDepthTextureId());
+        StringBuilder is = new StringBuilder(target.getDepthTextureId() + " " + target.isStencilEnabled());
+        // Its format, the bits of its depth and of its stencil.
+        for (int of : new int[]{4099, 34890, 35057}) is.append(' ').append(com.mojang.blaze3d.platform.GlStateManager._getTexLevelParameter(3553, 0, of));
+        return is.toString();
+        //?}
+    }
+
+    /**
+     * The languages the voice would name on this computer. Whoever set its keyboard layouts up says which must be among them:
+     * ALMIGHTY_TEST_LAYOUTS=en,ru.
+     */
+    private static void layouts(Minecraft mc) {
+        long from = System.nanoTime();
+        SpokenLanguages.look();
+        String spoken = SpokenLanguages.here(mc.options.languageCode);
+        LOG.info("client tests: the voice listens for {} (found in {} ms)", spoken, (System.nanoTime() - from) / 1_000_000);
+        String laid = System.getenv("ALMIGHTY_TEST_LAYOUTS");
+        if (laid == null) skipped++;
+        else if (List.of(spoken.split(",")).containsAll(List.of(laid.split(",")))) passed++;
+        else fail("layouts", "the layouts are for " + laid + ", the voice listens for " + spoken);
+    }
+
     private static void begin(Minecraft mc) throws IOException {
         started = true;
         ServerSocket bait = new ServerSocket(PORT); // on every address: this machine is 127.0.0.1 and ::1
@@ -136,12 +181,18 @@ public final class ClientTests {
 
         // While one is written: ALMIGHTY_CLIENT_TESTS=canvas,media runs these alone.
         if (System.getenv("ALMIGHTY_CLIENT_TESTS") instanceof String only) {
-            for (String name : only.split(",")) STEPS.add(() -> once(name, ""));
+            for (String name : only.split(",")) {
+                if (name.equals("page_mask")) masked(mc);
+                else if (name.equals("layouts")) STEPS.add(() -> layouts(mc));
+                else STEPS.add(() -> once(name, ""));
+            }
             return;
         }
         Path settings = mc.gameDirectory.toPath().resolve("options.txt");
         String own = Files.readString(settings);
         for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes", "canvas", "canvas_beside", "canvas_parts", "sound", "pages", "habits")) STEPS.add(() -> once(name, ""));
+        masked(mc);
+        STEPS.add(() -> layouts(mc));
         STEPS.add(() -> {
             if (asks == 2) passed++;
             else fail("media", asks + " questions for two files");

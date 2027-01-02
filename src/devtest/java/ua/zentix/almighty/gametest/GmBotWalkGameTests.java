@@ -12,6 +12,7 @@ import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.stats.Stats;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -37,10 +38,12 @@ import ua.zentix.almighty.bridge.Agents;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.engine.Baritone;
 import ua.zentix.almighty.engine.api.pathing.goals.Goal;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.engine.behavior.PathingBehavior;
 import ua.zentix.almighty.engine.pathing.movement.MovementHelper;
 import ua.zentix.almighty.engine.pathing.precompute.Ternary;
 import ua.zentix.almighty.engine.utils.BlockStateInterface;
+import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.policy.Policy;
 import ua.zentix.almighty.world.Claims;
 
@@ -97,7 +100,7 @@ public final class GmBotWalkGameTests {
 
     /** A bot whose ways are searched for on a thread of their own: every tick waits for them, as empty ticks would not. */
     static Bot spawn(GameTestHelper h, String name, double x, double y, double z, String mode) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         Vec3 v = h.absoluteVec(new Vec3(x, y, z));
         now(call(h, "bot.spawn", params("{\"name\":\"%s\",\"pos\":%s,\"yaw\":-90,\"gamemode\":\"%s\"}", name, pos(v), mode)));
         Bot bot = gm(h).bots().find(name);
@@ -289,7 +292,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_owner", timeoutTicks = 4000, skyAccess = true)
     public static void followsWhoeverAsks(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         var gm = gm(h);
         var before = gm.policies().current();
         var server = h.getLevel().getServer();
@@ -531,7 +534,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_claimed", timeoutTicks = 4000, skyAccess = true)
     public static void aRefusedDoorEndsTheWalk(GameTestHelper h) throws Exception {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         house(h, Blocks.OAK_DOOR, 42, 6);
         int[] asked = {0};
         BlockPos door = h.absolutePos(new BlockPos(42, 2, 9));
@@ -788,7 +791,7 @@ public final class GmBotWalkGameTests {
      */
     @GameTest(template = "field", batch = "gm_bot_walk_nether", timeoutTicks = 6000, skyAccess = true)
     public static void throughTheNether(GameTestHelper h) {
-        h.onEachTick(PathingBehavior::awaitSearches);
+        h.onEachTick(Lookout::awaitSearches);
         ServerLevel n = h.getLevel().getServer().getLevel(Level.NETHER);
         check(n != null, "the test server has a Nether");
         for (int cx = -2; cx <= 4; cx++) for (int cz = -2; cz <= 2; cz++) {
@@ -846,6 +849,62 @@ public final class GmBotWalkGameTests {
                     ended(r, "another dimension");
                 });
         seq.thenSucceed();
+    }
+
+    /**
+     * Through a portal 8000 blocks out, which leads to 1000 in the Nether, and lower: the 7000 between are no move of the bot's. 26.4 looked at
+     * every block of a way down for a portal and loaded their chunks, all in one tick; every version put them into the statistics.
+     */
+    @GameTest(template = "floor", batch = "gm_bot_walk_portal_far", timeoutTicks = 6000)
+    public static void thePortalsWayIsNotWalked(GameTestHelper h) {
+        ServerLevel over = h.getLevel(), n = over.getServer().getLevel(Level.NETHER);
+        check(n != null, "the test server has a Nether");
+        for (ServerLevel l : List.of(over, n)) {
+            int x = l == n ? 1000 : 8000, c = x >> 4, low = l == n ? 60 : 100;
+            // The place the portal leads to is looked for in the chunks around it: ready beforehand, or that would be in the tick too.
+            for (int cx = c - 2; cx <= c + 2; cx++) for (int cz = -2; cz <= 2; cz++) {
+                l.getChunk(cx, cz);
+                l.setChunkForced(cx, cz, true);
+            }
+            for (int dx = -2; dx <= 3; dx++) for (int dz = -2; dz <= 2; dz++) for (int y = low - 1; y <= low + 4; y++) put(l, (y == low - 1 ? Blocks.OBSIDIAN : Blocks.AIR).defaultBlockState(), x + dx, y, dz);
+            for (int dx = -1; dx <= 2; dx++) for (int y = low - 1; y <= low + 3; y++) if (dx < 0 || dx > 1 || y == low - 1 || y == low + 3) put(l, Blocks.OBSIDIAN.defaultBlockState(), x + dx, y, 0);
+            for (int dx = 0; dx <= 1; dx++) for (int y = low; y <= low + 2; y++) put(l, Blocks.NETHER_PORTAL.defaultBlockState().setValue(NetherPortalBlock.AXIS, Direction.Axis.X), x + dx, y, 0);
+        }
+        now(call(h, "bot.spawn", params("{\"name\":\"GmPortalFar\",\"pos\":[8000.5,100,2.3],\"dimension\":\"" + Mc.id(over.dimension()) + "\",\"gamemode\":\"creative\"}")));
+        Bot bot = gm(h).bots().find("GmPortalFar");
+        long[] last = {0, 0};
+        h.onEachTick(() -> {
+            long now = System.nanoTime();
+            if (last[0] != 0) last[1] = Math.max(last[1], now - last[0]);
+            last[0] = now;
+        });
+        h.startSequence().thenIdle(20).thenExecute(() -> {
+            last[1] = 0;
+            act(h, "GmPortalFar", "{\"look\":[180,0]},{\"hold\":\"forward\",\"ticks\":60}");
+        }).thenWaitUntil(() -> check(bot.player().level() == n, "not through yet, at " + bot.player().position())).thenIdle(20).thenExecute(() -> {
+            int walked = 0;
+            for (var stat : List.of(Stats.WALK_ONE_CM, Stats.FLY_ONE_CM, Stats.SPRINT_ONE_CM, Stats.FALL_ONE_CM)) walked += bot.player().getStats().getValue(Stats.CUSTOM.get(stat));
+            LogUtils.getLogger().info("Almighty portal far: longest tick {} ms, {} cm walked, now at {}", last[1] / 1_000_000, walked, bot.player().position());
+            leave(h, "GmPortalFar");
+            for (ServerLevel l : List.of(over, n)) for (int cx = (l == n ? 1000 : 8000) / 16 - 2, i = 0; i < 5; i++) for (int cz = -2; cz <= 2; cz++) l.setChunkForced(cx + i, cz, false);
+            // The time is logged only: 3 s on 26.4.1 with the way counted, 0.14 s without, but a slow runner takes 2 s to bring up the Nether there.
+            // What makes the server look at the way is the move it is handed, and that is the one the statistics count.
+            check(walked < 5000, "the way through the portal counts as walked: " + walked + " cm");
+        }).thenSucceed();
+    }
+
+    /** What a bot walks and flies counts once, as a player's: the statistics name the blocks it went, and it tires by them. */
+    @GameTest(template = "field", batch = "gm_bot_walk_counted", timeoutTicks = 4000, skyAccess = true)
+    public static void itsWayCountsOnce(GameTestHelper h) {
+        Bot bot = spawn(h, "GmWalkCounted", 5.5, 2, 10.5, "creative");
+        var f = act(h, "GmWalkCounted", to(h, 35, 2, 10, "") + ",{\"fly\":true}," + to(h, 5, 2, 10, ""));
+        h.startSequence().thenWaitUntil(() -> results(f, bot)).thenExecute(() -> {
+            int walked = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.WALK_ONE_CM)), flown = bot.player().getStats().getValue(Stats.CUSTOM.get(Stats.FLY_ONE_CM));
+            LogUtils.getLogger().info("Almighty way counted: 30 blocks each: {} cm walked, {} cm flown", walked, flown);
+            leave(h, "GmWalkCounted");
+            check(walked > 2700 && walked < 3600, "walked 30 blocks: " + walked + " cm");
+            check(flown > 2700 && flown < 3600, "flew 30 blocks: " + flown + " cm");
+        }).thenSucceed();
     }
 
     /** In a saddle a key held before the step stays down after it; the way itself is the mount's ({@link GmBotBodyGameTests#ridesRound}). */

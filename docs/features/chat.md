@@ -36,9 +36,13 @@ A longer message is refused whole, never cut: "Not sent: a message is at most 20
 
 ### While it works
 
-You can write while the game master is in the middle of something: when it does not get to your line within about three
-seconds, a copy of it that knows the whole conversation answers, and the work goes on. Only when the machine has no room
-for a copy, or a limit holds everything, does a line wait.
+You can write while the game master is in the middle of something: your line cuts nothing and is not lost. The game
+master reads it when it has finished its current step, so an answer sometimes waits: for a long reply it is writing,
+for one command to end, or while it sums up a long conversation, which can take about a minute. Work of more than one
+or two quick steps it hands to a helper in the background, and it goes on talking meanwhile. Under the [GM
+host](../reference/gm-host.md) a helper does not write to you: it gives its result to the game master, who tells you.
+Several of its minds may talk to you, such as your companion and the one that runs a game; to you they are one game
+master, and each one working for you can look up what the others told you.
 
 The player's action bar shows "Almighty heard you · thinking…" until the first answer, and "Almighty is on it…" once
 work for them starts. When the GM host holds the line back, it says why: "Almighty is busy · you are #2 in line", or
@@ -60,10 +64,14 @@ is offline is kept and shown at their next join.
 
 A chat line may carry buttons: a teleport (`[Teleport]`), clickable coordinates, `[Undo]`, or any call of the game
 master's tools. A click runs as the clicker's own request, with the clicker's rights, and never more than the game
-master that sent it may do; the server checks the button was sent to that player. Each recipient may click once. A click
-that ran gets its own receipt, with the button's label, and a click that allows the game master something is answered
-with what you allowed. A refused click says why, for example "This button has expired." or "This button was sent to
-someone else."
+master that sent it may do. If your role is above theirs, your click only sets off what they could do themselves, with
+their rights, and what it makes is theirs; a command still acts on you, but only where they might run it themselves
+and out of their quotas, and what you allow a game is always your own word. Between two players of the same role whom
+a permission plugin gives different rights, the click is the clicker's request, if the sender may use that tool at
+all. The server checks the button was sent to that player. Each recipient may click once. A click that ran gets its
+own receipt, with the button's label, and a click that allows the game master something is answered with what you
+allowed. A refused click says why, for example "This button has expired." or "This button was sent to someone else.",
+and one that waits for somebody's answer says whose.
 
 ### Receipts
 

@@ -126,6 +126,7 @@ public final class GmServer {
     private ua.zentix.almighty.packs.Packs packs;
     /** Programs on players' clients ({@code <world>/almighty/client/}). */
     private ua.zentix.almighty.clients.Clients clients;
+    private final ua.zentix.almighty.diagnose.Seen seen = new ua.zentix.almighty.diagnose.Seen(this);
     /** The house norms, the server's or this world's own. */
     private final ua.zentix.almighty.knowledge.Norms norms;
     /** The profiles and the world's choice. */
@@ -241,7 +242,7 @@ public final class GmServer {
         held.notice(i -> server.execute(() -> ua.zentix.almighty.feed.GmCommand.held(this, i)));
         rules.held(held);
         jobs.rights(j -> j.agent().equals(ua.zentix.almighty.bridge.Agents.RESERVED)
-                || this.gate().holds(j.agent(), j.approvedBy() != null ? j.approvedBy() : j.requester(), j.needs(), ua.zentix.almighty.scope.ScopePaths.mind(j.scope()), j.place())
+                || this.gate().holds(j.doer(), j.needs(), j.place())
                 ? null : (j.approvedBy() != null ? "the admin who approved it" : j.requester() == null ? "agent " + j.agent() : "its requester")
                 + " may no longer " + j.needs().description() + " there", held);
         rules.paused(pause::all);
@@ -478,6 +479,7 @@ public final class GmServer {
         // Rules on streams (the events appended since the last tick), times and tick counts.
         rules.tick();
         clients.tick();
+        seen.tick(tick);
         ruleChanges.tick();
         journal.flush();
         inbox.tick(tick);
@@ -574,6 +576,7 @@ public final class GmServer {
         ruleChanges.close();
         journal.stop();
         audit.stop();
+        seen.close();
         streams.append("server", ua.zentix.almighty.stream.Streams.Source.SERVER, typed("stop", new JsonObject()));
         streams.stop();
         minds.close();
@@ -753,6 +756,10 @@ public final class GmServer {
 
     public ua.zentix.almighty.packs.Packs packs() {
         return packs;
+    }
+
+    public ua.zentix.almighty.diagnose.Seen seen() {
+        return seen;
     }
 
     public ua.zentix.almighty.clients.Clients clients() {

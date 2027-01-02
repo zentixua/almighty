@@ -13,9 +13,11 @@ walks up to a player and follows them, places and uses blocks and items, opens c
 drops items, and respawns after death (by default). Mods see a player, so their events, advancements and permissions
 work for it as for anyone. A mod's own keys and buttons that send the mod's packets work too.
 
-A bot in creative flies when told to, to a player and along with them too. Sent to a place in flight, it goes there in a
-straight line and stops where it was told, height included, at most about 0.3 blocks off. Something in the way stops it,
-and the game master is told so: a flying bot does not look for a way round.
+A bot in creative flies when told to, to a player and along with them too. Sent to a place in flight, it goes straight
+when the way is free, else round and over what is in the way, in by a doorway, a window or a hole in the roof its body fits
+through, and opens doors as on foot. It stops where it was told, height included, at most about 0.3 blocks off. Where no
+way leads, the game master is told so. Bots in flight do not push each other, so that many can use one door; players, mobs
+and bots on foot are pushed as usual, and a team's `collisionRule` against pushing holds for bots too.
 
 Joining goes through the step where mods load a player's data or turn them away. A mod that refuses the bot there makes
 the spawn fail with that mod's reason, and no half-joined bot stays behind.
@@ -24,7 +26,13 @@ A click lands on the block, point or creature the game master names, or is not m
 too far, turned away, behind something. It is told as well when a sign is not open for the bot, its hand is empty, it
 may not fly, or a right or a claim kept it from a block or a person. With nothing at all within reach, an item can
 still be thrown or shot that way. The pick-block key works as it does for you, and a bot in creative also takes items
-by name from the creative inventory; any other takes in hand what it carries. Any item a creative bot picks or clones
+by name from the creative inventory; any other takes in hand what it carries.
+
+Told to put a certain block in a certain place, a bot takes it in hand, goes where it can reach and see the spot, and
+places it as a player would, turned the way it was asked for; it breaks a block the same way. It never breaks one to make
+room: when something else is there, or the game would place the block otherwise, the game master is told.
+
+Any item a creative bot picks or clones
 in a menu follows the rules for giving items: the same [never-given items and hourly quota](../admin/limits.md#quotas)
 apply.
 
@@ -41,11 +49,18 @@ its size, the game master is told the size. On a horse, a mule or a camel the wa
 on a pig or on a strider the bot goes straight instead.
 
 A bot can go on by itself: the game master gives it a program that repeats and decides, such as "go to the nearest
-zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between. It
-ends when it is done, when the game master stops it, or when the bot leaves.
+zombie, hit it, eat when your health is low, for five minutes", and the bot carries it out without a word in between.
+It ends when it is done, when the game master stops it, or when the bot leaves. In a menu it does what a player can:
+move items, press buttons, choose a trade, name an item in an anvil, set a beacon, write a book. It presses the buttons
+in its chat and, from 26.1, answers dialogs, with its own rights. A button of the game master's works for it as if
+whoever drives the bot had asked for the same, or, where they may do more than its sender, as if the sender had. A bot's
+press answers none of the server's questions and is no player's click: it gives no consent, save that an owner's own
+button, pressed by a bot the owner drives, may write the owner's.
 
 The game master sees through a bot's eyes ([Maps and views](views.md)) and reads its state: health, inventory, its
-vehicle, the open menu with what is written on its items, and the chat, whispers and titles it received.
+vehicle, the open menu with what is written on its items, what a trader offers, the menu's
+numbers (an anvil's price, how far a furnace is, a mod's too) and what its buttons choose between (the enchantments of a
+table, the cuts of a stonecutter), and the chat, whispers and titles it received.
 
 ### Vehicles
 
@@ -106,6 +121,7 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 ## Limits
 
 - `bots.max` bots at once (8). A bot costs the server as much as a player.
+- Each join and leave of a bot is a line in everybody's chat, as a player's is; no setting turns these lines off.
 - Nobody waits for a bot at night: people in their beds sleep it through while bots are up.
 - A bot takes no player slot: `max-players` counts people only, and so do the number and the names in the server list.
   `/list` and the tab list show bots too. The whitelist is for people as well: enforcing or reloading it kicks no bot.
@@ -121,14 +137,14 @@ In `config/almighty-common.toml` ([Configuration](../reference/configuration.md#
 - A body wider or taller than a player's keeps to the middle of the blocks it walks on or flush with a wall. It takes
   steps, single jumps up and drops, but does not leap over gaps; neither does a player-sized bot.
 - A bot follows or goes up to someone only in the same dimension, and not while it rides. On foot it follows someone who
-  flies or dives from below or from the surface; in flight it follows them in the air too, always in a straight line.
+  flies or dives from below or from the surface; in flight it follows them in the air too.
 - On foot a bot steps over low blocks, those of mods too, and cannot tell which of a mod's blocks hurt.
 - A bot spawned at a place waits up to 30 seconds for its chunks to load before it appears there, and does not move until
   the chunks around it are ready.
 - Bots leave when the server stops. Ask the game master to keep one there after every start: a rule brings it back
   under the same name, where it was and with what it carried, and it begins what you asked for, not what it was in the
-  middle of (asked by anyone below the owner, that lasts at most 7 days). With a permission plugin such as LuckPerms
-  a bot a player asked for does not come back by itself yet: ask for it again once you are online.
+  middle of (asked by anyone below the owner, that lasts at most 7 days). With a permission plugin such as
+  LuckPerms, a bot a player asked for comes back once that player has joined, if that is within an hour of the start.
 
 See also: [Maps and views](views.md) · [Other mods](compatibility.md) · [Permission
 nodes](../reference/permission-nodes.md) · [Performance](../admin/performance.md)

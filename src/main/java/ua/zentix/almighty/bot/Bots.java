@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import ua.zentix.almighty.policy.Doer;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
 import ua.zentix.almighty.bridge.Caller;
@@ -113,12 +114,14 @@ public final class Bots {
         gm.charges().chargeCounters(agent, null, Map.of("bot_minutes", 1L));
     }
 
-    /**
-     * Whether who gave a program may see other players wherever they are, as {@code player} and {@code entities} ask; through
-     * the mind whose scope it joined, what that mind was denied it is denied here too.
-     */
-    boolean seesPlayers(String agent, UUID requester, String scope) {
-        return agent == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(agent) || gm.gate().holds(agent, requester, Node.OBSERVE_PLAYERS, ua.zentix.almighty.scope.ScopePaths.mind(scope));
+    /** Whether who gave a program may see other players wherever they are, as {@code player} and {@code entities} ask. */
+    boolean seesPlayers(Doer d) {
+        return d.agent() == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(d.agent()) || gm.gate().holds(d, Node.OBSERVE_PLAYERS);
+    }
+
+    /** Whether a program of theirs acts with the owner's rights, as a call would. */
+    boolean owner(Doer d) {
+        return d.agent() == null || ua.zentix.almighty.bridge.Agents.RESERVED.equals(d.agent()) || gm.gate().role(d) == ua.zentix.almighty.policy.Role.OWNER;
     }
 
     /** Whether {@code agent} is paused by the owner (its bots get no new programs). */

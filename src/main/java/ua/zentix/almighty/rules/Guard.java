@@ -117,8 +117,13 @@ public interface Guard {
         return null;
     }
 
-    /** Write a file of the game masters' tree as the creator ({@code mode} set or append), in the rule's change. */
+    /** Write a file of the game masters' tree as the creator ({@code mode} text or append; edit: {@code text} is the JSON object of fields), in the rule's change. */
     default void file(Declarative.Creator c, String rule, String path, String mode, String text) throws RpcException {}
+
+    /** A stream event the creator may read, without what in it is not theirs (the result of somebody else's work); the default shows all of it. */
+    default JsonObject shown(Declarative.Creator c, JsonObject event) {
+        return event;
+    }
 
     /**
      * Whether the creator may read this stream event (as {@code events} shows it): a person's line or what

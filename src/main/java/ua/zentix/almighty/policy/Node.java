@@ -16,8 +16,8 @@ public enum Node {
     FILES_WRITE("files.write", "write, undo and purge the game masters' files (memory, games, skills, notes)"),
     OBSERVE_WORLD("observe.world", "look at the world: status, maps, views, blocks, entities, jobs"),
     OBSERVE_PLAYERS("observe.players", "look at other players: where they are and what they see"),
-    // People's lines and what they were shown, beyond those delivered to the reader (events, player/<p> and to/<p>).
-    OBSERVE_LINES("observe.lines", "read people's lines to the game master and what they were shown, beyond the lines delivered to you"),
+    // People's lines, what they were shown and how their game ran, beyond those delivered to the reader (events, player/<p>, to/<p> and seen/<p>).
+    OBSERVE_LINES("observe.lines", "read people's lines to the game master, what they were shown and how their game ran, beyond the lines delivered to you"),
     // The requester's own state is theirs to read; only a ticket's own player maps here (MethodNodes.selfScoped).
     OBSERVE_SELF("observe.self", "look at the requester themself: status, position, inventory, view"),
     // #618: powers the GM host enforces, not bridge methods (Gate.powers: computed per mind like every right, sent to
@@ -28,7 +28,7 @@ public enum Node {
     SPEAK_ALL("speak.all", "speak to everyone, titles"),
     BUILD("build", "build and undo own builds"),
     BOTS("bots", "bots in survival or adventure"),
-    BOTS_ADMIN("bots.admin", "creative or spectator bots, client packets, skins"),
+    BOTS_ADMIN("bots.admin", "creative or spectator bots, mods' client packets, skins"),
     // Principle 7: bots are labelled. A bot that looks like a player (no marker, or the name or skin of a
     // player this server knows) is a row the owner lifts; players see it lifted when they join.
     BOTS_DISGUISE("bots.disguise", "bots that look like players: without the marker, or with the name or skin of a player this server knows"),

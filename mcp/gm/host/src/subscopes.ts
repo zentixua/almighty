@@ -18,6 +18,11 @@ export const MAX_DEPTH = 6;
 const AGENT_ID = /^a[0-9a-f]{16}$/;
 /** The prefix of the bridge's tools as Claude Code names them. */
 const TOOL_PREFIX = 'mcp__almighty__';
+/** The mind's voice: what brings its words to people and to other minds. */
+const VOICE = `${TOOL_PREFIX}say`;
+/** What a helper that speaks is told: where its words go instead. */
+const ONE_VOICE = 'Only the conversation you work for speaks, to people and to other minds: put this in your report, or send it to ' +
+  '`main` with SendMessage while you go on, and it tells them. A game\'s own announcements belong in its rule or script.';
 /** The tools that run a shell command (`command`). */
 const SHELLS = ['Bash', 'Monitor'];
 
@@ -47,11 +52,9 @@ export class Subscopes {
   /** A subagent's name (`Agent {name}`) -> its id: `SendMessage` takes either. */
   private readonly names: Map<string, string>;
 
-  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added; `wrote`
-   * hears of each message queued for a working subagent, by its id. */
+  /** `names` are those a host before this one kept with `keepNames`, which gets them all when one is added. */
   constructor(private call: MindCall, private log: (ev: string, data: Record<string, unknown>) => void,
-    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {},
-    private wrote: (id: string) => void = () => {}) {
+    names: [string, string][] = [], private keepNames: (names: [string, string][]) => void = () => {}) {
     this.names = new Map(names);
   }
 
@@ -67,7 +70,6 @@ export class Subscopes {
       ],
       PostToolUse: [
         { matcher: 'Agent', hooks: [async input => { this.named(input); return {}; }] },
-        { matcher: 'SendMessage', hooks: [async input => { this.sent(input); return {}; }] },
       ],
     };
   }
@@ -91,11 +93,17 @@ export class Subscopes {
   }
 
   /**
-   * A subagent's bridge call acts in its scope, always (a value the model gave is replaced: a subagent never acts
+   * One voice: people hear the mind, and a subagent of any kind, or one of its own, gives its result to whoever started it, as in
+   * any Claude Code. A fork has the person's line in its conversation and would answer it a second time; Claude Code gives no
+   * setting that takes a tool from a fork, so its call is refused here. Every other bridge call of a subagent acts in its
+   * scope, always (a value the model gave is replaced: a subagent never acts
    * outside its own). Allowed with it, so the changed input is what runs. The main thread's calls are untouched.
    */
   async stamp(input: HookInput): Promise<HookJSONOutput> {
     if (input.hook_event_name !== 'PreToolUse' || !input.agent_id || !input.tool_name.startsWith(TOOL_PREFIX)) return {};
+    if (input.tool_name === VOICE) {
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: ONE_VOICE } };
+    }
     const path = await this.pathOf(input.agent_id, input.agent_type);
     if (!path) return {};
     const given = input.tool_input && typeof input.tool_input === 'object' ? input.tool_input as Record<string, unknown> : {};
@@ -131,14 +139,6 @@ export class Subscopes {
           'SendMessage reaches only your own subagents: give the agentId its start returned. Other minds are reached with Almighty\'s `mind` tool.' }
         : { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...given, to: id } },
     };
-  }
-
-  /** A message waits in a working subagent's queue: the host is told whose. One at rest was woken by it and has read it. */
-  private sent(input: HookInput) {
-    if (input.hook_event_name !== 'PostToolUse') return;
-    if ((input.tool_response as { queuedForAgent?: unknown } | undefined)?.queuedForAgent !== true) return;
-    const to = (input.tool_input as { to?: unknown } | undefined)?.to;
-    if (typeof to === 'string') this.wrote(this.names.get(to) ?? to);
   }
 
   /** A subagent runs in its mind's own process, where its bridge calls get their scope: `isolation: "remote"` asks for a

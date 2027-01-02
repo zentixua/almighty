@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The one door from a boxed program into the running game: any object, class, field, method, constructor and list of the
@@ -43,6 +44,7 @@ final class Door {
     private final Values values;
     private final Values.Host host;
     private final Bytes.Waiting waiting = new Bytes.Waiting();
+    private final AtomicInteger reads = new AtomicInteger();
     private final Deque<Change> changes = new ArrayDeque<>();
     private final Set<Kept.Value> kept = new HashSet<>();
     private int sweepAt = 1000;
@@ -65,13 +67,13 @@ final class Door {
                 case "call" -> {
                     Call c = method(args);
                     settings(c);
-                    yield values.out(((Method) c.what).invoke(c.on, c.with));
+                    yield values.out(Reach.given(c.what, ((Method) c.what).invoke(c.on, c.with)));
                 }
                 // The answer as Java's own object, a boxed number too: for a parameter that does not say which type it wants.
                 case "raw" -> {
                     Call c = method(args);
                     settings(c);
-                    yield values.handle(((Method) c.what).invoke(c.on, c.with));
+                    yield values.handle(Reach.given(c.what, ((Method) c.what).invoke(c.on, c.with)));
                 }
                 case "like" -> {
                     Object made = values.like(Values.thing(args.get(0)), args.get(1));
@@ -92,8 +94,8 @@ final class Door {
                 }
                 case "list" -> list(Values.thing(args.getFirst()));
                 case "look" -> Reach.describe(classOf(Values.thing(args.getFirst())));
-                case "bytes" -> waiting.whole(Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1)));
-                case "png" -> waiting.whole(Bytes.png(Values.thing(args.get(0)), ((Number) args.get(1)).intValue()));
+                case "bytes" -> waiting.whole(Bytes.of(Values.thing(args.get(0)), Bytes.box(args, 1), reads));
+                case "png" -> Bytes.png(Values.thing(args.get(0)), ((Number) args.get(1)).intValue()).thenApply(waiting::whole);
                 case "piece" -> waiting.piece(((Number) args.get(0)).intValue(), ((Number) args.get(1)).intValue());
                 case "part" -> Bytes.within(Values.thing(args.get(0)), Bytes.box(args, 1));
                 case "paint" -> {
@@ -164,7 +166,8 @@ final class Door {
         if (!isStatic && c.isArray()) return values.out(name.equals("length") ? (Object) Array.getLength(o) : Array.get(o, Integer.parseInt(name)));
         if (!field && !Reach.methods(c, isStatic, name).isEmpty() && !shows(Reach.field(c, isStatic, name))) return METHOD;
         if (!field && isStatic) for (Class<?> inner : c.getDeclaredClasses()) if (inner.getSimpleName().equals(name)) return values.out(new Values.Static(Reach.check(inner)));
-        return values.out(field(c, isStatic, name).get(isStatic ? null : o));
+        Field f = field(c, isStatic, name);
+        return values.out(Reach.given(f, f.get(isStatic ? null : o)));
     }
 
     /**
@@ -194,9 +197,11 @@ final class Door {
                     Class<?> c = classOf(at);
                     if (call) {
                         String name = step.substring(0, step.length() - 2);
-                        at = ((Method) pick(Reach.methods(c, isStatic, name), isStatic ? null : at, List.of(), name).what).invoke(isStatic ? null : at);
+                        Method m = (Method) pick(Reach.methods(c, isStatic, name), isStatic ? null : at, List.of(), name).what;
+                        at = Reach.given(m, m.invoke(isStatic ? null : at));
                     } else {
-                        at = field(c, isStatic, step).get(isStatic ? null : at);
+                        Field f = field(c, isStatic, step);
+                        at = Reach.given(f, f.get(isStatic ? null : at));
                     }
                 }
             } catch (ReflectiveOperationException | RuntimeException e) {

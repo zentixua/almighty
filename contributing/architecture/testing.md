@@ -6,6 +6,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   named mistakes; hourly quota; the fresh-install template is friends); GameTest `GmLadderGameTests` (a zone denies
   building; an arena lets a guest-floor agent build inside only; the marker cannot be forged; a granted role, the
   block quota, a permission handler and a claim source decide a guest's request).
+- The manual: GameTest `GmNoteExamplesGameTests` (the notes' examples of what needs no script, run as printed: entities by field, a part of a file, rules
+  that look and wait, a place mirrored and turned, a bot's fight and patrol, a game shown to its tag alone, a raid's kills).
 - Journal: GameTest `GmJournalGameTests` (a command's fill recorded with before/after on disk; revert leaves a
   position changed since; a script's write recorded and reverted; mid-build the change is on disk and a journal
   reopened on the directory lists it as interrupted and reads it; redstone wire beside a redstone block reverts with
@@ -40,7 +42,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
 - Scopes: `ScopesTest`; GameTest `GmScopeGameTests` (a stop in one tick and only the subtree, a call in flight,
   pause and resume, a scope's undo, `/gm stop` of one player's scopes, each call in its own `scope`: builds, rules and
   a script's own calls, a stop of one leaving the other); `ToolsTest.everyToolTakesTheCallsScope`; the host's
-  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
+  `subscopes.test.ts` and its host test (a subagent's calls stamped, its `say` refused, its `TaskStop` stops exactly its scope). `gm` in the shell: `gm.test.ts` (exit codes, whole answers,
   the box's proxy, no token printed) and `engine.test.ts` (Claude Code's own shell and a subagent's, in a real box in CI).
 - Deny list: `DenyListTest` (scripts, regions, the plain stop and reload lines), `DispatchTest` (checks first); GameTest `GmSafetyGameTests` (one case per command entry and near misses on the
   node's own parse, `deniedAndAllowedCommands`; choke point, a string too long to send refused to the owner too and, once in the
@@ -48,6 +50,8 @@ The unit tests and GameTests behind the promises in the other architecture pages
   world calls). `GmGameTests.call` goes through `Dispatch`; `direct` bypasses it for tests of the layers below.
 - Searches off the tick: GameTest `GmSearchGameTests` (a call's searches leave its tick and find what vanilla's do, the job
   and its cancel, where they are refused, a server thread that loads chunks meanwhile, a budget another job takes whole).
+- Structures off the tick: GameTest `GmPlaceGameTests` (an ancient city whole as vanilla's own command builds it, at most one
+  step past the budget in any tick, its chunks loaded by the job; the lines after it in a call and a function; a rule's line; a cancel).
 - Player names off the tick: GameTest `GmProfileNamesGameTests` (vanilla's own name cache over a stand-in for Mojang that says on
   which thread it was asked: a call, a function, a rule and what it says, an offline-mode server, a name nobody has, a line to a stranger; an
   approval, a pause, a stop, a right taken away and a removed rule while the name is looked up); `DispatchTest` (a call
@@ -83,7 +87,9 @@ The unit tests and GameTests behind the promises in the other architecture pages
   it, so floor stone is at y=1 and standing height at 2.
 - Bot login GameTest: `GmBotLoginGameTests`: a listener on the loader's pre-login step sees the bot and holds its join, a
   refusal there or at the join fails the spawn with its reason and leaves no ghost, a failing mod, a mod that never
-  finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge).
+  finishes, a second spawn, a player taking the name and a scope stop meanwhile, a question to the client does not hold the bot (NeoForge);
+  a bot's advancements are written only when they changed, and are there after its death, a failed write, a lost file, a reload and its coming back;
+  spawned again with `pos` or in another dimension it leaves its fall, fire, frost, breath, glide, saddle, bed and death behind, without `pos` it falls, hovers, glides or rides on.
   LuckPerms itself is not in the run: checked on real servers (#762). MixAuth neither (it would refuse every mock player): `Gt.loginMod` stands in
   for it, and #874 holds the check on a real server.
 - Bot walk GameTest: `GmBotWalkGameTests` on every node: a course (wall, hill, door; walking and sprinting), a cave
@@ -97,7 +103,7 @@ The unit tests and GameTests behind the promises in the other architecture pages
   `EngineSourceTest`: no engine source reads the level directly or names a client class.
 - Bot body GameTest: `GmBotBodyGameTests` (#986): bodies of other sizes each through the gap they fit, one that grows on the way,
   steps, jumps and falls beyond a player's, very fast and very slow ones, the same course for five sizes, random rubble that is crossed or
-  refused but never walked on the spot, a horse, a bot that something holds, and one that cannot walk at all.
+  refused but never walked on the spot, a horse, two that meet, a bot that something holds, and one that cannot walk at all.
 - Bot hands GameTest: `GmBotHandsGameTests`: clicks at thousands of points (faces, edges, corners; block, slab, stairs,
   ladder, snow layer; near to the edge of reach; standing, sprinting, flying) land where aimed or say why, clicks of one
   tick build on each other, empty cells; what a held key breaks is counted (at once, late, under water), steps that came to
@@ -105,10 +111,20 @@ The unit tests and GameTests behind the promises in the other architecture pages
   rates (`Almighty #689`).
 - Bot flight GameTest: `GmBotFlightGameTests`: `walk_to` in creative flight over measured legs (with and without sprint, up,
   down, steep, `[x, z]`, drifting with held keys, onto the floor by whole numbers) stays within a block of
-  the straight line, ends at rest within 0.3 blocks across and 0.25 in height and says so; a wall, a time limit and lost
+  the straight line, comes to rest within 0.3 blocks across and 0.25 in height and says so; hops of 1 to 40 blocks by an
+  ordinary, a slow and a fast body are over within half a second of being there, do not go past and touch no wall behind the
+  goal, and ten hops with a click each go on without hanging, a slab or a wall's face that keeps
+  the bot from the point itself is not waited for, a roof under the straight line is left without hopping, and somebody who fidgets is come to (`Almighty flight hop`, `Almighty flight chain`); a wall, a time limit and lost
   flight say why; a replaced flight lets its keys go, a teleport on the way is not `stuck`;
   a scope pause and chunks that do not come are waited out, also by a bot that sets off at the edge of one still being made; along with someone who flies, turns, walks and stops, or moves unevenly as a client does, and
   to nobody, to someone behind a wall (also one who keeps moving), after someone who leaves. It logs each leg (`Almighty #689 flight`).
+- Bot ways in flight GameTest: `GmBotFlightWayGameTests`: round a wall, over a house, in and out by a doorway, a hole in the roof, a window
+  two high from eight heights each way and a shut door, over half blocks on a gentle rise; closed in, or too big or too fast for the
+  opening, it says so; a gate shut on the way, somebody in a house who then leaves it, a door in a claim or behind a villager, a gate beside the way left shut, grass, a cobweb, out of a portal, round one and into one, up from deep lava, a big body by a gate hardly wider, out of a hall longer than it sees, two and eight bots from both sides of one doorway, who pushes whom, down from over the world's height.
+  It logs each trip (`Almighty flight way`).
+- One cell GameTest: `GmBotCellGameTests`: some fifty blocks on foot and in flight: stairs, slabs, logs, torches, doors, beds, chests, signs,
+  candles, snow, whole states, what opens, what is in the way, no item, no hold, breaking; from inside the cell, under a roof, from afar, shut in, somebody in the cell;
+  a claim asked once; `walk_to` with `reach`.
 - Script/rule GameTest: `GmScriptGameTests`; remove rules in `finally` (the server shares the bus). GameTest does
   not check the nested Groovy jar: after build changes, use a dedicated NeoForge server from the installer
   (`java -jar neoforge-<version>-installer.jar --installServer`, directory under `run/`), put the node's `versions/<node>/build/libs` jar

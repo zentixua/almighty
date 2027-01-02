@@ -53,6 +53,8 @@ final class Exits {
             "net/neoforged/neoforgespi/(language|locating)/.*",
             "net/neoforged/fml/(ModWorkManager|DeferredWorkQueue|ModLoader|ModList|ModContainer|ModLoadingContext|InterModComms|LogicalSide|event/.*"
                     + "|i18n/.*|loading/(FMLPaths|FMLEnvironment|FMLLoader)|config/.*|common/[^/]+)(\\$.*)?",
+            // A mod's own jar: from 26.1 on NeoForge's packs read the files of mods, and its own, through it.
+            "net/neoforged/fml/jarcontents/Jar(Contents|Resource)",
             "com/electronwill/nightconfig/core/(?!conversion/).*",
             "net/fabricmc/(api|loader/api)/.*", "net/fabricmc/loader/impl/game/minecraft/Hooks",
             "org/spongepowered/asm/(mixin/injection/(callback|invoke/arg)|synthetic)/.*", "com/llamalad7/mixinextras/.*",
@@ -100,6 +102,8 @@ final class Exits {
             new Out("com/google/gson/(Gson\\.(toJson|toJsonTree)|TypeAdapter\\.(toJson|toJsonTree|write))", "serialize"),
             new Out("net/neoforged/fml/(config/.*\\.(save|load|open|sync|unload|accept|register).*|(ModContainer|ModLoadingContext)\\.registerConfig"
                     + "|loading/FMLPaths\\.(getOrCreate|setup|load).*|loading/FMLLoader\\.(begin|complete|onInitial|setup|launch).*)", "write"),
+            // Reading in it stays in it. To make one of some file or folder, or to ask where it lies, is no reading of a pack.
+            new Out("net/neoforged/fml/jarcontents/(JarContents\\.(?!(get|containsFile|openFile|readFile|visitContent)\\()|JarResource\\.(?!(open|bufferedReader|readAllBytes|retain)\\())\\w+", "file"),
             new Out("java/nio/file/(SecureDirectoryStream\\.(delete|move|new).*|attribute/.*View\\.set.*)", "write"),
             new Out("com/electronwill/nightconfig/core/Config\\.setInsertion.*", "system"),
             new Out("com/electronwill/nightconfig/core/(file|io/(Writing|Parsing)Mode).*", "write"));

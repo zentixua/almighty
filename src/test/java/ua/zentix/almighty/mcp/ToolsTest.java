@@ -38,6 +38,7 @@ class ToolsTest {
         call("command", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}", "function", "{\"lines\":[\"$say $(x)\"],\"args\":{\"x\":1}}");
         call("rule", "{}", "rules", "{}");
         call("rule", "{\"action\":\"add\",\"on\":\"tick\",\"every\":20}", "rule.add", "{\"on\":\"tick\",\"every\":20}");
+        call("rule", "{\"action\":\"set\",\"name\":\"x\",\"when\":null,\"limit\":5}", "rule.set", "{\"name\":\"x\",\"when\":null,\"limit\":5}");
         call("rule", "{\"action\":\"types\",\"query\":\"Break\"}", "event.types", "{\"query\":\"Break\"}");
         call("view", "{\"kind\":\"map\",\"center\":[0,0],\"size\":64}", "map", "{\"center\":[0,0],\"size\":64}");
         call("view", "{\"kind\":\"map\",\"from\":[0,0],\"to\":[9,9],\"size\":128}", "map", "{\"from\":[0,0],\"to\":[9,9]}");
@@ -389,8 +390,11 @@ class ToolsTest {
         call("scope", "{}", "scopes", "{}");
         call("scope", "{\"action\":\"list\",\"name\":\"war\"}", "scopes", "{\"name\":\"war\"}");
         call("scope", "{\"action\":\"open\",\"name\":\"war\",\"for\":\"t1\"}", "scope.open", "{\"name\":\"war\",\"for\":\"t1\"}");
-        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"kind\":\"build\"}}", "scope.undo",
-                "{\"name\":\"war\",\"select\":{\"kind\":\"build\"}}");
+        call("scope", "{\"action\":\"undo\",\"name\":\"war\",\"select\":{\"since\":600}}", "scope.undo",
+                "{\"name\":\"war\",\"select\":{\"since\":600}}");
+        call("scope", "{\"action\":\"undo\",\"select\":{\"where\":{\"for\":\"Petya\"}}}", "scope.undo", "{\"select\":{\"where\":{\"for\":\"Petya\"}}}");
+        call("scope", "{\"action\":\"list\",\"select\":{}}", "scopes", "{\"select\":{}}");
+        assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"undo\"}"), "an undo says of what");
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\"}"), "stop names its scope");
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"stop\",\"name\":\"w\",\"select\":{}}"));
         assertThrows(Tools.ToolError.class, () -> route("scope", "{\"action\":\"close\",\"name\":\"w\"}"));

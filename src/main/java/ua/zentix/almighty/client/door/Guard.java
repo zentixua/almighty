@@ -19,9 +19,11 @@ import java.lang.reflect.Type;
 import java.nio.file.FileSystems;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -40,17 +42,20 @@ import java.util.regex.Pattern;
 public final class Guard {
     /**
      * Of the thread: how many holds, at how many it was let through again (a hold after that counts anew), and which of them is the
-     * player's own key in a program's window, if any: a hold above that one is the program's again.
+     * player's own key in a program's window, if any: a hold above that one is the program's again; the number of the outermost hold.
      * Then 1 while a key of the player's is at work, 2 once a program gave something in it ({@link #touch}); how many lines of the player's own are
      * on their way out; how often the player's secrets were read; is it the box's own work; does the game itself wait for what is held ({@link #lend}).
      */
-    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[8]);
+    private static final ThreadLocal<int[]> HELD = ThreadLocal.withInitial(() -> new int[9]);
     /** Holds on all threads: while it is 0, which is nearly always, a check is one read. */
     private static final AtomicInteger ACTIVE = new AtomicInteger();
     /** Tasks and windows a program made, which run held. */
     private static final Set<Ref> MARKED = ConcurrentHashMap.newKeySet();
     /** Text fields that hold a program's words. */
     private static final Set<Ref> FIELDS = ConcurrentHashMap.newKeySet();
+    /** The memory of meshes made while held, to the hold it was made in. */
+    private static final Map<Ref, Integer> MEMORY = new ConcurrentHashMap<>();
+    private static final AtomicInteger HOLDS = new AtomicInteger();
     private static final ReferenceQueue<Object> GONE = new ReferenceQueue<>();
 
     /** Folders a held thread may read: the game's own files. */
@@ -100,7 +105,8 @@ public final class Guard {
     }
 
     static void hold() {
-        HELD.get()[0]++;
+        int[] held = HELD.get();
+        if (held[0]++ == 0) held[HOLD] = HOLDS.incrementAndGet();
         ACTIVE.incrementAndGet();
     }
 
@@ -143,7 +149,7 @@ public final class Guard {
     }
 
     /** Places in {@link #HELD}. */
-    private static final int KEYS = 3, SAYING = 4, SECRETS = 5, OWN = 6, LENT = 7;
+    private static final int HOLD = 3, KEYS = 4, SAYING = 5, SECRETS = 6, OWN = 7, LENT = 8;
 
     /** Whose value decides what is done here, or null: as what the box and the game do for themselves. */
     private static Given.Program near() {
@@ -258,13 +264,13 @@ public final class Guard {
         if (HELD.get()[LENT] == 0) mark(image);
     }
 
-    /** Holds the thread for a method the game itself called, with a program's arguments. {@link #back} ends it. */
+    /** Holds the thread for a method the game itself called, with a program's arguments. {@link #lent} ends it. */
     static void lend() {
         hold();
         HELD.get()[LENT]++;
     }
 
-    static void back() {
+    static void lent() {
         HELD.get()[LENT]--;
         release();
     }
@@ -389,7 +395,7 @@ public final class Guard {
 
     /** Forgets what is gone. */
     private static void sweep() {
-        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone)) FIELDS.remove(gone);
+        for (Object gone; (gone = GONE.poll()) != null; ) if (!MARKED.remove(gone) && !FIELDS.remove(gone)) MEMORY.remove(gone);
     }
 
     /** Before the making of a click that acts as whoever clicks it. */
@@ -666,6 +672,109 @@ public final class Guard {
     /** 1.21.1 and 26.1, before a part of an image goes into a texture: it lies in the image. */
     public static void part(int width, int height, int x, int y, int w, int h) {
         if (x < 0 || y < 0 || w < 0 || h < 0 || w > width - x || h > height - y) throw new IllegalArgumentException("a part outside the image, which is " + width + " x " + height);
+    }
+
+    /** In the making of the memory of a mesh. */
+    public static void memory(Object made) {
+        if (!held()) return;
+        sweep();
+        MEMORY.put(new Ref(made, GONE), HELD.get()[HOLD]);
+    }
+
+    /**
+     * Around the memory of a mesh being given back or emptied: a program's call does it only to what this very call made, as the game does with
+     * what it needs for a moment. Any other may be in use, by a mesh nobody has finished or on another thread, and stays as it is.
+     */
+    public static int back(Object memory) {
+        return held() && !Integer.valueOf(HELD.get()[HOLD]).equals(MEMORY.get(new Ref(memory, null))) ? DROP : 0;
+    }
+
+    /** Before a piece of a mesh's memory is taken: there is such a piece, and no other thread's work is in it. Answers who takes it. */
+    public static long piece(long memory, long used, int size, long taker) {
+        if (memory == 0) throw new IllegalStateException("the memory of this mesh was given back");
+        if (size < 0) throw new IllegalArgumentException("a piece of " + size + " bytes behind " + used);
+        long me = Thread.currentThread().threadId();
+        if (taker != 0 && taker != me && held()) refuse("thread", "the memory of a mesh another thread works on");
+        return me;
+    }
+
+    /** Before a piece that begins as a copy of the one before it: there is one. */
+    public static void behind(long used, int size) {
+        if (used < size) throw new IllegalStateException("no vertex before this one");
+    }
+
+    /** The place a mesh writes its vertex to, if its memory lies where it lay when it got that place. */
+    public static long still(long place, int moved, int then) {
+        if (place != -1 && moved != then) throw new IllegalStateException("the memory of this mesh has moved since its last vertex was begun");
+        return place;
+    }
+
+    /** {@code Math.multiplyExact} for a shift. */
+    public static int shifted(int n, int by) {
+        return Math.multiplyExact(n, 1 << (by & 31));
+    }
+
+    /** Longer than any card takes a vertex; the longest of the game's own has under a hundred bytes. */
+    private static final int LONGEST_VERTEX = 1 << 16;
+
+    /** In the making of a vertex' layout: where its parts lie, or the parts themselves, and how long it is. */
+    public static void layout(List<?> parts, int size) {
+        if (size < 0 || size > LONGEST_VERTEX) throw new IllegalArgumentException("a vertex of " + size + " bytes");
+        for (Object p : parts) within(p instanceof Integer at ? at : place(p), size);
+    }
+
+    private static int place(Object part) {
+        //? if >=26.4 {
+        /*if (part instanceof com.mojang.blaze3d.vertex.VertexFormatElement e) return e.offset();
+        *///?} elif >=26.3 {
+        /*if (part instanceof com.mojang.renderpearl.api.vertex.VertexFormatElement e) return e.offset();
+        *///?}
+        throw new IllegalArgumentException("no part of a vertex: " + part);
+    }
+
+    /**
+     * What a sorter answers: as many numbers as there are points, each the number of one. Another answer is an error of the program's that asks;
+     * where the game asks by itself the points stay in their own order, for nobody there would handle an error.
+     */
+    public static int[] sorted(int[] order, Object points) {
+        int n = points instanceof Object[] a ? a.length : count(points);
+        String wrong = order == null ? "no order" : order.length != n ? order.length + " in order, of " + n : null;
+        for (int i = 0; wrong == null && i < n; i++) if (order[i] < 0 || order[i] >= n) wrong = "number " + order[i] + " of " + n;
+        if (wrong == null) return order;
+        if (held()) throw new IllegalArgumentException(wrong);
+        int[] own = new int[n];
+        for (int i = 0; i < n; i++) own[i] = i;
+        return own;
+    }
+
+    private static int count(Object points) {
+        //? if >=26.1 {
+        /*if (points instanceof com.mojang.blaze3d.vertex.CompactVectorArray a) return a.size();
+        *///?}
+        throw new IllegalArgumentException("no points");
+    }
+
+    /** Images whose pixels are being walked through by the thread that asks a function about each. */
+    private static final ThreadLocal<List<Object>> WALKED = ThreadLocal.withInitial(ArrayList::new);
+
+    public static int walk(Object image) {
+        WALKED.get().add(image);
+        return 0;
+    }
+
+    public static void walked(int ignored) {
+        WALKED.get().removeLast();
+    }
+
+    /** Before an image gives its memory back. */
+    public static void closing(Object image) {
+        for (Object walked : WALKED.get()) if (walked == image) throw new IllegalStateException("its pixels are being read");
+    }
+
+    /** Where in a vertex a part of it lies. */
+    public static int within(int at, int vertex) {
+        if (at < 0 || at >= vertex) throw new IllegalArgumentException("a part at " + at + " of a vertex of " + vertex + " bytes");
+        return at;
     }
 
     private static boolean plain(Object o) {

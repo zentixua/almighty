@@ -1,8 +1,9 @@
 # The GM host against full Claude Code
 
-A mind is a stock Claude Code session, and the rule for it is: **everything is on; each thing switched off is written
-here with its reason; what is new in the Agent SDK is looked at every week.** This page is that list. How the host
-works: [harness](harness.md).
+A mind is a stock Claude Code session, trusted to decide for itself how it works
+([why, with examples](../../AGENTS.md#the-game-master-is-stock-claude-code)). So **everything is on; each thing switched
+off is written here with its reason; what is new in the Agent SDK is looked at every week.** This page is that list. How
+the host works: [harness](harness.md).
 
 Compared: Agent SDK **0.3.358**, Claude Code **2.1.358** (24.12.2026), with the host of PR #781. "Seen" means read from a
 run of that Claude Code against a fake model endpoint, with the host's own options. **Planned** marks what the host
@@ -12,7 +13,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 
 | Off | Where | Why | Evidence |
 |---|---|---|---|
-| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | A timer in the process is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
+| `CronCreate`, `CronDelete`, `CronList` and `/loop` (`CLAUDE_CODE_DISABLE_CRON`), `ScheduleWakeup` | every mind | One set before `/gm stop` still fires after the stop was confirmed and starts a turn (seen with both, 2.1.358). It is invisible to the owner, has no undo and does not fire while the mind is parked; a mod rule is listed, undoable and outlives the process. `ScheduleWakeup` is denied by name: the variable leaves it | [Scheduled tasks](https://code.claude.com/docs/en/scheduled-tasks); seen |
 | `RemoteTrigger`, `Artifact`, `SendUserFile`, `PushNotification`, the `schedule` skill, `Agent` with `isolation: "remote"` (a worktree is on) | every mind | They act on the owner's claude.ai account, app or desktop, not on the world | [Tools reference](https://code.claude.com/docs/en/tools-reference) |
 | `AskUserQuestion`, and every prompt surface (`canUseTool`, `onElicitation`, `onUserDialog`; `permissionPrompts: 'none'`) | every mind | Nobody sits at a prompt: people are reached with `say`, and what is allowed is the rights table's to say | `sdk.d.ts`, `permissionPrompts` |
 | Every built-in tool but `Agent`, `SendMessage`, `Skill`, `TaskStop` (and `WebSearch` with `web`) | a mind without `workspace` | An allow list on purpose: a new default tool that touches the machine must not reach a mind before someone has looked at it. The price is that a harmless new tool is missed too, so the weekly look sorts each one. `Workflow` stays out: it runs a script inside Claude Code's own process, which is what these minds must not do on the owner's machine, and it can spend a lot at once | `toolOptions`; seen |
@@ -26,7 +27,6 @@ should do and does not do yet; the row is rewritten when the change lands.
 | Claude Code's default effort (`effort: "low"` instead) | every mind the mod names no effort for | A conversation is answered within seconds; long work goes to subagents, which have their own. The owner's setting | [host settings](../../docs/reference/gm-host.md) |
 | Recording the system prompt (`snapshot: false`) | every mind | Recorded, a new brief or base would be ignored until a compaction | `sdk.d.ts`, `systemPrompt` |
 | The plugin's own MCP server (`skipMcpDiscovery`) | every mind | The host connects the bridge itself, with the mind's token | `sdk.d.ts`, `SdkPluginConfig` |
-| Automatic compaction as the first to run (it stays as the last resort) | every mind | It runs inside a turn, whose people wait for all of it; the host's `/compact` runs between turns | seen: a line sent 1 s into a 5 s compaction was read when it ended |
 | Permission checks (`bypassPermissions`), Claude Code's command sandbox (`sandbox`) | a mind with the full toolset | The box holds the whole process, not only its shell commands. Unboxed, `isolation = "none"` is the owner's choice for minds with `engine` | [Secure deployment](https://code.claude.com/docs/en/agent-sdk/secure-deployment) |
 | File checkpoints (`enableFileCheckpointing`) | every mind | They cover files in a scratch folder; the world has the mod's undo | `sdk.d.ts` |
 | `maxBudgetUsd`, `taskBudget`, `maxTurns` | every mind | They cap one session; the owner's cap is per hour over all minds, and a mind's own is the mod's | `sdk.d.ts` |
@@ -37,7 +37,7 @@ should do and does not do yet; the row is rewritten when the change lands.
 | `perTaskStopAffordance` | every mind | With it an interrupt spares subagents; `/gm stop` must end them | seen |
 | Agent teams, Code Mode, MCP events, advisor | every mind | Experimental or deprecated, and off in Claude Code too | [Environment variables](https://code.claude.com/docs/en/env-vars) |
 | `ListAgents`, messages from other Claude Code sessions (`crossSessionInbound: refuse`), MCP servers other than the bridge (`strictMcpConfig`); `SendMessage` goes to a mind's own subagents only | every mind | Minds reach each other through the mod, where rights, audit and undo apply | [Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging); `engine.test.ts` |
-| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`); the host's `/compact` is the one message with syntax | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
+| Claude Code's own syntax in what people and notes say | every mind | Their words are words (`client_composed`) | `sdk.d.ts`, `SDKUserMessage`; `engine.test.ts` |
 | Partial messages, hook events, prompt suggestions, subagent text | every mind | Output for a screen; the host has none | `sdk.d.ts` |
 | Progress summaries of subagents (`agentProgressSummaries`) | every mind | Every 30 s of a working subagent they send one more request with its whole context, on its own model: about 11% to 44% more for a `worker` ($0.30 to $0.98 per 10 minutes at 30k to 200k tokens of context). `/gm who` shows what each task was started for, which costs nothing | requests seen; costs calculated at Opus 5.6 prices (12.2026) for a step every 5 to 15 s, 1,200 tokens of tool result and 400 of output a step |
 
@@ -51,12 +51,13 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 
 | Part of the application | Here |
 |---|---|
-| Hand over a message while a turn runs (`priority: next`), take it back unread (`cancelAsyncMessage`, in the SDK but not in its types) | yes. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). Nothing has to move for a line, as a copy answers it (next row); `backgroundTasks` moves the shell command or subagent a subagent waits on when the mind writes to it (not when a copy of the conversation writes to one of its own), not a bridge call of its (`Mind.wrote`): Claude Code hands a `SendMessage` over at the subagent's next tool boundary only |
-| Keep the conversation free while work runs | yes: a line it does not read within 3 s is answered by a copy of it (`resume` with `forkSession`: `Mind.passOn`, [harness](harness.md)), and a mind is told to hand big work to a `fork` before planning it (`HAND_OVER`) |
+| Hand over a message while a turn runs (`priority: next`) | yes: it waits in Claude Code's own queue and is read at the turn's next step. Not `priority: now`: it cuts the turn, with the answer being written and the result of a running call (seen, 2.1.358). A subagent reads its mind's `SendMessage` the same way, when its running call ends |
+| Keep the conversation free while work runs | Claude Code's own background subagents: the base instruction tells a mind why work goes to one; which kind is its choice. Only the mind speaks: a helper's `say` is refused (`Subscopes.stamp`), and its report goes to the mind. A line still waits for the step that runs |
 | Interrupt a turn, stop background tasks (`interrupt`, `stopTask`) | yes: an interrupt ends subagents but not background shells, so both are needed |
 | Mark text the person did not type into Claude Code (`client_composed`) | yes |
 | Say who speaks (`origin`) | yes: people as `human`, notes as scheduled runs |
 | Declare a tool's long results, which are otherwise saved to a file over 50,000 characters (`anthropic/maxResultSizeChars`) | yes, in the mod, for `view` and `file` (`mcp/Tools.LONG_RESULTS`) |
+| Join lines sent close together | yes, the host (`gathered`): Claude Code answers two lines sent at once in two turns, each with an answer of its own (seen, 2.1.358). `[minds] quiet_s` and the one reply for both rest on it |
 | Know what became of each message | yes: `command_lifecycle`, sent and announced but not in the SDK's types; `engine.test.ts` fails if it goes |
 | Know whether a session works or rests | yes: `session_state_changed` |
 | Show the provider's limits and failures | yes: `api_retry` from the first retry, `rate_limit_event`, a refused account, a missing model |
@@ -64,7 +65,8 @@ Claude Code's engine offers these; an application (the terminal, Claude Desktop,
 | Change model, effort and MCP connection in a running session (`setModel`, `applyFlagSettings`, `reconnectMcpServer`, `setMcpServers`) | yes |
 | Keep, resume and name sessions | yes: a session bears its mind's name |
 | Go on after a crash | the unanswered line is handed over again; planned: Claude Code's own continuation |
-| Compact at a chosen size, between turns | yes for minds; the `worker` subagent by itself at 120,000 tokens (`autoCompactWindow`) |
+| Compact at a chosen size | yes, Claude Code itself (`autoCompactWindow`): a mind at 200,000 tokens, the `worker` at 120,000. Before the next request, so in the middle of a turn too, and whoever waits for that turn waits for it; background and idle compaction are for sessions with a screen |
+| Say which of the owner's settings are not taken | yes (`readable`): given one it refuses, Claude Code drops them all, `crossSessionInbound` and `autoCompactWindow` included. It says so itself (`settings_not_in_effect`), but only once a session has got a message; a number under its least, or a key only managed settings may hold, it passes over without a word (seen, 2.1.358) |
 | Pass the owner's settings on | yes, into a box too: `[claude_code]` through `settings`, the variables for models, requests and limits (`ownerEnv`), and the relay's key as the kind of credential the owner has (a subscription keeps its one-hour cache and its limits' reset times) |
 | Show running subagents' progress | what each was started for, in `/gm who` |
 | Side questions, rewinding, diffs, previews, attachments, voice, session lists | no: they serve a person at a screen |
@@ -81,8 +83,8 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A mind's model where the server names none | Claude Code's | `[claude_code] model` (Claude Code's `ANTHROPIC_MODEL`, where set, wins over it) |
 | A mind's effort where the server names none | low | `effort` |
 | Model of the `worker` and other subagents (a fork keeps its mind's) | Opus for the `worker` | `CLAUDE_CODE_SUBAGENT_MODEL` with `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1` |
-| The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `lockedEffortLevel` sets one effort for all, `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
-| Size at which a mind compacts | 120,000 tokens | `compact_at_tokens`; Claude Code's own last resort: `[claude_code] autoCompactWindow` |
+| The `worker`'s effort and compaction size | medium, 120,000 tokens | its definition in a copy of the plugin (`plugin_dir`). Claude Code's settings reach only every mind and helper at once: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` can only make the size smaller |
+| Size at which a mind compacts | 200,000 tokens (Claude Code compacts about 33,000 before it) | `[claude_code] autoCompactWindow`. Claude Code's own would be about 967,000 in a box: its smaller one for models of a million comes by a feature flag, which a box does not fetch (seen, 2.1.358). In three recorded games that would have doubled the cost; 200,000 cost what compacting at 120,000 between turns did, with a quarter fewer compactions (calculated from their token counts) |
 | Turns, output, retries, subagents at once, web searches | Claude Code's | `CLAUDE_CODE_MAX_…` |
 | Time limits of shell commands | Claude Code's | `BASH_DEFAULT_TIMEOUT_MS`, `BASH_MAX_TIMEOUT_MS` |
 | Task list | off on newer models | `CLAUDE_CODE_ENABLE_TODO_TOOLS` |
@@ -94,13 +96,13 @@ stands in the host. A number becomes a setting only when an owner has asked for 
 | A call to the bridge; a protocol call; a poll | 120 s; 70 s; its wait and 15 s | Protocol: the bridge's own waits end within 50 s |
 | How long Claude Code may take to stop | 5 s, then the process is ended | `/gm stop` has to work at once, whatever the engine does |
 | How long a rest lasts before it is told | 0.5 s | Measured: a finished task wakes the next turn a few ms later |
-| A line left unread before a copy takes it; a retry that counts as a limit | 3 s; 30 s | Most steps end sooner, and a copy costs a process and one more reading of the conversation; replayed over two games: 8 % to 39 % of lines at 3 to 5 s, 2 % to 4 % more requests, at most twice that with the turns the note of a copy starts |
+| A retry that counts as a limit | 30 s | A shorter one is a moment's crowding, which Claude Code waits out by itself |
 | Tries again: reports, protocol calls, a failed process | 2 s; four times; 1 s doubling to 5 min, told at the third | Internal: nothing is lost in between |
 | A limit's end told again; deliveries and subagents remembered; destinations between reports | when it moves by 1 min; 5,000 and 500; 64 | Internal bounds, far over what a server reaches |
 | How often a box's memory, disk and destinations are read | 5 s, 60 s, 60 s | The caps are the owner's; reading more often costs the server |
-| `/compact` asked again; a full folder's box stopped again | after a quarter of `compact_at_tokens`; after a tenth of `disk_mb` | They follow the owner's number |
+| A full folder's box stopped again | after a tenth of `disk_mb` | It follows the owner's number |
 | The budget's window | an hour | It is the setting's meaning (`budget_usd_per_hour`) |
-| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them) |
+| Token weights of a boxed mind's spend | the provider's price ratios and its fee for a web search | A fact, not a choice; the rates come from Claude Code's results (`modelPricing` changes them from managed settings only; seen, 2.1.358) |
 | A box's priority, its closed addresses, the relay's paths | the lowest; private and local ones; the model's and the bridge's | The server wins the CPU; the rest is the box's boundary |
 
 ## The weekly look

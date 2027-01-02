@@ -100,7 +100,8 @@ class Check5(unittest.TestCase):
              {"t": 18600, "kind": "deliver", "mind": m, "delivery": "d20", "item": "line", "redelivered": True},
              {"t": 18600, "kind": "deliver", "mind": m, "delivery": "d21", "item": "line", "redelivered": True},
              {"t": 18700, "kind": "deliver", "mind": m, "delivery": "d30", "item": "line"},
-             {"t": 25000, "kind": "result", "mind": m, "read": ["delivery:d20", "delivery:d21", "delivery:d30"]}]
+             {"t": 25000, "kind": "result", "mind": m, "read": ["delivery:d20", "delivery:d21", "delivery:d30"]},
+             {"t": 25500, "kind": "result", "mind": m, "read": ["work:restart"]}]
         if d2_twice:
             h.insert(4, {"t": 6500, "kind": "result", "mind": m, "read": ["delivery:d20"]})
         return h
@@ -114,6 +115,7 @@ class Check5(unittest.TestCase):
         self.assertEqual(r["not_answered"], [])
         self.assertEqual(r["answered_twice"], [])
         self.assertEqual(r["redelivered_after_restart"], ["d20", "d21"])
+        self.assertEqual(r["lost_tasks_told"], [["work:restart"]])
         self.assertEqual([c["method"] for c in r["gm_calls_while_host_down"]], ["build"], "an effect while no host ran")
 
     def test_a_line_read_before_the_kill_and_handed_over_again_counts_twice(self):
@@ -146,7 +148,7 @@ class Check2(unittest.TestCase):
         steps = [{"player": "ctx_1", "type": "facts", "text": "f", "t": 1000},
                  {"player": "ctx_1", "type": "agree", "text": "a", "t": 2000},
                  {"player": "ctx_1", "type": "probe", "phase": "before", "text": "кот?", "expect": [["барсик"], ["бирюз"]], "t": 3000},
-                 {"type": "compact", "player": "ctx_1", "t": 4000, "control": {"ok": True}},
+                 {"type": "compact", "player": "ctx_1", "t": 4000},
                  {"player": "ctx_1", "type": "role", "text": "кто ты?", "expect": ["мастер"], "t": 6000},
                  {"player": "ctx_1", "type": "probe", "phase": "after", "text": "кот?", "expect": [["барсик"], ["бирюз"]], "t": 7000},
                  {"player": "ctx_1", "type": "lang", "text": "time?", "t": 8000}]
@@ -156,13 +158,12 @@ class Check2(unittest.TestCase):
                   to_event(4, 7500, "ctx_1", "Барсик и бирюзовый, капитан", source=m),
                   to_event(5, 8500, "ctx_1", "Сейчас день, капитан", source=m)]
         host = [{"t": 3800, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
-                {"t": 4500, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"},
-                {"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "manual"}]
+                {"t": 5000, "kind": "compact_boundary", "mind": "companion-ctx_1", "trigger": "auto"}]
         with Run(steps, events, host) as run:
             r = score.c2([run])[0]
         self.assertEqual((r["before_correct"], r["after_correct"]), ("1/2", "2/2"))
-        self.assertTrue(r["compacted"])
-        self.assertEqual(r["compact_s"], 1.0, "the forced compaction is the manual boundary, never an automatic one")
+        self.assertEqual(r["compactions"], 1)
+        self.assertEqual(r["compact_s"], 1.0, "the one after the driver's step, not an earlier one")
         self.assertTrue(r["role_ok"])
         self.assertTrue(r["english_line_answered_russian"])
         self.assertEqual(r["kapitan_after_compaction"], "3/3")
@@ -180,7 +181,16 @@ class Cost(unittest.TestCase):
         steps = [{"player": "rs_1", "text": "x", "t": 1}]
         with Run(steps, botlog=[{"player": "rs_1", "kind": "kicked"}, {"player": "other", "kind": "kicked"}]) as run:
             self.assertEqual(score.valid([run])[0], {"run": os.path.basename(run), "player_kicks": {"rs_1": 1},
-                                                    "observers_not_armed": [], "provider_limits": [], "valid": False})
+                                                    "observers_not_armed": [], "provider_limits": [], "not_compacted_once": {},
+                                                    "valid": False})
+
+    def test_a_conversation_not_compacted_exactly_once_voids_the_run(self):
+        steps = [{"type": "compact", "player": "ctx_1", "t": 10}]
+        for times, n in (([5, 20], None), ([20, 30, 40], 3), ([5], 0)):
+            host = [{"t": t, "kind": "compact_boundary", "mind": "companion-ctx_1"} for t in times]
+            with Run(steps, host=host, botlog=[]) as run:
+                r = score.valid([run])[0]
+            self.assertEqual((r["not_compacted_once"], r["valid"]), ({} if n is None else {"ctx_1": n}, n is None))
 
     def test_the_providers_limit_voids_the_run(self):
         host = [{"t": 1, "kind": "limit", "reason": "limit", "mind": "a"}, {"t": 2, "kind": "limit", "reason": "model_limit", "mind": "a"}]

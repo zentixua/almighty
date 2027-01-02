@@ -83,7 +83,7 @@ final class ApiViews {
             gm.areas().used(level, (int) Math.floor(eye.x), (int) Math.floor(eye.z), (int) Math.floor(eye.x), (int) Math.floor(eye.z));
             Eye.Camera cam = Eye.Camera.of(eye, y, p, fov, (double) width / height);
             Bot bot = viewer instanceof ServerPlayer sp ? gm.bots().of(sp) : null;
-            JsonObject seen = Eye.observe(level, cam, viewer, bot, radius, distance, sounds);
+            JsonObject seen = Eye.observe(level, cam, viewer, bot, radius, distance, sounds, Eye.look(!hide, a.caller().requester(), gm.bots()::isBotName));
             if (hide) {
                 java.util.function.Predicate<JsonObject> player = o -> "minecraft:player".equals(o.has("type") ? o.get("type").getAsString() : null)
                         && !(o.has("name") && gm.bots().isBotName(o.get("name").getAsString()));
@@ -183,7 +183,7 @@ final class ApiViews {
             try {
                 gm.gate().require(a.caller(), a.raw(), ua.zentix.almighty.policy.Node.COMMAND, "what blocks keep, as data get block reads it");
                 var read = gm.effectDecisions().decide(a.caller(), rights, "blocks", there,
-                        List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), false);
+                        List.of("data get block " + pos.getX() + " " + pos.getY() + " " + pos.getZ()), ua.zentix.almighty.policy.effect.EffectDecisions.Ask.LATE);
                 gm.effectDecisions().places().call(new Args(there, a.caller()), read);
                 return null;
             } catch (RpcException e) {

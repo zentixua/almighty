@@ -19,6 +19,7 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   `Box.serve`, once a frame, before anything is drawn. The game waits at most 0.2 ms for the next question, so a program that
   only computes costs it nothing, and one that asks a lot goes on in the next frame. The other direction, a function of the
   program the game waits for (`BoxFunction.call`), is the only wait that can be long, so it is counted.
+  A call into the game that goes on asking such a function for 2 s ends with its program: the function throws from then on.
 - **Limits.** A turn computes for 2 s at most; the processor counts it, waits do not. Together the programs get a fifth of a frame's time, 1 to
   10 ms. Functions the game waits for: 2 s at once, a quarter of the time lasting. 20 events and log lines a second go out. At most 16
   programs. The one past a limit ends, with the reason in `program.state`; an uncaught error ends a program too, with its own lines.
@@ -44,7 +45,8 @@ game through its parts. Player's side: `client/program/`; the messages: `ui/UiPr
   refuses nesting over 100 deep: Gson writes and copies by recursion.
 - **Tests.** `BoxTest` has every promise of the box, without the game. `tools/client/programs.py` runs the hostile programs of
   `tools/client/attacks/` on a real client in CI, beside a witness program that measures its frames. An attack of your part is one
-  more file there; its first comments say how it must end.
+  more file there; its first comments say how it must end. Its time is counted in frames as well as in seconds: a program's
+  questions are answered in a share of each frame, so on a machine that draws few it gets on slowly.
 
 ## The door into the running game, and its guard
 
@@ -79,7 +81,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.
 - **Extended classes** (`Extended`, `game.extend`): a hidden class beside its parent, made with the loader's ASM; it holds only questions to the program.
 - **Final fields**: an object's own, by reflection; not where a constructor asks the guard (`Rewriter.asks`), nor a record's or a static one, which Java keeps.
-- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`) is neither written nor hooked nor answered by an extended class, and such a table not handed out.
+- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`) is neither written nor hooked nor answered by an extended class; such a table reaches a program as a copy.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
   setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
   so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.
@@ -94,8 +96,15 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the bytecode): such a number would write past every check in Java. Such a class itself may only be asked: of its methods those are open that, with all they
   call, write nothing, touch no memory and answer with a number, a truth value or a text (`Addresses.asks`: the window's size, an image's), and so does what a raw class below puts in its place; its fields are read-only,
   and those of other kinds shut. Its other methods stay shut even without an address among their values: some trust a length or a place they are given.
+  A class that keeps a handle of a native library is one of them: where a number given to native code comes from is followed back through the method, and the field it stood in is
+  shut (`Addresses.handles`: the window from 26.3 on, the sound library, fonts). An array of numbers that a raw class goes by reaches a program as a copy (`Reach.given`).
+- **The memory of a mesh**: its writer goes by a layout and a place that others can change, so `Rewriter.memory` and `mesh` put questions there, for the game's own meshes too: each part lies in
+  its vertex, the memory has not moved since the vertex was begun, there is such a piece, its size reckoned without an overflow through whatever locals, in other mods' classes too (`Addresses.reckoned`); a layout is measured as it is made (`Guard.layout`); a sorter answers with the numbers of the points it was given. A held thread gives back or empties only what the same call made (`Guard.back`), and
+  takes no piece where another thread works. What a held call does not give back stays taken until the game does it itself. What else other mods' own writers over raw memory do is not covered.
 - **What lies in bulk** crosses as a copy (`Bytes`): the pixels of an image, always RGBA, an array of numbers, a stream; back into an image by `paint`, into a parameter that is an array of the same kind
-  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused: the game may have freed it, and nothing in it
+  of numbers; at most 12 MB at once, in pieces of 1 MB from one snapshot Java holds: in one go a full HD frame's text alone would fill the box. A stream is read on a thread of its own, held, and waited for
+  1 s at most. Past that nobody touches it, for readers of one jar share what a close or an interruption would spoil: its reader closes it at its end. One that never ends costs a thread and its
+  hold, which keeps the guard's checks from their short way, and is one of the 4 its own program and the 32 all programs may have. `png` copies the pixels (at most 8 million) and makes the picture on another thread: a promise. Every place is checked there or by the game's own checked method. A buffer of `java.nio` is refused, also as a value given to the game: the game may have freed it, and nothing in it
   says so. An image's memory is given back by `close` only if a program's call made it (`Guard.marked`): another may be in use on another thread. Reading and
   giving back take one lock (`NativeImage.close` is made synchronized): it frees first and forgets the place after. Where the game itself trusts numbers that a program can have set, `Rewriter`
   asks before the native call (`Guard.whole`, `part`): a frame larger than its image, the card's row settings, a part outside an image.
@@ -120,7 +129,8 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   for: no frames computed anew (a class with an absent optional dependency would no longer load); on NeoForge a library with a module-info of its own
   reads our module (`NeoForgeGuard.reads`); on Fabric the loader stands in its own list of mods and is a library all the same.
 - **Between game versions** the guard's lists of names are what goes silent: `Guard.SPEECH` (packets), `Rewriter.INPUT` (keys, clicks,
-  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process). Compare them at each new version.
+  typed text, the window's size), `Exits` (from 26.3 on links and folders open by SDL, not by a process; from 26.1 on NeoForge's packs
+  read mods' files by the loader's `JarContents`, open for reading alone and shut to the programs themselves). Compare them at each new version.
 - **What it is not**: a wall proven complete. It is a list of exits inside one JVM, attacked by hand and by tests, not fuzzed. A mod
   that starts a fixed program of its own from a planted number, or a fault in a graphics driver, is outside it.
 - **Tests**: `GuardTest` (the rewriting, on a class like a mod's, and on every class of 1.21.1 as Mojang ships it: a development client runs other bytes, so only this shows a
@@ -194,7 +204,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **The stream `client/<name>`**: `running` (with `page`: its place, size, what of it is visible), `page` (that again, when it changed after), `event` (`emit`), `log` (`console.log`, field `text`) and `ended` (`reason`), each
   with the player, stamped by the server, and `by`, the maker's principal. Read by the maker, by a mind that serves that
   player and with `observe.lines` (`ApiStreams.reader`); a rule hears it by the same measure (`RuleActions.reads`).
-- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "set": {"data": {...}}}}` in `then`. The template
+- **A rule answers a program without a model**: `{"file": {"path": "client/<name>", "text": {"data": {...}}}}` in `then`. The template
   is filled value by value (`Declarative.fillJson`): `"{event.n}"` alone keeps its type, and a player's words never become part
   of the JSON around them.
 - **Rights**: `almighty.client` (admin) for other players' clients, `almighty.client.self` (member) for the asking player's own.
@@ -218,7 +228,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - Tests: `ProgramTest` (document, patch, rate, a rule's filled data), `ToolsTest.programsOnClientsAreFilesAndScripts`, GameTest
   `GmClientGameTests` (sending and the answer, undo, forged and late messages, runs, whose rights, scope, rules, restart).
 
-## What makes a game slow (`diagnose/`, `client/diagnose/`)
+## What makes a game slow, and what a player did not see (`diagnose/`, `client/diagnose/`)
 
 - `diagnose/Profile` records one thread with Java's own recorder (`RecordingStream`) and answers plain maps: laps (a
   client's frames, a server's ticks), time, slow laps and garbage by mod, memory, processor load. `diagnose/Blame` turns a
@@ -237,6 +247,19 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   crash-report system section, the person's home folder shortened to `~`.
 - The server: a script calls `Profile.record("Server thread", seconds)`. `/jfr` writes a file no agent can read, spark's profiler
   has no interface and uploads its result.
+- **The record of what was** (`diagnose/Seen`, `Span`, `Hidden`; `client/diagnose/Recorder`): "it lagged" and "I did not see it" come after the moment, so
+  it is kept all the time, on the stream `seen/<player>`, one event a minute (about 1.5 KB with much hidden). The client part sends a row each 5 s (`seen`): the spread of `Profile.FRAMES`' lengths and
+  counters the game has anyway. 5 s, because a rate that falls for a few seconds and comes back is gone in the average of a minute, and frames over a bound never show it.
+  The card's share is vanilla's own sampler (F3's "GPU"), which `CardMixin` lets run without F3. `pace` times one small fixed piece of work each second: the only sign a
+  program gets that the processor itself runs slower. Java's recorder is not used here: it samples stacks all the time and writes files.
+- `hidden` is one reading of the client's state (interface, chat, volumes, particles, outlines), not a check for each thing sent: whatever a server sends meets the same state. What a
+  client cannot know is what it is not sent: `Seen` compares the glowing entities with the game's own lists of who is sent what (`ChunkMapAccess`,
+  `TrackedEntityAccess`), for players without the client part too. A mod may draw a far player where the game sends none (LOD Server Support does): a figure without outline or team.
+- A client says numbers and known names, never text; read as a person's lines are (`observe.lines`, a mind that serves them, themselves). One who reads ends the minute that runs once it is 15 s old (`ApiStreams.told`).
+- Kept without the columns' names and the reasons' words, which `Seen.shown` adds for a reader, and without places; who was hidden and how far away only with `observe.players`. All `seen/*` count as one stream when the
+  log is full (`Streams.seen`). A rule's maker needs `observe.players` too.
+- Not told: that no outlines are drawn at all (from 26.1 no version answers that for both loaders); a sound or particles dropped for their distance; whether another mod leaves out a body the game would draw.
+- Tests: `SpanTest`, `GmClientGameTests.whatAPlayersGameWasLikeIsKept`, `anOutlineOutOfReachIsTold`.
 - Tests: `src/slowmod` is a planted slow mod, a mod of its own on every loader: GameTest `GmProfileGameTests` (its own code, a
   mixin, garbage, freezes, nothing). A client with it: `./gradlew :<node>:runClient -Pslow=IN_MIXIN`.
 
@@ -324,5 +347,14 @@ newest version when it changes.
   ends that page's program, between frames. A new entry needs it too. `@keyframes` belong to the page that wrote them.
 - **Drawing**: on 1.21.1 at once; from 26.1 as one picture among the recorded interface (`ApricityUiPipRenderState`). HUD pages
   under a program's window are drawn with it. World pages: the loader's level event, from 26.3 `PageWorldMixin` on both loaders.
+  The game's own target is never changed: a rounded corner needs a stencil, and giving that target one makes its depth anew in another format, in the middle
+  of play, so whoever kept a copy of it (another mod's smoke) goes on with a dead one. On 1.21.1 pages are drawn into `web/render/PageTarget`: the game's
+  colours over a depth and a stencil of ours; for pages in the world the world's depth is copied in and theirs back out. Under a shader pack (`compat/iris`) they go through the
+  game's target after all, or Iris does not take them and they are not seen: there nothing of them clips, and an element with
+  `opacity` is not drawn. The target takes 8 bytes a point of the screen (17 MB at full HD) while a page is shown, and a page in the world that is in sight two full-screen
+  copies of the depth a frame; one out of sight costs nothing. It is used only where the game draws into its own target, or in Fabulous graphics into that of the translucent. From 26.1 a page is a picture of its own, with its own depth.
   Vanilla has no stencil on 26.1 and 26.3: there, on Fabric, rounded corners do not clip what is inside them.
+  On 26.4.1 the game's pipelines have one, and its OpenGL never switches the test on and clears by whatever mask was left: `StencilTestMixin`, `StencilClearMixin`.
+  Look at each new version whether the game does it itself. In the world nothing clips from 26.1 on: pages are drawn there straight into the game's target, which has no stencil. On 26.1, NeoForge, what has a layer of its own (`opacity`, a filter) is not clipped either;
+  on 1.21.1 a box that clips, has `opacity` itself and a filtered element in it does not clip its corners. Why, nobody has looked yet.
 - Tests: `PageLoaderTest`, `PageShownTest` (what is painted, with the engine's own painting on a screen that draws nothing), `PageScriptTest` and the hostile pages `tools/client/attacks/page-*.js` on a real client.

@@ -20,9 +20,12 @@ import ua.zentix.almighty.gametest.GmAuditGameTests;
 import ua.zentix.almighty.gametest.GmClientGameTests;
 import ua.zentix.almighty.gametest.GmPacksGameTests;
 import ua.zentix.almighty.gametest.GmBotGameTests;
+import ua.zentix.almighty.gametest.GmBotButtonGameTests;
 import ua.zentix.almighty.gametest.GmBotProgramGameTests;
 import ua.zentix.almighty.gametest.GmBotBodyGameTests;
+import ua.zentix.almighty.gametest.GmBotCellGameTests;
 import ua.zentix.almighty.gametest.GmBotFlightGameTests;
+import ua.zentix.almighty.gametest.GmBotFlightWayGameTests;
 import ua.zentix.almighty.gametest.GmBotHandsGameTests;
 import ua.zentix.almighty.gametest.GmBotLoginGameTests;
 import ua.zentix.almighty.gametest.GmBotWalkGameTests;
@@ -47,10 +50,12 @@ import ua.zentix.almighty.gametest.GmMarkupGameTests;
 import ua.zentix.almighty.gametest.GmProfileGameTests;
 import ua.zentix.almighty.gametest.GmProfileNamesGameTests;
 import ua.zentix.almighty.gametest.GmReferenceGameTests;
+import ua.zentix.almighty.gametest.GmNoteExamplesGameTests;
 import ua.zentix.almighty.gametest.GmProgramGameTests;
 import ua.zentix.almighty.gametest.GmRuleGameTests;
 import ua.zentix.almighty.gametest.GmRuleLifeGameTests;
 import ua.zentix.almighty.gametest.GmSafetyGameTests;
+import ua.zentix.almighty.gametest.GmPlaceGameTests;
 import ua.zentix.almighty.gametest.GmSearchGameTests;
 import ua.zentix.almighty.gametest.GmScriptGameTests;
 import ua.zentix.almighty.gametest.GmSetupGameTests;
@@ -59,6 +64,7 @@ import ua.zentix.almighty.gametest.GmViewGameTests;
 import ua.zentix.almighty.gametest.GmRestoreGameTests;
 import ua.zentix.almighty.gametest.GmGrantGameTests;
 import ua.zentix.almighty.gametest.GmUndoGameTests;
+import ua.zentix.almighty.gametest.GmCreatureUndoGameTests;
 import ua.zentix.almighty.gametest.GmPlayerUndoGameTests;
 import ua.zentix.almighty.gametest.GmUndoKindGameTests;
 import ua.zentix.almighty.gametest.GmVoiceGameTests;
@@ -96,11 +102,11 @@ public final class GmTestRegistry {
     private GmTestRegistry() {}
 
     // Sable has no 26.x build: GmSableGameTests is a 1.21.1 class only.
-    private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class, GmBotFlightGameTests.class, GmBotHandsGameTests.class, GmBotProgramGameTests.class, GmBotLoginGameTests.class, GmBotWalkGameTests.class, GmBotBodyGameTests.class,
-            GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmSummonGameTests.class, GmPlayerUndoGameTests.class, GmAwayGameTests.class, GmGrantGameTests.class, GmIdleGameTests.class, GmProfileGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class, GmClientGameTests.class,
-            GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
+    private static final List<Class<?>> CLASSES = List.of(GmGameTests.class, GmAuditGameTests.class, GmBotGameTests.class, GmBotFlightGameTests.class, GmBotFlightWayGameTests.class, GmBotCellGameTests.class, GmBotHandsGameTests.class, GmBotProgramGameTests.class, GmBotButtonGameTests.class, GmBotLoginGameTests.class, GmBotWalkGameTests.class, GmBotBodyGameTests.class,
+            GmConfirmGameTests.class, GmConsistencyGameTests.class, GmGateGameTests.class, GmSummonGameTests.class, GmPlayerUndoGameTests.class, GmCreatureUndoGameTests.class, GmAwayGameTests.class, GmGrantGameTests.class, GmIdleGameTests.class, GmProfileGameTests.class, GmInboxGameTests.class, GmJournalGameTests.class, GmDocumentsGameTests.class, GmUndoGameTests.class, GmUndoKindGameTests.class, GmRestoreGameTests.class, GmPacksGameTests.class, GmClientGameTests.class,
+            GmLadderGameTests.class, GmLimitsGameTests.class, GmMarkupGameTests.class, GmRuleGameTests.class, GmPlaceGameTests.class, GmSafetyGameTests.class, GmSearchGameTests.class, GmTemplateGameTests.class,
             GmScriptGameTests.class, GmSetupGameTests.class, GmStatusGameTests.class, GmEffectsGameTests.class, GmDecideGameTests.class, GmCapsGameTests.class, GmVoiceGameTests.class,
-            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmProgramGameTests.class, GmRuleLifeGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
+            GmMindGameTests.class, GmScopeGameTests.class, GmStreamsGameTests.class, GmClaimGameTests.class, GmNoteExamplesGameTests.class, GmProgramGameTests.class, GmRuleLifeGameTests.class, GmLastingGameTests.class, GmWordsGameTests.class, GmConsentGameTests.class, GmViewGameTests.class,
             GmProfileNamesGameTests.class, GmReferenceGameTests.class, GmOwnerCommandGameTests.class, GmHistoryGameTests.class,
             GmHistoryUndoGameTests.class);
 

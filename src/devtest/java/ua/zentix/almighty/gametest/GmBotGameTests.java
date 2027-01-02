@@ -236,9 +236,9 @@ public final class GmBotGameTests {
                     check(d.getAsJsonArray("keys").isEmpty() && !d.has("keys_ticks_left"), "timed keys did not release: " + d.get("keys"));
                     check(bot.player().position().x - start.get().x > 0.1, "bot did not walk with a timed key: " + start.get() + " → " + bot.player().position());
                     // The rule holds a control indefinitely and a long program; from the second run it exceeds budget and disables itself.
-                    now(call(h, "rule.add", params("{\"on\":\"tick\",\"name\":\"gm-test-autopilot\",\"budget_ms\":0.5,\"script\":"
+                    now(call(h, "rule.add", params("{\"on\":\"tick\",\"name\":\"gm-test-autopilot\",\"budget_ms\":0.5,\"then\":[{\"script\":"
                             + "\"gm.bot('GmTestPilot').act([[hold: 'forward'], [wait: 100]], true); long t = System.nanoTime(); "
-                            + "while (System.nanoTime() - t < 15_000_000L) {}\"}")));
+                            + "while (System.nanoTime() - t < 15_000_000L) {}\"}]}")));
                 })
                 .thenWaitUntil(() -> check(rule(h, "gm-test-autopilot").get("state").getAsString().equals("off"), "rule is still running"))
                 .thenExecuteAfter(2, () -> {
@@ -441,8 +441,8 @@ public final class GmBotGameTests {
             }
             String third = gm.bots().acts().damageRefusal(victim, blow);
             check(third != null && third.contains("others.harm"), "the third is over: " + third);
-            check(gm.effectDecisions().botSpeech("gm", null) == null, "said once");
-            String again = gm.effectDecisions().botSpeech("gm", null);
+            check(gm.effectDecisions().botSpeech(new ua.zentix.almighty.policy.Doer("gm", null)) == null, "said once");
+            String again = gm.effectDecisions().botSpeech(new ua.zentix.almighty.policy.Doer("gm", null));
             check(again != null && again.contains("chat.all"), "a bot's words are the game master's: " + again);
         } finally {
             GmGameTests.restoreProfile(h, gm);

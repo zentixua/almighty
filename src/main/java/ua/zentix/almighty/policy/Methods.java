@@ -109,7 +109,8 @@ public final class Methods {
         row("function", "lines args pos dimension override wait", Node.COMMAND, Trait.WAITS);
         row("script", "code path version name args wait timeout_s sync_ms", (a, isBot) -> a.has("code") || !a.has("name") ? Node.ENGINE : Node.SCRIPTS_RUN, Trait.WAITS);
         row("rules", "query detail", Node.OBSERVE_WORLD, Trait.READS);
-        row("rule.add", "on when then files script claim priority every limit missed budget_ms persist ttl_hours name", (a, isBot) -> a.has("script") ? Node.ENGINE : Node.RULES);
+        row("rule.add", "on when then files claim priority every limit missed budget_ms persist ttl_hours paused name", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
+        row("rule.set", "on when then files claim priority every limit missed budget_ms persist ttl_hours paused name", (a, isBot) -> scripted(a.raw()) ? Node.ENGINE : Node.RULES);
         row("rule.remove", "name id", Node.RULES, Trait.ENDS, Trait.CLEANS);
         // Bots.
         row("bots", "", Node.OBSERVE_WORLD, Trait.READS);
@@ -146,7 +147,7 @@ public final class Methods {
         row("client.run", "on code path version args wait", Node.CLIENT, Trait.WAITS, Trait.NO_RECEIPT);
         // One's own scopes: opening, using, listing, pausing and stopping them only orders or reduces what one does; undoing
         // them reverts changes, as undo does (each change still with the caller's own right to revert it).
-        row("scopes", "name", Node.KNOWLEDGE, Trait.READS);
+        row("scopes", "name select", Node.KNOWLEDGE, Trait.READS);
         for (String m : new String[]{"scope.open", "scope.use", "scope.pause", "scope.resume", "scope.stop"}) {
             row(m, m.equals("scope.open") ? "name budget_usd" : "name", Node.KNOWLEDGE, Trait.PASSES_FENCE, Trait.NO_RECEIPT);
         }
@@ -160,6 +161,11 @@ public final class Methods {
                 {"host.report", "mind tasks spend_usd busy egress"}, {"host.stopped", "mind stop"}, {"host.limit", "reason mind detail until"}}) {
             row(m[0], m[1], Node.KNOWLEDGE, Trait.READS);
         }
+    }
+
+    /** Whether a rule given so runs code: a script among its steps. */
+    private static boolean scripted(com.google.gson.JsonObject a) {
+        return !ua.zentix.almighty.rules.Declarative.scripts(a.get("then")).isEmpty();
     }
 
     /** {@code takes}: the names of its parameters, beside those every call may carry ({@link Args#EVERY}). */
@@ -250,7 +256,9 @@ public final class Methods {
         return e != null && !e.isJsonNull() && !(e instanceof JsonPrimitive b && b.isBoolean() && !b.getAsBoolean());
     }
 
+    /** Whether a program sends a mod's packet, whose doing nothing here can tell; the game's own of the menu are a click like any other ({@code bot/ClientPackets}). */
     private static boolean payload(JsonObject p) {
-        return ua.zentix.almighty.flow.Flow.objects(p.get("actions")).stream().anyMatch(o -> o.has("payload"));
+        return ua.zentix.almighty.flow.Flow.objects(p.get("actions")).stream().anyMatch(o -> o.has("payload")
+                && !(o.get("payload") instanceof JsonPrimitive id && id.isString() && ua.zentix.almighty.bot.ClientPackets.plain(id.getAsString())));
     }
 }

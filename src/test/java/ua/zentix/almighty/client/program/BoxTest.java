@@ -108,6 +108,11 @@ final class BoxTest {
                     BoxFunction f = (BoxFunction) args.get(0);
                     yield List.of(f.call(1), f.call(2));
                 }
+                case "until" -> {
+                    // As the game waits for a word of the program's: nothing but an exception ends it early.
+                    while (!Boolean.TRUE.equals(((BoxFunction) args.get(0)).call())) Thread.onSpinWait();
+                    yield "there";
+                }
                 case "cyclic" -> {
                     List<Object> l = new ArrayList<>();
                     l.add(l);
@@ -478,6 +483,20 @@ final class BoxTest {
         Probe[] p = probe();
         ends("nested too deep", "let a = []; for (let i = 0; i < 200; i++) a = [a]; probe.echo(a)", p);
         ends("nested over", "const f = () => probe.twice(f); f()", p);
+    }
+
+    /** A call that asks its function again and again ends with the program, and the game goes on. */
+    @Test
+    void aCallThatWaitsForTheProgramEndsWithIt() {
+        Probe[] p = probe();
+        Run r = withProbe("let n = 0; return probe.until(() => ++n > 20)", p);
+        assertEquals("\"there\"", r.result());
+        r.box.stop("stopped");
+        long from = System.nanoTime();
+        ends("busy with one call", "try { probe.until(() => false) } catch (e) { emit(e.message) }", p);
+        assertTrue(System.nanoTime() - from >= Box.HOLD_NS);
+        assertTrue(p[0].closed);
+        assertNull(Box.active());
     }
 
     private static void ends(String why, String code, Probe[] p) {

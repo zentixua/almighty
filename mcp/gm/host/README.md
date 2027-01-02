@@ -51,10 +51,8 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Deliveries.** A person's line goes in as human input (`origin: {kind: "human"}`); a note from a rule, another
   mind, a timer or the server goes in as a declared scheduled run (`origin: task-notification / scheduled-trigger`,
   `CLAUDE_CODE_HOST_SCHEDULED_RUN=1`), never as a person's words. A mind hears both while it works, at the next tool
-  boundary (`priority: "next"`). A person's line does not wait for whatever the mind is busy with (a long
-  answer, a call, a command, a compaction): one still unread after three seconds, or at once during a compaction, is
-  taken back out of Claude Code's queue and answered by a copy of the conversation (`aside.ts`), while the running work
-  goes on untouched. See "Copies" below. Each carries the envelope the
+  boundary (`priority: "next"`). It waits in Claude Code's own queue until then, so a line can wait for the end
+  of a long answer, a call, a command or a compaction; it cuts nothing. Each carries the envelope the
   base instruction describes: `[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule dusk · …]`, `[mind
   judge · …]`, `[event server restart · …]`, `[host · 10:02:15] …`. A person's line names what touches them now when
   anything does (the mod's `touching`): `[player Alex · via chat · 10:02:15 · delivery d7 · in: scope
@@ -69,7 +67,9 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   mod then tells the person the mind did not answer). A delivery handed over twice (a redelivery while the mind still
   holds it) is dropped, and one already acked is acked again. A turn that failed at the provider (rate limit,
   overload) acks nothing: Claude Code keeps what it read, so after a pause one short host note starts the turn again
-  and that note's turn takes the delivery (handing it over again added a copy per retry). A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
+  and that note's turn takes the delivery (handing it over again added a copy per retry). A turn that only a background
+  task's end had woken is followed by such a note too, once nothing else waits, except when the hourly budget or a stop
+  ended that work. A zeroed result (a failed start) acks nothing either: the delivery goes in again when the process is back,
   or comes back from the mod after a restart.
 - **Stop.** A `stop` item comes after the mod has fenced the mind's scopes and turned their work off. The host
   interrupts the running turn, calls `stopTask` for every live background task (a task stopped this way does not
@@ -91,24 +91,20 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   host: a second host started on it would end the first one's minds.
 - **Restart.** After a restart (of the host, or of the server: the bridge was unreachable for a while) the host reads
   `host.minds` again; after a server's restart each session goes on, with a new connection to the bridge once it is idle
-  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the effects already made for
-  it, and the envelope says so. Each mind whose background tasks the restart ended is told which ones, as a host
-  note, and resumes by its session id. A process that dies on its own is resumed the same way (after 1 s, doubling
+  (it starts again, once idle, only when the base instruction changed); the mod hands every unacked delivery back with `redelivered` and the calls made for
+  it, those still running with their jobs, and the envelope says so. Each mind that had work under way (it was busy, or a note waited to
+  send it on) resumes by its session id and, once the lines handed back are answered, is told in a host note when its
+  process ended, which background tasks ended with it, that what runs on the server itself went on, and that
+  what a command of its own drove there stopped too. A mind at rest is not
+  woken, and after an unread stop its line names what ended instead. A process that dies on its own is resumed the same way (after 1 s, doubling
   up to 5 min); the turn it had not answered goes again. After three failures in a row the mod hears
   `host.limit failed`.
-- **Copies.** A copy is Claude Code's own fork of the session (`resume` with `forkSession`, not kept on disk): a second
-  process with the same instruction, tools, rights and history, in a box of its own beside the mind's, told that the
-  other work is not its own. It answers the line, acks it, and lives until what it started in the background has ended.
-  The conversation is told which line a copy took (so that it follows a "stop" or a change, or passes it on to its
-  subagents, which a copy cannot reach), then, in words that start no turn, what the copy said and did. Claude Code says whether it still had the line, so a line has one reader; a
-  copy that fails gives the line back, with what it had already done for it. Copies hear of each other's lines. A stop, a crash or a stopped box ends the copies too. Each counts toward
-  `max_live` (with no room the line waits for the conversation); no copy starts while a limit or the budget holds turns.
 - **Room (`max_live`).** Each live process is about 200–250 MB. Past `max_live`, the least recently used mind with
   no turn running and no background task is parked (its process ends; its next delivery resumes the session). When
   every live mind is busy, a new one waits for the first to go idle and the mod hears `host.limit limit`, so the
   person sees their place in line.
 - **Budget.** `budget_usd_per_hour` caps every mind of this host together over a sliding hour, kept in the state file
-  (a restart does not reset it). Reached: no new turn starts, every background task is stopped, the mod hears
+  (a restart does not reset it). Reached: no new turn starts, every background task is stopped and stays so, the mod hears
   `host.limit budget` (and once more for each mind whose delivery waits); held deliveries go in once the hour's
   spend falls below the cap. A mind's own lifetime budget (`mind open {budget_usd}`) is the mod's, from the reports.
 - **The provider's limit.** A rate-limit refusal or overload holds new turns until the provider's reset time (else
@@ -127,9 +123,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   | `isolation = "none"` (the owner's choice) | `engine` | the full toolset without a box: host access as this user, which is what `engine` already means |
 
   Always denied, each for its reason: `ScheduleWakeup`, with the cron tools and `/loop`
-  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule, these die with the process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on
-  a claude.ai account or a desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it; people are reached
-  with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
+  (`CLAUDE_CODE_DISABLE_CRON`; a durable timer is a mod rule: these still fire after `/gm stop` and die with the
+  process), `RemoteTrigger`, `PushNotification`, `Artifact`, `SendUserFile` (they act on a claude.ai account or a
+  desktop the server does not own), the `schedule` skill for the same reason, `AskUserQuestion` (nobody answers it;
+  people are reached with `say`), `ListAgents` (minds reach each other through the mod; `SendMessage` goes to a mind's own subagents only,
   and messages from the user's other Claude Code sessions are refused). A subagent runs in the mind's process or a
   worktree (`isolation: "remote"` is refused). The full toolset runs with `permissionMode: bypassPermissions`, the documented unattended pattern
   inside a boundary; the bridge's toolset with `dontAsk` and an allow list. No settings file, CLAUDE.md or user
@@ -146,9 +143,10 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
   the skills, and the `worker` subagent (Opus at medium effort by default, background; a mind may pick another model
   and effort per task).
 - **Long work** leaves the conversation, so that it stays free to answer: a line that comes while the model thinks or
-  writes is read only when that ends. The host tells each mind to hand such work over before planning it, to a fork of
-  itself (Claude Code's own background subagent with the whole conversation, on the mind's model and effort) or, for
-  another model or effort, to the `worker`.
+  writes is read only when that ends. The mod's base instruction tells each mind to hand such work over at once, to
+  a helper of its choice: a fork of itself (Claude Code's own background subagent with the whole conversation, on the mind's
+  model and effort), the `worker` or another. Only the mind speaks: a helper's `say` is refused, and its report, which the
+  mind reads when it comes, says what to tell.
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it
@@ -243,12 +241,6 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#box
 Every key of `host.toml` (`host.example.toml` holds the common ones; an unknown key is named and not used), its environment
 variable and default: [GM host settings](https://github.com/zentixua/almighty/blob/main/docs/reference/gm-host.md).
 
-**Control socket.** With `control_socket` set, the host listens on that Unix socket (mode 600: only its own user)
-for one JSON command per line: `{"compact": "<mind>"}` hands that mind's session Claude Code's `/compact` (after what
-it already holds; `host.jsonl` records `compact_request` and the session's `compact_boundary`). The live measurement
-(`tools/live`, check 2) forces a compaction this way; the mod's protocol has no such lever, since compaction is the
-session's own. Off by default.
-
 **Stub minds.** With `stub_claude` above 0 (milliseconds) no Claude Code process starts: every mind is the host's
 stub (`src/stub.ts`, the same stand-in `npm test` drives by hand). Each turn waits that long, then says one line to
 each person whose line it read, through the mind's own MCP server (`say` to `to/<player>`, the text naming the
@@ -295,7 +287,7 @@ repository Dependabot proposes the same bumps daily, and the SDK's patch bumps m
 turns, so the tests cover delivery order and ack, the stop sequence and its confirmation, restart redelivery and
 resume, a process that dies, parking at `max_live`, the hourly budget, the provider's limit, spend reports, the
 options each mind is started with (each shape: box, bridge only, `isolation = "none"`), egress reports, workspace
-removal, the relay's credential handling, each subagent's scope and its stop, the box spec's boundary and the control socket. Where the machine can build
+removal, the relay's credential handling, each subagent's scope and its stop, and the box spec's boundary. Where the machine can build
 one (Linux, not root, user namespaces, bubblewrap), `box.test.ts` also runs a real box: the canary holds and ending the
 runner ends every process in it. `engine.test.ts` runs the real Claude Code of the Agent SDK against a stand-in for the
 model on a local port (nothing is paid): what a mind is offered and what its messages become. CI runs them on every pull request.

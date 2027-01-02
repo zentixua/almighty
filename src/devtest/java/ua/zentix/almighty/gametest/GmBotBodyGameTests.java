@@ -214,7 +214,9 @@ public final class GmBotBodyGameTests {
         for (int i = 0; i < scales.length; i++) {
             Bot bot = sized(h, "GmBodyCourse" + i, 10.5, 28.5 + 3 * i, scales[i]);
             String door = scales[i] < 1.3 ? "," + to(h, 45, 2, 9, "") + "," + to(h, 40, 2, 12, "") : "";
-            String steps = "{\"wait\":3}," + to(h, 20, 6, 34, "") + "," + to(h, 36, 6, 34, "") + "," + to(h, 48, 2, 34, "") + "," + to(h, 36, 6, 34, "") + door + "," + to(h, 28, 8, 10, "") + "," + to(h, 12, 2, 12, "");
+            // Each its own lane there: two who meet on one ladder block each other.
+            int z = 28 + 3 * i;
+            String steps = "{\"wait\":3}," + to(h, 20, 6, z, "") + "," + to(h, 36, 6, z, "") + "," + to(h, 48, 2, z, "") + "," + to(h, 36, 6, z, "") + door + "," + to(h, 28, 8, 10, "") + "," + to(h, 12, 2, 12, "");
             seq = walked(h, seq, "course of " + scales[i], bot, act(h, bot.name(), steps), GmBotWalkGameTests::arrived);
         }
         seq.thenSucceed();
@@ -336,6 +338,106 @@ public final class GmBotBodyGameTests {
                 GmBotWalkGameTests.leave(h, "GmBodyPosts");
                 for (int n = 1; n <= 4; n++) check(reached(r, n) || r.get(n).getAsJsonObject().get("reason").getAsString().startsWith("no way found for a body"), "scale " + scale + " knows its way: " + r);
             });
+        }
+        seq.thenSucceed();
+    }
+
+    /** The only way down a ledge leads through falling water, which takes longer than a fall: slow is not stuck. */
+    @GameTest(template = "field", batch = "gm_bot_body_sinks", timeoutTicks = 3000, skyAccess = true)
+    public static void downThroughFallingWater(GameTestHelper h) {
+        box(h, Blocks.STONE, 14, 2, 8, 20, 7, 12);
+        box(h, Blocks.STONE_BRICKS, 14, 8, 8, 20, 10, 12);
+        box(h, Blocks.AIR, 15, 8, 9, 20, 10, 11);
+        h.setBlock(new BlockPos(19, 8, 10), Blocks.WATER);
+        Bot bot = spawn(h, "GmBodySinks", 16.5, 8, 10.5, "survival");
+        set(bot, Attributes.SCALE, 1.5);
+        set(bot, Attributes.SAFE_FALL_DISTANCE, 8);
+        walk(h, "sinks", bot, "{\"wait\":40}," + to(h, 32, 2, 10, ""), r -> {
+            arrived(r);
+            check(last(r).get("ticks").getAsInt() < 210, "no move given up on the way down: " + r);
+        });
+    }
+
+    /** Across a pool three deep rather than the longer dry way round: a swimmer stays at the surface and is not charged for sinking. */
+    @GameTest(template = "field", batch = "gm_bot_body_deep", timeoutTicks = 4000, skyAccess = true)
+    public static void acrossAPool(GameTestHelper h) {
+        box(h, Blocks.STONE, 12, 2, 0, 30, 5, 20);
+        box(h, Blocks.WATER, 19, 3, 1, 22, 5, 19);
+        // Round by the bank at 20 it is 14 blocks more: dearer than the swim, cheaper than one with 40 ticks for sinking a block.
+        Bot bot = spawn(h, "GmBodyDeep", 14.5, 6, 13.5, "survival");
+        set(bot, Attributes.SCALE, 1.5);
+        boolean[] wet = {false};
+        double floor = h.absoluteVec(new Vec3(0, 4, 0)).y;
+        double[] low = {Double.MAX_VALUE};
+        h.onEachTick(() -> {
+            if (!bot.online()) return;
+            wet[0] |= bot.player().isInWater();
+            low[0] = Math.min(low[0], bot.player().getY());
+        });
+        walk(h, "pool", bot, "{\"wait\":3}," + to(h, 27, 6, 13, ""), r -> {
+            arrived(r);
+            check(wet[0] && low[0] > floor, "swam across, at the surface: " + wet[0] + ", " + (low[0] - floor));
+        });
+    }
+
+    /** In a passage one of them wide there is no way round: they squeeze past, and looking for one does not hold them up. */
+    @GameTest(template = "field", batch = "gm_bot_body_lane", timeoutTicks = 6000, skyAccess = true)
+    public static void twoThatMeetInAPassage(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 0, 28, 8, 63);
+        box(h, Blocks.AIR, 20, 2, 20, 28, 7, 21);
+        Bot a = sized(h, "GmBodyLaneA", 12.5, 21, 2.5), b = sized(h, "GmBodyLaneB", 36.5, 21, 2.5);
+        var f = act(h, a.name(), "{\"wait\":3}," + to(h, 36, 2, 26, ""));
+        var g = act(h, b.name(), "{\"wait\":3}," + to(h, 12, 2, 26, ""));
+        walked(h, walked(h, h.startSequence(), "lane one", a, f, GmBotWalkGameTests::arrived), "lane two", b, g, GmBotWalkGameTests::arrived).thenSucceed();
+    }
+
+    /** What the blocks say is open and still does not let the body through is left alone after a while: it takes the next gap. */
+    @GameTest(template = "field", batch = "gm_bot_body_other", timeoutTicks = 4000, skyAccess = true)
+    public static void heldInOneGapItTakesTheNext(GameTestHelper h) {
+        box(h, Blocks.STONE_BRICKS, 20, 2, 0, 20, 8, 63);
+        box(h, Blocks.AIR, 20, 2, 10, 20, 5, 10);
+        box(h, Blocks.AIR, 20, 2, 18, 20, 5, 18);
+        Bot bot = sized(h, "GmBodyOther", 12.5, 10.5, 1.5);
+        Vec3 before = h.absoluteVec(new Vec3(19.5, 2, 10.5)), gap = h.absoluteVec(new Vec3(19.8, 2, 11));
+        h.onEachTick(() -> {
+            if (bot.online() && bot.player().getX() > gap.x && bot.player().getX() < gap.x + 1.5 && bot.player().getZ() < gap.z) bot.player().setPos(before);
+        });
+        walk(h, "the other gap", bot, "{\"wait\":3}," + to(h, 28, 2, 10, ""), GmBotWalkGameTests::arrived);
+    }
+
+    /**
+     * Two bodies sent at each other: on one line in the open and round the corner of a wall. Touching, wide bodies push each other off as hard as they walk: one has to give way.
+     */
+    @GameTest(template = "field", batch = "gm_bot_body_meet", timeoutTicks = 12000, skyAccess = true)
+    public static void twoThatMeetGetPast(GameTestHelper h) {
+        box(h, Blocks.STONE, 20, 2, 30, 40, 5, 40);
+        double[][] sizes = {{2.5, 1.5}, {1.5, 1.5}, {2.5, 1}, {3, 2.5}};
+        var seq = h.startSequence();
+        for (int round = 0; round < sizes.length; round++) {
+            double[] size = sizes[round];
+            for (double late : new double[] {0, 0.7}) {
+                // In the open; round the corner at (40, 30).
+                double[][] ways = {{10, 10, 34, 10}, {34, 27, 43, 38}};
+                for (double[] w : ways) {
+                    List<Bot> bots = new java.util.ArrayList<>();
+                    List<CompletableFuture<JsonElement>> runs = new java.util.ArrayList<>();
+                    seq = seq.thenExecute(() -> {
+                        bots.add(sized(h, "GmBodyMeetA", w[0] + 0.5, w[1] + 0.5, size[0]));
+                        bots.add(sized(h, "GmBodyMeetB", w[2] + 0.5, w[3] + 0.5 + late, size[1]));
+                        runs.add(act(h, "GmBodyMeetA", "{\"wait\":3}," + to(h, (int) w[2], 2, (int) w[3], "")));
+                        runs.add(act(h, "GmBodyMeetB", "{\"wait\":3}," + to(h, (int) w[0], 2, (int) w[1], "")));
+                    }).thenWaitUntil(() -> {
+                        GmBotWalkGameTests.results(runs.get(0), bots.get(0));
+                        GmBotWalkGameTests.results(runs.get(1), bots.get(1));
+                    }).thenExecute(() -> {
+                        JsonArray a = GmBotWalkGameTests.results(runs.get(0), bots.get(0)), b = GmBotWalkGameTests.results(runs.get(1), bots.get(1));
+                        LOG.info("Almighty #986 meet {} {} late {} at {}: {} | {}", size[0], size[1], late, w[0], a, b);
+                        for (Bot bot : bots) GmBotWalkGameTests.leave(h, bot.name());
+                        arrived(a);
+                        arrived(b);
+                    });
+                }
+            }
         }
         seq.thenSucceed();
     }

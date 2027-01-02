@@ -42,6 +42,7 @@ import ua.zentix.almighty.policy.ContentLimits;
 import ua.zentix.almighty.policy.Logins;
 import ua.zentix.almighty.policy.effect.EffectTable.Target;
 import ua.zentix.almighty.world.Dims;
+import ua.zentix.almighty.world.SharedSettings;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -96,6 +97,10 @@ public final class EffectReader implements CommandWalk.Visitor {
     private static final String HARMS = "others.harm", EXPLODES = "world.explosive";
 
     private final MinecraftServer server;
+    /** An {@code execute store} writes over a storage value too large for undo to keep. */
+    private boolean lost;
+    /** The storage a store writes into, until its path is read. */
+    private String storage;
     private final CommandSourceStack source;
     private final String text;
     private final EffectTable table;
@@ -128,7 +133,7 @@ public final class EffectReader implements CommandWalk.Visitor {
      * GM bots) are journaled (their snapshots). A pet, a named mob, a vehicle, a bot or any other entity it changes is not
      * put back, whoever's it is.
      */
-    private boolean entityChanged;
+    private boolean entityChanged, botChanged;
     /**
      * Whether another player or what is theirs is changed, not only named as where it lands or what it faces (a visit: tp
      * @s Bob). Undo cannot restore a visit either, but it lands on the requester, not on Bob.
@@ -313,6 +318,11 @@ public final class EffectReader implements CommandWalk.Visitor {
                 default -> List.of("bossbar", "set");
             }, Set.of(Target.NONE));
             for (Whose w : holders(v, at)) if (w.others()) others.put(w.id(), w.name());
+            if (into.equals("storage")) storage = v.toString();
+        }
+        if (storage != null && v instanceof NbtPathArgument.NbtPath) {
+            lost |= !SharedSettings.keeps(server, List.of("data", "modify", "storage"), SharedSettings.Named.storage(storage, v));
+            storage = null;
         }
         // Execute if|unless function <f> runs that function as its condition: read as the function command it is
         // (mods: never above the player's own level).
@@ -371,7 +381,9 @@ public final class EffectReader implements CommandWalk.Visitor {
                 if (lands && Hazards.deadly((ServerLevel) e.level(), e.blockPosition(), false)) deadlyPlace = true;
                 if (changes && w.others()) othersChanged = true;
                 boolean player = e instanceof ServerPlayer;
-                if (changesEntities && !(player && !isBot.test(Mc.name(((ServerPlayer) e).getGameProfile())))) entityChanged = true;
+                boolean bot = player && isBot.test(Mc.name(((ServerPlayer) e).getGameProfile()));
+                if (changesEntities && (!player || bot)) entityChanged = true;
+                if (changesEntities && bot) botChanged = true;
                 if (player) playerTarget = true;
                 else stands(e);
             }
@@ -466,6 +478,8 @@ public final class EffectReader implements CommandWalk.Visitor {
                 target = Target.OTHERS;
                 othersChanged = true;
             }
+            // What names nobody and changes the world (tick rate) is done to the world, not to whoever runs it.
+            if (!targeted && target == Target.SELF && kind.startsWith("world.") && kind.equals(match.entry().kind(Target.NONE))) target = Target.NONE;
             if (explosives > 0 && (kind.equals("spawn") || kind.equals(Effect.READ))) kind = EXPLODES;
             if (target == Target.OTHERS) onOthers(w, match, path);
         }
@@ -485,6 +499,12 @@ public final class EffectReader implements CommandWalk.Visitor {
         // An argument past its table cap (summed over the forks) is a content limit below the owner.
         if (match != null && refusal == null) refusal = overCap(w, match);
         EffectTable.Undoable undo = undone(match, path);
+        // What is too large to keep.
+        if (undo != EffectTable.Undoable.NONE) {
+            SharedSettings.Named named = new SharedSettings.Named();
+            named.add(path, w.last().getArguments().values());
+            if (lost || !SharedSettings.keeps(server, path, named)) undo = EffectTable.Undoable.NONE;
+        }
         // They come back, but not what they were wanted for meanwhile, so an owner decides first (Effect.unrestorable).
         if (levelsTaken) undo = EffectTable.Undoable.NONE;
         if (w.last().getArguments().values().stream().anyMatch(a -> PlayerState.acts(a.getResult()))) {
@@ -501,11 +521,16 @@ public final class EffectReader implements CommandWalk.Visitor {
         // ticks outside its change. Not undoable, whatever the kind, and it lands on the world whoever runs it: below
         // the owner that asks the owner (undoable.none, Effect.unrestorable).
         boolean spreading = explosives > 0 || spreads || kind.equals(EXPLODES) || also.contains(EXPLODES);
-        if (spreading || entityChanged && !EffectTable.readLike(kind)) undo = EffectTable.Undoable.NONE;
+        if (spreading) undo = EffectTable.Undoable.NONE;
+        // As much of a creature as its entry says comes back (audit/CreatureState); of a bot nothing does.
+        else if (entityChanged && !EffectTable.readLike(kind)) {
+            undo = botChanged || match == null ? EffectTable.Undoable.NONE
+                    : EffectTable.Undoable.min(undo, table.undoable(match, Target.ENTITIES, match.entry().kind(Target.ENTITIES)));
+        }
         return new Effect(text, true, List.copyOf(path), match == null ? null : match.prefix(), kind, Set.copyOf(also), target,
                 Map.copyOf(others), unknownTargets, Dims.id(level), List.copyOf(places), amounts, explosives, w.sources().size(), refusal, size,
                 Math.max(0, live), undo.id(), List.copyOf(targetPlaces), mayHitPlayers, spreading, held.found(),
-                target == Target.OTHERS && !othersChanged, Collections.unmodifiableMap(args), unusual);
+                target == Target.OTHERS && !othersChanged, Collections.unmodifiableMap(args), unusual, entityChanged && !EffectTable.readLike(kind));
     }
 
     /**

@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import type {
   McpHttpServerConfig, Options, Query, SDKAssistantMessageError, SDKMessage, SDKResultMessage, SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import { Aside } from './aside.js';
 import { prepareDirs } from './box.js';
 import { mindSettings, ownEnv } from './claude-code.js';
 import { modelOption, type Config } from './config.js';
@@ -19,19 +18,18 @@ export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options:
 
 /** A message the host gave this mind, until the result of the turn that read it. */
 export interface Pending {
-  /** `control`: a command the owner asked for on the local control socket (`/compact`), not a delivery. `context`: the
-   * host's words that start no turn, read with whatever comes next. */
-  kind: 'delivery' | 'stop' | 'notice' | 'control' | 'context';
-  /** The delivery id, the stop id, the name of the notice or context, or the control command. */
+  /** `work`: the host's word that only sends the mind on with its own work (`Mind.due`). */
+  kind: 'delivery' | 'stop' | 'notice' | 'work';
+  /** The delivery id, the stop id, or the notice's own name. */
   id: string;
   /** A delivery: the ids of the person's further lines handed over in the same message (one turn), acked with it. */
   also?: string[];
   msg: Msg;
+  /** The same message for a turn that may have begun on it before its process ended. */
+  again?: () => Msg;
   /** Read by a turn that failed at the provider, so nobody was answered: the uuid of the host's note that starts the next
    * one, whose turn takes it. */
   resumedBy?: string;
-  /** A copy of the conversation took this line (`Mind.passOn`); given back, it is the conversation's own. */
-  passed?: boolean;
   /** A stop: what was handed over before it and must be read before the stop is confirmed. */
   before?: Set<Pending>;
 }
@@ -41,10 +39,8 @@ export const isNote = (p: Pending) => p.msg.origin?.kind !== 'human';
 /** How long `interrupt()` and `stopTask()` may take before the host ends the process instead. */
 export const CONTROL_TIMEOUT_MS = 5000;
 /** A mind's rest is told only once it has lasted this long: Claude Code wakes a turn on a finished background task a few
- * milliseconds after saying that the task ended. `unreadMs`: how long a person's line may lie unread in a busy
- * conversation before a copy takes it (`Mind.passOn`): most steps end sooner, and a copy costs a process and one more
- * reading of the conversation. Tests change both. */
-export const timing = { restMs: 500, unreadMs: 3000 };
+ * milliseconds after saying that the task ended. Tests shorten it. */
+export const timing = { restMs: 500 };
 /** Claude Code says what becomes of each message (`command_lifecycle`) when its `init` lists this capability. */
 const MESSAGE_FRAMES = 'msg_lifecycle_v1';
 
@@ -85,7 +81,7 @@ export interface MindEvents {
   tasks(mind: Mind, tasks: Task[]): void;
   result(mind: Mind, consumed: Pending[], spendUsd: number, r: SDKResultMessage): void;
   /** A turn that ended on an API error (rate limit, overload, …): what it read was not answered; nothing is acked. The
-   * host's note that starts the turn again, when it read anything but a control command. */
+   * host's note that starts the turn again, when it read anything but the host's word to go on (`due` serves that). */
   failedTurn(mind: Mind, read: Pending[], spendUsd: number, r: SDKResultMessage): Pending | undefined;
   /** The provider refused for its rate limit or overload; `until` is epoch ms when it says, else undefined. */
   modelLimit(mind: Mind, until: number | undefined): void;
@@ -96,29 +92,19 @@ export interface MindEvents {
   accountRefused(mind: Mind, error: string, said?: string): void;
   /** The process ended without the host asking (a crash, a failed start, a lost credential). */
   ended(mind: Mind, error: string | undefined): void;
-  /** Whether a copy of this mind's conversation may start now (no hold, room for a process). */
-  mayPassOn(mind: Mind): boolean;
-  /** A copy takes this line: the conversation and the other copies are to hear of it. What the copy is told first. */
-  passedOn(mind: Mind, line: Pending): Msg;
-  /** What goes to the conversation of a copy that was ended: its line, when it had not answered it, after what it had done. */
-  givenBack(line: Pending | undefined, did: string): Pending[];
-  /** Background tasks are gone, and nobody else tells the conversation: the note that does. */
-  lost(mind: Mind, tasks: Task[]): Pending[];
-  /** A turn of a copy ended: with the line it answered, else with the work it started. `did`: what it said and did. */
-  asideTurn(mind: Mind, line: Pending | undefined, did: string, spendUsd: number, r: SDKResultMessage): void;
-  /** A copy is gone, with the background work it still had (`lost`). `error`: it did not end by itself; its line, when it
-   * had not answered it, is `back`. */
-  asideEnded(mind: Mind, back: Pending | undefined, did: string, lost: Task[], spendUsd: number, error: string | undefined): void;
+  /** The host ends the process now; `told`: who asked for it tells the conversation what went with it. */
+  lost(mind: Mind, told: boolean): void;
   /** `busy` changed (a turn runs or a background task lives): the mod keeps whom the work acts for. */
   busy(mind: Mind, busy: boolean): void;
 }
 
-/** Denied in every shape, each for its reason: a wakeup dies with the process, durable timers belong to the world (mod
- * rules; ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a claude.ai account or a desktop the
- * server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile); nobody answers a question asked this
- * way, people are reached with `say` (AskUserQuestion); minds reach each other through the mod, where rights, audit and
- * undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the mind's own subagents); a skill for scheduled tasks on a
- * claude.ai account (`Skill(schedule)`, Claude Code's permission rule for one skill). */
+/** Denied in every shape, each for its reason: a timer of Claude Code's own still fires after `/gm stop` and dies with
+ * the process, a mod rule does neither (ScheduleWakeup, and `CLAUDE_CODE_DISABLE_CRON` for the rest); these act on a
+ * claude.ai account or a desktop the server does not own (RemoteTrigger, PushNotification, Artifact, SendUserFile);
+ * nobody answers a question asked this way, people are reached with `say` (AskUserQuestion); minds reach each other
+ * through the mod, where rights, audit and undo apply (ListAgents; `Subscopes.address` keeps SendMessage to the
+ * mind's own subagents); a skill for scheduled tasks on a claude.ai account (`Skill(schedule)`, Claude Code's
+ * permission rule for one skill). */
 export const ALWAYS_DENIED = [
   'ScheduleWakeup', 'RemoteTrigger', 'PushNotification', 'Artifact', 'SendUserFile', 'AskUserQuestion', 'ListAgents',
   'Skill(schedule)',
@@ -153,26 +139,13 @@ export function shapeOf(cfg: Config, powers: string[] | undefined, box: { ok: bo
   return { boxed: true, full: has('workspace'), web: has('web'), allow };
 }
 
-/** Why a mind hands work over before it thinks it out. A line that comes while it is busy is answered by a copy of the
- * conversation (`Mind.passOn`), which costs a process and knows only the finished steps: so what takes long is better
- * out of the conversation. A fork is Claude Code's own subagent with the whole conversation: starting it is one sentence,
- * where the `worker` needs a brief. */
-const HAND_OVER = 'Keep yourself free to talk: hand over work that needs planning or more than a few calls (a build, a ' +
-  'script, a game, a search) before you plan it, right after the ' +
-  'short answer: `Agent` with `subagent_type: "fork"` and a sentence or two (what to do, for whom, whom to tell when it is ' +
-  'done). A fork is you with this whole conversation, working in the background, so it needs no brief; the short answer ' +
-  'was given, so its own first words to the person are news. ' +
-  '`almighty:worker` knows only what you write to it: take it when the work wants another model or effort than yours. ' +
-  'A line that comes while you are busy for more than a few seconds is answered by a copy of you, and the host tells you ' +
-  'what it said and did: that is your own doing.';
-
 /** What stands under a line that called nobody (`deliveryText`). */
 const CHAT_BEFORE = 'Lines `chat before it` under a person\'s line are what others had said in the open chat just before. The person ' +
   'called nobody, so theirs may be an answer to one of those: then pass it, by its delivery id (`say` with `pass`).';
 
 /** What the host tells a mind about its own tools and what reaches it (appended to its instruction). */
 export function shapeText(s: Shape, work: string): string {
-  return `${toolsText(s, work)}\n\n${HAND_OVER}\n\n${CHAT_BEFORE}`;
+  return `${toolsText(s, work)}\n\n${CHAT_BEFORE}`;
 }
 
 function toolsText(s: Shape, work: string): string {
@@ -241,8 +214,6 @@ export class Mind {
   needsRestart = false;
   /** The bridge was away: a new connection once idle. */
   needsReconnect = false;
-  /** A stop is being carried out: until its line is handed over no copy starts. */
-  stopping = false;
   lastUsed = Date.now();
   /** The base instruction the running (or last) process was started with. */
   base?: string;
@@ -252,22 +223,15 @@ export class Mind {
   shape?: Shape;
   /** Given to the mind, not yet handed to Claude Code (held for room, budget or the provider's limit). */
   backlog: Pending[] = [];
+  /** The note that sends the mind on with its own work, one at most: handed over alone, once nothing else is left to read. */
+  due?: Pending;
   /** Handed to Claude Code, no result yet (in order). */
   readonly outstanding = new Map<string, Pending>();
   failures = 0;
-  /** The context of the session's last main-thread model request, in tokens (input, cache reads and writes). */
-  context = 0;
-  /** The context at which the host last asked for `/compact` (0: not asked since the last compaction). */
-  compactAskedAt = 0;
-  /** The context the last compaction left (its summary, the system prompt, the tools): no compaction goes below it. */
-  compactFloor = 0;
   /** No new hand-over before this time (epoch ms) after a failure. */
   retryAt = 0;
   /** The session's model, as Claude Code resolved it. */
   private modelId?: string;
-  /** What this session was last told of each person's envelope tail (`envelope.onlyChanges`); cleared by a new
-   * process or a compaction, when the session may no longer hold it. */
-  readonly said = new Map<string, string>();
 
   private query?: Query;
   private input: Pending[] = [];
@@ -286,23 +250,6 @@ export class Mind {
   private done: Pending[] = [];
   /** The running turn's result, until everything it read is done with. */
   private turnResult?: SDKResultMessage;
-  /** The running process has spoken: it is up. */
-  private up = false;
-  /** The live background tasks of the conversation's own process. */
-  private own: Task[] = [];
-  /** Copies of the conversation that answer lines it was too busy to read. */
-  private readonly asides = new Set<Aside>();
-  /** Lines being taken back out of the queue for a copy: each has its room already. */
-  private passing = 0;
-  /** The box of the running process, for its copies too. */
-  private box?: BoxRun;
-  /** The tool calls of the mind's subagents without a result yet, by id: whose each is. `movable`: Claude Code
-   * announced it as a task (a shell command after about 3 s), which `backgroundTasks` moves. A message to a working subagent is read only when all of its calls have ended. */
-  private readonly theirs = new Map<string, { agent: string; movable?: boolean }>();
-  /** The working subagents with a message in their queue (no tool boundary of theirs has passed since). */
-  private readonly written = new Set<string>();
-  /** Claude Code is compacting the conversation. */
-  private compacting = false;
   /** The mind rests; told once that has lasted `timing.restMs`. */
   private resting?: ReturnType<typeof setTimeout>;
   private wasBusy = false;
@@ -316,24 +263,19 @@ export class Mind {
     // stop by the host would read as reaching another mind's tree.
     this.subscopes = new Subscopes((method, params) => new Bridge(this.cfg.url, this.info.token).call(method, params),
       (ev, data) => this.store.ev(ev, { mind: this.name, ...data }), this.store.mind(this.name).names,
-      names => { this.store.mind(this.name).names = names; this.store.save(); },
-      id => this.wrote(id));
+      names => { this.store.mind(this.name).names = names; this.store.save(); });
   }
 
   get name() { return this.info.name; }
   get tasks(): Task[] { return this.store.mind(this.name).tasks; }
-  /** The processes this mind runs: its conversation and the copies of it. */
-  get processes() { return (this.state === 'down' ? 0 : 1) + this.asides.size + this.passing; }
-  /** Every message this mind has and no turn has ended with yet, its copies' lines too. */
-  get held(): Pending[] {
-    return [...this.backlog, ...this.outstanding.values(), ...[...this.asides].filter(a => !a.answered).map(a => a.line)];
-  }
+  /** Every message this mind has and no turn has ended with yet. */
+  get held(): Pending[] { return [...this.backlog, ...this.outstanding.values()]; }
   get sessionId(): string | undefined { return this.info.session_id || this.store.mind(this.name).session_id || undefined; }
   /** Whether the mind's work goes on (the mod keeps acting for whom the work carries until the host says it is not):
    * a turn runs or a background task lives, or the rest after them has not lasted yet. */
   get busy() { return this.working || this.resting !== undefined; }
-  /** A turn runs, a background task or a copy lives, or the session says it works. */
-  get working() { return this.atWork || this.inTurn || this.tasks.length > 0 || this.asides.size > 0; }
+  /** A turn runs, a background task lives, or the session says it works. */
+  get working() { return this.atWork || this.inTurn || this.tasks.length > 0; }
 
   private busyChanged() {
     clearTimeout(this.resting);
@@ -342,6 +284,8 @@ export class Mind {
     const tell = () => {
       this.resting = undefined;
       this.wasBusy = this.working;
+      // At rest nothing is left to read.
+      if (!this.wasBusy) this.store.mind(this.name).unread = undefined;
       this.events.busy(this, this.wasBusy);
     };
     if (this.working) return tell();
@@ -351,6 +295,23 @@ export class Mind {
 
   /** No message waits for a result and none is held. */
   get idle() { return this.outstanding.size === 0 && this.input.length === 0; }
+  /** No turn runs and nothing is left to read. */
+  get free() { return this.idle && !this.inTurn && !this.backlog.length; }
+  /** Its own work waits for the word to go on, here or in Claude Code's queue. */
+  get hasDue() { return !!this.due || [...this.outstanding.values()].some(p => p.kind === 'work'); }
+
+  /** Takes back the note that sends the mind on unless a turn has read it, which an interrupt ends. False when it is in Claude
+   * Code's queue: an interrupt leaves it there, only the end of the process does not. */
+  recall(): boolean {
+    const p = [...this.outstanding.values()].find(o => o.kind === 'work');
+    if (!p || this.reading.has(p) || this.done.includes(p) || p.resumedBy) return true;
+    const i = this.input.indexOf(p);
+    if (i < 0) return false;
+    this.input.splice(i, 1);
+    this.outstanding.delete(p.msg.uuid);
+    this.due = p;
+    return true;
+  }
 
   /** Hand messages to Claude Code (the process must be starting or live). */
   push(items: Pending[]) {
@@ -409,15 +370,9 @@ export class Mind {
     const gen = ++this.gen;
     this.needsRestart = false;
     this.needsReconnect = false;
-    this.said.clear();
     this.forgetTurn();
-    this.theirs.clear();
-    this.written.clear();
-    this.compacting = false;
-    this.up = false;
     this.shape = shape;
     this.base = base;
-    this.box = box;
     prepareDirs(this.store.dirs(this.name));
     const resume = this.sessionId;
     const st = this.store.mind(this.name);
@@ -431,14 +386,13 @@ export class Mind {
       while (self.gen === gen && !self.closed) {
         const p = self.input.shift();
         if (p) {
-          if (!isNote(p) && p.kind === 'delivery') self.watch(p);
           yield p.msg;
           continue;
         }
         await new Promise<void>(r => (self.wake = r));
       }
     }
-    const options = this.options(resume);
+    const options = this.options(resume, box);
     this.state = 'live';
     this.store.ev('mind_start', { mind: this.name, resume: resume ?? null, model: options.model ?? null, effort: options.effort,
       boxed: shape.boxed, full: shape.full, web: shape.web });
@@ -453,14 +407,14 @@ export class Mind {
     void this.read(q, gen, resume);
   }
 
-  /** The options of a process of this mind as it is now: its conversation's, or a copy's of it. */
-  private options(resume: string | undefined): Options {
+  /** The options of a process of this mind as it is now. */
+  private options(resume: string | undefined, box: BoxRun | undefined): Options {
     const shape = this.shape!;
     const dirs = this.store.dirs(this.name);
     const sdkEnv = { CLAUDE_CODE_HOST_SCHEDULED_RUN: '1', CLAUDE_AGENT_SDK_CLIENT_APP: 'almighty-gm-host/1.0.0',
       CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CRON: '1', CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1',
       CLAUDE_CODE_STARTUP_FAILURE_RESULTS: '1' };
-    const env: Record<string, string | undefined> = this.box ? sdkEnv : { ...ownEnv(), ...sdkEnv };
+    const env: Record<string, string | undefined> = box ? sdkEnv : { ...ownEnv(), ...sdkEnv };
     const append = [this.base, this.info.brief, shapeText(shape, dirs.work)].filter(Boolean).join('\n\n');
     const options: Options = {
       ...modelOption(this.info.model),
@@ -477,118 +431,16 @@ export class Mind {
       ...toolOptions(shape),
       permissionPrompts: 'none',
       plugins: [{ type: 'local', path: this.cfg.plugin_dir, skipMcpDiscovery: true }],
-      mcpServers: this.box ? this.bridgeServer(`http://127.0.0.1:${this.box.relayPort}`, this.box.relayKey) : this.bridgeServer(this.cfg.url, this.info.token),
+      mcpServers: box ? this.bridgeServer(`http://127.0.0.1:${box.relayPort}`, box.relayKey) : this.bridgeServer(this.cfg.url, this.info.token),
       env,
       hooks: this.subscopes.hooks(),
       stderr: (d: string) => this.store.ev('stderr', { mind: this.name, d: d.slice(0, 500) }),
     };
-    if (this.box) {
-      options.spawnClaudeCodeProcess = this.box.spawn;
+    if (box) {
+      options.spawnClaudeCodeProcess = box.spawn;
       // The box has its own config folder (CLAUDE_CONFIG_DIR, box.ts), so its transcripts are its own.
     }
     return options;
-  }
-
-  /**
-   * A person's line does not wait for what the conversation is busy with, whatever that is: a long answer, a call, a
-   * command, a compaction. Claude Code reads a line at the next step of the running turn; one still unread after
-   * `timing.unreadMs` (at once while the conversation is compacted, which takes a minute) is taken back out of its queue
-   * and answered by a copy of the conversation (`Aside`). Nothing running is cut: `priority: 'now'` drops the answer being
-   * written and the result of a call (engine.test.ts). Claude Code says whether it still had the line, so a line has one
-   * reader.
-   */
-  private watch(p: Pending, ms = this.compacting ? 0 : timing.unreadMs) {
-    if (!p.passed) setTimeout(() => void this.passOn(p), ms).unref();
-  }
-
-  private async passOn(p: Pending) {
-    const uuid = p.msg.uuid;
-    const waits = () => !this.closed && this.outstanding.get(uuid) === p && !p.resumedBy && !this.reading.has(p) && !this.done.includes(p);
-    if (!waits()) return;
-    const q = this.query as (Query & { cancelAsyncMessage?(uuid: string): Promise<boolean> }) | undefined;
-    // In the SDK, but not in its types yet. Without it a line waits for the next step, as before.
-    if (!q?.cancelAsyncMessage || !this.up || !this.sessionId || !this.events.mayPassOn(this)) return this.watch(p, timing.unreadMs);
-    this.passing++;
-    const taken = await q.cancelAsyncMessage(uuid).catch(() => false);
-    this.passing--;
-    if (!waits()) return;   // being read, or the process ended and the next one gets it
-    if (!taken) return this.watch(p, timing.unreadMs);
-    this.outstanding.delete(uuid);
-    // Claude Code reads a message once by its uuid: given back, the line is a new one.
-    p.msg = { ...p.msg, uuid: randomUUID() };
-    if (this.stopping) { this.backlog.push(p); return; }   // it goes in with the stop line
-    p.passed = true;
-    this.store.ev('pass_on', { mind: this.name, line: p.id, compacting: this.compacting });
-    const a = new Aside(p, {
-      heard: (_, m) => this.heardAside(m),
-      turn: (_, line, did, spend, r) => this.events.asideTurn(this, line, did, spend, r),
-      ended: (a, did, spend, error) => {
-        this.asides.delete(a);
-        const lost = a.tasks;
-        this.tellTasks();
-        this.store.ev('aside_end', { mind: this.name, line: p.id, answered: a.answered, error: error ?? null });
-        this.events.asideEnded(this, a.answered ? undefined : p, did, lost, spend, error);
-      },
-    }, timing.restMs);
-    const preface = this.events.passedOn(this, p);
-    this.asides.add(a);
-    this.busyChanged();
-    a.start(this.queryFn, this.options(this.sessionId), preface);
-  }
-
-  /** What was handed over under this id and no turn has read yet. */
-  unread(id: string): Pending[] {
-    return [...this.outstanding.values(), ...this.backlog].filter(p => p.id === id && !this.reading.has(p) && !this.done.includes(p));
-  }
-
-  /** A note for every copy, read at its next step. */
-  tellAsides(msg: Msg) {
-    for (const a of this.asides) a.tell({ ...msg, uuid: randomUUID() });
-  }
-
-  /** What a copy's Claude Code says that concerns the whole mind. */
-  private heardAside(m: SDKMessage) {
-    this.provider(m);
-    if (m.type === 'system' && m.subtype === 'background_tasks_changed') this.tellTasks();
-    if (m.type === 'system' && m.subtype === 'task_notification' && m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-    const said = told(m);
-    if (said) this.store.ev('claude_code', { mind: this.name, aside: true, ...said });
-  }
-
-  /** Ends the copies, with what they run. What goes back to the conversation: the lines they had not answered, and what
-   * they had done and nobody was told yet. */
-  private endAsides(): Pending[] {
-    const back = [...this.asides].flatMap(a => this.events.givenBack(a.answered ? undefined : a.line, a.untold()));
-    for (const a of this.asides) a.close();
-    this.asides.clear();
-    return back;
-  }
-
-  /** The live background tasks changed, the conversation's own or a copy's. */
-  private tellTasks() {
-    const tasks = [...this.own, ...[...this.asides].flatMap(a => a.tasks)];
-    if (JSON.stringify(tasks) !== JSON.stringify(this.tasks)) {
-      this.store.mind(this.name).tasks = tasks;
-      this.store.save();
-      this.events.tasks(this, tasks);
-    }
-    this.busyChanged();
-  }
-
-  /** A message waits in the queue of a working subagent: what that one waits on steps aside for it. */
-  private wrote(agent: string) {
-    this.written.add(agent);
-    this.theyStepAside(agent);
-  }
-
-  private theyStepAside(agent: string) {
-    if (!this.written.has(agent)) return;
-    for (const [id, t] of this.theirs) if (t.agent === agent && t.movable) { t.movable = false; this.toBackground(id); }
-  }
-
-  private toBackground(id: string) {
-    this.query?.backgroundTasks(id).catch(e =>
-      this.store.ev('background_error', { mind: this.name, err: String(e).slice(0, 300) }));
   }
 
   private async read(q: Query, gen: number, resumed: string | undefined) {
@@ -597,7 +449,7 @@ export class Mind {
     try {
       for await (const m of q) {
         if (gen !== this.gen) break;
-        heard = this.up = true;
+        heard = true;
         this.handle(m);
       }
     } catch (e) {
@@ -628,9 +480,14 @@ export class Mind {
     const unanswered = [...this.outstanding.values()];
     this.outstanding.clear();
     this.input = [];
-    for (const p of unanswered) p.resumedBy = undefined;
-    this.backlog.unshift(...unanswered, ...this.endAsides());
-    this.own = [];
+    for (const p of unanswered) {
+      const begun = !this.frames || this.reading.has(p) || this.done.includes(p) || !!p.resumedBy;
+      p.resumedBy = undefined;
+      // Under a new uuid: Claude Code passes over, without a word, a message whose uuid its transcript has.
+      p.msg = { ...(begun && p.again ? p.again() : p.msg), uuid: randomUUID() };
+    }
+    this.due = unanswered.find(p => p.kind === 'work') ?? this.due;
+    this.backlog.unshift(...unanswered.filter(p => p.kind !== 'work'));
   }
 
   private ended(gen: number, error: string | undefined) {
@@ -668,7 +525,7 @@ export class Mind {
       case 'system':
         if (m.subtype === 'init') {
           this.modelId = m.model;
-          this.inTurn = true;
+          this.beginTurn();
           this.standsIn = false;
           this.store.ev('init', {
             mind: this.name, session: m.session_id, model: m.model, tools: m.tools.length,
@@ -682,45 +539,37 @@ export class Mind {
           if (!this.atWork) this.inTurn = false;
           this.busyChanged();
         } else if (m.subtype === 'task_notification') {
-          // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
-          if (m.status === 'stopped' && !m.reason) void this.subscopes.stopped(m.task_id);
-          this.written.delete(m.task_id);
-          for (const [id, t] of this.theirs) if (t.agent === m.task_id) this.theirs.delete(id);
-        } else if (m.subtype === 'status') {
-          this.compacting = m.status === 'compacting';
-        } else if (m.subtype === 'task_started') {
-          const their = m.tool_use_id && !m.is_backgrounded ? this.theirs.get(m.tool_use_id) : undefined;
-          if (their) { their.movable = true; this.theyStepAside(their.agent); }
+          const st = this.store.mind(this.name);
+          if (m.status !== 'stopped') {
+            // By the name the mind gave it, from the list, which goes without it only after this word; one that was not there ran in the
+            // foreground, and its result is the call's. Never by `summary`: that is a helper's whole report, words of others in it.
+            const task = st.tasks.find(t => t.id === m.task_id);
+            if (task) st.unread = [...(st.unread ?? []).filter(t => t.id !== task.id), { ...task }];
+          } else if (!m.reason) {
+            // Whoever stopped it: the mind, the host (the budget) or an interrupt. One a restart ended is not stopped.
+            st.lost = st.lost.filter(t => t.id !== m.task_id);
+            void this.subscopes.stopped(m.task_id);
+          }
+          this.store.save();
         } else if (m.subtype === 'compact_boundary') {
           const c = m.compact_metadata;
           this.store.ev('compact_boundary', { mind: this.name, trigger: c?.trigger ?? null, pre_tokens: c?.pre_tokens ?? null, post_tokens: c?.post_tokens ?? null });
-          this.context = Number(c?.post_tokens) || 0;
-          this.compactFloor = this.context;
-          this.said.clear();
-          this.compactAskedAt = 0;
         } else if (m.subtype === 'background_tasks_changed') {
-          this.own = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
-          this.tellTasks();
+          const tasks = m.tasks.filter(t => !t.ambient).map(t => ({ id: t.task_id, description: t.description }));
+          const st = this.store.mind(this.name);
+          st.tasks = tasks;
+          // One that works again will finish again.
+          st.unread = st.unread?.filter(t => !tasks.some(l => l.id === t.id));
+          this.store.save();
+          this.events.tasks(this, tasks);
+          this.busyChanged();
         }
         break;
       case 'result':
         this.onResult(m);
         break;
-      case 'assistant': {
-        // A subagent's request has its own context; only the session's own requests measure what the next turn re-reads.
-        const u = m.parent_tool_use_id == null ? m.message?.usage : undefined;
-        if (m.parent_tool_use_id == null) this.inTurn = true;
-        if ('agent_id' in m && m.agent_id)
-          for (const c of m.message?.content ?? []) if (c.type === 'tool_use') this.theirs.set(c.id, { agent: m.agent_id });
-        if (u) this.context = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-        break;
-      }
-      case 'user':
-        if ('agent_id' in m && m.agent_id && Array.isArray(m.message.content)) {
-          const agent = m.agent_id;
-          for (const c of m.message.content) if (c.type === 'tool_result' && this.theirs.delete(c.tool_use_id)
-            && ![...this.theirs.values()].some(t => t.agent === agent)) this.written.delete(agent);
-        }
+      case 'assistant':
+        if (m.parent_tool_use_id == null) this.beginTurn();
         break;
       default:
         break;
@@ -757,14 +606,20 @@ export class Mind {
   private became(uuid: string | undefined, state: string | undefined) {
     const p = uuid ? this.outstanding.get(uuid) : undefined;
     if (!p) return;
-    if (state === 'started') { this.inTurn = true; this.reading.add(p); return; }
+    if (state === 'started') { this.beginTurn(); this.reading.add(p); return; }
     if (state === 'queued' || !this.reading.delete(p)) return;
     this.done.push(p);
     this.endTurn();
   }
 
+  /** A turn runs: what had finished before it is in front of it. */
+  private beginTurn() {
+    if (this.inTurn) return;
+    this.inTurn = true;
+    for (const t of this.store.mind(this.name).unread ?? []) t.turn = true;
+  }
+
   private onResult(r: SDKResultMessage) {
-    this.compacting = false;
     this.inTurn = false;
     const failure = r.subtype === 'success' ? undefined : r.startup_failure_reason;
     if (failure) {
@@ -777,8 +632,8 @@ export class Mind {
     // The list holds at most 64; what is past it stays outstanding.
     if (!this.frames) this.done = [...new Set([...this.done, ...(r.user_message_uuids ?? []).flatMap(u => this.outstanding.get(u) ?? [])])];
     // A success with no model turn (Claude Code's empty result right after a resume) answered nobody: what it read waits
-    // for the turn that follows. Only a control command (`/compact`, which runs no turn) or context is done by it.
-    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0 && ![...this.reading, ...this.done].some(p => p.kind === 'control' || p.kind === 'context')) {
+    // for the turn that follows.
+    if (r.subtype === 'success' && !r.is_error && r.num_turns === 0) {
       this.store.ev('result_empty', { mind: this.name });
       return;
     }
@@ -809,13 +664,14 @@ export class Mind {
     this.store.save();
     if (r.subtype === 'success' && r.is_error) {
       // The provider refused or failed (rate limit, overload, server error): nobody was answered. The session holds what
-      // the turn read; a control command is not tried again.
+      // the turn read.
       this.failures++;
       const by = this.events.failedTurn(this, read, spend, r)?.msg.uuid;
-      for (const p of read) if (by && p.kind !== 'control') p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
+      for (const p of read) if (by) p.resumedBy = by; else this.outstanding.delete(p.msg.uuid);
       return;
     }
     this.failures = 0;
+    if (r.subtype === 'success') st.unread = st.unread?.filter(t => !t.turn);
     for (const p of read) this.outstanding.delete(p.msg.uuid);
     this.events.result(this, read, spend, r);
   }
@@ -841,33 +697,24 @@ export class Mind {
     return r.ok;
   }
 
-  /** `stopTask` for every live background task: a task stopped this way does not resume and refuses messages. The copies
-   * end, and the lines they had not answered go back to the conversation. `ok` false when Claude Code did not answer within CONTROL_TIMEOUT_MS. */
+  /** `stopTask` for every live background task: a task stopped this way does not resume and refuses messages.
+   * `ok` false when Claude Code did not answer within CONTROL_TIMEOUT_MS. */
   async stopTasks(): Promise<{ tasks: Task[]; ok: boolean }> {
     const tasks = [...this.tasks];
-    const own = [...this.own];
-    const theirs = [...this.asides].flatMap(a => a.tasks);
-    for (const t of theirs) void this.subscopes.stopped(t.id);
-    // The stop line names what a stop ended; Claude Code tells the conversation of its own tasks only.
-    this.backlog.push(...this.endAsides(), ...(this.stopping ? [] : this.events.lost(this, theirs)));
-    this.tellTasks();
     if (this.state !== 'live' || !this.query) return { tasks, ok: true };
     const q = this.query;
-    const r = await within(Promise.all(own.map(t => q.stopTask(t.id).catch(e =>
+    const r = await within(Promise.all(tasks.map(t => q.stopTask(t.id).catch(e =>
       this.store.ev('stop_task_error', { mind: this.name, task: t.id, err: String(e).slice(0, 300) })))), CONTROL_TIMEOUT_MS);
     return { tasks, ok: r.ok };
   }
 
   /** End the process now (a stop Claude Code did not answer): its background tasks end with it; what it was handed
-   * and did not answer goes first when it is resumed. */
-  kill() {
+   * and did not answer goes first when it is resumed. `told`: the caller tells the conversation which tasks ended. */
+  kill(told = false) {
     if (this.state === 'down') return;
     this.store.ev('mind_kill', { mind: this.name });
-    const tasks = [...this.tasks];
     this.takeBack();
-    if (!this.stopping) this.backlog.push(...this.events.lost(this, tasks));
-    this.store.mind(this.name).tasks = [];
-    this.store.save();
+    this.events.lost(this, told);
     this.stopProcess();
     this.forgetTurn();
     this.busyChanged();
@@ -885,7 +732,9 @@ export class Mind {
 
   close() {
     this.closed = true;
-    this.endAsides();
+    // Its rest is not told any more: the host may be gone by then, its log closed.
+    clearTimeout(this.resting);
+    this.resting = undefined;
     this.stopProcess();
   }
 

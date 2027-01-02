@@ -9,6 +9,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Wires a {@link VoiceSession} to the microphone, the provider and the server: one {@link Microphone} and one
@@ -19,6 +20,7 @@ import java.util.function.LongSupplier;
 public final class VoiceController implements VoiceSession.Effects {
     private final Consumer<String> server;
     private final LongSupplier clock;
+    private final Supplier<String> spoken;
     private final VoiceSession session = new VoiceSession(this);
     private final Queue<Runnable> events = new ConcurrentLinkedQueue<>();
     private Microphone mic;
@@ -30,9 +32,11 @@ public final class VoiceController implements VoiceSession.Effects {
     private long startedAt;
     private long firstWordsAt;
 
-    public VoiceController(Consumer<String> server, LongSupplier clock) {
+    /** {@code spoken}: the languages the player likely speaks ({@link SpokenLanguages}), asked at each utterance on the client thread. */
+    public VoiceController(Consumer<String> server, LongSupplier clock, Supplier<String> spoken) {
         this.server = server;
         this.clock = clock;
+        this.spoken = spoken;
     }
 
     public VoiceSession session() {
@@ -48,8 +52,9 @@ public final class VoiceController implements VoiceSession.Effects {
 
     @Override
     public void start(int id) {
-        String language = ClientConfig.LANGUAGE.get();
-        ScribeStream s = new ScribeStream(language, new ScribeStream.Listener() {
+        String own = ClientConfig.LANGUAGE.get();
+        boolean named = named(own);
+        ScribeStream s = new ScribeStream(named ? own : spoken.get(), !named, new ScribeStream.Listener() {
             @Override
             public void event(Scribe.Event e) {
                 events.add(() -> {
@@ -169,6 +174,11 @@ public final class VoiceController implements VoiceSession.Effects {
     public void reset() {
         session.voiceOff();
         events.clear();
+    }
+
+    /** Whether the player's own setting names languages: it goes before whatever the computer tells. */
+    static boolean named(String own) {
+        return !own.isBlank() && !own.strip().equalsIgnoreCase(SpokenLanguages.DETECTED);
     }
 
     /** The provider's error types as the player's message keys. */

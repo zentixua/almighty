@@ -4,7 +4,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
 
 - `bot/`: player bots (`Bots`: who is here, their ticks in turns, their end; `BotLogin`: the way in, name protection; `BotActs`: rights for what a bot does in the world; `BotLabels`: the marker; `Bot`: connection, packet reception, inbox,
   hearing; the agent and the requester it was made for, whose it is to remove, `Gate.requireOwn`, #577; `BotPlayer`: bot player class; `BotConnection`: its end and the reason; the login step mods expect: `Platform.preLogin`; `Controls`: client keyboard and mouse; `Vehicles`: the bot's vehicle;
-  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot or on a mount that walks, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, `Ride` straight in a boat or another vehicle; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
+  `VehicleDriver`: mod vehicle driver; `Steps`/`Program`: `bot.act` steps; `WalkTo`: `walk_to`, which picks the way as it starts and owns the movement keys: `Walk` on foot or on a mount that walks, driven by `engine/`, `FlyTo` in creative flight, to rest at the point, by the way `Airway` finds, `Ride` straight in a boat or another vehicle; `Aim`: turns a click so the crosshair is on what it names, or says why not; `Cell`: one block into one cell, by what the game answers to `Placing` and from a place `Approach` finds, which `walk_to` with `reach` (`Reach`) uses too; `Pick`: the pick-block key and the creative inventory; `Eye`: vision without an image).
   `view/EyeView`: first-person image (a map on an item frame drawn as its picture, as players see it); `world/Rays`: rays through ready chunks. Bots know nothing about other mods;
   the mod id is not in bot data (UUID: `AgentBot:<name>`).
 
@@ -19,6 +19,7 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   `mixauth/MixAuthLogin` is the `policy/Logins.Mod` of MixAuth ([policy-gate](policy-gate.md)): it vouches for a bot and says
   who has still to log in. MixAuth has no API and owners' rights rest on what its classes mean, so only versions checked on a
   server are taken (`VERSIONS`); any other is `Logins.UNSUPPORTED`.
+  `iris/IrisShaders` (1.21.1) says whether a shader pack draws the world: pages in the world are drawn another way then ([clients](clients.md)).
   `ledger/LedgerHistory` reads who changed what in the world (#744) from Ledger (Fabric) or Neo-Ledger, its NeoForge port:
   one mod id and one interface, `LedgerApi` (beside it only the length of its queue, `ActionQueueService.size`, as
   `/ledger status` says it: the API has no word for rows not written yet). It is the only class naming them, a `WorldHistory.Source`; `world/WorldHistory`
@@ -47,7 +48,15 @@ Player bots, compat modules, and the optional client part with push-to-talk voic
   client's final commit flushes the tail (padded with 0.3 s of silence: a commit of under 0.3 s of uncommitted audio is
   `commit_throttled` and closes the session) and is followed by a 0.5 s silent marker commit; the provider answers each
   commit in order, so after the stop non-empty commits are appended and the first empty one ends the wait
-  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`, `max_session_duration_seconds` = the reservation). The key: console `/almighty voice key`
+  (`VoiceSession`, bounded by 6 s; closing our side early drops the answers) (`ElevenLabs`,
+  `max_session_duration_seconds` = the reservation). Languages (#988): the provider guesses from the sound alone and
+  takes named ones only as a strict limit, so `voice.language` wins, and with `auto` `client/voice/SpokenLanguages`
+  names the computer's, its keyboard layouts' (`KeyboardLayouts`, by JNA: Windows `GetKeyboardLayoutList`, macOS Text
+  Input Sources, Linux the X keymap's groups looked up in xkeyboard-config's `evdev.xml`; without Xwayland, or where
+  that file is elsewhere, as on NixOS, no layouts) and the game's. The game's default language alone says nothing and
+  is left to the provider. A main language the provider does not take is refused before the token is looked at, so
+  `ScribeStream` opens the same line's session anew without the list. Not `multilang_mode`: the provider warns of
+  short phrases. CI looks at real layouts on Linux alone. The key: console `/almighty voice key`
   (`VoiceCommand`) or `config/almighty/voice.key` (600), held as `Secret` (redacted). A spoken `ask` goes through
   `voice/AskBridge` to `GmCommand.submit` (the `/gm` path), its `gm` event marked `input: "voice"`. The long-text box
   (1.21.1, where the game has no dialogs; 26.x uses a vanilla dialog, [feed-and-chat](feed-and-chat.md)): a client

@@ -17,8 +17,8 @@ The server tells you what it contains; you do not need to guess from memory.
    `worldgen/structure`, a mod's `<mod>/<name>`; `catalog/registries` lists them all with their sizes.
    `file {action: "list", path: "catalog/mods"}` lists every mod. Answers are paged: continue with
    `offset: next_offset`.
-2. Look and read: `view {kind: "eye"}` and `view {kind: "blocks"}` (block states), `entities` around a place,
-   `status {player}` for a player's inventory.
+2. Look and read: `view {kind: "eye"}` and `view {kind: "blocks"}` (block states), `entities` with `fields: ["data"]` for all
+   that a mod saves of a thing (needs `observe.players`), `status {player}` for a player's inventory.
 3. Try in a prepared test area away from players, with `build` so it can be undone. Bots press mod buttons with
    `payload` and drive rider-input vehicles once they are in the `almighty:driven_by_rider` tag.
 4. Write what worked into a file (`file {action: "write", path: "notes/mods/<mod id>.md", text}`) so the next

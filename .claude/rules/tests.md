@@ -28,7 +28,7 @@ report and adding a test class: the `gametest` skill.
 - A GameTest tick is not 50 ms: never assume async work finishes within N ticks. A `thenWaitUntil` or
   `succeedWhen` on real-time work checks with `GmGameTests.inRealTime`, its timeout in ticks being at least that many
   milliseconds. Where a test measures something on the move against real-time work, every tick waits for that work
-  (`PathingBehavior.awaitSearches`). `wait: 0` answers in the call's own tick; await job completion by ticks and a response with a timed `get`. Snapshot responses complete off the server
+  (`Lookout.awaitSearches`). `wait: 0` answers in the call's own tick; await job completion by ticks and a response with a timed `get`. Snapshot responses complete off the server
   thread (`thenApplyAsync`).
 - A method called on the server thread (GameTest) runs immediately (`server.execute` does not enqueue on that
   thread); `join` on a future waiting for a tick deadlocks the server thread.

@@ -40,8 +40,9 @@ lines: `[player Petya · via gm · 20:01:05 · delivery d812 · in: scope mind:r
 A scope named there is one somebody opened; what runs inside it for the person (your helpers' and other minds' own
 scopes, `for-<name>`) counts as it, unless one is paused and the other is not. A mind alone (`mind:raid-host`) does
 something for them outside any game; it is left out when a game of that mind is named.
-Read it before you answer about a game: if another mind owns it, forward the line (`say` to `mind/<owner>`) and tell
-the person where to speak; do not start a second copy.
+Read it before you answer about a game: if another mind owns it, that mind knows how the game stands, and a second copy
+would run beside the first. The person's words go to it (`say` to `mind/<owner>`), and the person hears from you that they
+did. Put into the note what the person was told, as it does not show it by itself: to them all of you are one game master.
 
 `at 12 64 -30 minecraft:overworld · looking at minecraft:chest 13 64 -31` is where the person stood when the line came
 and what was under their crosshair, up to 20 blocks away: `looking at player Bob`, or `looking at minecraft:horse <uuid> of
@@ -58,7 +59,6 @@ needs `observe.players`); without `at` you may not look at that person.
   again until they ask.
 
 ## When you host something shared
-- Route each joiner's lines about it to the owning mind as soon as they join (a claim like the one above), and end
-  the claims with the game (`scope stop`, or their `ttl_hours`).
+- Claim each joiner's lines about it as soon as they join; the claims end with the game (`scope stop`, `ttl_hours`).
 - `rule {"action": "list"}` shows your rules and every claiming rule; check it before you add a claim that would
   take a person's lines from another game.

@@ -313,8 +313,8 @@ public final class GmConsentGameTests {
     }
 
     /**
-     * A person's join is their consent to the game hearing them (the rule and file tool descriptions, the base's "one
-     * owner"): a builder starts a game, so its owner is the builder's companion acting for them (rules, but no
+     * A person's join is their consent to the game hearing them (the rule and file tool descriptions, the note
+     * {@code compose_a_mode}): a builder starts a game, so its owner is the builder's companion acting for them (rules, but no
      * observe.lines, an admin's). It takes the lines of members who joined by their click on a join button (the game's,
      * or one their own companion offers when they ask in words; words never write a grant, not even on their ticket),
      * and of nobody else (403 naming the person who can allow it). /gm leave ends it at their next line, and a ticket

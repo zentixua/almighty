@@ -31,7 +31,6 @@ import ua.zentix.almighty.web.spi.MeshMode;
 import ua.zentix.almighty.web.spi.RenderHandle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
@@ -130,46 +129,6 @@ public final class RenderService implements AuiRenderService {
         } finally {
             GlStateManager._bindTexture(previousTexture);
             GlStateManager._glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousFramebuffer);
-        }
-    }
-
-    /**
-     * Keeps the Fabulous chain targets on the same depth format as the
-     * stencil-enabled main target. Vanilla copies depth from the main target
-     * into these every frame via a raw glBlitFramebuffer with no format check;
-     * once the main target switches to GL_DEPTH32F_STENCIL8 the mismatch makes
-     * the driver emit GL_INVALID_OPERATION ("Depth formats do not match") every
-     * frame and the copy silently fails, so translucent terrain and particles
-     * lose occlusion against the opaque world. Called on every stencil-mask
-     * begin because these targets are recreated on resource reloads and
-     * graphics-mode switches.
-     */
-    private static void enableFabulousChainStencil() {
-        LevelRenderer levelRenderer = Minecraft.getInstance().levelRenderer;
-        if (levelRenderer == null) return;
-        enableStencilIfPresent(levelRenderer.getTranslucentTarget());
-        enableStencilIfPresent(levelRenderer.getItemEntityTarget());
-        enableStencilIfPresent(levelRenderer.getParticlesTarget());
-        enableStencilIfPresent(levelRenderer.getWeatherTarget());
-        enableStencilIfPresent(levelRenderer.getCloudsTarget());
-    }
-
-    private static void enableStencilIfPresent(RenderTarget target) {
-        if (target == null || !ensureStencilProbe()) return;
-        try {
-            if (!target.isStencilEnabled()) target.enableStencil();
-            applyStencilToTarget(target);
-        } catch (RuntimeException failure) {
-            disableStencilForSession("Fabulous render target rejected a stencil attachment", failure);
-        }
-    }
-
-    private static boolean isMainFramebuffer(int framebufferId) {
-        try {
-            RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
-            return main != null && main.frameBufferId == framebufferId;
-        } catch (RuntimeException | LinkageError ignored) {
-            return false;
         }
     }
 
@@ -313,9 +272,7 @@ public final class RenderService implements AuiRenderService {
         if (!renderTarget.useDepth) return;
         if (!ensureStencilProbe()) return;
 
-        if (renderTarget == Minecraft.getInstance().getMainRenderTarget()) {
-            enableFabulousChainStencil();
-        }
+        if (renderTarget == Minecraft.getInstance().getMainRenderTarget() || renderTarget instanceof ua.zentix.almighty.web.render.PageTarget) return;
         try {
             applyStencilToTarget(renderTarget);
         } catch (RuntimeException failure) {
@@ -337,29 +294,6 @@ public final class RenderService implements AuiRenderService {
                 disableStencilForSession("depth-copy target rejected a stencil attachment", failure);
             }
         }
-    }
-
-    /**
-     * Re-applies stencil to the Fabulous chain targets after they are recreated
-     * by resource reloads or graphics-mode switches while the main target keeps
-     * its stencil-enabled depth format. Called once per client tick; cheap
-     * (null/boolean checks) unless a target actually needs rebuilding.
-     */
-    public void reconcileFabulousChainStencil() {
-        Minecraft minecraft = Minecraft.getInstance();
-
-        if (minecraft == null || minecraft.getOverlay() != null) return;
-        RenderTarget main = minecraft.getMainRenderTarget();
-        if (main == null) return;
-        if (!ensureStencilProbe()) return;
-
-        try {
-            if (!main.isStencilEnabled()) main.enableStencil();
-        } catch (RuntimeException failure) {
-            disableStencilForSession("main render target rejected a stencil attachment", failure);
-            return;
-        }
-        if (main.isStencilEnabled()) enableFabulousChainStencil();
     }
 
     @Override
@@ -709,7 +643,7 @@ public final class RenderService implements AuiRenderService {
             if (state.framebufferId() == framebufferId) return true;
         }
 
-        return isMainFramebuffer(framebufferId);
+        return ua.zentix.almighty.web.render.PageTarget.is(framebufferId);
     }
 
     @Override

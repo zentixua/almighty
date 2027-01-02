@@ -2,8 +2,7 @@
 // (`[player Alex · via chat · 10:02:15 · delivery d7] text`, `[rule …]`, `[mind …]`, `[host …]`, `[event …]`) and the
 // SDK message around it. A person's own line is human input (`origin: {kind: "human"}`); everything else is a declared
 // scheduled run (`origin: task-notification / scheduled-trigger`), which Claude Code frames as a scheduled delivery,
-// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`);
-// a person's line does not wait for work that can step aside (`Mind.handOver`).
+// never as the user's words, in the middle of a turn too. Both are read at the next tool boundary (`priority: "next"`).
 import { randomUUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { Delivery, Stop, Touch } from './protocol.js';
@@ -31,10 +30,8 @@ function head(d: Delivery): string {
   return KINDS.has(kind) && kind !== 'player' ? `${kind}${name}` : `event ${kind}${name}`;
 }
 
-/** `in: scope mind:raid-host/raid (paused), claim raid-join→raid-host`: what touches the line's person, or ''. An
- * empty list (not an absent one) is a change to nothing: `in: nothing now`. */
+/** `in: scope mind:raid-host/raid (paused), claim raid-join→raid-host`: what touches the line's person, or ''. */
 export function touchingText(touching: Touch[] | undefined): string {
-  if (touching && !touching.length) return 'in: nothing now';
   const parts: string[] = [];
   for (const t of touching ?? []) {
     if (t.more) parts.push(`${t.more} more`);
@@ -58,14 +55,14 @@ export function placeText(d: Delivery): string {
   return parts.join(' · ');
 }
 
-export function deliveryText(d: Delivery, at: Clock): string {
-  let tail = '';
+/** `cut`: the process ended while a turn was reading it, and it is handed over again to the same conversation. */
+export function deliveryText(d: Delivery, at: Clock, cut = false): string {
+  let tail = cut ? ' · handed over again: the process ended while you were on it; what you did for it stands above' : '';
   const place = d.kind === 'line' ? placeText(d) : '';
   if (place) tail += ` · ${place}`;
   const touching = d.kind === 'line' ? touchingText(d.touching) : '';
   if (touching) tail += ` · ${touching}`;
   const lacks = d.kind === 'line' ? (d.lacks ?? []).filter(Boolean) : [];
-  if (d.kind === 'line' && d.lacks && !d.lacks.length) tail += ' · speaker lacks: nothing now';
   if (lacks.length) {
     // One sentence when every power has the same; otherwise each says which power it is for.
     const said = lacks.filter(p => d.allow?.[p]);
@@ -74,8 +71,9 @@ export function deliveryText(d: Delivery, at: Clock): string {
     tail += ` · speaker lacks: ${lacks.join(', ')}${said.length ? ` (${who})` : ''}`;
   }
   if (d.redelivered) {
+    // The server says of each whether it still runs. An older one names only those that ended, so none named is not "nothing done".
     const done = (d.effects ?? []).map(e => e.summary).filter(Boolean);
-    tail += ` · redelivered after a restart${done.length ? `; already done for it: ${done.join('; ')}` : '; nothing was done for it yet'}`;
+    tail += ` · redelivered after a restart; ${done.length ? `calls made for it before: ${done.join('; ')}` : 'the server names no call made for it'}`;
   }
   // A player's long text (the /gm box) keeps its line breaks; each line after the first is marked as theirs, so no line
   // of it can start an envelope and pass for another speaker or a note.
@@ -98,10 +96,12 @@ export function readHead(text: string): { kind: string; name?: string; delivery:
   return { kind, name: name.join(' ') || undefined, delivery, redelivered: parts.slice(at + 1).some(p => p.startsWith('redelivered after a restart')) };
 }
 
-export function stopText(s: Stop, tasks: string[], at: Clock): string {
+/** `unread`: tasks that had finished, whose word the ended process took with it. */
+export function stopText(s: Stop, tasks: string[], at: Clock, unread: string[] = []): string {
   const who = s.by ? `player ${s.by} · via /gm stop` : 'host · stop';
   const bg = tasks.length ? ` Background tasks stopped: ${tasks.join('; ')}.` : ' No background task was running.';
-  return `[${who} · ${at(s.time)} · stop ${s.stop}] ${s.text}${bg}`;
+  const done = unread.length ? ` Finished before that, though you may not have read its result: ${unread.join('; ')}.` : '';
+  return `[${who} · ${at(s.time)} · stop ${s.stop}] ${s.text}${bg}${done}`;
 }
 
 export function hostText(text: string, t: number, at: Clock): string {
@@ -115,7 +115,7 @@ function fireReason(kind: string): string {
 }
 
 /** What every message the host builds from others' words carries: Claude Code delivers the text as written and reads no
- * syntax of its own in it. The host's `/compact` is the one message without it: that one is Claude Code's syntax. */
+ * syntax of its own in it. */
 const AS_WRITTEN = { client_composed: true } as const;
 
 /** A person's words (their line, their stop): human input. */
@@ -135,40 +135,7 @@ export function noteMessage(text: string, reason: string): Msg {
   };
 }
 
-/** Claude Code's own `/compact`, asked for on the host's local control socket (`control.ts`). The origin is the
- * one the measurement prototype used for it: a channel, read at the next free turn, never a person's words. */
-export function compactMessage(): Msg {
-  return {
-    type: 'user', message: { role: 'user', content: '/compact' }, parent_tool_use_id: null,
-    priority: 'later', origin: { kind: 'channel', server: 'almighty-host' }, uuid: randomUUID(), session_id: '',
-  };
-}
-
-export function deliveryMessage(d: Delivery, at: Clock): Msg {
-  const text = deliveryText(d, at);
+export function deliveryMessage(d: Delivery, at: Clock, cut = false): Msg {
+  const text = deliveryText(d, at, cut);
   return d.kind === 'line' ? humanMessage(text) : noteMessage(text, d.source?.kind ?? 'note');
-}
-
-/**
- * A person's line with its `in:` only when it changed since this person's last line to the mind (`speaker lacks`, a
- * warning, stays on every line; its going away is said)
- * (`said`: what the session was last told, by person), so a conversation does not carry the same envelope tail on
- * every line. A change to nothing is said (an empty list). The caller clears `said`
- * when the session may have lost it (a new process, a compaction).
- */
-export function onlyChanges(d: Delivery, said: Map<string, string>): Delivery {
-  if (d.kind !== 'line' || d.redelivered) return d;
-  const who = d.source?.name ?? '';
-  const touching = JSON.stringify(d.touching ?? []);
-  const lacks = JSON.stringify([d.lacks ?? [], d.allow ?? {}]);
-  const before = said.get(who);
-  said.set(who, JSON.stringify([touching, lacks]));
-  if (before === undefined) return d;
-  const [t0, l0] = JSON.parse(before) as [string, string];
-  const out: Delivery = { ...d };
-  if (touching === t0) delete out.touching;
-  else if (!d.touching?.length) out.touching = [];
-  // `speaker lacks` is a warning about lent powers: it goes on every line that has it (only a change to none is new).
-  if (lacks !== l0 && !d.lacks?.length) out.lacks = [];
-  return out;
 }

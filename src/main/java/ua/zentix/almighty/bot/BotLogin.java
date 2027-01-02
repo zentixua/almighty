@@ -7,6 +7,7 @@ import com.mojang.authlib.properties.Property;
 import com.mojang.logging.LogUtils;
 import com.mojang.util.UndashedUuid;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ServerboundClientCommandPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ClientInformation;
 import net.minecraft.server.level.ServerLevel;
@@ -17,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.phys.Vec3;
 import org.slf4j.Logger;
 import ua.zentix.almighty.GmConfig;
 import ua.zentix.almighty.GmServer;
@@ -24,7 +26,7 @@ import ua.zentix.almighty.bridge.Args;
 import ua.zentix.almighty.bridge.Caller;
 import ua.zentix.almighty.bridge.Dispatch;
 import ua.zentix.almighty.bridge.RpcException;
-import ua.zentix.almighty.engine.behavior.PathingBehavior;
+import ua.zentix.almighty.engine.behavior.Lookout;
 import ua.zentix.almighty.mixin.ProfilesAccess;
 import ua.zentix.almighty.platform.Mc;
 import ua.zentix.almighty.platform.Platform;
@@ -153,10 +155,11 @@ public final class BotLogin {
                         check(spec, caller);
                         // A stop of its scope while the bot was on its way: it never logs in.
                         if (scope != null && gm.scopes().stoppedSince(scope, seq)) throw Scopes.refusal(scope);
-                        PathingBehavior.warm();
+                        Lookout.warm();
                         place(bot, spec);
                         bot.spawner = by;
                         bot.spawnedFor = caller.requester();
+                        bot.spawnedVia = caller.via();
                         bot.scope = scope;
                         joining.remove(Bots.key(spec.name()), bot);
                     } catch (RpcException | RuntimeException e) {
@@ -284,7 +287,7 @@ public final class BotLogin {
         String disguise = disguise(spec);
         // The console and in-process callers act as the owner, who holds every row.
         if (disguise != null && caller != null && caller.agent() != null
-                && !gm.gate().holds(caller.agent().name(), caller.requester(), Node.BOTS_DISGUISE)) {
+                && !gm.gate().holds(ua.zentix.almighty.policy.Doer.of(caller), Node.BOTS_DISGUISE)) {
             RpcException e = new RpcException(403, "policy", "Not allowed: " + Node.BOTS_DISGUISE.key() + " (" + disguise
                     + "): bots are labelled on this server; the owner lifts it in config/almighty/rights/");
             e.detail("node", Node.BOTS_DISGUISE.key());
@@ -415,11 +418,13 @@ public final class BotLogin {
             refused(bot);
             throw RpcException.conflict("Bot " + bot.name + " was disconnected as it joined");
         }
+        boolean moves = spec.pos() != null || spec.dimension() != null && bot.player().level() != level;
+        if (moves) afresh(bot);
         ServerPlayer p = bot.player();
         if (spec.gamemode() != null) p.setGameMode(spec.gamemode());
         if (spec.pos() != null) {
             Mc.teleport(p, level, spec.pos()[0], spec.pos()[1], spec.pos()[2], spec.yaw(), spec.pitch());
-        } else if (spec.dimension() != null && p.level() != level) {
+        } else if (moves) {
             Mc.teleport(p, level, Mc.spawnPos(level).getX() + 0.5, Mc.spawnPos(level).getY(), Mc.spawnPos(level).getZ() + 0.5, spec.yaw(), spec.pitch());
         }
         // Head faces with the body: vision (getViewYRot) uses head rotation, which its tick sets only later.
@@ -428,6 +433,25 @@ public final class BotLogin {
         Mc.level(p).getChunkSource().move(p);
         bot.settle();
         LOG.info("GM: bot {} joined{}", spec.name(), spec.marker() ? "" : " without the marker");
+    }
+
+    /**
+     * A bot that is put somewhere else than where it left: a body placed there, without what was happening to it in the old place, which
+     * its saved data brings back (a fall's distance and motion, a glide, fire, frost, held breath, its death). The teleport itself takes it out of a saddle, and the game wakes a sleeper as it reads the data.
+     */
+    private static void afresh(Bot bot) {
+        if (bot.player().isDeadOrDying()) {
+            // As a player who logs in dead and presses the button: a new body. The game makes it at the bot's spawn point first, which
+            // costs a respawn anchor there one charge, as any respawn does.
+            bot.send(new ServerboundClientCommandPacket(ServerboundClientCommandPacket.Action.PERFORM_RESPAWN));
+        }
+        ServerPlayer p = bot.player();
+        p.resetFallDistance();
+        p.setDeltaMovement(Vec3.ZERO);
+        p.stopFallFlying();
+        p.clearFire();
+        p.setTicksFrozen(0);
+        p.setAirSupply(p.getMaxAirSupply());
     }
 
     void tick() {

@@ -243,7 +243,7 @@ public final class EffectTable {
      * How the journal records a command (undo reverts only what the GM's own operations recorded, at the operation,
      * {@code audit/CommandRecord}): {@code NOTHING} for reads and chat; {@code BOX} copies the box its entry names before
      * and after it runs; {@code AT} tags the entities new where it spawns them; {@code PLAYERS} diffs the
-     * players it targets, slots and state ({@code audit/PlayerSnapshot}); {@code SETTINGS} reads the shared
+     * players and the other creatures it targets, slots and state ({@code audit/PlayerSnapshot}, {@code audit/CreatureState}); {@code SETTINGS} reads the shared
      * setting it changes before and after ({@code world/Globals}); {@code PARTIAL}: undo
      * does not bring it back (its table says none or partial), so its change is partial; {@code UNRECORDED}: the table
      * says journal yet names no way to record it (a mod's entry without a box), so its change is partial too.
@@ -274,6 +274,8 @@ public final class EffectTable {
         for (Target t : List.of(Target.SELF, Target.OTHERS)) {
             if (Kinds.is(e.kind(t), Kinds.Trait.PLAYERS) && undoable(m, t, e.kind(t)) != Undoable.NONE) return Recorded.PLAYERS;
         }
+        // Only of whoever is no player (data merge entity, which the game refuses for a player).
+        if (e.byTarget.containsKey(Target.ENTITIES) && undoable(m, Target.ENTITIES, e.kind(Target.ENTITIES)) != Undoable.NONE) return Recorded.PLAYERS;
         if (weakest != Undoable.JOURNAL) return Recorded.PARTIAL;
         return settings ? Recorded.SETTINGS : Recorded.UNRECORDED;
     }

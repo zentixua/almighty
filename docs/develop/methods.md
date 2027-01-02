@@ -28,7 +28,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `status` | `detail?` (true, or a list of sections), `rows?` (the rights table's rows behind the answer) and `kind?` (one effect kind's) | Players online, tick rate and lag, your jobs, who you are and whose rights you carry; more with `detail` | `status` | `observe.world` |
 | `players` | none | Every player online | /rpc only | `observe.players` |
 | `player` | `player` | One player: position, health, game mode, inventory, effects | `status {player}` | `observe.players` (`observe.self` for the requester) |
-| `entities` | `center` + `radius?` \| `from` + `to` (neither: everywhere), `type?` (an id, a `#tag`, `ship`), `where?`, `fields?`, `limit?` (50), `wait?` | Entities and Sable's ships chosen by any field, nearest first, with counts by type; much to read becomes a job | `entities` | `observe.world` (other players are left out without `observe.players`; `type` player, `data` and a `where` on `vehicle`, `passengers`, `owner` or `team` need it) |
+| `entities` | `center` + `radius?` \| `from` + `to` (neither: everywhere), `type?` (an id, a `#tag`, `ship`), `where?`, `fields?`, `limit?` (50, up to 500), `wait?` | Entities and Sable's ships chosen by any field, nearest first, with counts by type; much to read becomes a job | `entities` | `observe.world` (other players are left out without `observe.players`; `type` player, `data` and a `where` on `vehicle`, `passengers`, `owner` or `team` need it) |
 | `blocks` | `from`, `to`, `properties?` (true), `find?` (block ids, `#tags`, states), `contents?` (what containers and signs hold), `with?` (`{from, dimension?}` or `{template, rotation?, mirror?}`, then without `to`: only the differences), `wait?` | A box as text in the layer format `build` takes; with `find`, or when it is too large for text, how many blocks of each kind and, with `find`, where, as a job | `view {kind: "blocks"}` | `observe.world` |
 | `map` | `center` + `size?` (128) \| `from` + `to`, `below?`, `image?`, `wait?` | A top-down map job | `view {kind: "map"}` | `observe.world` |
 | `look` | `from`, `to`, `direction` (the side you look from), `image?`, `wait?` | A side view of a box, as a job | `view {kind: "look"}` | `observe.world` |
@@ -39,7 +39,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another | `command {commands}` | `command` |
+| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another; `pieces`, `from`, `to` of a `place jigsaw` or `place structure`, which is built off the tick; `held_server_ms` when it held the server thread for a tick or longer at a stretch; `job` of a line that still goes on after 30 s | `command {commands}` | `command` |
 | `function` | `lines`, `args?` (macro values), `pos?`, `override?`, `wait?` (20, at most 20) | `ok`, `results` as `command`'s, per line; `returned` for a `return` that ended it (`ok`, `result`, `line`, `ran_lines`); `stopped` for a line refused (`ran_lines`, `line`, `error`); the job when it still runs after `wait` | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `picture` | `picture` (a file under `media/`), `wide?` (1) | `maps` (the ids of the maps that show it, row by row from the top left; the same picture at the same `wide` gives the same ones), `wide`, `high`, and `png_base64`, as it looks on them. Undo leaves maps | `file {action: "maps"}` | `build` |
@@ -57,8 +57,8 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `jobs` | `detail?` | Running jobs and the latest finished ones | `job` | `observe.world` |
-| `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept) | `job {id}` | `observe.world` |
+| `jobs` | `detail?` | Running jobs and the latest finished ones; of another's, how it goes and ended, not what its script or commands returned and printed | `job` | `observe.world` |
+| `job` | `id`, `wait?` (0), `detail?` | One job (the last 50 are kept); of another's, as `jobs` tells it | `job {id}` | `observe.world` |
 | `cancel` | `id` | The stopped job; what is done stays | `job {id, cancel: true}` | `build` |
 | `area.prepare` | `from`, `to` (`[x, z]`), `ttl_seconds?` (300, up to 3600; 0 until released, counting against `work.max_chunks`; one unused for 5 minutes may give way when that is reached), `wait?` (0) | The area and its state | `area {action: "prepare"}` | `area` |
 | `area.release` | `id` | `released` | `area {action: "release"}` | `area` |
@@ -72,7 +72,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 | `bot` | `name`, `after?` | One bot's state and the mail after that number | `bot {action: "state"}` | `observe.world` |
 | `bot.spawn` | `name`, `pos?`, `yaw?`, `pitch?`, `gamemode?`, `skin?`, `marker?`, `auto_respawn?` | The bot | `bot {action: "spawn"}` | `bots` (`bots.admin` for creative, spectator, a skin or no marker) |
 | `bot.remove` | `name` | `removed` | `bot {action: "remove"}` | `bots` (`undo.any` for a bot made for someone else) |
-| `bot.act` | `name`, `actions`, `replace?`, `wait?` | The program's result, or its job | `bot {action: "act"}` | `bots` (`bots.admin` with a `payload` step) |
+| `bot.act` | `name`, `actions`, `replace?`, `wait?` | The program's result, or its job | `bot {action: "act"}` | `bots` (`bots.admin` with a mod's `payload` step) |
 
 How bots move and see: [Tools: bot](../reference/tools.md#bot).
 
@@ -81,7 +81,8 @@ How bots move and see: [Tools: bot](../reference/tools.md#bot).
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
 | `events` | `streams?` (1 to 64 names or patterns; default `player/*`, `chat`, `game/*`; a kind that does not exist is a 400), `where?` ([conditions](scripts.md#when) on an event's fields as you may see it; `next` passes the others too, so keep a cursor for each filter, and such a read never counts as having picked a player's line up), `after?` (without it, the latest `limit` events; 0, from the start of the log), `wait?` (0, up to 50), `limit?` (100, up to 1000) | `events` and `next`, the cursor for the next read; without `after` also `earlier`, how many older events were left out, and `earlier_lines_after`, the cursor to read the first line to the game master among them | `events` | `knowledge` |
-| `rule.add` | `on`, `when?`, `then?`, `files?`, `script?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`rules.timer` for a mind's own timer, `engine` with a script, `rules.server` with `persist: "server"`) |
+| `rule.add` | `on`, `when?`, `then?`, `files?`, `name?`, `claim?`, `priority?`, `every?`, `limit?`, `missed?`, `budget_ms?`, `persist?`, `ttl_hours?`, `paused?` | The rule, `kept`: how long it lasts, and `note?`: fields in `when` that its event, clock or files never have, or that no event of its stream had so far | `rule {action: "add"}` | `rules` (`rules.timer` for a mind's own timer, `engine` with a script, `rules.server` with `persist: "server"`) |
+| `rule.set` | `name`, and any of `on`, `when`, `then`, `files`, `claim`, `priority`, `every`, `limit`, `missed`, `budget_ms`, `persist`, `ttl_hours`, `paused` | The rule. The fields given are changed (`null` takes one away); the rest, its count and its lifetime stay ([Changing a rule](scripts.md#changing-a-rule)) | `rule {action: "set"}` | `rules` (`engine` with a script, `rules.server` with `persist: "server"`) |
 | `rule.remove` | `id` \| `name` | What was removed | `rule {action: "remove"}` | `rules` |
 | `rules` | `query?`, `detail?` | Your rules and every rule that claims people's lines | `rule {action: "list"}` | `observe.world` |
 | `event.types` | `query`, `limit?` (50, up to 500) | `{matched, types}`: loader event names for `on`, and how many match | `rule {action: "types"}` | `knowledge` |
@@ -101,11 +102,11 @@ Rules in full: [Scripts and rules](scripts.md#rules).
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `scopes` | `name?` | Your scopes and what runs in them | `scope {action: "list"}` | `knowledge` |
+| `scopes` | `name?`, `select?` | Your scopes and what runs in them; with `select`, the changes an undo of it would take: `count`, the newest 100 in `changes`, `open`, `undecided` (the newest 100 of each, the number in `open_count`, `undecided_count` when there are more), and `select` with the time fixed (`between`), for that undo | `scope {action: "list"}` | `knowledge` (`observe.world` for `select`) |
 | `scope.open` | `name`, `budget_usd?` | The scope | `scope {action: "open"}` | `knowledge` (`undo.any` for the budget of a running scope made for someone else) |
 | `scope.use` | `name` | The scope your calls now act in | `scope {action: "use"}` | `knowledge` |
 | `scope.pause`, `scope.resume`, `scope.stop` | `name` | What was paused, resumed or stopped | `scope {action: …}` | `knowledge` (`undo.any` for work made for someone else) |
-| `scope.undo` | `name`, `select?` | What was reverted | `scope {action: "undo"}` | `build` |
+| `scope.undo` | `name?` (needed without `select`), `select?` `{from, to, dimension, since, until, between, where}` | What was reverted, and `open`, `undecided`: changes left because they are still being written or nobody can tell whether they are meant | `scope {action: "undo"}` | `build` |
 | `minds` | none | Minds you opened (every mind with `undo.any`) | `mind {action: "list"}` | `knowledge` |
 | `mind.open` | `name`, `brief`, `model?`, `effort?`, `drop?`, `budget_usd?`, `ttl_hours?`, `delivery?`, `batch_s?` | The mind | `mind {action: "open"}` | `minds` |
 | `mind.set` | `name`, and any of `mind.open`'s | The mind | `mind {action: "set"}` | `minds` |

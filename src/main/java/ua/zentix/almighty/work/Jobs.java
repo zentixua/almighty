@@ -92,10 +92,12 @@ public final class Jobs {
         for (Job job : active) {
             if (job.heldFor == null || job.scope == null || !ua.zentix.almighty.scope.ScopePaths.within(job.scope, path)) continue;
             java.util.UUID before = job.requester(), approved = job.approvedBy;
+            java.util.Set<String> via = job.via;
             job.adopt(person, null);
             String why = lacks.of(job);
             if (why != null) {
                 job.adopt(before, approved);
+                job.via = via;
                 JsonObject o = new JsonObject();
                 o.addProperty("job", job.id());
                 o.addProperty("why", why);
@@ -169,6 +171,7 @@ public final class Jobs {
 
     public <J extends Job> J submit(J job) {
         ua.zentix.almighty.bridge.Caller by = ua.zentix.almighty.bridge.Dispatch.current();
+        job.via = by.via();
         return submit(job, by.name(), by.requester(), by.share());
     }
 
@@ -186,6 +189,7 @@ public final class Jobs {
         ua.zentix.almighty.audit.Journal.Change c = ua.zentix.almighty.audit.Journal.current();
         job.call = c;
         job.scripted = c != null && c.joinsCalls;
+        if (c != null) c.jobs.add(job.id());
         if (c != null && job.effects()) {
             job.change = c.retain();
             job.changeId = c.id;
@@ -346,7 +350,8 @@ public final class Jobs {
 
     /** Server shutdown: cancel every job and release their tickets. */
     public void cancelAll() {
-        for (Job job : active) job.cancel();
+        // A copy: a job may cancel another it waits for as it ends.
+        for (Job job : List.copyOf(active)) job.cancel();
         active.clear();
     }
 
@@ -355,9 +360,14 @@ public final class Jobs {
     }
 
     public JsonArray describe() {
+        return describe(job -> true);
+    }
+
+    /** Every job, whole where {@code whole} says so, else {@link Job#forOthers}. */
+    public JsonArray describe(java.util.function.Predicate<Job> whole) {
         JsonArray out = new JsonArray();
-        for (Job job : active) out.add(job.describe());
-        for (Job job : history.reversed()) out.add(job.describe());
+        for (Job job : active) out.add(whole.test(job) ? job.describe() : job.forOthers(job.describe()));
+        for (Job job : history.reversed()) out.add(whole.test(job) ? job.describe() : job.forOthers(job.describe()));
         return out;
     }
 
@@ -378,6 +388,7 @@ public final class Jobs {
 
     private void ended(Job job) {
         boolean news = news(job);
+        if (job.call != null) job.call.jobs.remove(job.id());
         job.call = null;
         if (job.heldFor != null) held.release("job", String.valueOf(job.id()));
         releaseChange(job);

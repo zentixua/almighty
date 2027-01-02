@@ -16,7 +16,6 @@ refused('nor answered in a class of its own', () => game.extend(game('com.mojang
 nobody('the size of a vertex', 'com.mojang.blaze3d.vertex.VertexFormat', 'getVertexSize');
 if (NEO21) nobody('the clipboard', 'com.mojang.blaze3d.platform.ClipboardManager', 'getClipboard');
 const VF = game('com.mojang.blaze3d.vertex.DefaultVertexFormat').POSITION_COLOR;
-refused('the table of a vertex', () => { VF.getOffsetsByElement()[0] = 1e6; }, /./);
 refused('the size written', () => { VF['#vertexSize'] = 1; }, /./);
 // Final fields: an object's own is written and comes back; not where the guard looks, not a class', not a record's.
 const V = game('net.minecraft.world.phys.Vec3'), v = new V(1, 2, 3);

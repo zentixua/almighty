@@ -7,6 +7,7 @@ import javax.sound.sampled.LineUnavailableException;
 import javax.sound.sampled.Mixer;
 import javax.sound.sampled.TargetDataLine;
 import java.util.Locale;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * The player's microphone through {@code javax.sound.sampled}: 16-bit signed little-endian PCM, mono, 16 kHz where
@@ -17,6 +18,8 @@ import java.util.Locale;
 public final class Microphone {
     /** Rates in order of preference; each is one of the provider's {@code pcm_<rate>} formats. */
     static final int[] RATES = {16000, 24000, 22050, 48000, 44100};
+    /** How often the line is asked what it holds: so long it may stay open after {@link #stop}. */
+    private static final long POLL_NANOS = 10_000_000;
 
     /** Where captured audio goes (the capture thread calls it). */
     public interface Sink {
@@ -35,7 +38,6 @@ public final class Microphone {
     private final String device;
     private final Sink sink;
     private volatile boolean running = true;
-    private volatile TargetDataLine line;
 
     /** {@code device}: part of a mixer's name, or empty for the system default. */
     public Microphone(String device, Sink sink) {
@@ -49,11 +51,9 @@ public final class Microphone {
         t.start();
     }
 
-    /** Stop after the chunk being read; {@link Sink#ended} follows. */
+    /** Stop, once all that was said until now is handed over; {@link Sink#ended} follows. */
     public void stop() {
         running = false;
-        TargetDataLine l = line;
-        if (l != null) l.stop();
     }
 
     private void run() {
@@ -79,39 +79,54 @@ public final class Microphone {
                 sink.failed("no_mic");
                 return;
             }
-            line = l;
             int rate = (int) format.getSampleRate();
             int channels = format.getChannels();
             sink.opened(rate);
-            l.start();
-            byte[] raw = new byte[rate / 10 * 2 * channels];
-            byte[] mono = new byte[rate / 10 * 2];
-            while (running) {
-                int n = l.read(raw, 0, raw.length);
-                if (n <= 0) {
-                    if (!running) break;
-                    continue;
-                }
-                if (channels == 1) {
-                    sink.audio(raw.clone(), n);
-                } else {
-                    int frames = n / 4;
-                    for (int i = 0; i < frames; i++) {
-                        int left = (short) ((raw[i * 4] & 0xff) | (raw[i * 4 + 1] << 8));
-                        int right = (short) ((raw[i * 4 + 2] & 0xff) | (raw[i * 4 + 3] << 8));
-                        int m = (left + right) / 2;
-                        mono[i * 2] = (byte) m;
-                        mono[i * 2 + 1] = (byte) (m >> 8);
-                    }
-                    sink.audio(mono.clone(), frames * 2);
-                }
-            }
+            capture(l, rate, channels);
             sink.ended();
         } catch (RuntimeException e) {
             sink.failed("no_mic");
         } finally {
             if (l != null) l.close();
         }
+    }
+
+    /**
+     * From the line's start to {@link #stop}, in chunks of 100 ms at most and the rest. Only what the line already holds is read:
+     * its own waiting read is ended by {@code TargetDataLine.stop} alone, after which the JDK gives nothing more, so the
+     * last sound before the key's release (up to 50 ms, measured) was lost.
+     */
+    void capture(TargetDataLine l, int rate, int channels) {
+        l.start();
+        // A driver may grant less room than asked for: a chunk is what the line can hold with as much to spare.
+        byte[] raw = new byte[Math.min(rate / 10, l.getBufferSize() / (2 * channels) / 2) * 2 * channels];
+        while (running) {
+            // A line that gives nothing of what it says it holds is waited for too, never spun on.
+            if (l.available() < raw.length || !give(raw, l.read(raw, 0, raw.length), channels)) LockSupport.parkNanos(POLL_NANOS);
+        }
+        int left = l.available();
+        for (left -= left % (2 * channels); left > 0; left -= raw.length) give(raw, l.read(raw, 0, Math.min(left, raw.length)), channels);
+        l.stop();
+    }
+
+    /** A chunk to the sink, mixed down to mono; false: it was empty. */
+    private boolean give(byte[] raw, int n, int channels) {
+        if (n <= 0) return false;
+        if (channels == 1) {
+            sink.audio(raw.clone(), n);
+            return true;
+        }
+        int frames = n / 4;
+        byte[] mono = new byte[frames * 2];
+        for (int i = 0; i < frames; i++) {
+            int left = (short) ((raw[i * 4] & 0xff) | (raw[i * 4 + 1] << 8));
+            int right = (short) ((raw[i * 4 + 2] & 0xff) | (raw[i * 4 + 3] << 8));
+            int m = (left + right) / 2;
+            mono[i * 2] = (byte) m;
+            mono[i * 2 + 1] = (byte) (m >> 8);
+        }
+        sink.audio(mono, mono.length);
+        return true;
     }
 
     private TargetDataLine find(AudioFormat f) {

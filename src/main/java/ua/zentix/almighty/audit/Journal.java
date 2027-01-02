@@ -30,11 +30,11 @@ import static ua.zentix.almighty.platform.JsonFields.number;
 /**
  * The change journal (step 8): undo reverts exactly what the GM's own operations recorded, and they record it
  * at the operation itself, never through a hook on the game: a build's writes ({@code BuildJob}), a command's box, the
- * entities it spawned and the slots of the players its item commands target ({@code CommandRecord}), global settings
+ * entities it spawned and what its commands changed of players and other creatures ({@code CommandRecord}), global settings
  * (the lane, {@code world/GlobalChanges}). Each write goes into {@code <world>/almighty/changes/<id>.bin} with its state
  * before and after (and the block entity data before), handed to the disk at each tick's end ({@link JournalStore}), so a crash
  * mid-build leaves an undoable change. Undo is conflict-aware: a position goes back only while it holds what the change put there. What no operation
- * records (explosions, fire and fluids spreading, entities killed or moved, a script's own Java edits, a GM datapack's
+ * records (explosions, fire and fluids spreading, entities killed, a script's own Java edits, a GM datapack's
  * functions) is not undone; the effect tables say {@code undoable: none} or {@code partial} and the change says so.
  *
  * <p>The change recording on this thread is {@link #current} (set by the code that runs GM work, {@link #with}).
@@ -52,6 +52,8 @@ public final class Journal {
     /** Settings and scores one change records at most ({@link Change#setting}): an undo sets them back in one tick, by a few commands
      * each (GmUndoGameTests logs the time: about 35 ms for a thousand). */
     static final int SETTINGS_MAX = 1000;
+    /** Characters of what sets them back that an open change holds; past them each step is written as it comes. */
+    static final long SETTINGS_TEXT = 16 << 20;
     /** Writes to one player a change records as they happen ({@link Change#player}); more are a rule's, and wait for its end as one. */
     private static final int AT_ONCE = 16;
     /** The end of the name of a change's document pointers in the journal's folder ({@code documents/DocumentChanges}). */
@@ -191,6 +193,14 @@ public final class Journal {
             if (heldOff == null) heldOff = why;
         }
 
+        /** The jobs of its call that wait or run, by id ({@code work/Jobs}); read on any thread. */
+        public final java.util.Set<Long> jobs = new java.util.concurrent.ConcurrentSkipListSet<>();
+
+        /** Whether its call and every job of it have ended. */
+        public boolean over() {
+            return closed;
+        }
+
         public final long time;
         /** Its records; what the last tick's end left of them is not handed to the disk yet. */
         private final JournalFiles.Writer out = new JournalFiles.Writer();
@@ -202,12 +212,14 @@ public final class Journal {
         /** Block writes alone (the index's {@code positions}); {@link #count} also counts player deltas and entities. */
         private long blocks;
         private int entities;
+        /** Creatures it changed (the index's {@code creatures}). */
+        private final java.util.Set<UUID> creatures = new java.util.HashSet<>();
         /** Players whose state this change altered (the index's {@code players}, newest first in {@code changes}). */
         private final java.util.LinkedHashSet<UUID> players = new java.util.LinkedHashSet<>(), items = new java.util.LinkedHashSet<>();
         /** Players nearest to where its entities were summoned (the index's {@code near}); bounded. */
         private final java.util.LinkedHashSet<UUID> near = new java.util.LinkedHashSet<>();
         private int refs = 1;
-        private boolean closed;
+        private volatile boolean closed;
         /** A write to disk failed: nothing more is recorded, but the change still closes normally (index: {@code failed}). */
         private volatile boolean failed;
         /**
@@ -216,7 +228,7 @@ public final class Journal {
          */
         private boolean truncated;
         /** It changed what the journal does not record ({@link #unrecorded}). */
-        private boolean unrecorded;
+        private volatile boolean unrecorded;
         /** Block entities it saved before an edit. */
         private int editedCount;
 
@@ -245,7 +257,7 @@ public final class Journal {
             unrestorable = true;
         }
 
-        /** It changed what the journal does not record (a boss bar's settings; what execute store or summon wrote; a write too large to copy; a setting nothing sets back): its undo is partial. */
+        /** It changed what the journal does not record (what execute store wrote into a block or an entity, or execute summon made; a write too large to copy; a setting nothing sets back): its undo is partial. */
         public void unrecorded() {
             unrecorded = true;
         }
@@ -259,7 +271,8 @@ public final class Journal {
 
         /** A global setting this change set: recorded so its undo puts the value before back (record type 9). */
         public void global(String kind, String after, List<String> restore) {
-            if (recording()) out.global(kind, after, restore);
+            if (size() >= maxBytes / 2) truncated = true;
+            else if (recording()) out.global(kind, after, restore);
         }
 
         /** A rule this change added or removed (record type 4, {@code rules/RuleUndo}). */
@@ -278,10 +291,14 @@ public final class Journal {
          */
         public void setting(ua.zentix.almighty.world.Globals.Recorded before, String after) {
             String kind = before.kind();
+            // An undo goes back through a team, an objective or a boss bar that came or went in its place among what is in it.
+            boolean thing = ua.zentix.almighty.world.SharedSettings.thing(kind);
+            if (thing) settings.replaceAll((k, held) -> written(held));
             var held = settings.get(kind);
-            var both = held == null ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
+            var both = held == null || thing ? null : ua.zentix.almighty.world.Globals.then(held, before, after);
             if (both != null) {
-                settings.put(kind, both);
+                if (held.restore().isEmpty()) heldText += both.restore().stream().mapToLong(String::length).sum();
+                settings.put(kind, heldText > SETTINGS_TEXT ? written(both) : both);
                 return;
             }
             if (held == null && settings.size() >= SETTINGS_MAX) {
@@ -289,9 +306,26 @@ public final class Journal {
                 return;
             }
             // The first step, or the first since somebody else changed it.
-            rest(held);
+            if (held != null) written(held);
             global(kind, after, before.restore());
             settings.put(kind, new ua.zentix.almighty.world.Globals.Recorded(kind, after, List.of()));
+        }
+
+        /** Whether the next step of {@code kind} from {@code found} needs nothing that sets it back: one before it has that. */
+        public boolean follows(String kind, String found) {
+            var held = settings.get(kind);
+            return held != null && !held.restore().isEmpty() && held.after().equals(found) && !ua.zentix.almighty.world.SharedSettings.thing(kind);
+        }
+
+        /** Characters of the commands held in {@link #settings}. */
+        private long heldText;
+
+        /** One of them with its steps so far recorded, so that what follows is a record of its own. */
+        private ua.zentix.almighty.world.Globals.Recorded written(ua.zentix.almighty.world.Globals.Recorded held) {
+            if (held.restore().isEmpty()) return held;
+            rest(held);
+            heldText -= held.restore().stream().mapToLong(String::length).sum();
+            return new ua.zentix.almighty.world.Globals.Recorded(held.kind(), held.after(), List.of());
         }
 
         /** The steps of one of them after its first, as one record. */
@@ -314,6 +348,7 @@ public final class Journal {
             }
             if (!recording()) return;
             p.edited.put(pos.asLong(), before);
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
             editedCount++;
             out.edited(dim, pos.asLong(), before);
         }
@@ -423,6 +458,7 @@ public final class Journal {
             if (--refs > 0 || closed) return;
             settings.values().forEach(this::rest);
             for (var d : since.values()) if (!d.slots().isEmpty() || !d.state().isEmpty()) write(server, d);
+            for (var d : sinceCreatures.values()) if (!d.state().isEmpty()) write(d);
             for (Place p : places.values()) p.left.forEach((at, after) -> out.editedAfter(p.dim, at, after));
             closed = true;
             open.decrementAndGet();
@@ -460,9 +496,9 @@ public final class Journal {
             if (closed || failed) return;
             // Half the budget: a truncated change still leaves room for the changes after it, so it is not the first one
             // the next small change evicts.
-            if (blocks >= budget / 2 || out.size() >= maxBytes / 2) {
+            if (blocks >= budget / 2 || size() >= maxBytes / 2) {
                 if (!truncated) LOG.warn("Almighty journal: change {} wrote over {} positions ({} bytes); the rest is not recorded and its undo is partial",
-                        id, blocks, out.size());
+                        id, blocks, size());
                 truncated = true;
                 return;
             }
@@ -481,6 +517,7 @@ public final class Journal {
         /** How often this change did something to each player, and what it did after the first {@link #AT_ONCE} times, as one delta: written at its end. */
         private final Map<UUID, Integer> times = new java.util.HashMap<>();
         private final Map<UUID, PlayerSnapshot.Delta> since = new LinkedHashMap<>();
+        private final Map<UUID, CreatureState.Delta> sinceCreatures = new LinkedHashMap<>();
         private MinecraftServer server;
 
         /**
@@ -493,6 +530,9 @@ public final class Journal {
             if (!recording()) return;
             this.server = server;
             players.add(delta.player());
+            if (server.getPlayerList().getPlayer(delta.player()) instanceof net.minecraft.server.level.ServerPlayer p) {
+                stood(Mc.id(Mc.level(p).dimension()).toString(), p.blockPosition(), delta.player());
+            }
             if (times.merge(delta.player(), 1, Integer::sum) <= AT_ONCE) {
                 write(server, delta);
             } else {
@@ -505,6 +545,78 @@ public final class Journal {
                 since.put(delta.player(), both);
             }
             if (!delta.slots().isEmpty()) items.add(delta.player());
+        }
+
+        /** Where a player it did something to stood: apart from the rest, since not everybody may know it ({@link ChangeChoice}). */
+        void stood(String dim, BlockPos pos, UUID player) {
+            if (closed || failed) return;
+            Place p = place(dim);
+            if (!p.stood.add(new JournalFiles.Stood(dim, pos.asLong(), player))) return;
+            p.stoodIn.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
+            out.stood(dim, pos.asLong(), player);
+        }
+
+        /** Where something was done that its own record does not place ({@link ChangeChoice}): one record a position. */
+        void acted(String dim, BlockPos pos) {
+            if (closed || failed) return;
+            Place p = place(dim);
+            if (!p.acted.add(pos.asLong())) return;
+            p.edits.add(Mc.chunkKey(pos.getX() >> 4, pos.getZ() >> 4));
+            out.acted(dim, pos.asLong());
+        }
+
+        /** What this change's call did to one creature that is no player ({@link CreatureState}), written as a player's is. Server thread. */
+        public void creature(MinecraftServer server, CreatureState.Delta delta) {
+            if (size() >= maxBytes / 2) truncated = true;
+            if (truncated || !recording()) return;
+            this.server = server;
+            creatures.add(delta.id());
+            for (JournalFiles.At at : List.of(delta.from(), delta.at())) acted(at.dim(), BlockPos.of(at.pos()));
+            if (times.merge(delta.id(), 1, Integer::sum) <= AT_ONCE) write(delta);
+            else sinceCreatures.merge(delta.id(), delta, (held, next) -> CreatureState.merge(List.of(held, next)));
+        }
+
+        /**
+         * What it did to creatures and has not handed over: written out on the disk's own thread, for that costs several times what
+         * reading them does and a herd is many. Nothing in it changes any more.
+         */
+        private List<CreatureState.Delta> herd = new ArrayList<>();
+        private long herdSize;
+
+        private void write(CreatureState.Delta delta) {
+            herd.add(delta);
+            // About what one takes in the file.
+            herdSize += 200 + 150L * delta.state().size();
+        }
+
+        /** Bytes of all it recorded, near enough for the journal's bounds. */
+        private long size() {
+            return out.size() + herdSize;
+        }
+
+        /** {@code records} and, after them, what was done to {@code creatures}. The disk's thread. */
+        private byte[] written(byte[] records, List<CreatureState.Delta> creatures) {
+            if (creatures.isEmpty()) return records;
+            JournalFiles.Writer w = new JournalFiles.Writer();
+            var ops = CreatureState.ops(server);
+            boolean lost = false;
+            for (CreatureState.Delta d : creatures) {
+                try {
+                    w.creature(CreatureState.encoded(ops, d));
+                } catch (RuntimeException e) {
+                    lost = true;
+                    LOG.warn("Almighty journal: what change {} did to a {} cannot be written: {}", id, d.kind(), e.toString());
+                }
+            }
+            if (lost) {
+                unrecorded = true;
+                failedToDisk(this);
+            }
+            byte[] more = w.take();
+            if (records == null || more == null) return records == null ? more == null ? new byte[0] : more : records;
+            byte[] all = java.util.Arrays.copyOf(records, records.length + more.length);
+            System.arraycopy(more, 0, all, records.length, more.length);
+            return all;
         }
 
         /** An item that cannot be written (a mod's) leaves the change partial, never open. */
@@ -529,6 +641,7 @@ public final class Journal {
             UUID at = nearest(entity);
             int held = Fingerprints.held(entity);
             out.summoned(dim, entity.getUUID(), held, at);
+            acted(dim, entity.blockPosition());
             if (requester != null && entity.hasCustomName() && !ownId) list(id, entity.getUUID(), held);
             if (at != null && near.size() < 64) near.add(at);
             entities++;
@@ -537,11 +650,14 @@ public final class Journal {
         /** Hand what was recorded since the last time to the disk, the change's line in the index before it. */
         private void hand(JsonObject entry) {
             byte[] records = out.take();
-            if (!listed && (records != null || keep)) {
+            List<CreatureState.Delta> creatures = herd;
+            boolean any = records != null || !creatures.isEmpty();
+            if (!creatures.isEmpty()) herd = new ArrayList<>();
+            if (!listed && (any || keep)) {
                 store.index(entry);
                 listed = true;
             }
-            if (records != null && !failed) store.records(id, records, this::failed);
+            if (any && !failed) store.records(id, () -> written(records, creatures), this::failed);
         }
     }
 
@@ -560,6 +676,13 @@ public final class Journal {
         final Long2ObjectOpenHashMap<CompoundTag> left = new Long2ObjectOpenHashMap<>();
         /** Positions its build writes left a full container at ({@link Change#left}): an emptying later is recorded. */
         final it.unimi.dsi.fastutil.longs.LongOpenHashSet full = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** Where the players it changed stood, and the chunks of that. */
+        final java.util.Set<JournalFiles.Stood> stood = new java.util.HashSet<>();
+        final java.util.SortedSet<Long> stoodIn = new java.util.TreeSet<>();
+        /** Where it summoned: fewer than its records of that. */
+        final it.unimi.dsi.fastutil.longs.LongOpenHashSet acted = new it.unimi.dsi.fastutil.longs.LongOpenHashSet();
+        /** The chunks of that and of the block entities it edited. */
+        final java.util.SortedSet<Long> edits = new java.util.TreeSet<>();
         /** The section written last. */
         private long section;
         private java.util.BitSet inSection;
@@ -652,9 +775,14 @@ public final class Journal {
 
         /** The areas an index entry lists. */
         public static List<Area> of(JsonObject meta) {
+            return of(meta, "area");
+        }
+
+        /** {@code acted}: where it did what is no block write. */
+        static List<Area> of(JsonObject meta, String field) {
             List<Area> out = new ArrayList<>();
-            if (meta == null || !meta.has("area")) return out;
-            for (var el : meta.getAsJsonArray("area")) {
+            if (meta == null || !meta.has(field)) return out;
+            for (var el : meta.getAsJsonArray(field)) {
                 JsonObject a = el.getAsJsonObject();
                 if (a.has("chunks")) {
                     JsonArray cs = a.getAsJsonArray("chunks");
@@ -783,6 +911,11 @@ public final class Journal {
         if (e.remove("open") != null) {
             // Running at the last stop or crash: what reached its file is undoable.
             e.addProperty("interrupted", true);
+            try {
+                if (Files.exists(store.file(id))) JournalFiles.mend(store.file(id), id);
+            } catch (IOException | RuntimeException x) {
+                LOG.warn("Almighty journal: the records of change {}, which a stop cut off, cannot be read: {}", id, x.toString());
+            }
             e.addProperty("bytes", fileBytes(store.file(id)) + e.toString().length());
         }
         if (e.get("history") instanceof JsonObject h && !e.has("undone_by") && !h.get("state").getAsString().equals("done")) {
@@ -801,9 +934,9 @@ public final class Journal {
         if (e.has("undo")) partial += sign;
     }
 
-    /** Positions, summoned entities and players a listed change holds. */
+    /** Positions, summoned entities, creatures and players a listed change holds. */
     private static long held(JsonObject e) {
-        return number(e, "positions", 0) + number(e, "entities", 0) + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
+        return number(e, "positions", 0) + number(e, "entities", 0) + number(e, "creatures", 0) + (e.has("players") ? e.getAsJsonArray("players").size() : 0);
     }
 
     /** Open a change for a call with effects (server or bridge thread). */
@@ -838,12 +971,19 @@ public final class Journal {
         return c;
     }
 
-    /** Keeps with {@code c} the kinds of effect its mind was kept from ({@code dropped}, node keys left out): its mobs outlive the mind. */
-    public synchronized void dropped(Change c, java.util.Set<String> dropped) {
+    /**
+     * Keeps with {@code c} what bounds its call beside the person and the agent: the kinds of effect its mind was kept from ({@code dropped}, node keys
+     * left out) and the other agents its words came through ({@code via}): its mobs outlive the mind.
+     */
+    public synchronized void bounds(Change c, java.util.Set<String> dropped, java.util.Set<String> via) {
         JsonArray kinds = new JsonArray();
         dropped.stream().filter(ua.zentix.almighty.policy.effect.Kinds.DROPPABLE::contains).sorted().forEach(kinds::add);
         JsonObject e = index.get(c.id);
-        if (e != null && !kinds.isEmpty()) e.add("dropped", kinds);
+        if (e == null) return;
+        if (!kinds.isEmpty()) e.add("dropped", kinds);
+        JsonArray agents = new JsonArray();
+        via.stream().sorted().forEach(agents::add);
+        if (!agents.isEmpty()) e.add("via", agents);
     }
 
     /**
@@ -882,11 +1022,12 @@ public final class Journal {
             return;
         }
         // Before its last line: a crash between the two leaves it interrupted, never whole with records missing.
-        if (c.out.waiting()) c.hand(e);
+        if (c.out.waiting() || !c.herd.isEmpty()) c.hand(e);
         e.remove("open");
         e.addProperty("positions", c.blocks);
         flagPartial(e, c);
         if (c.entities > 0) e.addProperty("entities", c.entities);
+        if (!c.creatures.isEmpty()) e.addProperty("creatures", c.creatures.size());
         if (!c.near.isEmpty()) {
             JsonArray ns = new JsonArray();
             for (UUID u : c.near) ns.add(u.toString());
@@ -894,6 +1035,11 @@ public final class Journal {
         }
         JsonArray area = area(c);
         if (area != null) e.add("area", area);
+        JsonArray acted = chunks(c, p -> p.edits), stood = chunks(c, p -> p.stoodIn);
+        if (acted != null) e.add("acted", acted);
+        if (stood != null) e.add("stood", stood);
+        // It says all its places: an entry without this is from before it did, or was cut by a crash.
+        e.addProperty("placed", true);
         if (!c.players.isEmpty()) {
             JsonArray ps = new JsonArray();
             for (UUID u : c.players) ps.add(u.toString());
@@ -904,7 +1050,7 @@ public final class Journal {
             e.add("items", items);
         }
         // Its file and its index entry, counted once now (later writes to the entry are small: undone, restored).
-        e.addProperty("bytes", c.out.size() + e.toString().length());
+        e.addProperty("bytes", c.size() + e.toString().length());
         tally(e, 1);
         store.index(e);
         trim(c.id);
@@ -942,9 +1088,9 @@ public final class Journal {
     public static String partialWords(String why) {
         return switch (why) {
             case "truncated" -> "it wrote more positions than the journal keeps for one change: undo puts back only the first ones it recorded";
-            case "unrecorded" -> "it changed what the journal does not record (a boss bar's settings, what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
+            case "unrecorded" -> "it changed what the journal does not record (what execute store or execute summon wrote, a write too large to copy, or a setting of a mod's or datapack's own): undo does not put that back";
             case "script" -> "a script ran: undo puts back what its commands recorded, not what its own code changed in the world";
-            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a spawn point, a recipe, a biome, an objective's or a team's settings, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
+            case "effects" -> "some of its commands change what undo does not bring back (an advancement, a player's spawn point, a recipe, a biome, a clock paused or sped up, a placed structure or feature; each command's undoable says which): undo restores the rest";
             default -> "its journal could not be written to disk: undo puts back only what was written before that";
         };
     }
@@ -983,26 +1129,50 @@ public final class Journal {
         JsonArray area = new JsonArray();
         for (Place p : c.places.values()) {
             if (p.written.isEmpty()) continue;
-            JsonObject a = new JsonObject();
-            a.addProperty("dim", p.dim);
             var set = p.chunks();
-            if (set.size() <= AREA_CHUNKS) {
-                JsonArray cs = new JsonArray(), claimed = new JsonArray();
-                for (long k : set) {
-                    cs.add(k);
-                    if (claimedNow != null && claimedNow.test(p.dim, k)) claimed.add(k);
-                }
-                a.add("chunks", cs);
+            JsonObject a = chunks(p.dim, set);
+            if (a.has("chunks") && claimedNow != null) {
+                JsonArray claimed = new JsonArray();
+                for (long k : set) if (claimedNow.test(p.dim, k)) claimed.add(k);
                 // Chunks some claim kept strangers out of when the change ended: only those can be a victim's claim.
                 if (!claimed.isEmpty()) a.add("claimed", claimed);
-            } else {
-                JsonArray box = new JsonArray();
-                for (int v : new int[] {p.lo[0], p.lo[2], p.hi[0], p.hi[2]}) box.add(v >> 4);
-                a.add("box", box);
             }
             area.add(a);
         }
         return area.isEmpty() ? null : area;
+    }
+
+    /**
+     * As {@link #area}, the chunks of what is no block write: {@code acted}, summons and block entities edited, and {@code stood},
+     * where the players it changed were.
+     */
+    private static JsonArray chunks(Change c, java.util.function.Function<Place, java.util.SortedSet<Long>> of) {
+        JsonArray out = new JsonArray();
+        for (Place p : c.places.values()) if (!of.apply(p).isEmpty()) out.add(chunks(p.dim, of.apply(p)));
+        return out.isEmpty() ? null : out;
+    }
+
+    /** Chunks of one dimension as an index entry lists them ({@link Area}). */
+    private static JsonObject chunks(String dim, java.util.SortedSet<Long> set) {
+        JsonObject a = new JsonObject();
+        a.addProperty("dim", dim);
+        JsonArray list = new JsonArray();
+        if (set.size() <= AREA_CHUNKS) {
+            for (long k : set) list.add(k);
+            a.add("chunks", list);
+            return a;
+        }
+        int[] box = {Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MIN_VALUE, Integer.MIN_VALUE};
+        for (long k : set) {
+            var at = Mc.chunkPos(k);
+            box[0] = Math.min(box[0], Mc.chunkX(at));
+            box[1] = Math.min(box[1], Mc.chunkZ(at));
+            box[2] = Math.max(box[2], Mc.chunkX(at));
+            box[3] = Math.max(box[3], Mc.chunkZ(at));
+        }
+        for (int v : box) list.add(v);
+        a.add("box", list);
+        return a;
     }
 
     /**
@@ -1071,6 +1241,9 @@ public final class Journal {
         return list(limit, e -> true);
     }
 
+    /** Of an entry, what is for the server's own lookups and not for agents' listings: where it wrote, where players stood, who was near what it summoned, whom it named. */
+    public static final List<String> OWN = List.of("area", "acted", "stood", "placed", "near", "named", "taken");
+
     /** The newest changes that {@code which} keeps, newest first. */
     public synchronized JsonArray list(int limit, java.util.function.Predicate<JsonObject> which) {
         JsonArray out = new JsonArray();
@@ -1078,9 +1251,7 @@ public final class Journal {
             if (out.size() >= limit) break;
             if (!which.test(c)) continue;
             JsonObject e = c.deepCopy();
-            // Where it wrote and whom it named is for the server's own lookups, not for agents' listings.
-            e.remove("area");
-            e.remove("named");
+            OWN.forEach(e::remove);
             out.add(e);
         }
         return out;
@@ -1091,6 +1262,29 @@ public final class Journal {
         List<JsonObject> out = new ArrayList<>();
         for (JsonObject e : index.descendingMap().values()) if (which.test(e)) out.add(e.deepCopy());
         return out;
+    }
+
+    /** Entries {@link #search} reads at once: two or three ms, however long the test of each. */
+    private static final int AT_A_TIME = 1000;
+
+    /**
+     * As {@link #entries}, a piece at a time, so that the server never waits for a whole journal's test (40 to 70 ms of a full one):
+     * for another thread than the server's. A change that begins meanwhile is not among them.
+     */
+    public List<JsonObject> search(java.util.function.Predicate<JsonObject> which) {
+        List<JsonObject> out = new ArrayList<>();
+        long below = Long.MAX_VALUE;
+        while (true) {
+            synchronized (this) {
+                int read = 0;
+                for (var e : index.headMap(below, false).descendingMap().entrySet()) {
+                    if (which.test(e.getValue())) out.add(e.getValue().deepCopy());
+                    below = e.getKey();
+                    if (++read == AT_A_TIME) break;
+                }
+                if (read < AT_A_TIME) return out;
+            }
+        }
     }
 
     /**
@@ -1186,12 +1380,39 @@ public final class Journal {
     }
 
     /** Mark a change undone (its undo is a change of its own). */
-    public synchronized void undone(long id, long by) {
+    public void undone(long id, long by) {
+        undone(id, by, 0);
+    }
+
+    /**
+     * The same where {@code lost} creatures were not found ({@link CreaturesBack}): they are dead, or in a chunk that is not loaded, and nobody can
+     * tell which. So it is undone for every list and every "undo the last", and may be undone again by its number, for them alone.
+     */
+    synchronized void undone(long id, long by, int lost) {
         JsonObject e = index.get(id);
-        if (e != null) {
-            e.addProperty("undone_by", by);
-            store.index(e);
-        }
+        if (e == null) return;
+        if (e.has("undone_by")) {
+            if (!e.has("undone_rest_by")) e.add("undone_rest_by", new JsonArray());
+            e.getAsJsonArray("undone_rest_by").add(by);
+        } else e.addProperty("undone_by", by);
+        if (lost > 0) e.addProperty("creatures_not_found", lost);
+        else e.remove("creatures_not_found");
+        store.index(e);
+    }
+
+    /** Whether nothing of a listed change is left to undo. */
+    static boolean done(JsonObject e) {
+        return e.has("undone_by") && !e.has("creatures_not_found");
+    }
+
+    /** An undo of change {@code id} needs these creatures no more: kept with its records, for a herd is too many for its line in the index. */
+    synchronized void settled(long id, java.util.Collection<UUID> creatures) {
+        if (!index.containsKey(id)) return;
+        store.records(id, () -> {
+            JournalFiles.Writer w = new JournalFiles.Writer();
+            creatures.forEach(w::settled);
+            return w.take();
+        }, e -> LOG.warn("Almighty journal: which creatures of change {} are as they were cannot be written: {}", id, e.toString()));
     }
 
     /**
@@ -1233,7 +1454,8 @@ public final class Journal {
         JsonObject e = index.get(id);
         if (e == null) return;
         if (history != null) {
-            e.add("history", history);
+            // A copy: the caller goes on writing in its own, off the lock, while others read every entry.
+            e.add("history", history.deepCopy());
         } else {
             e.remove("history");
             if (!e.has("open") && e.get("method").getAsString().equals("undo") && number(e, "positions", 0) == 0) {

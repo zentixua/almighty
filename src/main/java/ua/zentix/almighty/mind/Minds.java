@@ -70,8 +70,6 @@ public final class Minds {
     /** The stability bounds: live minds on one server, closed ones kept for {@code list}, unacked deliveries per mind. */
     static final int MAX_LIVE = 1024, MAX_CLOSED = 64, MAX_INBOX = 512;
 
-    /** What one delivery remembers of the calls made for it (redelivery shows them). */
-    static final int MAX_EFFECTS = 20;
     public static final int MAX_BRIEF = 20_000, MAX_DROP = 64;
 
     /** What the rest of the server does when the registry moves (the status line, the away timer). Server or bridge thread. */
@@ -264,10 +262,21 @@ public final class Minds {
     /** What a mind is opened with ({@link #open}); the caller computed who opens it and what it inherits. */
     public record Opening(String name, String opener, UUID person, String personName, String capAgent,
                           List<String> drop, Set<String> dropAll, String brief, String model, String effort, double budgetUsd,
-                          long ttlMs, boolean batch, int batchS, String scope) {}
+                          long ttlMs, boolean batch, int batchS, String scope, Set<String> via) {
+        public Opening(String name, String opener, UUID person, String personName, String capAgent,
+                       List<String> drop, Set<String> dropAll, String brief, String model, String effort, double budgetUsd,
+                       long ttlMs, boolean batch, int batchS, String scope) {
+            this(name, opener, person, personName, capAgent, drop, dropAll, brief, model, effort, budgetUsd, ttlMs, batch, batchS, scope, Set.of());
+        }
+    }
 
     /** What a mind's rights inherit (the gate's caps and the drops) and whom its own turns act as, by name; null for a mind not live. */
-    public record Caps(String capAgent, Gate.Actor owner, Set<String> drop, String model) {}
+    public record Caps(String capAgent, Gate.Actor owner, Set<String> drop, String model) {
+        /** {@code a}, whose words this mind hands on (a note, a rule's note): bound as the mind is. */
+        public Gate.Actor through(Gate.Actor a) {
+            return a.through(owner.via(), drop).through(capAgent == null ? Set.of() : Set.of(capAgent), Set.of());
+        }
+    }
 
     public Caps caps(String mind) {
         synchronized (lock) {
@@ -359,6 +368,7 @@ public final class Minds {
             m.person = o.person();
             m.personName = o.personName();
             m.capAgent = o.capAgent();
+            m.via = Set.copyOf(o.via());
             // Its opening request's turn is its owner's: the work starts as them.
             m.work.add(new Gate.Request(Gate.Request.Kind.NOTE, List.of(m.owner())));
             m.drop = List.copyOf(o.drop());
@@ -821,14 +831,41 @@ public final class Minds {
         }
     }
 
-    /** A call with effects made for a delivery: its redelivery says it was done already. */
-    public void effect(String mind, String delivery, String what) {
+    /**
+     * A call with effects begins for a delivery, its writes and jobs in {@code change}: until it is over, its redelivery
+     * says that it still runs, so the mind looks at it instead of beginning anew.
+     */
+    public void began(String mind, String delivery, long change, String method, String what, Mind.Run run) {
         synchronized (lock) {
             Mind m = live.get(mind);
             Mind.Delivery d = m == null ? null : m.inbox.get(delivery);
-            if (d == null || d.effects.size() >= MAX_EFFECTS) return;
-            d.effects.add(what);
+            if (d == null) return;
+            d.settle();
+            if (d.begun.size() >= Mind.Delivery.MAX_EFFECTS) {
+                d.more++;
+                return;
+            }
+            Mind.Begun b = new Mind.Begun();
+            b.change = change;
+            b.method = method;
+            b.what = what;
+            b.run = run;
+            d.begun.add(b);
             saveSoon();
+        }
+    }
+
+    /** The call of {@code change} ended, in an error or not; {@code method} tells it from one that a script made within its own. */
+    public void ended(String mind, long change, String method, boolean failed) {
+        synchronized (lock) {
+            Mind m = live.get(mind);
+            if (m == null) return;
+            for (Mind.Delivery d : m.inbox.values()) for (Mind.Begun b : d.begun) {
+                if (b.change != change || !b.method.equals(method)) continue;
+                b.ended = true;
+                b.failed = failed;
+                saveSoon();
+            }
         }
     }
 

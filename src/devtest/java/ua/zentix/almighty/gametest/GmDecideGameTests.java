@@ -569,6 +569,49 @@ public final class GmDecideGameTests {
     }
 
     /**
+     * What runs on while a setting stands is not undone with it: at another tick rate, or none, hunger, mobs and crops are everybody's, and
+     * whoever first joins meanwhile keeps the default game mode. So below the owner these ask the owner, a rule may not hold them, and an
+     * undo of the owner's own still sets the setting back.
+     */
+    @GameTest(template = "floor", batch = "gm_decide_runs_on")
+    public static void whatRunsOnWhileASettingStandsAsksTheOwner(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        Policy before = gm.policies().current();
+        var server = h.getLevel().getServer();
+        UUID owner = UUID.randomUUID();
+        ServerPlayer artem = player(h, "dc-roowner", owner), alex = player(h, "dc-roalex", UUID.randomUUID());
+        float rate = server.tickRateManager().tickrate();
+        try {
+            byEffect(h, gm, "survival-friends", owner);
+            GmGameTests.call(h, "role", params("{\"player\":\"dc-roalex\",\"role\":\"admin\"}")).join();
+            for (String c : java.util.List.of("tick rate 100", "tick freeze", "defaultgamemode creative")) {
+                RpcException asked = refused(gm, "command", commands(ticket(h, gm, alex, c), c));
+                check(asked.status() == 202 && asked.getMessage().contains("dc-roowner"), c + " asks the owner: " + asked.status() + " " + asked.getMessage());
+                JsonObject rule = params("{\"on\":\"clock:every 1h\",\"name\":\"dc-ro\",\"for\":\"%s\"}", ticket(h, gm, alex, "each hour " + c));
+                rule.add("then", com.google.gson.JsonParser.parseString("[{\"command\":\"" + c + "\"}]"));
+                RpcException held = refused(gm, "rule.add", rule);
+                check(held.status() == 403 && held.getMessage().contains("Not in a rule"), "nor does a rule without them: " + c + ": " + held.status() + " " + held.getMessage());
+            }
+            // What does come back asks nobody.
+            check(allOk(run(gm, commands(ticket(h, gm, alex, "a warning"), "worldborder warning distance 7", "worldborder warning distance 5"))), "what comes back runs");
+            check(server.tickRateManager().tickrate() == rate && !server.tickRateManager().isFrozen(), "nothing ran");
+            check(allOk(run(gm, commands(ticket(h, gm, artem, "faster"), "tick rate 40"))), "the owner's own request runs");
+            check(server.tickRateManager().tickrate() == 40, "at 40");
+            long change = gm.journal().list(1).get(0).getAsJsonObject().get("id").getAsLong();
+            check(gm.journal().describe(change).has("undo"), "it says what an undo does not bring back: " + gm.journal().describe(change));
+            GmGameTests.call(h, "undo", params("{\"change\":%d}", change)).join();
+            check(server.tickRateManager().tickrate() == rate, "and is undone: " + server.tickRateManager().tickrate());
+        } finally {
+            server.tickRateManager().setTickRate(rate);
+            server.tickRateManager().setFrozen(false);
+            GmGameTests.call(h, "role", params("{\"player\":\"dc-roalex\",\"role\":\"none\"}")).handle((v, e) -> null).join();
+            restore(h, gm, before);
+            remove(h, artem, alex);
+        }
+        h.succeed();
+    }
+
+    /**
      * VISION P5 ("consequences that spread on their own are not undone. An action whose result undo cannot restore needs
      * the owner's yes by default"): the reader marks a TNT summon, fire, lava and a water fill not undoable and the
      * owner's to decide below the owner. With the owner online, a builder's TNT (explosions are a builder's kind on
@@ -1343,7 +1386,7 @@ public final class GmDecideGameTests {
             check(synced != null && synced.status() == 403 && synced.getMessage().contains("gm.sync is the owner's"),
                     "the GM's unasked script with gm.sync: " + (synced == null ? "ran" : synced.getMessage()));
             RpcException scripted = refusedCall(gm, GM, "rule.add", params("{\"on\":\"tick\",\"name\":\"owners-line-s\","
-                    + "\"every\":100,\"script\":\"1\",\"ttl_hours\":0.1}"));
+                    + "\"every\":100,\"then\":[{\"script\":\"1\"}],\"ttl_hours\":0.1}"));
             check(scripted != null && scripted.status() == 403 && scripted.getMessage().contains("is code"),
                     "a rule with a script the GM adds unasked: " + (scripted == null ? "added" : scripted.getMessage()));
             check(refusedAs(gm, Caller.INTERNAL, set) == null, "the owner's own call runs it");

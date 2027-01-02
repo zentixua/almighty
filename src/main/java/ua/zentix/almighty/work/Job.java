@@ -95,6 +95,15 @@ public abstract class Job {
     /** The admin whose approval let its call run (an ask_admin answer): re-checked instead of the requester. */
     java.util.UUID approvedBy;
 
+    /** The other agents whose words its call was on, each of which bounds it. */
+    java.util.Set<String> via = java.util.Set.of();
+
+    /** Whose rights it is re-checked by: the admin's who approved it, else its requester's. */
+    public ua.zentix.almighty.policy.Doer doer() {
+        String mind = ua.zentix.almighty.scope.ScopePaths.mind(scope);
+        return approvedBy != null ? new ua.zentix.almighty.policy.Doer(agent, approvedBy, mind, java.util.Set.of()) : new ua.zentix.almighty.policy.Doer(agent, requester, mind, via);
+    }
+
     /** Why it is held, or null. */
     public String heldFor() {
         return heldFor;
@@ -120,6 +129,7 @@ public abstract class Job {
     void adopt(java.util.UUID requester, java.util.UUID approvedBy) {
         this.requester = requester;
         this.approvedBy = approvedBy;
+        this.via = java.util.Set.of();
         this.watched = true;
         this.checkedChanges = -1;
     }
@@ -307,7 +317,15 @@ public abstract class Job {
         return java.util.List.of();
     }
 
-    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}). */
+    /** {@code told}, its {@link #describe} or its answer, as one it was not made for reads it: how it goes and ended, not what it read or printed. */
+    public final JsonObject forOthers(JsonObject told) {
+        JsonObject out = told.deepCopy();
+        quotes().forEach(out::remove);
+        if (brief != null) out.addProperty("error", brief);
+        return out;
+    }
+
+    /** Its end as an event: {@link #describe}, saying which of it may be somebody's words ({@code stream/Words}) and who may read those. */
     final JsonObject ending() {
         JsonObject out = describe();
         java.util.List<String> quoted = new java.util.ArrayList<>(quotes());
@@ -316,7 +334,7 @@ public abstract class Job {
             quoted.add("error");
         }
         quoted.removeIf(f -> !out.has(f));
-        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new));
+        return quoted.isEmpty() ? out : ua.zentix.almighty.stream.Words.readBy(ua.zentix.almighty.stream.Words.unknown(out, quoted.toArray(String[]::new)), requester);
     }
 
     final void cancel() {

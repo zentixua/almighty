@@ -15,6 +15,8 @@ import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 
+import ua.zentix.almighty.view.Png;
+
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -30,6 +32,9 @@ import java.util.Set;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
@@ -259,6 +264,415 @@ final class GuardTest {
         Addresses.note(below);
         for (String shut : List.of("width", "twice")) assertFalse(Addresses.asks("game/Raw", shut, "()I"), shut);
         assertTrue(Addresses.asks("game/Raw", "most", "()I"));
+    }
+
+    /** A window's handle, say: the class that keeps one may be asked, and nothing else; a class with a clock of its own is no such one. */
+    @Test
+    void aClassThatKeepsAHandleMayOnlyBeAsked() {
+        ClassNode window = new ClassNode(), clock = new ClassNode();
+        for (ClassNode c : List.of(window, clock)) {
+            c.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, c == window ? "game/Window" : "game/Clock", null, "java/lang/Object", null);
+            c.visitField(Opcodes.ACC_PRIVATE, "number", "J", null, null);
+            method(c, "width", "()I", 0, null, null, null);
+            method(c, "number", "()J", 0, null, null, null);
+            MethodVisitor m = c.visitMethod(Opcodes.ACC_PUBLIC, "title", "()V", null, null);
+            if (c == window) {
+                m.visitVarInsn(Opcodes.ALOAD, 0);
+                m.visitFieldInsn(Opcodes.GETFIELD, c.name, "number", "J");
+            } else {
+                m.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/sdl/SDLVideo", "SDL_GL_GetCurrentWindow", "()J", false);
+            }
+            m.visitVarInsn(Opcodes.LSTORE, 1);
+            m.visitVarInsn(Opcodes.LLOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "org/lwjgl/sdl/SDLVideo", "SDL_RaiseWindow", "(J)V", false);
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(2, 3);
+            Addresses.note(c);
+        }
+        assertTrue(Addresses.raw("game/Window"));
+        assertTrue(Addresses.handle("game/Window", "number"));
+        assertTrue(Addresses.asks("game/Window", "width", "()I"));
+        for (String shut : List.of("number()J", "title()V")) assertFalse(Addresses.asks("game/Window", shut.substring(0, shut.indexOf('(')), shut.substring(shut.indexOf('('))), shut);
+        assertFalse(Addresses.raw("game/Clock"));
+        assertFalse(Addresses.handle("game/Clock", "number"));
+    }
+
+    /** Where the parts of a vertex lie, as its layout keeps it. */
+    public static final class Layout {
+        public static int[] places() {
+            return new int[]{0, 12};
+        }
+    }
+
+    /** Numbers that a class over raw memory goes by reach a program as a copy; any other array stays the game's own. */
+    @Test
+    void whatRawMemoryGoesByIsReadAsACopy() throws Exception {
+        int[] own = {0, 12};
+        Method places = Layout.class.getMethod("places");
+        assertEquals(own, Reach.given(places, own), "nobody goes by it yet");
+        ClassNode raw = new ClassNode();
+        raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/Writer", null, "java/lang/Object", null);
+        method(raw, "touches", "()I", Opcodes.INVOKESTATIC, "org/lwjgl/system/MemoryUtil", "memGetInt", "(J)I");
+        method(raw, "begins", "()V", Opcodes.INVOKESTATIC, Type.getInternalName(Layout.class), "places", "()[I");
+        Addresses.note(raw);
+        int[] given = (int[]) Reach.given(places, own);
+        assertArrayEquals(own, given);
+        given[1] = 5;
+        assertEquals(12, own[1]);
+        assertEquals("a text", Reach.given(places, "a text"));
+    }
+
+    /** The game may have given its memory back by the time a program hands it over. */
+    @Test
+    void aBufferOfRawMemoryIsNotTaken() {
+        Values values = new Values(new QuietHost(new ArrayList<>()), Set.of());
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocateDirect(4)), java.nio.ByteBuffer.class));
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(java.nio.ByteBuffer.allocate(4)), java.nio.ByteBuffer.class));
+        assertThrows(SecurityException.class, () -> values.in(new Values.Ref(new java.nio.ByteBuffer[1]), Object[].class));
+    }
+
+    /** Before a mesh is written, whatever its layout says and whatever became of its memory meanwhile. */
+    @Test
+    void aMeshIsWrittenIntoItsOwnMemoryAlone() {
+        assertEquals(12, Guard.within(12, 16));
+        for (int[] at : new int[][]{{-1, 16}, {16, 16}, {0, 0}, {0, -4}, {Integer.MAX_VALUE, 16}}) assertThrows(IllegalArgumentException.class, () -> Guard.within(at[0], at[1]));
+        assertEquals(4096, Guard.still(4096, 2, 2));
+        assertEquals(-1, Guard.still(-1, 3, 2), "no vertex is begun");
+        assertThrows(IllegalStateException.class, () -> Guard.still(4096, 3, 2));
+        Guard.behind(16, 16);
+        assertThrows(IllegalStateException.class, () -> Guard.behind(0, 16));
+        long me = Thread.currentThread().threadId();
+        assertEquals(me, Guard.piece(4096, 0, 16, 0));
+        assertEquals(me, Guard.piece(4096, 0, 16, me + 1), "the game's own threads hand it on");
+        assertThrows(IllegalStateException.class, () -> Guard.piece(0, 0, 16, 0));
+        assertThrows(IllegalArgumentException.class, () -> Guard.piece(4096, 32, -16, 0));
+        Guard.hold();
+        try {
+            assertEquals(me, Guard.piece(4096, 0, 16, me));
+            assertThrows(SecurityException.class, () -> Guard.piece(4096, 0, 16, me + 1), "another thread is at work there");
+        } finally {
+            Guard.release();
+        }
+    }
+
+    /** What a call of a program's makes for a moment it may give back; what was there before, or is left from another call, stays. */
+    @Test
+    void theMemoryOfAMeshIsGivenBackByWhoMadeIt() {
+        Object games = new Object(), own = new Object();
+        Guard.memory(games);
+        assertEquals(0, Guard.back(games));
+        Guard.hold();
+        try {
+            Guard.memory(own);
+            Guard.hold();
+            assertEquals(0, Guard.back(own), "within the same call");
+            Guard.release();
+            assertEquals(Guard.DROP, Guard.back(games));
+        } finally {
+            Guard.release();
+        }
+        Guard.hold();
+        try {
+            assertEquals(Guard.DROP, Guard.back(own), "left from another call");
+            assertEquals(0, (int) Guard.free(() -> Guard.back(own)));
+        } finally {
+            Guard.release();
+        }
+        assertEquals(0, Guard.back(own));
+    }
+
+    /** The questions stand in this version's own classes: a name that changed would leave them out without a word. */
+    @Test
+    void theGamesMeshesAsk() throws Exception {
+        try {
+            assertEquals(Set.of("memory", "piece", "back", "leave", "behind"), asked("com/mojang/blaze3d/vertex/ByteBufferBuilder"));
+            Set<String> mesh = asked("com/mojang/blaze3d/vertex/BufferBuilder");
+            assertTrue(mesh.containsAll(Set.of("still", "within", "almighty$behind", "almighty$place")), mesh.toString());
+            assertFalse(mesh.contains("reserve in endLastVertex"));
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    private static Set<String> asked(String name) throws IOException {
+        ClassNode node = new ClassNode();
+        try (InputStream in = GuardTest.class.getClassLoader().getResourceAsStream(name + ".class")) {
+            new ClassReader(in).accept(node, 0);
+        }
+        assertTrue(Rewriter.rewrite(node));
+        Set<String> asked = new java.util.TreeSet<>();
+        for (MethodNode m : node.methods) {
+            for (var i : m.instructions) {
+                if (!(i instanceof org.objectweb.asm.tree.MethodInsnNode c)) continue;
+                if (c.owner.endsWith("/Guard") && !c.name.equals("carry") || c.name.startsWith("almighty$") && !c.name.endsWith("$held")) asked.add(c.name);
+                if (m.name.equals("endLastVertex") && c.name.equals("reserve")) asked.add("reserve in endLastVertex");
+            }
+        }
+        return asked;
+    }
+
+    /** A stream with nothing to give for now does not hold the game. Nobody else touches it: its reader closes it at its end. */
+    @Test
+    void aSilentStreamIsNotWaitedFor() throws Exception {
+        AtomicInteger reads = new AtomicInteger();
+        assertArrayEquals(new byte[]{1, 2, 3}, Bytes.read(new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 60_000, reads));
+        CountDownLatch comes = new CountDownLatch(1), closed = new CountDownLatch(1);
+        List<String> seen = java.util.Collections.synchronizedList(new ArrayList<>());
+        InputStream silent = new InputStream() {
+            @Override
+            public int read() {
+                seen.add(Guard.held() ? "read held" : "read");
+                try {
+                    comes.await();
+                } catch (InterruptedException e) {
+                    seen.add("interrupted");
+                }
+                return -1;
+            }
+
+            @Override
+            public void close() {
+                seen.add(comes.getCount() == 0 ? "closed at its end" : "closed meanwhile");
+                closed.countDown();
+            }
+        };
+        assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThrows(IllegalStateException.class, () -> Bytes.read(silent, 200, reads)));
+        assertEquals(1, reads.get(), "it counts until its end");
+        comes.countDown();
+        assertTrue(closed.await(60, TimeUnit.SECONDS));
+        assertEquals(List.of("read held", "closed at its end"), seen);
+        assertThrows(java.io.UncheckedIOException.class, () -> Bytes.read(new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("gone");
+            }
+        }, 60_000, reads));
+        for (int i = 0; i < 6000 && reads.get() > 0; i++) Thread.sleep(10);
+        assertEquals(0, reads.get());
+    }
+
+    /** One that does not end counts for its own program, and all of them together have an end. */
+    @Test
+    void whatIsLeftOfAStreamIsItsProgramsOwn() throws Exception {
+        CountDownLatch never = new CountDownLatch(1);
+        AtomicInteger one = new AtomicInteger(), other = new AtomicInteger();
+        List<AtomicInteger> all = new ArrayList<>(List.of(one, other));
+        InputStream more = new java.io.ByteArrayInputStream(new byte[]{7});
+        try {
+            for (int i = 0; i < 4; i++) assertThrows(IllegalStateException.class, () -> Bytes.read(silent(never), 50, one));
+            assertThrows(IllegalStateException.class, () -> Bytes.read(more, 60_000, one));
+            assertArrayEquals(new byte[]{7}, Bytes.read(more, 60_000, other));
+            for (int i = 4; i < 32; i += 4) {
+                AtomicInteger next = new AtomicInteger();
+                all.add(next);
+                for (int k = 0; k < 4; k++) assertThrows(IllegalStateException.class, () -> Bytes.read(silent(never), 1, next));
+            }
+            assertThrows(IllegalStateException.class, () -> Bytes.read(more, 60_000, other));
+        } finally {
+            never.countDown();
+        }
+        for (AtomicInteger reads : all) {
+            for (int i = 0; i < 6000 && reads.get() > 0; i++) Thread.sleep(10);
+            assertEquals(0, reads.get());
+        }
+    }
+
+    private static InputStream silent(CountDownLatch until) {
+        return new InputStream() {
+            @Override
+            public int read() throws IOException {
+                try {
+                    until.await();
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+                return -1;
+            }
+        };
+    }
+
+    /** The files of one mod are read through one jar: a stream nobody waits for any more spoils none of the others. */
+    @Test
+    void aLateStreamSpoilsNoOtherFileOfItsJar() throws Exception {
+        byte[] large = new byte[8 << 20], small = new byte[100_000];
+        java.util.Random random = new java.util.Random(5);
+        for (int i = 0; i < large.length; i++) large[i] = (byte) random.nextInt(16);
+        for (int i = 0; i < small.length; i++) small[i] = (byte) random.nextInt(16);
+        Path jar = dir.resolve("mod.jar");
+        try (var out = new java.util.zip.ZipOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.zip.ZipEntry("large"));
+            out.write(large);
+            out.putNextEntry(new java.util.zip.ZipEntry("small"));
+            out.write(small);
+        }
+        AtomicInteger reads = new AtomicInteger();
+        int late = 0;
+        try (var files = java.nio.file.FileSystems.newFileSystem(jar)) {
+            for (int i = 0; i < 40; i++) {
+                InputStream in = Files.newInputStream(files.getPath("large"));
+                try {
+                    Bytes.read(in, 5, reads);
+                } catch (IllegalStateException e) {
+                    late++;
+                }
+                assertArrayEquals(small, Bytes.read(Files.newInputStream(files.getPath("small")), 60_000, reads));
+                for (int k = 0; k < 6000 && reads.get() > 0; k++) Thread.sleep(10);
+            }
+        }
+        assertTrue(late > 0, "none was late");
+    }
+
+    /** Whoever sorts the parts of a mesh: as many come back as went in, and no other. */
+    @Test
+    void aSorterGivesWhatItWasGiven() {
+        Object[] points = new Object[3];
+        assertArrayEquals(new int[]{2, 0, 1}, Guard.sorted(new int[]{2, 0, 1}, points));
+        for (int[] wrong : new int[][]{null, {0, 1}, {0, 1, 2, 0}, {0, 1, 3}, {-1, 0, 1}}) {
+            Guard.hold();
+            try {
+                assertThrows(IllegalArgumentException.class, () -> Guard.sorted(wrong, points), "the program hears of it");
+            } finally {
+                Guard.release();
+            }
+            assertArrayEquals(new int[]{0, 1, 2}, Guard.sorted(wrong, points), "the game goes on");
+        }
+    }
+
+    /** In this version's own classes: the sizes of what a mesh takes are reckoned without an overflow, and its sorter is asked about. */
+    @Test
+    void whatASorterGivesIsMeasured() throws Exception {
+        try {
+            assertEquals(Set.of("sorted"), asked("com/mojang/blaze3d/vertex/MeshData$SortState"));
+            ClassNode node = new ClassNode();
+            try (InputStream in = GuardTest.class.getClassLoader().getResourceAsStream("com/mojang/blaze3d/vertex/MeshData$SortState.class")) {
+                new ClassReader(in).accept(node, 0);
+            }
+            Rewriter.rewrite(node);
+            MethodNode m = node.methods.stream().filter(x -> x.name.equals("buildSortedIndexBuffer")).findFirst().orElseThrow();
+            List<String> before = new ArrayList<>();
+            for (var i : m.instructions) {
+                if (i.getOpcode() == Opcodes.IMUL) before.add("a product as it comes");
+                if (!(i instanceof org.objectweb.asm.tree.MethodInsnNode c)) continue;
+                if (c.name.equals("reserve")) break;
+                before.add(c.name);
+            }
+            assertEquals(List.of("sort", "sorted", "multiplyExact", "multiplyExact"), before);
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** A size that goes through a local, a sum or a shift on its way to the memory, as mods that write many vertices at once have it. */
+    @Test
+    void aSizeIsFollowedThroughLocals() {
+        ClassNode node = new ClassNode();
+        node.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "some/mod/Pusher", null, "java/lang/Object", null);
+        MethodVisitor m = node.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "push", "(Lcom/mojang/blaze3d/vertex/ByteBufferBuilder;III)I", null, null);
+        m.visitVarInsn(Opcodes.ILOAD, 1);
+        m.visitVarInsn(Opcodes.ILOAD, 2);
+        m.visitInsn(Opcodes.IMUL);
+        m.visitVarInsn(Opcodes.ISTORE, 4);
+        m.visitVarInsn(Opcodes.ALOAD, 0);
+        m.visitVarInsn(Opcodes.ILOAD, 4);
+        m.visitVarInsn(Opcodes.ILOAD, 3);
+        m.visitInsn(Opcodes.ICONST_2);
+        m.visitInsn(Opcodes.ISHL);
+        m.visitInsn(Opcodes.IADD);
+        m.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "com/mojang/blaze3d/vertex/ByteBufferBuilder", "reserve", "(I)J", false);
+        m.visitInsn(Opcodes.POP2);
+        m.visitVarInsn(Opcodes.ILOAD, 1);
+        m.visitVarInsn(Opcodes.ILOAD, 2);
+        m.visitInsn(Opcodes.IMUL); // no size of anything: a hash, say
+        m.visitInsn(Opcodes.IRETURN);
+        m.visitMaxs(4, 5);
+        try {
+            assertTrue(Rewriter.rewrite(node));
+        } finally {
+            Rewriter.forget();
+        }
+        List<String> reckoned = new ArrayList<>();
+        int plain = 0;
+        for (var i : node.methods.getFirst().instructions) {
+            if (i.getOpcode() == Opcodes.IMUL) plain++;
+            if (i instanceof org.objectweb.asm.tree.MethodInsnNode c && c.getOpcode() == Opcodes.INVOKESTATIC) reckoned.add(c.name);
+        }
+        assertEquals(List.of("multiplyExact", "shifted", "addExact"), reckoned);
+        assertEquals(1, plain);
+        assertEquals(12, Guard.shifted(3, 2));
+        assertThrows(ArithmeticException.class, () -> Guard.shifted(1 << 30, 2));
+    }
+
+    /** Whoever writes vertices goes by their layout: its parts lie in a vertex of a length a card can take. */
+    @Test
+    void aLayoutIsMeasuredAsItIsMade() throws Exception {
+        Guard.layout(List.of(), 0);
+        Guard.layout(List.of(0, 12, 16), 24);
+        for (int size : new int[]{-8, 8, 16, 1 << 20, Integer.MAX_VALUE}) assertThrows(IllegalArgumentException.class, () -> Guard.layout(List.of(0, 12, 16), size), "" + size);
+        assertThrows(IllegalArgumentException.class, () -> Guard.layout(List.of(-4), 24));
+        String here = GuardTest.class.getClassLoader().getResource("com/mojang/blaze3d/vertex/VertexFormat.class") != null ? "com/mojang/blaze3d/vertex/VertexFormat" : "com/mojang/renderpearl/api/vertex/VertexFormat";
+        try {
+            assertEquals(Set.of("layout"), asked(here));
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** A function that is asked about each pixel cannot have the image give its memory back meanwhile. */
+    @Test
+    void anImageKeepsItsMemoryWhileItsPixelsAreWalked() throws Exception {
+        String own = "com/mojang/blaze3d/platform/NativeImage", name = "some/mod/NativeImage"; // under its own NeoForge's loader answers
+        try {
+            assertTrue(asked(own).containsAll(Set.of("walk", "walked", "closing")));
+            Class<?> images = new ClassLoader(GuardTest.class.getClassLoader()) {
+                @Override
+                protected Class<?> loadClass(String n, boolean resolve) throws ClassNotFoundException {
+                    if (!n.startsWith(name.replace('/', '.'))) return super.loadClass(n, resolve);
+                    Class<?> known = findLoadedClass(n);
+                    if (known != null) return known;
+                    try (InputStream in = getResourceAsStream(own + n.substring(name.length()) + ".class")) {
+                        ClassNode node = new ClassNode();
+                        new ClassReader(in).accept(node, 0);
+                        Rewriter.rewrite(node);
+                        ClassWriter w = new ClassWriter(0);
+                        node.accept(new ClassRemapper(w, new Remapper(Opcodes.ASM9) {
+                            @Override
+                            public String map(String type) {
+                                return type.startsWith(own) ? name + type.substring(own.length()) : type;
+                            }
+                        }));
+                        return defineClass(n, w.toByteArray(), 0, w.toByteArray().length);
+                    } catch (IOException e) {
+                        throw new ClassNotFoundException(n, e);
+                    }
+                }
+            }.loadClass(name.replace('/', '.'));
+            Object image = images.getConstructor(int.class, int.class, boolean.class).newInstance(4, 4, true);
+            Method copy = images.getMethod("mappedCopy", java.util.function.IntUnaryOperator.class), close = images.getMethod("close");
+            AtomicInteger refused = new AtomicInteger();
+            java.util.function.IntUnaryOperator closes = p -> {
+                InvocationTargetException e = assertThrows(InvocationTargetException.class, () -> close.invoke(image));
+                if (e.getCause() instanceof IllegalStateException) refused.incrementAndGet();
+                return p;
+            };
+            Object made = copy.invoke(image, closes);
+            assertEquals(16, refused.get());
+            close.invoke(made);
+            close.invoke(image);
+            assertThrows(InvocationTargetException.class, () -> copy.invoke(image, closes), "now it is gone");
+        } finally {
+            Rewriter.forget();
+        }
+    }
+
+    /** Each pixel of a smaller picture is the mean of what it covers. */
+    @Test
+    void aPictureIsMadeOfItsPixels() {
+        int[] pixels = {0xff0000ff, 0xff000001, 0xff00ff00, 0xffff0000, 0xff0000ff, 0xff000001, 0xff00ff00, 0xffff0000};
+        Png small = new Png(2, 1);
+        byte[] file = Bytes.picture(pixels, 4, 2, small);
+        assertArrayEquals(new byte[]{(byte) 0x89, 'P', 'N', 'G'}, Arrays.copyOf(file, 4));
+        assertEquals(0x800000, small.get(0, 0));
+        assertEquals(0x007f7f, small.get(1, 0));
     }
 
     /** Another thread may give an image back while a program reads it: both under one lock. */
@@ -663,6 +1077,20 @@ final class GuardTest {
         for (String inert : new String[]{"java/util/ArrayList", "java/lang/Math", "java/lang/String", "com/google/gson/JsonObject", "org/joml/Matrix4f", "it/unimi/dsi/fastutil/ints/IntList"}) {
             assertNull(Exits.kind(inert, "size", "()I"), inert);
         }
+    }
+
+    /** NeoForge's packs from 26.1 on: what a mod's jar holds is read, and no jar is made of a file or a folder of the player's. */
+    @Test
+    void aPackReadsWhatIsInAModsJar() {
+        String jar = "net/neoforged/fml/jarcontents/JarContents", file = "net/neoforged/fml/jarcontents/JarResource";
+        assertNull(Exits.kind(jar, "get", "(Ljava/lang/String;)L" + file + ";"));
+        assertNull(Exits.kind(jar, "visitContent", "(Ljava/lang/String;Lnet/neoforged/fml/jarcontents/JarResourceVisitor;)V"));
+        assertNull(Exits.kind(file, "open", "()Ljava/io/InputStream;"));
+        assertNull(Exits.kind(file, "retain", "()L" + file + ";"));
+        assertEquals("file", Exits.kind(jar, "ofPath", "(Ljava/nio/file/Path;)L" + jar + ";"));
+        assertEquals("file", Exits.kind(jar, "getPrimaryPath", "()Ljava/nio/file/Path;"));
+        assertEquals("file", Exits.kind(jar, "getContentRoots", "()Ljava/util/Collection;"));
+        assertEquals("closed", Exits.kind("net/neoforged/fml/jarcontents/FolderJarContents", "<init>", "(Ljava/nio/file/Path;)V"));
     }
 
     /** No loader has put the guard in here: the door is shut, and says so. */

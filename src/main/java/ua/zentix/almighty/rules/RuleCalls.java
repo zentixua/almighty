@@ -77,8 +77,8 @@ public final class RuleCalls {
         if (method.equals("scope.use") || method.equals("scope.open")) {
             throw new RpcException(403, "policy", "A rule acts in the scope it was made in: open the scope first, then make the rule there");
         }
-        if (method.equals("rule.add") && !owner) {
-            throw new RpcException(403, "policy", "A rule made below the owner makes no rules (they would outlive it): make them now, each with its own when");
+        if ((method.equals("rule.add") || method.equals("rule.set")) && !owner) {
+            throw new RpcException(403, "policy", "A rule made below the owner makes and changes no rules (they would outlive it): make them now, each with its own when");
         }
         if ((method.equals("mind.open") || method.equals("mind.set")) && !owner) {
             throw new RpcException(403, "policy", "A rule made below the owner opens and changes no minds (each is paid work nobody watches): open it now and let the rule wake it, {\"deliver\": \"mind/<name>\"}");
@@ -99,7 +99,7 @@ public final class RuleCalls {
     public static Caller maker(Declarative.Creator c, String address) {
         return c.agent() == null ? Caller.INTERNAL.withScope(c.scope())
                 : new Caller(Agents.named(c.agent()), address, c.player(), c.mind(), c.scope(),
-                List.of(c.player() == null ? Gate.Actor.FLOOR : new Gate.Actor(c.player(), c.name())));
+                List.of(new Gate.Actor(c.player(), c.name(), c.via(), java.util.Set.of())));
     }
 
     Run.Doing start(Declarative.Creator c, String rule, String tool, JsonObject args) throws RpcException {

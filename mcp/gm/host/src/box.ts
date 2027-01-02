@@ -68,7 +68,7 @@ function installCommands(dir: string) {
 const OWNER_ENV = new Set(['ANTHROPIC_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_BETAS', 'API_TIMEOUT_MS',
   'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE', 'CLAUDE_CODE_SUBAGENT_EFFORT', 'CLAUDE_CODE_WEB_SEARCH_MODEL',
   'CLAUDE_CODE_ALWAYS_ENABLE_EFFORT', 'CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING', 'CLAUDE_CODE_DISABLE_THINKING', 'MAX_THINKING_TOKENS',
-  'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS', 'CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK',
+  'CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_AUTOCOMPACT_PCT_OVERRIDE', 'CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS', 'CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK',
   'BASH_DEFAULT_TIMEOUT_MS', 'BASH_MAX_TIMEOUT_MS', 'MAX_MCP_OUTPUT_TOKENS', 'CLAUDE_CODE_DISABLE_1M_CONTEXT', 'CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT',
   'CLAUDE_CODE_PROMPT_CACHE_TTL', 'CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL', 'ENABLE_PROMPT_CACHING_1H', 'FORCE_PROMPT_CACHING_5M',
   'CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS', 'CLAUDE_CODE_ATTRIBUTION_HEADER', 'CLAUDE_CODE_GATEWAY_HINT_HEADERS', 'ENABLE_TOOL_SEARCH',
@@ -168,8 +168,7 @@ export function boxSpawner(b: BoxStart): (o: SpawnOptions) => SpawnedProcess {
       dirs: d, stateDir: b.cfg.state_dir, relayPort: b.relayPort, web: b.web, command: o.command, args: o.args,
       env: boxEnv(d, b.relayPort, b.relayKey, b.credential, o.env), denyRead: b.denyRead, readOnly: boxReadOnly(b.cfg),
     });
-    // A name of its own: a mind's copies start boxes beside its own. The runner removes the file once it has read it.
-    const file = path.join(d.root, `box.${randomUUID()}.json`);
+    const file = path.join(d.root, 'box.json');
     fs.writeFileSync(file, JSON.stringify(spec), { mode: 0o600 });
     return startRunner(file, spec.cwd, b.onEgress, o.signal);
   };
@@ -369,7 +368,7 @@ export async function probe(cfg: Config, secretFiles: string[]): Promise<Probe> 
 
 // ---- resources ------------------------------------------------------------------------------------------------------
 
-export interface Proc {
+interface Proc {
   pid: number;
   comm: string;
   rssKb: number;
@@ -381,23 +380,17 @@ export interface Proc {
   inside?: boolean;
 }
 
-/** The processes of a mind (`boxProcesses`) box by box: a mind's copies run in boxes of their own. */
-export function boxes(procs: Proc[]): Proc[][] {
-  const out: Proc[][] = [];
-  for (const p of procs) if (p.runner) out.push([p]); else out.at(-1)?.push(p);
-  return out;
-}
-
 /** The box's machinery and Claude Code itself: never chosen when memory runs over. */
 const MACHINERY = new Set(['claude', 'bwrap', 'socat', 'apply-seccomp']);
 /** Shells and Node, chosen only when no other work process is left to blame. */
 const LAST = new Set(['node', 'bash', 'sh', 'env']);
 
-/** Every process of the mind whose folder is `root`: its runners (those started with a `root/box….json`) and all its
+/** Every process of the mind whose folder is `root`: its runner (the one started with `root/box.json`) and all its
  * descendants (a box's processes stay below bubblewrap whatever folder they move to), with their resident memory. */
 export function boxProcesses(root: string, proc = '/proc'): Proc[] {
   let base: string;
   try { base = fs.realpathSync(root); } catch { return []; }
+  const spec = path.join(base, 'box.json');
   let entries: string[] = [];
   try { entries = fs.readdirSync(proc).filter(e => /^\d+$/.test(e)); } catch { return []; }
   const children = new Map<number, number[]>();
@@ -408,7 +401,7 @@ export function boxProcesses(root: string, proc = '/proc'): Proc[] {
       const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
       children.set(ppid, [...(children.get(ppid) ?? []), Number(e)]);
       const cmd = fs.readFileSync(path.join(proc, e, 'cmdline'), 'utf8').split('\0');
-      if (cmd.includes(RUNNER) && cmd.some(a => path.dirname(a) === base && /^box\..*json$/.test(path.basename(a)))) runners.push(Number(e));
+      if (cmd.includes(RUNNER) && cmd.includes(spec)) runners.push(Number(e));
     } catch { /* gone */ }
   }
   const out: Proc[] = [];

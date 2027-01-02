@@ -44,7 +44,7 @@ const taken = (r) => {                                            // a large one
   return all;
 };
 game.bytes = (o, ...at) => taken(call('bytes', o, ...at));       // an image (RGBA, by rows), an array of numbers or a stream as Uint8Array; of an image also a part: x, y, width, height
-game.png = (image, side = 1008) => taken(call('png', image, side)); // an image as a PNG file, its longer side at most that many pixels
+game.png = async (image, side = 1008) => taken(await call('png', image, side)); // a promise of an image as a PNG file, its longer side at most that many pixels; the image is read at once and may be closed
 game.paint = (o, bytes, ...at) => {                              // RGBA bytes into an image, or a part of it; its texture shows them after upload()
   const [x, y, w, h] = call('part', o, ...at), b = ArrayBuffer.isView(bytes) || bytes instanceof ArrayBuffer ? viewed(bytes) : [];
   if (b.length !== 4 * w * h) throw new RangeError(`paint takes ${4 * w * h} bytes for ${w} x ${h} pixels: red, green, blue, alpha of each`);

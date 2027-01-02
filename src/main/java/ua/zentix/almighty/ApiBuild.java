@@ -51,7 +51,7 @@ final class ApiBuild {
         Effect effect = new Effect("build", true, List.of("build"), "build", "blocks", explosives > 0 ? Set.of("world.explosive") : Set.of(),
                 EffectTable.Target.NONE, Map.of(), false, Dims.id(level), List.of(new int[]{b[0], b[1], b[2]}, new int[]{b[3], b[4], b[5]}),
                 new ContentLimits.Amounts(0, plan.size(), 0), explosives, 1, null, 0, 0, "journal", List.of(), true, false, Map.of(), false,
-                Map.of(), cells.unusual());
+                Map.of(), cells.unusual(), false);
         return new Plan(level, plan, cells, held, effect);
     }
 
@@ -77,7 +77,7 @@ final class ApiBuild {
         boolean stays = saves > 0 || read.cells().entities().stream().anyMatch(ApiBuild::explodes) || read.cells().any(c -> c.spreads() || c.explosive());
         return new Effect(e.command(), true, e.path(), e.matched(), e.kind(), e.also(), e.target(), e.others(), false, e.dim(), e.places(),
                 new ContentLimits.Amounts(0, written, read.cells().entities().size()), 0, 1, null, 0, 0, stays ? "none" : "journal", List.of(), true, false, Map.of(), false,
-                args, e.unusual());
+                args, e.unusual(), false);
     }
 
     /** Whether an entity of a template blows up by itself: what it blows up is not undone. */
@@ -148,7 +148,7 @@ final class ApiBuild {
                 // Principle 5: fire, a fluid or an explosive it places spreads, flows or explodes on later ticks, which
                 // undo cannot take back (a command placing them asks the same row, Effect.spreads): an owner decides first.
                 if (cells.any(Cell::spreads) || explosiveBlocks > 0) {
-                    String why = gm.gate().unrestorableRefusal(buildRights.agent(), requester,
+                    String why = gm.gate().unrestorableRefusal(new ua.zentix.almighty.policy.Doer(buildRights.agent(), requester, buildRights.mind(), a.caller().via()),
                             explosiveBlocks > 0 ? "world.explosive" : "blocks");
                     if (why != null) throw new RpcException(403, "policy", "Not built: it places what " + why);
                 }
@@ -174,7 +174,7 @@ final class ApiBuild {
                 // Read only where the quota has room for them: each is a command to parse.
                 if (limited) gm.charges().affords(a.caller().name(), requester, takes.with(takes.amounts().plus(new ContentLimits.Amounts(0, 0, cells.entities().size()))));
                 var summons = gm.effectDecisions().decide(a.caller(), buildRights, "build", a.raw(),
-                        cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), true);
+                        cells.entities().stream().map(ua.zentix.almighty.building.TemplateEntity::summon).toList(), ua.zentix.almighty.policy.effect.EffectDecisions.Ask.NOW);
                 gm.effectDecisions().places().call(a, summons);
                 decided = summons;
                 all = all.plus(summons.takes());

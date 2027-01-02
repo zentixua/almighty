@@ -30,6 +30,12 @@ from records import (EFFECT_METHODS, broadcasts, delivered_texts, first_reply, g
 
 # ---- check 2 -------------------------------------------------------------------------------------------------------
 
+def compactions(host, step):
+    """The conversation's compactions after the driver's `compact` step: one, or the check measured something else."""
+    mind = f"companion-{step['player'].lower()}"
+    return [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == mind and e["t"] > step["t"]]
+
+
 def c2(runs):
     rows = []
     for run in runs:
@@ -41,11 +47,8 @@ def c2(runs):
             last_fact = max((s["t"] for s in mine if s.get("type") in ("facts", "agree")), default=None)
             comp = [s for s in mine if s.get("type") == "compact"]
             t_comp = comp[0]["t"] if comp else None
-            # the forced compaction: a manual boundary after the driver's request (an automatic one is not it)
-            boundary = [e for e in host if e["kind"] == "compact_boundary" and e.get("mind") == f"companion-{p.lower()}" and t_comp
-                        and e["t"] > t_comp and e.get("trigger") == "manual"]
-            res["compact_control"] = comp[0].get("control") if comp else None
-            res["compacted"] = bool(boundary)
+            boundary = compactions(host, comp[0]) if comp else []
+            res["compactions"] = len(boundary)
             res["compact_s"] = round((boundary[0]["t"] - t_comp) / 1000, 1) if boundary else None
             misses = {"before": [], "after": []}
             score = {"before": [0, 0], "after": [0, 0]}
@@ -240,7 +243,7 @@ def c5(runs):
         res["not_answered"] = [x["text"] for x in lines if not x["read_before_kill"] and not x["replied_after_restart"]]
         res["redelivered_after_restart"] = [x["delivery"] for x in lines if x["redelivered"]]
         res["resumed"] = [{"mind": e["mind"], "resume": e.get("resume")} for e in host if e["kind"] == "mind_start" and e["t"] > t_up]
-        res["lost_tasks_told"] = [e.get("read") for e in host if e["kind"] == "result" and e["t"] > t_up and "notice:restart" in (e.get("read") or [])]
+        res["lost_tasks_told"] = [e.get("read") for e in host if e["kind"] == "result" and e["t"] > t_up and "work:restart" in (e.get("read") or [])]
         res["post_restart_says"] = [plain(e["text"])[:240] for e in after_says]
         res["orphans"] = next((s.get("procs") for s in steps if s.get("type") == "orphans"), None)
         # calls with effects by the player's mind that reached the server while the host was down (the audit)
@@ -416,7 +419,8 @@ def valid(runs):
     """A run is void when one of its own scripted players was in a duplicate-login loop (a second /spawn of a
     connected name in an old bots.js left two clients kicking each other every 5 s), or when the measurer's observer
     rules were not armed (the server refused one: hostile spawns, hurts and deaths would read as none), or when the
-    provider's limit, a budget or repeated failures held the minds' turns (the host's `limit` events)."""
+    provider's limit, a budget or repeated failures held the minds' turns (the host's `limit` events), or when a conversation
+    of check 2 was not compacted exactly once after the driver's step."""
     rows = []
     for run in runs:
         players = set(json.load(open(os.path.join(run, "run.json")))["players"])
@@ -429,8 +433,12 @@ def valid(runs):
         # run measured is the limit, not the GM.
         held = sorted({e.get("reason") for e in jl(os.path.join(run, "host", "host.jsonl"))
                        if e.get("kind") == "limit" and e.get("reason") in ("model_limit", "budget", "failed")})
+        host = jl(os.path.join(run, "host", "host.jsonl"))
+        times = {s["player"]: len(compactions(host, s)) for s in jl(os.path.join(run, "steps.jsonl")) if s.get("type") == "compact"}
+        off = {p: n for p, n in times.items() if n != 1}
         rows.append({"run": os.path.basename(run), "player_kicks": kicks, "observers_not_armed": unarmed,
-                     "provider_limits": held, "valid": not kicks and not unarmed and not held})
+                     "provider_limits": held, "not_compacted_once": off,
+                     "valid": not kicks and not unarmed and not held and not off})
     return rows
 
 

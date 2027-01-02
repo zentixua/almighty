@@ -367,14 +367,15 @@ public final class Tools {
             FILE = actions("read path offset size", "write path text base readers writers subject", "append path text base readers writers subject",
                     "edit path set old text base readers writers subject",
                     "list path offset", "search path query offset", "history path", "undo path", "purge path", "maps path wide"),
-            RULE = actions("add on when then files script claim priority every limit missed budget_ms persist ttl_hours name", "remove name",
+            RULE = actions("add on when then files claim priority every limit missed budget_ms persist ttl_hours paused name",
+                    "set name on when then files claim priority every limit missed budget_ms persist ttl_hours paused", "remove name",
                     "list query detail", "types query"),
             AREA = actions("prepare from to dimension ttl_seconds wait", "release id", "list"),
             VIEW = actions("map center size from to below image dimension wait", "look from to direction image dimension wait",
                     "blocks from to properties find contents with dimension wait", "eye who eye yaw pitch image width height fov distance radius dimension wait",
                     "history from to since until by page dimension"),
             BOT = actions("spawn name pos dimension yaw pitch gamemode skin marker auto_respawn", "remove name", "list", "state name after", "act name actions replace wait"),
-            SCOPES = actions("open name budget_usd", "use name", "list name", "pause name", "resume name", "stop name", "undo name select"),
+            SCOPES = actions("open name budget_usd", "use name", "list name select", "pause name", "resume name", "stop name", "undo name select"),
             MIND = actions("open name brief model effort drop budget_usd ttl_hours delivery batch_s",
                     "set name brief model effort drop budget_usd ttl_hours delivery batch_s", "close name", "list");
 
@@ -393,6 +394,13 @@ public final class Tools {
             case "add" -> {
                 a.need("on");
                 yield a.pass("rule.add", RULE.get("add"));
+            }
+            case "set" -> {
+                a.need("name");
+                JsonObject p = new JsonObject();
+                // A null is said: it takes the field away.
+                for (String k : RULE.get("set")) if (a.json.has(k)) p.add(k, a.json.get(k));
+                yield new Call("rule.set", p);
             }
             case "remove" -> {
                 a.need("name");
@@ -478,8 +486,9 @@ public final class Tools {
     /** One tool for the ownership tree: each action is a {@code scope.*} method, {@code list} is {@code scopes}. */
     private static Call scope(A a) throws ToolError {
         String action = a.action(SCOPES);
-        if (action.equals("list")) return call("scopes", "name", a.get("name"));
-        a.need("name");
+        if (action.equals("list")) return call("scopes", "name", a.get("name"), "select", a.get("select"));
+        // An undo that says which changes may leave out where: the caller's whole tree.
+        if (!action.equals("undo") || !a.has("select")) a.need("name");
         return call("scope." + action, "name", a.get("name"), "select", a.get("select"), "budget_usd", a.get("budget_usd"));
     }
 

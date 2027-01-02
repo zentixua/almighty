@@ -46,7 +46,7 @@ class WordsTest {
 
     @Test
     void authorsKeepWhatBoundsThem() {
-        Actor bound = AUTHOR.through("other", Set.of("command"));
+        Actor bound = AUTHOR.through(Set.of("other"), Set.of("command"));
         JsonObject line = Words.by(event("\"text\":\"hi\""), List.of(bound));
         assertEquals(List.of(bound), Words.of(line));
         assertEquals(List.of(bound, Actor.FLOOR), Words.of(Words.withUnknown(line)), "with a file's text in it");
@@ -80,5 +80,25 @@ class WordsTest {
         assertFalse(Words.fixed(Component.translatable("death.attack.mob", "Bob")));
         assertFalse(Words.fixed(Component.literal("bye")));
         assertFalse(Words.fixed(Component.translatable("multiplayer.disconnect.kicked").append("bye")));
+    }
+
+    /** The end of a job tells what it answered to whom it ran for: the same agent, person and mind. */
+    @Test
+    void aJobsAnswerIsForWhomItRan() {
+        UUID ann = UUID.randomUUID();
+        JsonObject hers = Words.readBy(Words.unknown(event("\"type\":\"job\",\"agent\":\"gm\",\"scope\":\"agent:gm\",\"value\":\"x\""), "value"), ann);
+        assertFalse(Words.anothers(hers, "gm", ann, null));
+        assertTrue(Words.anothers(hers, "gm", null, null), "the agent unasked");
+        assertTrue(Words.anothers(hers, "gm", UUID.randomUUID(), null), "for another person");
+        assertTrue(Words.anothers(hers, "other", ann, null), "through another agent");
+        assertTrue(Words.anothers(hers, "gm", ann, "helper"), "a mind, which may have had the right taken from it");
+        assertFalse(Words.shown(hers).toString().contains("@"), "a reader is not shown whom it was for");
+        JsonObject minds = Words.readBy(Words.unknown(event("\"type\":\"job\",\"agent\":\"gm\",\"scope\":\"mind:helper/a\",\"value\":\"x\""), "value"), ann);
+        assertFalse(Words.anothers(minds, "gm", null, "helper"), "a mind's own, whoever it serves now");
+        assertTrue(Words.anothers(minds, "gm", ann, null), "the agent without that mind");
+        assertTrue(Words.anothers(Words.unknown(event("\"type\":\"job\",\"agent\":\"gm\",\"value\":\"x\""), "value"), "gm", null, null), "kept from before this was said");
+        assertFalse(Words.anothers(event("\"type\":\"job\",\"agent\":\"gm\""), "other", null, null), "nothing to keep");
+        Words.strip(hers);
+        assertFalse(hers.has("value") || hers.toString().contains("@"), hers.toString());
     }
 }

@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The ownership tree (the scope tool's description): roots per principal, children by path, the current
- * scope, what a stop removes (and only there), the fence on new and in-flight calls, pause, persistence and select.
+ * scope, what a stop removes (and only there), the fence on new and in-flight calls, pause, and persistence.
  */
 class ScopesTest {
     private static final Agents AGENTS = Agents.of(Map.of("gm", "g".repeat(32), "other", "o".repeat(32)));
@@ -358,25 +358,6 @@ class ScopesTest {
         assertEquals(List.of("mind:companion-Alex/build"), new Scopes(file, () -> 2000L).serving(bob), "kept across a restart");
     }
 
-    /** scope undo's select: kind is the change's method (any rule's fires are rule), since is epoch ms. */
-    @Test
-    void selectNarrowsUndoByKindAndTime() throws RpcException {
-        Predicate<JsonObject> p = ScopeMethods.select(new Args(com.google.gson.JsonParser.parseString(
-                "{\"select\":{\"kind\":\"rule\",\"since\":500}}").getAsJsonObject()));
-        assertTrue(p.test(change("rule guard", 600)));
-        assertFalse(p.test(change("rule guard", 400)), "older");
-        assertFalse(p.test(change("build", 600)), "another kind");
-        assertTrue(ScopeMethods.select(new Args(new JsonObject())).test(change("build", 1)), "no select: all");
-        assertThrows(RpcException.class, () -> ScopeMethods.select(new Args(com.google.gson.JsonParser.parseString(
-                "{\"select\":{\"agent\":\"x\"}}").getAsJsonObject())));
-    }
-
-    private static JsonObject change(String method, long time) {
-        JsonObject o = new JsonObject();
-        o.addProperty("method", method);
-        o.addProperty("time", time);
-        return o;
-    }
 
     /**
      * A call carrying its own scope (a mind's subagent, set by its host) acts there, made on first use as an

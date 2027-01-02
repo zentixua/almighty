@@ -38,6 +38,7 @@ public final class MindMethods {
         m.put("mind.set", a -> {
             String name = name(a);
             mayChange(gm, a, name, false);
+            instructs(gm, a, name);
             Minds.Change c = new Minds.Change(brief(a, false), model(a), effort(a), a.has("drop") ? drop(a) : null,
                     a.has("budget_usd") ? a.number("budget_usd", 0, 0, 1_000_000) : null,
                     a.has("ttl_hours") ? (long) (a.number("ttl_hours", 0, 0, 720) * 3_600_000L) : null,
@@ -372,6 +373,7 @@ public final class MindMethods {
         UUID person = null;
         String personName = null;
         String capAgent = null;
+        Set<String> via = Set.of();
         Set<String> dropAll = new LinkedHashSet<>(drop);
         if (c.agent() != null) {
             Gate.Rights r = gm.gate().rights(c, a.raw());
@@ -399,6 +401,8 @@ public final class MindMethods {
                 dropAll.addAll(parent.drop());
                 // And what a mind whose words this is on is kept from.
                 for (String k : gm.gate().rights(c, a.raw()).dropped()) if (ua.zentix.almighty.policy.effect.Kinds.DROPPABLE.contains(k)) keptFrom(dropAll, k);
+                // The agents whose words this is on bound it as they bound this call.
+                via = gm.lines().limits(c, c.name());
                 if (model == null) model = parent.model();
             } else if (!c.agent().name().equals(minds.hostAgent())) {
                 capAgent = c.agent().name();
@@ -408,11 +412,23 @@ public final class MindMethods {
         // A mind is never an item of its own tree (it would close itself when that tree stops).
         if (scope != null && ScopePaths.within(scope, "mind:" + name)) scope = null;
         JsonObject opened = minds.open(new Minds.Opening(name, c.principal(), person, personName, capAgent,
-                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope));
+                drop, dropAll, brief, model, effort, budget, ttl, batch, batchS, scope, via));
         // What its own turns may do (they act as its owner): the opener sees a missing right before the brief relies on it.
-        Gate.Actor owner = person == null ? Gate.Actor.FLOOR : new Gate.Actor(person, personName);
+        Gate.Actor owner = new Gate.Actor(person, personName, via, Set.of());
         opened.add("own_turns", gm.gate().ownTurns(minds.hostAgent(), new Gate.MindCap(capAgent, owner, Set.copyOf(dropAll), name)));
         return CompletableFuture.completedFuture(opened);
+    }
+
+    /** A new brief is words the mind goes by from then on, as itself: written only by a call that may all it may and is kept from nothing it is not. */
+    private static void instructs(GmServer gm, Args a, String name) throws RpcException {
+        if (a.caller().agent() == null || !a.has("brief")) return;
+        Gate.Rights own = gm.gate().own(gm.minds().hostAgent(), name), call = gm.gate().rights(a.caller(), a.raw());
+        if (own == null) return;
+        Set<String> kept = new java.util.TreeSet<>(call.dropped());
+        kept.removeAll(own.dropped());
+        if (call.effective().atLeast(own.effective()) && kept.isEmpty()) return;
+        throw new RpcException(403, "policy", "Not allowed: mind " + name + " may do more than this call (" + (kept.isEmpty() ? own.effective().id() + ", this call " + call.effective().id()
+                : "this call is kept from " + String.join(", ", kept)) + "), and its brief would not say whose words it is on. Send it as a note (say to mind/" + name + "), which does");
     }
 
     /**

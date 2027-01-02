@@ -156,6 +156,13 @@ public final class Grants {
         return path != null && path.startsWith(DIR) && path.length() > DIR.length();
     }
 
+    /** Whether {@code path} is where {@code person}'s own grants are: in their folder, or in none, which means theirs who writes. */
+    public static boolean isOwn(String path, String person) {
+        if (!isGrant(path)) return false;
+        String rest = path.substring(DIR.length());
+        return rest.indexOf('/') < 0 || rest.startsWith(person.toLowerCase(Locale.ROOT) + "/");
+    }
+
     public void onLeave(Leave l) {
         leaves.add(l);
     }

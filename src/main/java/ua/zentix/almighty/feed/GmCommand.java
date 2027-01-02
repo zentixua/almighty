@@ -444,6 +444,11 @@ public final class GmCommand {
      * Ownership moves only by this act of the adopter, typed or clicked, never by a model's call. Returns 1 if any moved.
      */
     static int adopt(GmServer gm, ServerPlayer player, String path) {
+        // A bot's hand is moved by a call.
+        if (player instanceof ua.zentix.almighty.bot.BotPlayer) {
+            tell(player, "almighty.decide.not_yours");
+            return 0;
+        }
         JsonObject r = gm.adopt(path, player.getUUID(), Mc.name(player.getGameProfile()));
         int adopted = r.getAsJsonArray("adopted").size(), refused = r.getAsJsonArray("refused").size();
         String key = adopted == 0 ? "almighty.gm.adopt_none" : refused == 0 ? "almighty.gm.adopted" : "almighty.gm.adopted_some";

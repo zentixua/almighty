@@ -121,7 +121,7 @@ public final class ClientMethods {
     }
 
     /**
-     * A rule's {@code {"file": {"path": "client/<name>", "set": ...}}} as its creator, in the rule's change: how a program's
+     * A rule's {@code {"file": {"path": "client/<name>", "text": ...}}} as its creator, in the rule's change: how a program's
      * event is answered with no model in between. {@code text}: JSON, already filled in ({@code Declarative.fillJson}).
      */
     public static void write(GmServer gm, Creator c, String name, String text) throws RpcException {
@@ -133,7 +133,7 @@ public final class ClientMethods {
 
             @Override
             public void require(Node node, String why) throws RpcException {
-                if (c.agent() == null || gm.gate().holds(c.agent(), c.player(), node, c.mind())) return;
+                if (c.agent() == null || gm.gate().holds(c.doer(), node)) return;
                 throw new RpcException(403, "policy", c.describe() + " may not " + node.description() + " (" + why + ")");
             }
         };

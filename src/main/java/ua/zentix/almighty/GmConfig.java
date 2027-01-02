@@ -60,6 +60,7 @@ public final class GmConfig {
     public static final Setting<Boolean> PACKS_HOST;
     public static final Setting<String> PACKS_PUBLIC_URL;
     public static final Setting<Boolean> CLIENTS_ENABLED;
+    public static final Setting<Boolean> CLIENTS_RECORD;
     public static final Setting<Integer> BOTS_MAX;
     public static final Setting<String> BOTS_MARKER;
     public static final Setting<Double> BOTS_MS_PER_TICK;
@@ -176,6 +177,9 @@ public final class GmConfig {
         b.section("clients");
         CLIENTS_ENABLED = b.bool("enabled", true, "Programs the game master runs on the clients of players who have Almighty installed. Off: every one that",
                         "is kept running ends within a second (one run once, within 30) and none starts; they are kept, and run again once this is on.");
+        CLIENTS_RECORD = b.bool("record", true, "Keep a record of how smoothly each player's game runs and what of the server's their game does not show, one line a",
+                        "minute in the streams (seen/<player>): so that \"it lagged\" and \"I did not see it\" can be answered afterwards. Numbers from",
+                        "clients with Almighty installed, whose players can turn it off for themselves.");
         b.section("bots");
         BOTS_MAX = b.integer("max", 8, 0, 10_000, "How many bots (players controlled by the game master) can be on the server at once. A bot costs the server",
                         "as much as a player: it keeps the chunks around it loaded.");

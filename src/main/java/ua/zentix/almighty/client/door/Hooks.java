@@ -316,7 +316,7 @@ public final class Hooks {
         Guard.lend();
         try {
             Object made = own(p, with);
-            Guard.back();
+            Guard.lent();
             try {
                 Guard.touch(made, 1, by.program());
             } finally {
@@ -328,7 +328,7 @@ public final class Hooks {
             if (refusal == null) throw t;
             by.program().end(refusal);
         } finally {
-            Guard.back();
+            Guard.lent();
         }
         return p.method.getReturnType() == void.class ? null : own(p, all);
     }

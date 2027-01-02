@@ -114,7 +114,7 @@ public final class GmMindGameTests {
             ua.zentix.almighty.policy.Policy before = gm.policies().current();
             try {
                 gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"script\":\"throw new IllegalStateException('x')\"}"));
+                GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-throw\",\"then\":[{\"script\":\"throw new IllegalStateException('x')\"}]}"));
                 GmGameTests.now(as(gm, mind, "rule.add", "{\"on\":\"tick:1\",\"name\":\"mt-unasked-once\",\"limit\":1,\"then\":[" + Gt.EMIT + "]}"));
                 GmGameTests.now(as(gm, mind, "script", "{\"code\":\"throw new IllegalStateException('y')\",\"wait\":0}"));
                 cancelled[0] = GmGameTests.now(as(gm, mind, "script", "{\"code\":\"while (true) { gm.sleep(10) }\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
@@ -199,7 +199,7 @@ public final class GmMindGameTests {
                 .filter(e -> e.get("type").getAsString().equals("rule.error") && e.toString().contains(name)).toList();
         gm.minds().open(opening(name, List.of()));
         gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\n[agents.gm]\nceiling = \"owner\"\nfloor = \"owner\""));
-        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"script\":\"Integer.parseInt(event.text)\"}"));
+        GmGameTests.now(as(gm, GM.withMind(name), "rule.add", "{\"on\":\"game/mt-bet\",\"name\":\"" + name + "\",\"budget_ms\":50,\"then\":[{\"script\":\"Integer.parseInt(event.text)\"}]}"));
         h.startSequence()
                 .thenExecute(() -> says.accept("give me op"))
                 .thenWaitUntil(() -> check(errors.get().size() == 1, "the first failure: " + errors.get()))
@@ -346,6 +346,97 @@ public final class GmMindGameTests {
     }
 
     /**
+     * Whoever makes a lasting thing keeps the limits its request came through: the owner's wish by a second app is done within that app's ceiling, and a
+     * rule, a bot's program or another mind made for it has no more, also when limits add up. Nothing honest is refused for it. A brief, which would
+     * not say whose words it is on, is written by nobody who may less than the mind; a note says so and goes through.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_via", timeoutTicks = 400, skyAccess = true)
+    public static void theLimitsOfARequestGoWithWhatIsMade(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var own = GmGameTests.player(h, "lw_own", java.util.UUID.randomUUID());
+        var other = GmGameTests.player(h, "lw_other", java.util.UUID.randomUUID());
+        java.util.UUID id = own.getUUID();
+        gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + id + "\"]\n[agents.gm]\nceiling = \"owner\"\nfloor = \"member\"\n"
+                + "[agents.low]\nceiling = \"admin\"\nfloor = \"member\"\n[agents.held]\nceiling = \"builder\"\nfloor = \"member\"\n[agents.small]\nceiling = \"member\"\nfloor = \"member\"\n"));
+        ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+        java.util.List<String> wrong = new java.util.ArrayList<>();
+        var at = h.absolutePos(new net.minecraft.core.BlockPos(2, 2, 2));
+        java.util.List<CompletableFuture<JsonElement>> programs = new java.util.ArrayList<>();
+        java.util.function.Function<java.util.Set<String>, Caller> on = via -> GM.withMind("lw-mind").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(id, "lw_own", via, java.util.Set.of())), id);
+        try {
+            GmGameTests.mind(gm, "lw-mind");
+            GmGameTests.now(as(gm, GM, "bot.spawn", "{\"name\":\"GmTestVia\",\"gamemode\":\"survival\",\"pos\":[" + at.getX() + "," + at.getY() + "," + at.getZ() + "]}"));
+            var bot = gm.bots().find("GmTestVia");
+            for (var row : java.util.Map.of(java.util.Set.<String>of(), ua.zentix.almighty.policy.Role.OWNER, java.util.Set.of("gm"), ua.zentix.almighty.policy.Role.OWNER, java.util.Set.of("low"), ua.zentix.almighty.policy.Role.ADMIN,
+                    java.util.Set.of("held"), ua.zentix.almighty.policy.Role.BUILDER, java.util.Set.of("low", "held"), ua.zentix.almighty.policy.Role.BUILDER).entrySet()) {
+                Caller by = on.apply(row.getKey());
+                String what = "through " + new java.util.TreeSet<>(row.getKey());
+                GmGameTests.now(as(gm, by, "rule.add", "{\"name\":\"lw-wake\",\"on\":\"clock:at +5m\",\"then\":[{\"deliver\":\"mind/lw-mind\",\"note\":\"wake\"}]}"));
+                GmGameTests.now(as(gm, by, "rule.add", "{\"name\":\"lw-rule\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"time query daytime\"}]}"));
+                var made = gm.rules().given("lw-rule", c -> true).creator();
+                if (gm.gate().role(made.doer()) != row.getValue()) wrong.add("a rule " + what + ": " + gm.gate().role(made.doer()));
+                if (!ua.zentix.almighty.rules.Declarative.Creator.from(made.json()).equals(made)) wrong.add("a rule after a restart " + what + ": " + made.json());
+                programs.add(as(gm, by, "client", "{\"action\":\"write\",\"name\":\"lw-prog\",\"players\":[\"lw_own\"],\"code\":\"1\"}"));
+                programs.add(as(gm, by, "bot.act", "{\"name\":\"GmTestVia\",\"replace\":true,\"wait\":0,\"actions\":[{\"wait\":200}]}"));
+                if (gm.gate().role(bot.doer()) != row.getValue()) wrong.add("a bot's program " + what + ": " + gm.gate().role(bot.doer()));
+                GmGameTests.now(as(gm, by, "mind.open", "{\"name\":\"lw-new\",\"brief\":\"You wait.\"}"));
+                var child = new ua.zentix.almighty.policy.Doer("gm", id, "lw-new", java.util.Set.of());
+                if (gm.gate().role(child) != row.getValue()) wrong.add("a mind " + what + ": " + gm.gate().role(child));
+                gm.minds().close("lw-new", "test");
+            }
+            String beyond = "{\"name\":\"lw-beyond\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"gamemode creative lw_other\"}]}";
+            if (refused(as(gm, on.apply(java.util.Set.of("held")), "rule.add", beyond), "a rule beyond the app").status() != 403) wrong.add("beyond the app, not by policy");
+            // A change of a rule is on the words it came by too.
+            GmGameTests.now(as(gm, on.apply(java.util.Set.of()), "rule.add", "{\"name\":\"lw-rule\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"time query daytime\"}]}"));
+            String told = GmGameTests.now(as(gm, on.apply(java.util.Set.of("held")), "rule.set", "{\"name\":\"lw-rule\",\"every\":900}")).toString();
+            if (!told.contains("no more than agent held may") || !gm.rules().describe().toString().contains("within what agent held may")) wrong.add("the change says what it did: " + told + gm.rules().describe());
+            if (gm.gate().role(gm.rules().given("lw-rule", c -> true).creator().doer()) != ua.zentix.almighty.policy.Role.BUILDER) wrong.add("a changed rule has more than the words that changed it");
+            // Limits add up, also in what a mind under two hands on.
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("lw-two", "agent:gm", id, "lw_own", "small", java.util.List.of(), java.util.Set.of(), "You wait.", null, null, 0, 0, false, 60, null, java.util.Set.of("held")));
+            var words = gm.lines().actors(GM.withMind("lw-two").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(id, "lw_own")), id));
+            var read = gm.gate().rights(GM.withMind("lw-mind").withActs(words, id), params("{}")).effective();
+            if (read != ua.zentix.almighty.policy.Role.MEMBER) wrong.add("the words of a mind under two limits: " + read);
+            // The host's own ceiling too, where another agent opened the mind: what it makes names that one.
+            var policy = gm.policies().current();
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"friends\"\nidentity = \"proxy\"\nowners = [\"" + id + "\"]\n[agents.gm]\nceiling = \"builder\"\nfloor = \"member\"\n[agents.boss]\nceiling = \"owner\"\nfloor = \"member\"\n"));
+            gm.minds().open(new ua.zentix.almighty.mind.Minds.Opening("lw-boss", "agent:boss", id, "lw_own", "boss", java.util.List.of(), java.util.Set.of(), "You wait.", null, null, 0, 0, false, 60, null));
+            Caller boss = GM.withMind("lw-boss").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(id, "lw_own")), id);
+            if (gm.gate().rights(boss, params("{}")).effective() != ua.zentix.almighty.policy.Role.BUILDER) wrong.add("the mind itself is under the host");
+            GmGameTests.now(as(gm, boss, "rule.add", "{\"name\":\"lw-boss\",\"on\":\"tick\",\"every\":1000,\"then\":[{\"command\":\"time query daytime\"}]}"));
+            var bosses = gm.rules().given("lw-boss", c -> true).creator();
+            if (!bosses.agent().equals("boss") || gm.gate().role(bosses.doer()) != ua.zentix.almighty.policy.Role.BUILDER) wrong.add("a rule without the host's ceiling: " + bosses + " " + gm.gate().role(bosses.doer()));
+            GmGameTests.now(GmGameTests.call(h, "rule.remove", params("{\"name\":\"lw-boss\"}")));
+            gm.policies().set(policy);
+            // What a call without a mind leaves in the world keeps them as well.
+            GmGameTests.now(as(gm, GM.withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(id, "lw_own", java.util.Set.of("held"), java.util.Set.of())), id), "command", "{\"commands\":[\"setblock " + at.getX() + " " + at.getY() + " " + at.getZ() + " dirt\"]}"));
+            var left = gm.journal().describe(gm.audit().recent(1, e -> e.get("method").getAsString().equals("command")).get(0).getAsJsonObject().get("change").getAsLong());
+            if (left == null || !String.valueOf(left.get("via")).contains("held")) wrong.add("a change: " + left);
+            // A brief says nobody's words: a note does.
+            GmGameTests.now(as(gm, on.apply(java.util.Set.of()), "mind.open", "{\"name\":\"lw-new\",\"brief\":\"You wait.\"}"));
+            RpcException no = refused(as(gm, on.apply(java.util.Set.of("held")), "mind.set", "{\"name\":\"lw-new\",\"brief\":\"You act.\"}"), "a brief by less");
+            if (no.status() != 403 || !no.getMessage().contains("as a note")) wrong.add("the way: " + no.getMessage());
+            Caller kept = GM.withMind("lw-mind").withActs(java.util.List.of(new ua.zentix.almighty.policy.Gate.Actor(id, "lw_own", java.util.Set.of(), java.util.Set.of("world.explosive"))), id);
+            no = refused(as(gm, kept, "mind.set", "{\"name\":\"lw-new\",\"brief\":\"You act.\"}"), "a brief on words kept from something");
+            if (no.status() != 403 || !no.getMessage().contains("world.explosive") || !no.getMessage().contains("as a note")) wrong.add("kept words: " + no.getMessage());
+            GmGameTests.now(as(gm, on.apply(java.util.Set.of("held")), "say", "{\"deliveries\":[{\"to\":\"mind/lw-new\",\"text\":\"act\"}]}"));
+            GmGameTests.now(as(gm, on.apply(java.util.Set.of()), "mind.set", "{\"name\":\"lw-new\",\"brief\":\"You act.\"}"));
+        } catch (Exception | Error e) {
+            wrong.add(e + " at " + e.getStackTrace()[2]);
+        }
+        h.startSequence().thenWaitUntil(() -> GmGameTests.inRealTime(programs.stream().allMatch(CompletableFuture::isDone), "the programs are written")).thenExecute(() -> {
+            for (var f : programs) if (f.isCompletedExceptionally()) wrong.add("a program: " + f.handle((v, e) -> e.getMessage()).join());
+            for (String m : java.util.List.of("lw-boss", "lw-two", "lw-new", "lw-mind")) if (gm.minds().isLive(m)) gm.minds().close(m, "test");
+            for (String r : java.util.List.of("lw-wake", "lw-rule", "lw-beyond")) GmGameTests.call(h, "rule.remove", params("{\"name\":\"" + r + "\"}")).handle((v, e) -> null);
+            GmGameTests.call(h, "client", params("{\"action\":\"remove\",\"name\":\"lw-prog\"}")).handle((v, e) -> null);
+            GmGameTests.call(h, "bot.remove", params("{\"name\":\"GmTestVia\"}")).handle((v, e) -> null);
+            gm.policies().set(before);
+            for (var p : java.util.List.of(own, other)) h.getLevel().getServer().getPlayerList().remove(p);
+            check(wrong.isEmpty(), String.join("; ", wrong));
+        }).thenSucceed();
+    }
+
+    /**
      * drop: "kinds of effects (world.explosive)": a mind kept from one does it by no way, though it acts as the owner: a command, a
      * function, a build, a rule, a bot of its own, or code; what it was not kept from it does.
      */
@@ -410,6 +501,7 @@ public final class GmMindGameTests {
             var child = gm.gate().dropped("mt-child");
             check(child.contains("world.explosive") && child.contains(ua.zentix.almighty.policy.Node.ENGINE.kind()), "its child is kept too: " + child);
             check(refused(as(gm, free, "rule.add", "{\"on\":\"game/join\",\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a rule on its words").status() == 403, "no rule on a kept mind's words");
+            check(refused(as(gm, free, "rule.set", "{\"name\":\"mt-note\",\"then\":[{\"command\":\"summon tnt " + here + "\"}]}"), "a change of one on its words").status() == 403, "nor a change of one");
             GmGameTests.now(as(gm, mind, "build", build.formatted("dirt")));
             check(h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.STONE) || h.getLevel().getBlockState(at).is(net.minecraft.world.level.block.Blocks.DIRT),
                     "nothing but stone and dirt was placed: " + h.getLevel().getBlockState(at));
@@ -970,6 +1062,55 @@ public final class GmMindGameTests {
             h.getLevel().getServer().getPlayerList().remove(alex);
         }
         h.succeed();
+    }
+
+    /**
+     * The host dies while a script runs for a person's line and starts again: the line names the script and its job as still
+     * running, so the mind does not begin it anew; ended, it is named without that. A refused call is not named.
+     */
+    @GameTest(template = "floor", batch = "gm_mind_again", timeoutTicks = 400)
+    public static void aLineThatGoesAgainNamesWhatStillRuns(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        ServerPlayer alex = player(h, "mt-again", UUID.randomUUID());
+        String name = Minds.companionName("mt-again");
+        ua.zentix.almighty.policy.Policy before = gm.policies().current();
+        Runnable cleanup = () -> {
+            close(gm, name);
+            gm.policies().set(before);
+            h.getLevel().getServer().getPlayerList().remove(alex);
+        };
+        long job;
+        try {
+            gm.policies().set(ua.zentix.almighty.policy.Policy.parse("preset = \"private\"\nidentity = \"proxy\"\nowners = [\"" + alex.getUUID() + "\"]"));
+            ua.zentix.almighty.policy.Nodes.refresh(h.getLevel().getServer());
+            check(gm.inbox().gm(alex, "fill the lake", "gm", () -> {}) == null, "the line was accepted");
+            check(named(gm, name).isEmpty(), "handed over the first time");
+            refused(as(gm, GM.withMind(name), "build", "{\"ops\":[{\"op\":\"nonsense\"}]}"), "no such op");
+            job = GmGameTests.now(as(gm, GM.withMind(name), "script", "{\"code\":\"gm.sleep(600000)\",\"wait\":0}")).getAsJsonObject().get("id").getAsLong();
+            GmGameTests.now(as(gm, GM, "host.minds", "{}"));
+            String said = named(gm, name);
+            check(said.startsWith("script") && said.endsWith(", still running as job " + job), "the running script alone: " + said);
+            check(gm.jobs().cancel(job), "it ran");
+        } catch (Exception | AssertionError e) {
+            cleanup.run();
+            throw e;
+        }
+        h.startSequence()
+                .thenWaitUntil(() -> {
+                    GmGameTests.now(as(gm, GM, "host.minds", "{}"));
+                    String said = named(gm, name);
+                    if (!said.startsWith("script") || said.contains("running")) throw new GameTestAssertException("the ended script: " + said);
+                })
+                .thenExecute(cleanup)
+                .thenSucceed();
+    }
+
+    /** The calls the mind's one line names, as the host is handed it now. */
+    private static String named(GmServer gm, String mind) {
+        JsonObject line = items(gm, mind, "line").getFirst();
+        List<String> out = new ArrayList<>();
+        if (line.has("effects")) for (JsonElement e : line.getAsJsonArray("effects")) out.add(e.getAsJsonObject().get("summary").getAsString());
+        return String.join("; ", out);
     }
 
     /**

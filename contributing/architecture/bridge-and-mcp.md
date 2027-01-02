@@ -107,18 +107,19 @@ default passes: some clients fill those in.
 
 Results (06.12 P4, Anthropic's "Writing effective tools for agents"): a plain summary line (`mcp/Brief`), then the
 result as compact JSON (no indentation), within its method's budget (`mcp/ResultBudget`: 20,000 characters by
-default; `blocks` 60,000, `file` and `rules` 30,000, `events` 12,000, `jobs` 3,000; at most 80,000, under Claude Code's 25,000-token
+default; `blocks` 60,000, `file` and `rules` 30,000, `bots` 48,000, `events` 12,000, `jobs` 3,000; at most 80,000, under Claude Code's 25,000-token
 cut; a `file` read comes whole, up to `WHOLE_FILE`, since it is needed whole to write back; a longer one comes as its first part without a version, read on by `offset`; a longer datapack comes as the list of its files, read one by one). The tools that may answer over 50,000 characters
 (`view`, `file`) declare it in `tools/list` (`_meta`, `anthropic/maxResultSizeChars`): without that Claude Code saves
 the result to a file and shows its first 2 KB. The declared size also replaces the client's token cut for these two tools, so the
 mod's own bounds are all that protects the context there. Past its budget the result keeps its shape: the largest array keeps its leading items (the largest string is cut where
-no array is), the object says `truncated {cut, rest}` and a plain line after the JSON names the call that reads the
+no array is), the object says `truncated {cut, rest}` (a list ends with an item of only that) and a plain line after the JSON names the call that reads the
 rest (a script, job or command is never told to run again for it): beside a narrower call where the method has one, the
 whole answer, which `mcp/Answers` keeps for 15 minutes as `answers/cut-<id>.json` of the file tree, read in parts like any long file.
 So every tool is read on in one way, on every profile and in scripts. It is in memory only and bounded (4 million characters an agent
 or mind, 16 million in all, the oldest go; one longer than the first bound is not kept, and the note then names what there was
 before: the job in a script, a narrower call, a script that reads the file), read only by the principal that got it, and only while its call acts for people
 among those the answer was made for (`Dispatch.invoke` hands back the caller it worked out), since their rights decided it.
+For the same reason all of them go when the policy or a role changes (`Policies.CHANGES`, taken before the call asks for its rights).
 A program is told by the
 result's `_meta` (`almighty/cut {whole?}`): `gm` in a mind's box (`mcp/gm/host/src/gm.ts`) reads on by it; a call that waits for a person's yes has
 `almighty/pending`.

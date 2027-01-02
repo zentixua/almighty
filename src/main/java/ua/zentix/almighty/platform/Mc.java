@@ -283,11 +283,12 @@ public final class Mc {
     }
 
     /** Teleport a player to a level and position with a rotation (dismounting, as {@code /tp}). */
-    public static void teleport(ServerPlayer player, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
+    public static void teleport(Entity entity, ServerLevel level, double x, double y, double z, float yaw, float pitch) {
         //? if >=26.1 {
-        /*player.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
+        /*entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch, true);
         *///?} else {
-        player.teleportTo(level, x, y, z, yaw, pitch);
+        if (entity instanceof ServerPlayer player) player.teleportTo(level, x, y, z, yaw, pitch);
+        else entity.teleportTo(level, x, y, z, java.util.Set.of(), yaw, pitch);
         //?}
     }
 
@@ -652,6 +653,68 @@ public final class Mc {
         /*return access.lookupOrThrow(key);
         *///?} else {
         return access.registryOrThrow(key);
+        //?}
+    }
+
+    /** What {@code registry} has by this id; null: nothing. */
+    public static <T> net.minecraft.core.Holder<T> holder(net.minecraft.core.Registry<T> registry, net.minecraft.resources.ResourceLocation id) {
+        //? if >=26.1 {
+        /*return registry.get(id).orElse(null);
+        *///?} else {
+        return registry.getHolder(id).orElse(null);
+        //?}
+    }
+
+    /** A text's runs in order, each with the style it is shown in (26.4 has no {@code toFlatList}). */
+    public static java.util.List<net.minecraft.network.chat.Component> runs(net.minecraft.network.chat.Component text) {
+        java.util.List<net.minecraft.network.chat.Component> out = new java.util.ArrayList<>();
+        //? if >=26.4 {
+        /*text.visitWithoutResult((style, run) -> {
+            if (!run.isEmpty()) out.add(net.minecraft.network.chat.Component.literal(run).setStyle(style));
+            return java.util.Optional.empty();
+        }, net.minecraft.network.chat.Style.EMPTY);
+        *///?} else {
+        out.addAll(text.toFlatList());
+        //?}
+        return out;
+    }
+
+    /** The command that sets the world's spawn where it is, facing as it does. */
+    public static String spawnCommand(net.minecraft.server.MinecraftServer server) {
+        //? if >=26.1 {
+        /*var at = server.getRespawnData();
+        return String.format(java.util.Locale.ROOT, "execute in %s run setworldspawn %d %d %d %s %s", id(at.dimension()), at.pos().getX(), at.pos().getY(), at.pos().getZ(), new java.math.BigDecimal(String.valueOf(at.yaw())).toPlainString(), new java.math.BigDecimal(String.valueOf(at.pitch())).toPlainString());
+        *///?} else {
+        var level = server.overworld();
+        var at = level.getSharedSpawnPos();
+        return String.format(java.util.Locale.ROOT, "setworldspawn %d %d %d %s", at.getX(), at.getY(), at.getZ(), new java.math.BigDecimal(String.valueOf(level.getSharedSpawnAngle())).toPlainString());
+        //?}
+    }
+
+    /** Whether every dimension follows the overworld's border (before 26.1). */
+    public static boolean sharedBorder() {
+        //? if >=26.1 {
+        /*return false;
+        *///?} else {
+        return true;
+        //?}
+    }
+
+    /** How far outside a border nobody is hurt. */
+    public static double borderBuffer(net.minecraft.world.level.border.WorldBorder border) {
+        //? if >=26.1 {
+        /*return border.getSafeZone();
+        *///?} else {
+        return border.getDamageSafeZone();
+        //?}
+    }
+
+    /** A custom boss bar's value and maximum. */
+    public static int[] bossbar(net.minecraft.server.bossevents.CustomBossEvent bar) {
+        //? if >=26.1 {
+        /*return new int[] {bar.value(), bar.max()};
+        *///?} else {
+        return new int[] {bar.getValue(), bar.getMax()};
         //?}
     }
 

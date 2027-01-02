@@ -41,31 +41,28 @@ final class ApiCommands {
         m.put("command", a -> {
             Gate.Rights r = a.caller().agent() == null ? null : gm.gate().rights(a.caller(), a.raw());
             List<String> lines = a.strings("commands");
-            // What its lines search for is found off the tick; the call answers once it is.
+            // What its lines search for or put together is done off the tick; the call answers once it is.
             var searches = gm.searches().call(gm);
             Begun begun = Begun.here(server);
             return ProfileNames.known(gm, begun, lines, () -> {
                 // Stop alone runs through the restart wrapper; the deny list lets it through only as a call of its own.
                 // Decided on the fixed line, never on the agent's text (kind server.restart, the owner's by default).
                 if (lines.size() == 1 && DenyList.plainStop(lines.get(0))) {
-                    if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), true);
+                    if (r != null) gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), List.of("stop"), EffectDecisions.Ask.NOW);
                     return gm.stopServer();
                 }
                 // An agent's call is decided by effect in this task, then run. In-process (the console, the server,
                 // GameTest) nothing is decided or charged: level 4.
-                EffectDecisions.ByEffect decided = r == null ? null : gm.effectDecisions().decide(a.caller(), r, "command", a.raw(), lines, true);
-                CommandRunner.As as = decided == null ? CommandRunner.As.GM : decided.as();
-                if (decided != null) {
-                    gm.effectDecisions().places().call(a, decided);
-                    searches.admit(decided.effects());
-                    Landings.loaded(gm, begun, decided.effects());
+                if (r == null) {
+                    CommandRunner.As as = CommandRunner.As.GM;
+                    var shapes = gm.consistency().commands(a.caller(), a.raw(), lines, gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines), true, true);
+                    return Recorded.run(gm, a, as, shapes, lines, searches, Set.of(), null);
                 }
-                // Box holds and the global lane: refused where another request's work is held, before anything is charged.
-                var shapes = gm.consistency().commands(a.caller(), a.raw(), lines,
-                        decided == null ? gm.effects().parse(CommandRunner.sourceFor(server, a, as), lines) : decided.lines(), r == null || r.owner());
-                if (decided == null) return commandsRecorded(gm, a, as, shapes, lines, searches, Set.of());
-                charge(gm, a, decided);
-                return undoable(decided.effects(), commandsRecorded(gm, a, as, shapes, lines, searches, r.kept() ? r.dropped() : Set.of()));
+                var in = gm.effectDecisions().admit(a, r, "command", lines, EffectDecisions.Ask.NOW, null, d -> {
+                    searches.admit(d.effects());
+                    Landings.loaded(gm, begun, d.effects());
+                });
+                return Recorded.run(gm, a, in.decided().as(), in.shapes(), lines, searches, r.kept() ? r.dropped() : Set.of(), in.decided().effects());
             }).thenCompose(searches::answer);
         });
         m.put("function", a -> {
@@ -79,39 +76,86 @@ final class ApiCommands {
         });
     }
 
-    /** Takes what a decided call or line takes from the quotas and keeps what it was decided on, just before it runs. */
-    static void charge(GmServer gm, Args a, EffectDecisions.ByEffect decided) throws RpcException {
-        gm.charges().charge(a.caller().name(), a.caller().requester(), decided.takes());
-        gm.effectDecisions().record(decided);
-    }
-
     /**
      * A command call's lines run one at a time with the same source, each global setting recorded in the lane as soon
-     * as its line ran: a later line refused at run time does not lose it. {@code dropped}: what the calling mind is kept from, read
-     * again at each line's turn, for whom it meets depends on the lines before it.
+     * as its line ran: a later line refused at run time does not lose it. Those after a line that puts a structure down run once it
+     * stands ({@link Searches.Call#then}). {@code dropped}: what the calling mind is kept from, read
+     * again at each line's turn, for whom it meets depends on the lines before it. {@code effects}: what the call was decided on, null in-process.
      */
-    private static JsonElement commandsRecorded(GmServer gm, Args a, CommandRunner.As as, List<CommandZones.Shape> shapes, List<String> lines,
-                                                Searches.Call searches, Set<String> dropped) throws RpcException {
-        if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
-            throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
+    private record Recorded(GmServer gm, Args a, CommandRunner.As as, List<CommandZones.Shape> shapes, List<String> lines, Searches.Call searches,
+                            Set<String> dropped, List<Effect> effects, CommandRunner runner) {
+        static JsonElement run(GmServer gm, Args a, CommandRunner.As as, List<CommandZones.Shape> shapes, List<String> lines, Searches.Call searches,
+                               Set<String> dropped, List<Effect> effects) throws RpcException {
+            if (lines.isEmpty() || lines.size() > CommandRunner.MAX_COMMANDS) {
+                throw RpcException.badRequest("commands: 1 to " + CommandRunner.MAX_COMMANDS + " commands");
+            }
+            JsonArray out = new Recorded(gm, a, as, shapes, lines, searches, dropped, effects, CommandRunner.call(gm.server(), a, as, searches)).first();
+            searches.submit();
+            return out;
         }
-        CommandRunner runner = CommandRunner.call(gm.server(), a, as, searches);
-        JsonArray out = gm.globalChanges().run(a.caller(), a.raw(), shapes, lines, i -> {
+
+        /** The lines in the call's own tick, decided as a whole before the first: all of them, or those up to one that puts a structure down. */
+        private JsonArray first() throws RpcException {
+            JsonArray out = new JsonArray();
+            for (int i = 0; i < lines.size(); i++) {
+                int at = i;
+                out.addAll(gm.globalChanges().run(a.caller(), a.raw(), i < shapes.size() ? shapes.subList(i, i + 1) : List.of(), List.of(lines.get(i)),
+                        only -> one(line(at))));
+                if (rests(i + 1)) break;
+            }
+            return effects == null ? out : (JsonArray) undoable(effects, out);
+        }
+
+        private JsonObject line(int i) {
+            String line = lines.get(i);
             if (i > 0 && !dropped.isEmpty()) {
                 try {
-                    EffectDecisions.undropped(dropped, gm.effects().read(CommandRunner.sourceFor(gm.server(), a, as), List.of(lines.get(i)), a.caller().requester()));
+                    EffectDecisions.undropped(dropped, gm.effects().read(CommandRunner.sourceFor(gm.server(), a, as), List.of(line), a.caller().requester()));
                 } catch (RpcException e) {
-                    JsonObject refused = new JsonObject();
-                    refused.addProperty("command", lines.get(i));
-                    refused.addProperty("ok", false);
-                    refused.addProperty("error", e.getMessage());
-                    return one(refused);
+                    return refused(line, e);
                 }
             }
-            return one(runner.run(lines.get(i)));
-        });
-        searches.submit();
-        return out;
+            return runner.run(line);
+        }
+
+        /** Whether the lines from {@code next} on wait now for the one before them. */
+        private boolean rests(int next) {
+            if (next == lines.size() || !searches.waits()) return false;
+            searches.then(lines.subList(next, lines.size()), () -> late(next));
+            return true;
+        }
+
+        /** The lines from {@code first} on, once the structure before them stands; what stops one is its own result. */
+        private void late(int first) {
+            for (int i = first; i < lines.size(); i++) {
+                JsonArray one;
+                try {
+                    one = late(lines.get(i), i < shapes.size() ? shapes.subList(i, i + 1) : List.of());
+                } catch (RpcException | RuntimeException | LinkageError | StackOverflowError e) {
+                    one = one(refused(lines.get(i), e));
+                }
+                for (JsonElement r : one) searches.told(r.getAsJsonObject());
+                if (rests(i + 1)) return;
+            }
+        }
+
+        /** One such line: people moved and rights changed meanwhile, so it meets all a call's commands meet, as they are at its turn. */
+        private JsonArray late(String line, List<CommandZones.Shape> asRead) throws RpcException {
+            if (effects == null) return gm.globalChanges().run(a.caller(), a.raw(), asRead, List.of(line), only -> one(runner.run(line)));
+            var in = gm.effectDecisions().admit(a, gm.gate().rights(a.caller(), a.raw()), "command", List.of(line), EffectDecisions.Ask.REST, null, d -> {});
+            CommandRunner now = CommandRunner.call(gm.server(), a, in.decided().as(), searches);
+            return (JsonArray) undoable(in.decided().effects(), gm.globalChanges().run(a.caller(), a.raw(), in.shapes(), List.of(line), only -> one(now.run(line))));
+        }
+
+        /** A line that did not run: why, and as a call's own refusal who can allow it. */
+        private JsonObject refused(String line, Throwable e) {
+            gm.dispatch().explained(a.caller(), a.raw(), e);
+            JsonObject out = e instanceof RpcException r && r.details() != null ? r.details().deepCopy() : new JsonObject();
+            out.addProperty("command", line);
+            out.addProperty("ok", false);
+            out.addProperty("error", String.valueOf(e.getMessage()));
+            return out;
+        }
     }
 
     static JsonArray one(JsonObject result) {

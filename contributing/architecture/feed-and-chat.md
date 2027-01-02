@@ -15,11 +15,18 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   when said (`Tools.route`, as the MCP endpoint: a wrong call is the sender's 400; the sender's `for` is
   dropped) and runs through `Dispatch` as the clicker's own request with a ticket minted for the click (gate, deny list,
   confirmations, receipt, journal), decided by the table; it is never more than its sender may do
-  (`ChatActions.beyondSender`): a command or function is refused when the sending agent's own call would be (for the
-  player it spoke for, or unasked at its floor: forgery, content limits, kinds, level, mod commands at its own level;
-  `EffectDecisions.senderRefusal`), any other tool when the sender lacks its node. A click that runs is the clicker's
+  (`ChatActions.asSender`): a command or function is refused when the sending agent's own call would be (for the
+  player it spoke for, or unasked at its floor, with the rights that call would have: forgery, content limits, kinds, level, mod commands at its own level;
+  `EffectDecisions.asSender`), and, for a clicker above the sender, by the whole path such a call takes (`EffectDecisions.admit`, the one place for a
+  command call, a function's line and this: places, others' held boxes, the sender's quotas: what it takes is fixed there and taken from them, once, when the click's own call is let through, `Charges.Bill`; `GmMarkupGameTests.aButtonsCommandMeetsAllItsSendersOwnWould`), read on the very lines that run (`Confirmations.commands`; a line that cannot be read is refused to a clicker above the
+  sender; `GmMarkupGameTests.aButtonsLinesAreTheSendersToo`), any other tool when the sender lacks its node. Where whoever clicks may do more than the
+  sender, a call that is no command only sets off the sender's own call, with the sender's rights as they are at the click (`ChatActions.sendersOwn`): they could make it without the click, so nobody gains by it, and
+  every check of their own call holds (quotas, ownership, the server's own words, questions, undo). What it makes is theirs; the audit has a `click` with who clicked (outcome `clicked`) just before it, and the clicker
+  a receipt without [Undo], or that it waits while the sender's person is asked. Only a grant stays the clicker's own word (`policy/Grants`). `GmMarkupGameTests.aStrongerClickSetsOffTheSendersOwnCall`. More or less is told by role: with the same role on both
+  sides and different rights in it (a permission plugin), the call is the clicker's, and the sender needs the call's node. A click that runs is the clicker's
   line on `player/<p>` (type `click`, with the button's label and call, for the sending agent or mind;
-  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). It is a request of its own, keyed by the click's
+  `GmMarkupGameTests.aButtonRunsAsTheClickerWithinTheSendersRights`). A bot's press is its driver's own call
+  ([Bots and vision](../agent-bots.md)). A person's click is a request of its own, keyed by the click's
   ticket and never by a line of theirs the mind holds (`CallReceipts.ticket`): whatever the call was, its receipt is the answer
   (`Receipts.clicked`; the label is the call's `summary` when it has none), at once when its jobs are done, and the "thinking" line of
   another request stays; only a consent grant is told by its own words instead (`ConsentNotice.changed`; `GmMarkupGameTests.aClickOnAMindsButtonIsAnswered`). A click refused before it runs (expired, not its
@@ -38,7 +45,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   Streams: `player/<p>` (what a person said to the GM: `/gm`, addressed chat, voice, clicks, `gm_stop`), `chat` (every
   public line, `addressed` true or false), `game/<type>` (join, leave, death, advancement, dimension, command, pack (a resource pack `loaded`, `declined` or `failed`), bot
   events, `emit` of rules and scripts), `server` (`start` with `down_since`, `stop`, `reload`, `lag`, `script_overrun` with `ms`, `cap_ms`, `job`, `by` for a `gm.sync` block past its cap, `script_abandoned` with `job`, `by`, `in`),
-  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then; of an owner's table, from the document store, `GmServer.tableChanged`; `end` of a right that ran out, on that right's path, `EndedRights`), `to/<p>` (what a
+  `system` (`rule.off`, `rule.slow`, `rule.error`, `job`, `confirmation`, `global`, `setup`, `gm_dropped`, the harness's `limit`, and `stop`: one per scope stopped, from `Scopes.onStopped`; the answer in a `job`'s end is read only by whom the job ran for and the owner, `Words.readBy`, as `job` and `jobs` tell it, `Job.forOthers`), `file/<path>` (each write, undo or purge of a file, from `FileTree.listen`, with its readers then; of an owner's table, from the document store, `GmServer.tableChanged`; `end` of a right that ran out, on that right's path, `EndedRights`), `to/<p>` (what a
   person was shown: each person-delivery's line, a kept line, `notice`s kept for an offline player, `shown_at_join`),
   `mind/<m>` (notes to a mind) and `out/<n>` (outside connectors). Written off-thread to
   `<world>/almighty/streams/<first seq>.jsonl` segments of 4096 events (`StreamFiles`, one writer thread, a bounded
@@ -49,7 +56,7 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
   the heap (50,000 events of a game: 266 MB against 33), so every read parses, and what is asked often is followed and kept ready instead (`Streams.follow`:
   `feed/Joined`, who joined under a name or id; `feed/Kept`, what waits for an absent player). Retention `[streams] days` (7), then `max_events` (50000): past the
   count the stream with the most events loses its oldest, so one noisy stream (`game/bot_done` of a battle) does
-  not push out a quieter one, nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
+  not push out a quieter one (all `seen/<p>` count as one), nor the text of a line its mind has not read yet. On disk each new segment brings the older ones in line
   (`StreamFiles.compact`: written again with the kept events, deleted when none is left, the newest never touched), so
   an old line does not keep the noise around it for `days`, and a start does not load it. A read walks every kept
   event after the cursor (`Patterns`: names and a plain glob, case-insensitive, no regex); `dropped` counts the gaps between the
@@ -71,8 +78,8 @@ Running commands and functions, chat markup and buttons, streams and deliveries,
 - `events {streams, after, wait ≤ 50, limit ≤ 1000}` (`ApiStreams`; default `player/*`, `chat`, `game/*`): the reader
   (`ApiStreams.reader`) shows an event to whoever could have received it: `player/` lines to the agent they went to (or
   that holds them now, N6, with `kept_for`), a line with no agent to every agent its player may reach; `to/` to the
-  sender, the agent serving that person's open request; `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
-  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default); player-authored events only
+  sender and a mind that serves that person now (`Minds.serves`); `mind/<m>` to that mind and the note's sender; `file/<path>` to whoever may read the file (`FileAccess.mayRead`); `player/` and
+  `to/` of others also to holders of `observe.lines` (a rights-table row, admin by default), as is `seen/<p>` (how a player's game ran), told without who was near them unless the reader holds `observe.players`; player-authored events only
   from players who may reach the reader; places hidden without `observe.players` (G71). `where` (a `query/Condition`) is asked of the event as the reader shows it, so it tells nothing of what is hidden; the cursor passes what it left out, and such a read does not move the away cursor. Only a read whose patterns cover
   `player/*` moves the agent's away cursor. `GmStreamsGameTests.eventsReadsOnlyWhatTheCallerMay`.
 - `say {deliveries: [{to, text | component, style, as, buttons}]}` (`act/Deliveries`):

@@ -249,6 +249,16 @@ public final class GmGameTests {
     }
 
     /**
+     * Takes away what a test built above its site, from its corner to there: the game clears only the site itself before the next test
+     * (on 1.21.1 also 20 blocks above it), which may be a map read from above.
+     */
+    static void clearAbove(GameTestHelper h, int x, int y, int z) {
+        for (BlockPos p : BlockPos.betweenClosed(h.absolutePos(new BlockPos(0, 12, 0)), h.absolutePos(new BlockPos(x, y, z)))) {
+            if (!h.getLevel().getBlockState(p).isAir()) h.getLevel().setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    /**
      * This tick takes {@code ms} at least: for work in real time measured in ticks (a follower's search while the one it
      * follows walks on), or a script's seconds. Other threads run meanwhile; only the test's ticks slow down.
      */
@@ -371,7 +381,7 @@ public final class GmGameTests {
                     check(r.get("changed").getAsLong() == 1024, "changed count is not 1024: " + r);
                     id.set(r.get("change").getAsLong());
                     // Offered by the change, which outlives the job.
-                    check(r.get("undo").getAsString().equals("undo {change: " + id.get() + "}"), "how to undo it: " + r);
+                    check(r.get("undo").getAsString().equals("build {undo_change: " + id.get() + "}"), "how to undo it: " + r);
                     for (int x = 16; x <= 31; x++) for (int y = 2; y <= 5; y++) for (int z = 16; z <= 31; z++) h.assertBlockPresent(Blocks.STONE, x, y, z);
                     AABB box = new AABB(net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(15, 1, 15))), net.minecraft.world.phys.Vec3.atCenterOf(h.absolutePos(new BlockPos(32, 7, 32))));
                     check(h.getLevel().getEntitiesOfClass(ItemEntity.class, box).isEmpty(), "chest dropped items");

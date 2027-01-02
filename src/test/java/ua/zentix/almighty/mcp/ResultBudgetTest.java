@@ -145,18 +145,44 @@ class ResultBudgetTest {
         assertTrue(content.get(2).getAsJsonObject().get("text").getAsString().contains(" of 200 items"));
     }
 
+    /** Who is there is known whole for more than 100 bots; past the budget the list itself says that some are missing (a script took the missing for gone). */
+    @Test
+    void aListOfBotsIsWholeOrSaysWhatIsMissing() {
+        ResultBudget.Fitted crew = ResultBudget.fit("bots", bots(200));
+        assertNull(crew.note());
+        assertEquals(200, JsonParser.parseString(crew.json()).getAsJsonArray().size());
+
+        JsonArray all = bots(600);
+        ResultBudget.Fitted f = ResultBudget.fit("bots", all, json -> "answers/cut-0a1b2c3d.json");
+        JsonArray cut = JsonParser.parseString(f.json()).getAsJsonArray();
+        assertTrue(f.json().length() <= ResultBudget.budget("bots"), "within the budget: " + f.json().length());
+        int kept = cut.size() - 1;
+        assertTrue(kept > 200 && all.get(kept - 1).equals(cut.get(kept - 1)), "the first ones as they are: " + kept);
+        JsonObject end = cut.get(kept).getAsJsonObject().getAsJsonObject("truncated");
+        assertTrue(end.get("cut").getAsString().contains(kept + " of 600 items") && end.get("rest").getAsString().contains("answers/cut-0a1b2c3d.json"), end.toString());
+        assertEquals(600, all.size(), "the result itself, which scripts share, stays whole");
+    }
+
+    /** As {@code Bot.brief} writes them. */
+    private static JsonArray bots(int n) {
+        JsonArray bots = new JsonArray();
+        for (int i = 0; i < n; i++) bots.add(JsonParser.parseString("{\"name\":\"Brigade_" + i + "\",\"online\":true,\"dimension\":\"minecraft:overworld\",\"pos\":[-1234.56,102.0,-2345.67],"
+                + "\"health\":20.0,\"marked\":true,\"scope\":\"gm/companion/builders\",\"keys\":[\"forward\"],\"running\":true,\"programs_queued\":2}"));
+        return bots;
+    }
+
     /** Each way to the rest that a cut names is a call the tools accept. */
     @Test
     void everyWayToTheRestIsACall() throws Exception {
         String[][] calls = {{"events", "{\"after\": 5}"}, {"view", "{\"kind\": \"blocks\", \"from\": [0, 0, 0], \"to\": [1, 1, 1]}"},
                 {"view", "{\"kind\": \"history\", \"from\": [0, 0, 0], \"to\": [1, 1, 1], \"since\": 60}"},
                 {"entities", "{\"type\": \"minecraft:cow\", \"radius\": 8, \"center\": [0, 64, 0]}"},
-                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"}, {"file", "{\"action\": \"read\", \"path\": \"client/shop\"}"},
+                {"file", "{\"action\": \"search\", \"path\": \"notes/\", \"query\": \"x\"}"}, {"job", "{\"id\": 3}"}, {"bot", "{\"action\": \"state\", \"name\": \"Guide\"}"}, {"bot", "{\"action\": \"list\"}"}, {"file", "{\"action\": \"read\", \"path\": \"packs/items\"}"}, {"file", "{\"action\": \"read\", \"path\": \"client/shop\"}"},
                 {"file", "{\"action\": \"read\", \"path\": \"answers/cut-0a1b2c3d.json\"}"},
                 {"file", "{\"action\": \"read\", \"path\": \"datapacks/arena/data/arena/function/load.mcfunction\", \"offset\": 64000}"},
                 {"rule", "{\"action\": \"list\", \"query\": \"raid\"}"}, {"status", "{\"detail\": [\"rights\"]}"}};
         for (String[] c : calls) Tools.route(c[0], JsonParser.parseString(c[1]).getAsJsonObject());
-        assertEquals(java.util.Set.of("events", "blocks", "client", "command", "entities", "file", "function", "history", "job", "jobs", "pack", "rules", "script", "status"), ResultBudget.REST.keySet(),
+        assertEquals(java.util.Set.of("events", "blocks", "bots", "client", "command", "entities", "file", "function", "history", "job", "jobs", "pack", "rules", "script", "status"), ResultBudget.REST.keySet(),
                 "a new hint gets its call here");
     }
 

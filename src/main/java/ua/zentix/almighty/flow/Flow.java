@@ -74,22 +74,24 @@ public final class Flow<L> {
 
     /** {@code given}: a list of steps, or one alone. */
     public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves) throws RpcException {
-        return parse(given, at, leaves, MAX_STEPS);
+        return parse(given, at, leaves, MAX_STEPS, "");
     }
 
-    /** {@code most}: how many steps in all, where its host bounds what a tick of them may cost. */
-    public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves, int most) throws RpcException {
-        return new Flow<>(new Parser<>(leaves, most).list(given, at, 0));
+    /** {@code most}: how many steps in all, where its host bounds what a tick of them may cost; {@code beyond}: how to have more done, said where they are refused. */
+    public static <L> Flow<L> parse(JsonElement given, String at, Leaves<L> leaves, int most, String beyond) throws RpcException {
+        return new Flow<>(new Parser<>(leaves, most, beyond).list(given, at, 0));
     }
 
     private static final class Parser<L> {
         private final Leaves<L> leaves;
         private final int most;
+        private final String beyond;
         private int left;
 
-        Parser(Leaves<L> leaves, int most) {
+        Parser(Leaves<L> leaves, int most, String beyond) {
             this.leaves = leaves;
             this.most = left = most;
+            this.beyond = beyond;
         }
 
         List<Step<L>> list(JsonElement given, String at, int depth) throws RpcException {
@@ -108,7 +110,7 @@ public final class Flow<L> {
         }
 
         private Step<L> step(JsonElement e, String at, int depth) throws RpcException {
-            if (--left < 0) throw RpcException.badRequest(at + ": more than " + most + " steps");
+            if (--left < 0) throw RpcException.badRequest(at + ": more than " + most + " steps" + beyond);
             if (!(e instanceof JsonObject o)) return new Do<>(leaves.parse(e, at), null);
             if (o.has("if")) {
                 only(o, at, "if", "then", "else");
@@ -216,6 +218,34 @@ public final class Flow<L> {
             }
         }
         return out;
+    }
+
+    /** Only the way to the first leaf {@code which} accepts: the steps before it, and of an {@code if} around it no other branch; null when there is none. */
+    public Flow<L> upTo(java.util.function.Predicate<L> which) {
+        List<Step<L>> way = upTo(steps, which);
+        return way.isEmpty() ? null : new Flow<>(way);
+    }
+
+    private static <L> List<Step<L>> upTo(List<Step<L>> steps, java.util.function.Predicate<L> which) {
+        for (int i = 0; i < steps.size(); i++) {
+            Step<L> last = switch (steps.get(i)) {
+                case Do<L> d -> which.test(d.leaf()) ? d : null;
+                case If<L> f -> {
+                    List<Step<L>> then = upTo(f.then(), which), otherwise = upTo(f.otherwise(), which);
+                    yield then.isEmpty() && otherwise.isEmpty() ? null : new If<>(f.when(), f.question(), then, otherwise);
+                }
+                case Repeat<L> r -> {
+                    List<Step<L>> inside = upTo(r.steps(), which);
+                    yield inside.isEmpty() ? null : new Repeat<>(inside, r.until(), r.times());
+                }
+                case Wait<L> w -> null;
+            };
+            if (last == null) continue;
+            List<Step<L>> out = new ArrayList<>(steps.subList(0, i));
+            out.add(last);
+            return List.copyOf(out);
+        }
+        return List.of();
     }
 
     /** Its leaves, in the order they are written. */

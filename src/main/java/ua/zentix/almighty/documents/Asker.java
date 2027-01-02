@@ -58,6 +58,6 @@ public final class Asker {
     public FileAccess.Who of(Declarative.Creator c, boolean owner) {
         if (c.agent() == null) return FileAccess.Who.SERVER;
         return new FileAccess.Who(false, c.mind(), c.agent(), c.name(), owner, c.player(), false,
-                gm.minds().identity(c.mind()), c.describe() + " (" + gm.gate().role(c.agent(), c.player(), c.mind()).id() + ")");
+                gm.minds().identity(c.mind()), c.describe() + " (" + gm.gate().role(c.doer()).id() + ")");
     }
 }

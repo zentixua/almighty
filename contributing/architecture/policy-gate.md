@@ -17,7 +17,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   ladder `Role`: policy owners (verified) → owner, op level ≥ 3 → admin, 2 → builder, verified → member on friends
   and guest otherwise, unverified → guest whatever a plugin says). `Gate` (the last of the `Dispatch` checks,
   `CallChecks`: call rate, deny list, pause, a stopped scope's fence, gate): every method maps to a node (`Methods`, one row per method with its pool and kind, parameters refine it: `see` a player, `rule.add` with
-  script, creative bots, payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
+  script, creative bots, a mod's payloads, `file` writes); none → refused. Rights: no `for` → the agent's trust floor
   (private: = ceiling; friends: member; public: guest; or `floor`; the owner's kinds `world.rules`, `server.admin`,
   `code` never run unasked at a floor the preset gave, `EffectDecisions.ownersLine` for command calls and
   `ownersLineOfRule` for rules at the owner's level; code: `script` runs below the owner and `rule.add` refuses a
@@ -125,7 +125,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   and the `dialog` command are the content kind `speak.clicks` (refused by default, liftable by name, E2.6); parts that
   show the world's own text (a `selector` that can match non-players, `nbt`, `keybind`), translation format codes and
   shown text spelling the marker or the GM's name as a speaker are hard. `policy/Forgery` keeps the hard letters half,
-  read on the command's parse where it is decided (`EffectDecisions.decide`, a button's `senderRefusal`, a rule's template
+  read on the command's parse where it is decided (`EffectDecisions.decide`, a button's `asSender`, a rule's template
   and filled command): the marker in each argument's folded letters as written (messages, components, NBT, items,
   names; never a literal or a plain resource id, so `function almighty_test:god` passes) after undoing every escape
   (`\u`, `\U`, `\x`, `\N{}`), the speaker shape, vanilla say or me under the marker's name, behind `execute` too
@@ -134,7 +134,7 @@ Who may do what: the gate, origins and confirmations, presets, zones, roles, quo
   function continuation lines are joined and lines trimmed as the game trims them
   (`FunctionLines.logical`, which the deny list reads too); an agent's function `args` must be a JSON object. `/gm` and
   `/almighty confirm|deny` accept only the player's own typing (`source.source == player`); `/gm` is on the deny
-  list for GM commands (a GM bot's own `/gm` chat is allowed); `/almighty …` stays out of the feed. A mind hears
+  list for GM commands (a GM bot's own `/gm` chat is allowed); a bot answers no question however its answer came (`Decisions`, `GmBotButtonGameTests.aBotsPressIsNobodysConsent`); `/almighty …` stays out of the feed. A mind hears
   the outcome as a note on its inbox `mind/<m>` when the question ends (`Decisions.watch`); another agent polls `pending
   {id, wait?}` on `/rpc`; every state change is a `confirmation` event on `system`. Refusals never shut a player
   out: each is a line of the audit, no more (`GmInboxGameTests.refusalsNeverCoolGmDown`). Both are read without the script

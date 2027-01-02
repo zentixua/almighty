@@ -299,24 +299,29 @@ class EffectTableTest {
             assertEquals("journal", u(t, others, p), "others: " + String.join(" ", p));
             assertEquals("journal", u(t, self, p), "self: " + String.join(" ", p));
         }
+        for (String[] p : List.of(new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"})) {
+            assertEquals("journal", u(t, ent, p), "entities: " + String.join(" ", p));
+        }
         for (String[] p : List.of(new String[] {"teleport"}, new String[] {"spreadplayers"}, new String[] {"rotate"},
                 new String[] {"data", "merge", "entity"}, new String[] {"data", "modify", "entity"}, new String[] {"data", "remove", "entity"},
-                new String[] {"attribute"}, new String[] {"effect", "give"}, new String[] {"effect", "clear"}, new String[] {"tag"},
-                new String[] {"item", "replace", "entity"}, new String[] {"item", "modify", "entity"}, new String[] {"loot", "replace", "entity"},
-                new String[] {"enchant"}, new String[] {"damage"})) {
+                new String[] {"attribute"}, new String[] {"damage"})) {
+            assertEquals("partial", u(t, ent, p), "entities: " + String.join(" ", p));
+        }
+        for (String[] p : List.of(new String[] {"item", "replace", "entity"}, new String[] {"item", "modify", "entity"}, new String[] {"loot", "replace", "entity"},
+                new String[] {"enchant"}, new String[] {"kill"}, new String[] {"ride"})) {
             assertEquals("none", u(t, ent, p), "entities: " + String.join(" ", p));
         }
-        // Another player's pet is theirs and is not put back either.
+        // Of another player's data nothing is kept.
         assertEquals("none", u(t, others, "data", "merge", "entity"));
         assertEquals("none", u(t, others, "attribute"), "a player's attributes are not recorded");
         assertEquals("journal", u(t, others, "tag"), "a player's tags come back whole");
         assertEquals("journal", u(t, none, "gamerule"));
         assertEquals("journal", u(t, none, "time", "set"));
         assertEquals("journal", u(t, none, "scoreboard", "objectives", "add"));
-        // #576: a score comes back as it was; an objective removed or renamed does not.
+        // #576: a score comes back as it was, and an objective with its scores.
         for (String verb : List.of("set", "add", "remove", "reset", "operation")) assertEquals("journal", u(t, none, "scoreboard", "players", verb));
         assertEquals("partial", u(t, none, "scoreboard", "players", "enable"));
-        assertEquals("partial", u(t, none, "scoreboard", "objectives", "remove"));
+        for (String verb : List.of("remove", "modify", "setdisplay")) assertEquals("journal", u(t, none, "scoreboard", "objectives", verb));
         assertEquals("none", u(t, none, "say"));
         assertEquals("none", u(t, others, "advancement"));
         assertEquals("partial", t.undoable(Effect.MODS).id());
@@ -329,11 +334,15 @@ class EffectTableTest {
         // Of players items, effects given and experience: no move, creative, prank or harm kind is journal anywhere.
         assertEquals(java.util.Set.of("read", "blocks", "self.items", "self.state", "spawn", "world.shared", "others.give", "others.take", "others.observe",
                 "world.rules", "chat.all"), t.journalKinds().keySet());
-        // A team or boss bar added is undone by removing it; other team and boss bar edits stay partial.
-        assertEquals("journal", u(t, none, "team", "add"));
-        assertEquals("journal", u(t, none, "bossbar", "add"));
-        assertEquals("partial", u(t, none, "team", "join"));
-        assertEquals("partial", u(t, none, "bossbar", "set"));
+        // Whatever a server shares comes back value by value (world/SharedSettings). What ran on meanwhile does not, though the setting does: hunger, mobs
+        // and crops at another tick rate or none, whoever first joined in another game mode, a border's harm. So these ask first.
+        for (String[] p : List.of(new String[] {"team", "add"}, new String[] {"team", "join"}, new String[] {"team", "remove"}, new String[] {"bossbar", "add"},
+                new String[] {"bossbar", "set"}, new String[] {"data", "remove", "storage"}, new String[] {"setworldspawn"},
+                new String[] {"worldborder", "warning"})) {
+            assertEquals("journal", u(t, none, p), String.join(" ", p));
+        }
+        for (String[] p : List.of(new String[] {"tick", "sprint"}, new String[] {"tick", "rate"}, new String[] {"tick", "freeze"}, new String[] {"tick", "unfreeze"},
+                new String[] {"defaultgamemode"}, new String[] {"worldborder", "damage"})) assertEquals("none", u(t, none, p), String.join(" ", p));
     }
 
     private static String u(EffectTable t, EffectTable.Target target, String... path) {

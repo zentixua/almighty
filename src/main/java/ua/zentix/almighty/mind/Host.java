@@ -25,8 +25,8 @@ import java.util.UUID;
  * host saved past them) and answers the rest again, then new ones, so an answer lost on the way is sent again. An
  * {@code after} left out forgets none. A delivery
  * stays in its mind's inbox until {@code host.ack}; {@code host.minds} means the host (re)started: every unacked
- * delivery and every unconfirmed stop goes again (deliveries marked {@code redelivered}, with what calls made for them
- * already did).
+ * delivery and every unconfirmed stop goes again (deliveries marked {@code redelivered}, with the calls made for them,
+ * those still running named as such).
  *
  * <p>Holds: a mind's deliveries wait while its root or the scope it was opened in (or one above) is paused, while it is
  * over its own budget or a scope above it is over its budget ({@code system} {@code limit} event, told once per hold),
@@ -227,7 +227,7 @@ public final class Host {
         return last != Long.MIN_VALUE && now - last < quiet && now - first < quiet * QUIET_MAX;
     }
 
-    /** The item for a delivery: the event's own words and source, what was done for it already when it goes again. */
+    /** The item for a delivery: the event's own words and source, the calls made for it when it goes again. */
     private JsonObject item(Mind m, Mind.Delivery d) {
         // By its number, and only from this inbox: streams that started anew (their files gone) number other events so.
         JsonObject e = minds.streams.get(d.seq);
@@ -260,9 +260,12 @@ public final class Host {
             o.addProperty("text", "(this line is no longer in the streams: it was older than their retention)");
         }
         if (d.handed) o.addProperty("redelivered", true);
-        if (!d.effects.isEmpty()) {
+        if (d.served()) {
             JsonArray fx = new JsonArray();
-            for (String s : d.effects) {
+            List<String> made = new ArrayList<>(d.effects);
+            d.begun.forEach(b -> made.add(b.said()));
+            if (d.more > 0) made.add("and " + d.more + " more");
+            for (String s : made) {
                 JsonObject f = new JsonObject();
                 f.addProperty("summary", s);
                 fx.add(f);
@@ -417,11 +420,11 @@ public final class Host {
                 if (d.line()) {
                     // One person's lines (the host gathers by person); another's line in the list is answered on its own.
                     if (person != null && !person.equals(d.person)) {
-                        if (d.effects.isEmpty() && !d.spokenTo && d.personName != null) minds.told.unanswered(d.person);
+                        if (!d.served() && !d.spokenTo && d.personName != null) minds.told.unanswered(d.person);
                         else minds.told.acked(d.person);
                         continue;
                     }
-                    if (!d.effects.isEmpty() || d.spokenTo || d.personName == null) answered = true;
+                    if (d.served() || d.spokenTo || d.personName == null) answered = true;
                     if (person == null) person = d.person;
                     if (silentName == null && d.personName != null) {
                         silentPerson = d.person;
@@ -447,7 +450,8 @@ public final class Host {
     /**
      * {@code host.report}: the mind's live tasks (the full set), what it spent since the last report (USD), and whether
      * it is busy (a turn runs or a background task lives). Work goes on as whom it acts for until the
-     * host says the mind is idle: a background task keeps the authority of the turn that started it.
+     * host says the mind is idle: a background task keeps the authority of the turn that started it. A task without
+     * {@code busy} is work that waits to go on: it keeps that authority too, and lifts no limit, since nothing runs.
      */
     public void report(String mind, JsonArray tasks, double spendUsd, boolean busy) throws RpcException {
         seen();

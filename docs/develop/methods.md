@@ -39,7 +39,7 @@ answer is the job's description; follow it with `job {id, wait}`. A view's pictu
 
 | Method | Parameters | Returns | Tool | Node |
 |---|---|---|---|---|
-| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another | `command {commands}` | `command` |
+| `command` | `commands` (1 to 100), `pos?`, `override?` | Per command: `ok`, `result`, `output`, errors; `partly` when it failed for its last target and worked for another; `pieces`, `from`, `to` of a `place jigsaw` or `place structure`, which is built off the tick; `held_server_ms` when it held the server thread for a tick or longer at a stretch; `job` of a line that still goes on after 30 s | `command {commands}` | `command` |
 | `function` | `lines`, `args?` (macro values), `pos?`, `override?`, `wait?` (20, at most 20) | `ok`, `results` as `command`'s, per line; `returned` for a `return` that ended it (`ok`, `result`, `line`, `ran_lines`); `stopped` for a line refused (`ran_lines`, `line`, `error`); the job when it still runs after `wait` | `command {lines}` | `command` |
 | `build` | `ops`, `override?`, `wait?` | The build job; `saved` (`template`, `origin`) for its `save` operations | `build {ops}` | `build` |
 | `picture` | `picture` (a file under `media/`), `wide?` (1) | `maps` (the ids of the maps that show it, row by row from the top left; the same picture at the same `wide` gives the same ones), `wide`, `high`, and `png_base64`, as it looks on them. Undo leaves maps | `file {action: "maps"}` | `build` |

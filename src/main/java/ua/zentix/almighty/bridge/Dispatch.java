@@ -73,7 +73,8 @@ public final class Dispatch {
 
     private static final java.util.Set<String> OWNER_DEFAULTS = java.util.Set.of("quota", "areas", "limit", "ask_limit", "jobs", "rate");
 
-    private Throwable explained(Caller caller, JsonObject params, Throwable error) {
+    /** {@code error} saying whom the call acted as and who can allow it: a call's refusal, or that of one of its lines. */
+    public Throwable explained(Caller caller, JsonObject params, Throwable error) {
         Throwable cause = error instanceof java.util.concurrent.CompletionException c && c.getCause() != null ? c.getCause() : error;
         // A mind's refusal says whom the call acted as, as its results do: whichever layer refused it.
         if (cause instanceof RpcException r && r.status() == 403 && caller.mind() != null

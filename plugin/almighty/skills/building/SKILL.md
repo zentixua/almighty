@@ -30,6 +30,14 @@ build {"ops": [{"op": "save", "from": [0, 64, 0], "to": [3, 66, 5], "template": 
 build {"ops": [{"op": "template", "origin": [4, 64, 0], "template": "arena_west", "mirror": "front_back"}]}
 build {"ops": [{"op": "template", "origin": [0, 64, 8], "template": "arena_west", "rotation": "clockwise_90"}]}
 ```
+- A village or another structure of the game's: `command` with `place structure <id>`, or `place jigsaw <pool> <target> <depth>` at any depth.
+  Its pieces are found off the tick and put down over the next ticks: usually 1 to 5 s, a jigsaw of depth 20 up to a minute or more. The answer
+  has `pieces`, `from` and `to` once it stands (a long one answers with the job's id first), and the lines after it wait for it. In a rule or `gm.sync` the answer is
+  the job's id at once, and what follows runs before it stands. Undo does not take it away: `save` the place before.
+  - A village with its houses is `place structure minecraft:village_plains` (or `_desert`, `_savanna`, `_snowy`, `_taiga`). `place jigsaw` of a village
+    pool lays only its roads, lamps and trees, however deep: the game leaves no room for houses there.
+  - `place structure` needs its whole area loaded (`area {action: "prepare"}`), `place jigsaw` only its start.
+  - `place feature`, `place template`, and a `fill` or `clone` of 32,768 blocks run whole in one tick, the last two up to half a second; `build` does not hold the server.
 - To look at or read a place where no player is, first
   `area {action: "prepare", from: [x,z], to: [x,z], wait: 30}`; release it when done. One nobody has looked at or
   worked in for 5 minutes may give its chunks to other work that finds too few left: a note tells you, prepare it again.

@@ -350,7 +350,8 @@ public final class Jobs {
 
     /** Server shutdown: cancel every job and release their tickets. */
     public void cancelAll() {
-        for (Job job : active) job.cancel();
+        // A copy: a job may cancel another it waits for as it ends.
+        for (Job job : List.copyOf(active)) job.cancel();
         active.clear();
     }
 

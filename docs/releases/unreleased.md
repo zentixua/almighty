@@ -50,3 +50,11 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   drawn changed the game's picture underneath, and smoke of Incoming, for one, was cut by an old picture until the window
   was resized.
 - **On 26.4.1, rounded corners of windows and labels of a program clip what is inside them.**
+- A village or another structure of the game's (`place jigsaw`, `place structure`) no longer stops the server while the
+  game master puts it down, at any depth: its pieces are found off the tick and placed over several ticks. A deep village
+  could hold a server for over a minute, long enough for its watchdog to stop it. The answer says how many pieces there
+  are and where they reach; later commands of the same call wait until it stands, and a rule gets a job's id at once
+  ([Safety](../admin/safety.md)).
+- The game master sees what each command cost: one that held the server for a tick or longer says for how long
+  (`held_server_ms`), whether it is the game's or a mod's, sent in a call, a function, a script or a rule's script. So it
+  can take a lighter way next time; nothing is refused for it ([Methods](../develop/methods.md)).

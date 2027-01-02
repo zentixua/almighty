@@ -31,6 +31,25 @@ The levers that act on the server as a whole.
   server, so 60 s reach some 18 000 or some 400); a biome search under way runs its few seconds to the end, as
   vanilla's loop has no way out (`GmSearchGameTests`).
 
+- Structures (`act/Searches`, the same way): `place jigsaw` and `place structure` find the pieces and write them inside one
+  tick. Finding them is nearly all of it for a village (shape joins that grow with every piece, the terrain's height from
+  noise): depth 20 held 11 s with Lithium and 64 s without, past the watchdog. Vanilla's own world generation does this on its
+  workers, and so does the handed-over command here, on a thread of its own (`assembler`; searches do not wait behind it).
+  It reads the generator, the templates and the seed, no block; whether the place is loaded it asks the chunk map's visible
+  copy. Where it would write, `StructureStart.placeInChunk` (one chunk of a structure) and
+  `PoolElementStructurePiece.place` (one jigsaw piece), a mixin keeps that step instead (`Searches.instead`), and the job
+  (kind `place`) takes the steps on the server thread in vanilla's order, within the budget, the whole box leased first. A
+  tick so passes its budget by one step at most: 50 ms at worst for a cold stronghold's chunk, mostly under 15. Vanilla's answer
+  is told once the structure stands, with `pieces`, `from` and `to`. The lines after it in a `command` call run in the job
+  (`Searches.Call.then`), each decided again at its turn from where people are then, as a function's are, and taken from the quotas
+  once, with the call (a teleport among them may find its place let go by `act/Landings`; the sender of a button is asked at the click only); a function's next line waits (`FunctionRun`), the owner's too; a rule's or `gm.sync`'s line is
+  answered with the job. A cancel ends the search at the next piece (`JigsawPlacerMixin`) and leaves what stands. Undo is
+  as before: not recorded. The commands are named, as the game has no sign to go by: why stands at `Searches.COMMANDS`. Vanilla's way still: behind `execute store` and `return` (the number is needed within the
+  tick), a pack's function, a player's own command. Not split, since each is one call of vanilla's: `place feature` (about
+  25 ms), `place template` (`build` lays one in portions), `fill` and `clone` (0.15 to 0.5 s at vanilla's 32 768 blocks;
+  `build` is the way for more), `fillbiome` (14 ms). A script that calls the game's assembly itself in `gm.sync` holds the
+  server: no Java call can be cut, which its note says (`GmPlaceGameTests`).
+
 - Player names (`act/ProfileNames`): a game profile argument (`whitelist`, `op`, `ban`, `pardon`, a mod's own; read
   from vanilla's parse by its type) asks the server's name cache as the command runs, and that asks Mojang for a name
   it does not hold, on the thread that runs it: measured with 1.21.1's authlib, 0.2 s for an answer at once and 16.5 s

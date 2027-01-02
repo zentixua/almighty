@@ -140,11 +140,13 @@ Parties and Claims, FTB Chunks or a protection mod that uses the Common Protecti
 running server. To explain more, ship a note at `data/<namespace>/almighty/notes/<name>.md`; see
 [For mod and datapack authors](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.7/docs/develop/mod-authors.md).
 
-## AI disclosure
+## Author and AI disclosure
 
-- **AI-generated code and text:** Almighty's code, documentation and this page are written by an AI (Anthropic's
-  Claude, through Claude Code) under the author's direction, review and testing. The author, ZentixUA, designs it,
-  decides every behaviour and runs it on a server with friends.
+I'm the author and designer of Almighty. The concept (an AI with absolute power over the game, and an owner who decides
+how much of it is used), the principles it is built on, the way permissions work and the direction of the architecture
+are mine. I play it with friends on my own server and decide what goes into each version. The mod is developed with the
+use of AI: the code and texts are written with Claude Code under my direction.
+
 - **AI functionality:** the mod exists so that an AI agent, chosen and run by the server owner, can act on the
   server. The mod itself contains no AI model and sends nothing to any AI service.
 - **External system interactions:** the web endpoint described above; the sign-in, which reads the signing-in app's
@@ -303,11 +305,13 @@ Parties and Claims, FTB Chunks или модом защиты, который и
 сервера. Чтобы объяснить больше, положите заметку в `data/<namespace>/almighty/notes/<name>.md`; см.
 [Авторам модов и датапаков](https://github.com/zentixua/almighty/blob/v1.0.0-alpha.7/docs/develop/mod-authors.md) (на английском).
 
-## Раскрытие об ИИ
+## Автор и раскрытие об ИИ
 
-- **Код и текст, написанные ИИ:** код Almighty, документацию и эту страницу пишет ИИ (Claude от Anthropic, через
-  Claude Code) под руководством, проверкой и тестами автора. Автор, ZentixUA, придумывает мод, решает, как он себя
-  ведёт, и запускает его на сервере с друзьями.
+Я автор и дизайнер Almighty. Концепция (ИИ с абсолютной властью над игрой и владелец, который решает, какая её часть
+применяется), принципы, на которых мод построен, устройство прав и направление архитектуры мои. Я играю с ним с друзьями
+на своём сервере и решаю, что войдёт в каждую версию. Мод разрабатывается с помощью ИИ: код и тексты пишутся в Claude
+Code под моим руководством.
+
 - **ИИ-функции:** мод существует, чтобы ИИ-агент, которого выбирает и запускает владелец сервера, мог действовать на
   сервере. В самом моде нет модели ИИ, и он ничего не отправляет ни в какой ИИ-сервис.
 - **Внешние системы:** веб-вход, описанный выше; вход приложения, при котором читается его публичное описание по

@@ -127,6 +127,8 @@ def clientTestMods = tasks.register('clientTestMods', Sync) {
     into rootProject.file("run/${project.name}/clienttest/mods")
 }
 tasks.matching { it.name == 'runClientTest' }.configureEach { dependsOn clientTestMods }
+// In CI Loom would start a virtual screen of its own inside the one scripts/check_dev_runs.sh sets up, keyboard included.
+tasks.withType(net.fabricmc.loom.task.AbstractRunTask).configureEach { useXvfb = false }
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"

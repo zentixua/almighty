@@ -10,6 +10,7 @@ import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.voice.SpokenLanguages;
 import ua.zentix.almighty.client.voice.VoiceController;
 import ua.zentix.almighty.client.voice.VoiceSession;
 import ua.zentix.almighty.ui.UiChannel;
@@ -54,7 +55,7 @@ public final class AlmightyClient {
         hooks = h;
         voice = new VoiceController(m -> {
             if (hooks.connected()) hooks.send(m);
-        }, System::currentTimeMillis);
+        }, System::currentTimeMillis, () -> SpokenLanguages.here(Minecraft.getInstance().options.languageCode));
         Programs.init(m -> {
             if (hooks.connected()) UiProtocol.pieces(m).forEach(hooks::send);
         });
@@ -154,6 +155,7 @@ public final class AlmightyClient {
         feature = features != null && features.get("voice") instanceof JsonObject v ? v : null;
         // The server turned voice off mid-utterance: the key is no longer read, so drop what runs now.
         if (had && feature == null && voice != null) voice.reset();
+        if (!had && feature != null) SpokenLanguages.look();
         if (feature != null && ClientConfig.SHOW_HINT.get()) {
             // Once: which key talks (V unless the player changed it), or where to set one if they unbound it.
             ClientMc.toast(Component.translatable("almighty.voice.hint.title"), TALK.isUnbound()

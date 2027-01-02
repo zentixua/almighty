@@ -39,11 +39,11 @@ class ScribeStreamTest {
     }
 
     private static Sent speak(String language) throws Exception {
-        return speak(language, false, 320);
+        return speak(language, false, 2);
     }
 
     /** {@code likely}: the languages are the computer's, and the provider refuses them with all it was sent unread. */
-    private static Sent speak(String language, boolean likely, int chunk) throws Exception {
+    private static Sent speak(String language, boolean likely, int chunks) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             ScribeStream.api = URI.create("http://127.0.0.1:" + server.getLocalPort());
             CompletableFuture<Sent> sent = CompletableFuture.supplyAsync(() -> {
@@ -65,7 +65,7 @@ class ScribeStreamTest {
                         }
                     }
                     try (Socket s = server.accept()) {
-                        return serve(s);
+                        return serve(s, chunks + 1);
                     }
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
@@ -85,8 +85,7 @@ class ScribeStreamTest {
                     sent.completeExceptionally(new IOException("the stream failed: " + key));
                 }
             });
-            stream.audio(new byte[chunk], chunk);
-            stream.audio(new byte[chunk], chunk);
+            for (int i = 0; i < chunks; i++) stream.audio(new byte[9600], 9600);
             stream.rate(16000);
             stream.token("sutkn_test");
             stream.end();
@@ -110,12 +109,12 @@ class ScribeStreamTest {
         return request;
     }
 
-    private static Sent serve(Socket s) throws Exception {
+    private static Sent serve(Socket s, int count) throws Exception {
         String request = greet(s);
         DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(s.getInputStream()));
         List<JsonObject> messages = new ArrayList<>();
         StringBuilder text = new StringBuilder();
-        while (messages.size() < 3) {
+        while (messages.size() < count) {
             boolean last = (in.readUnsignedByte() & 0x80) != 0;
             int length = in.readUnsignedByte() & 0x7f;
             if (length == 126) length = in.readUnsignedShort();
@@ -159,11 +158,12 @@ class ScribeStreamTest {
     /** A likely language the provider does not take costs no word: the same token, the same audio, no languages. */
     @Test
     void aRefusedLikelyLanguageLosesNothing() throws Exception {
-        // The second size is more than the connection's buffers hold, so the refusal comes while it is being sent.
-        for (int chunk : new int[]{320, 8 << 20}) {
-            Sent plain = speak("auto", false, chunk), again = speak("gsw,de", true, chunk);
+        // The second is more than the connection's buffers hold, so the refusal comes while it is being sent. What the cut
+        // connection fails then depends on the moment: several times. That a failed send may overtake a refusal is not tested.
+        for (int chunks : new int[]{2, 2000, 2000, 2000, 2000, 2000}) {
+            Sent plain = speak("auto", false, chunks), again = speak("gsw,de", true, chunks);
             assertEquals(plain.request(), again.request());
-            assertTrue(plain.messages().equals(again.messages()), "other audio, of chunks of " + chunk);
+            assertTrue(plain.messages().equals(again.messages()), "other audio, of " + chunks + " chunks");
         }
     }
 

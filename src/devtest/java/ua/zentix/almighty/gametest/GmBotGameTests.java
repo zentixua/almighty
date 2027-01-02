@@ -830,8 +830,9 @@ public final class GmBotGameTests {
         h.startSequence()
                 .thenWaitUntil(() -> {
                     Bot bot = gm.bots().find("GmTestBack");
-                    check(bot != null && bot != first && bot.online(), "not back yet");
-                    check(bot.player().getMainHandItem().getCount() == 7, "has not begun yet");
+                    // A rule's calls start on a thread of their own.
+                    GmGameTests.inRealTime(bot != null && bot != first && bot.online(), "not back yet");
+                    GmGameTests.inRealTime(bot.player().getMainHandItem().getCount() == 7, "has not begun yet");
                 })
                 .thenExecute(() -> {
                     ServerPlayer p = gm.bots().find("GmTestBack").player();

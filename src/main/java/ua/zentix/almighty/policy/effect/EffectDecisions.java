@@ -416,7 +416,7 @@ public final class EffectDecisions {
         NOW,
         /** It is refused: nobody can be asked any more. */
         LATE,
-        /** As {@link #LATE}, for a line of a call that was decided as a whole and took all it takes from the quotas before its first line. */
+        /** As {@link #LATE}, for a line of a call that was decided as a whole: what all its lines take and do was charged and recorded before the first. */
         REST,
         /** Nothing: it is asked for the sender of a button, and the call itself, the clicker's, asks. */
         CLICKED
@@ -445,8 +445,10 @@ public final class EffectDecisions {
         // The click's own call takes it, once it is let through.
         if (ask == Ask.CLICKED) gm.charges().affords(a.caller().name(), a.caller().requester(), d.takes());
         else {
-            if (ask != Ask.REST) gm.charges().charge(a.caller(), d.takes());
-            record(d);
+            if (ask != Ask.REST) {
+                gm.charges().charge(a.caller(), d.takes());
+                record(d);
+            }
         }
         return new Admitted(d, shapes);
     }

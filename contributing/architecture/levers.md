@@ -42,7 +42,7 @@ The levers that act on the server as a whole.
   tick so passes its budget by one step at most: 50 ms at worst for a cold stronghold's chunk, mostly under 15. Vanilla's answer
   is told once the structure stands, with `pieces`, `from` and `to`. The lines after it in a `command` call run in the job
   (`Searches.Call.then`), each decided again at its turn from where people are then, as a function's are, and taken from the quotas
-  once, with the call (a teleport among them may find its place let go by `act/Landings`); a function's next line waits (`FunctionRun`), the owner's too; a rule's or `gm.sync`'s line is
+  once, with the call (a teleport among them may find its place let go by `act/Landings`; the sender of a button is asked at the click only); a function's next line waits (`FunctionRun`), the owner's too; a rule's or `gm.sync`'s line is
   answered with the job. A cancel ends the search at the next piece (`JigsawPlacerMixin`) and leaves what stands. Undo is
   as before: not recorded. The commands are named, as the game has no sign to go by: why stands at `Searches.COMMANDS`. Vanilla's way still: behind `execute store` and `return` (the number is needed within the
   tick), a pack's function, a player's own command. Not split, since each is one call of vanilla's: `place feature` (about

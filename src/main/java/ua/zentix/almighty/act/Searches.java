@@ -69,7 +69,7 @@ public final class Searches {
      * The searches, by the literals they start with. Java, not data: that a command may leave the server thread is a
      * property of its code, which no datapack can grant.
      *
-     * <p>Names, here and in {@link #PLACES}, as the game has no sign to go by. A command is opaque code: neither Brigadier, vanilla nor a loader
+     * <p>Names of vanilla's own commands, here and in {@link #PLACES}, as the game has no sign to go by. A command is opaque code: neither Brigadier, vanilla nor a loader
      * says what it reads and writes. What vanilla does itself on its workers are methods of world generation, not commands, and a command that calls
      * one is safe there only if all the rest of it is: these four were read for that, and their only writes to the world are two methods that can
      * be kept for later. A mod's command may touch the world on either side of such a call. Stopping any command at the call and going on

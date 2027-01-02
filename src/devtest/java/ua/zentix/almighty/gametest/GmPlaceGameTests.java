@@ -296,4 +296,34 @@ public final class GmPlaceGameTests {
         }
         h.succeed();
     }
+
+    /** The player's receipt counts each line of a call once, those after a structure too: it says the same before they ran and after. */
+    @GameTest(template = "floor", batch = "gm_place_receipt", timeoutTicks = LONG)
+    public static void theReceiptCountsEachLineOnce(GameTestHelper h) throws Exception {
+        GmServer gm = gm(h);
+        var before = gm.policies().current();
+        var alex = GmGameTests.player(h, "place-bob", java.util.UUID.randomUUID());
+        List<String> call = new ArrayList<>(List.of(at(h, 210_000, 190_000, 32) + "place structure minecraft:desert_pyramid ~ ~ ~"));
+        for (int i = 0; i < 9; i++) call.add("setblock " + (210_000 + i) + " 100 190000 minecraft:gold_block");
+        GmDecideGameTests.byEffect(h, gm, "survival-friends", alex.getUUID());
+        JsonObject p = GmDecideGameTests.commands(GmDecideGameTests.ticket(h, gm, alex, "a pyramid and a line of gold"), call.toArray(String[]::new));
+        var answer = gm.dispatch().invoke(GmDecideGameTests.GM, "command", p);
+        long change = placing(gm).changeId();
+        String said = facts(gm, p, change);
+        check(!answer.isDone() && said.contains("more"), "more lines than it names: " + said);
+        h.succeedWhen(() -> {
+            inRealTime(answer.isDone(), "building");
+            letGo();
+            if (gm.policies().current() != before) {
+                GmDecideGameTests.restore(h, gm, before);
+                gm.server().getPlayerList().remove(alex);
+            }
+            check(GmDecideGameTests.allOk(answer.join()), "all ran: " + answer.join());
+            check(facts(gm, p, change).equals(said), "before: " + said + "; after: " + facts(gm, p, change));
+        });
+    }
+
+    private static String facts(GmServer gm, JsonObject call, long change) {
+        return ua.zentix.almighty.policy.Facts.english(ua.zentix.almighty.policy.Facts.of("command", call, gm.effectDecisions().decided().facts(change)));
+    }
 }

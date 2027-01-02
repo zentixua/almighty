@@ -886,7 +886,7 @@ export class Host implements MindEvents {
     const sinceLast = spendUsd + (this.charged.get(m.name) ?? 0);
     this.charged.delete(m.name);
     this.store.ev('result', {
-      mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.map(p => `${p.kind}:${p.id}`),
+      mind: m.name, subtype: r.subtype, is_error: r.is_error, read: consumed.flatMap(p => [p.id, ...(p.also ?? [])].map(id => `${p.kind}:${id}`)),
       spend_usd: sinceLast, cost_total: r.total_cost_usd, turns: r.num_turns, ms: r.duration_ms,
     });
     // A mind about to rest says so in a moment (`busy`), and that report carries the spend.

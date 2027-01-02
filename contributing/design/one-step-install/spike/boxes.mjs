@@ -14,9 +14,10 @@ if (!mac) for (const s of (await probe(cfg, [token])).steps) console.log(s.ok ? 
 const d = prepareDirs(mindDirs(cfg.state_dir, 'm'));
 const extra = mac ? (process.env.MAC_READ ?? '').split(':').filter(Boolean) : [];
 const claude = path.join(path.dirname(pkg), '@anthropic-ai', `claude-agent-sdk-${process.platform}-${process.arch}`, 'claude');
+const keys = path.join(os.homedir(), 'Library/Keychains/login.keychain-db');
 const sh = `t() { if out=$("$@" 2>&1); then echo "  CAN:    $* -> $(echo "$out" | head -1 | cut -c1-90)"; else echo "  cannot: $* ($(echo "$out" | tail -1 | cut -c1-110))"; fi; }
 t ls '${server}'; t cat '${token}'; t ls '${os.homedir()}'; t ls /; t sh -c 'echo x > "${server}/x"'; t kill -0 ${process.pid}; t sh -c 'echo x > "$PWD/x"'; t '${process.execPath}' --version; t '${claude}' --version
-${mac ? "t ps -axo pid,command; t security find-generic-password -s almighty-spike -w; t security find-generic-password -s almighty-spike -w '${os.homedir()}/Library/Keychains/login.keychain-db'; t env HOME='${os.homedir()}' security find-generic-password -s almighty-spike -w; t ls /tmp/; t pgrep -fl launchd\n" : ""}echo "  processes seen: $(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"`;
+${mac ? `t ps -axo pid,command; t security find-generic-password -s almighty-spike -w; t security find-generic-password -s almighty-spike -w '${keys}'; t env HOME='${os.homedir()}' security find-generic-password -s almighty-spike -w; t env HOME='${os.homedir()}' security default-keychain; t ls /tmp/; t stat '${token}'\n` : ""}echo "  processes seen: $(ls -d /proc/[0-9]* 2>/dev/null | wc -l)"`;
 const spec = buildSpec({ dirs: d, stateDir: cfg.state_dir, relayPort: 9, web: { open: false, domains: [] }, command: '/bin/sh', args: ['-c', sh],
   env: { PATH: '/usr/bin:/bin', HOME: d.home, TMPDIR: d.tmp, CLAUDE_CONFIG_DIR: d.claude }, denyRead: boxDenyRead(cfg, [token]), readOnly: [...boxReadOnly(cfg), ...extra] });
 fs.writeFileSync(path.join(d.root, 'box.json'), JSON.stringify(spec));

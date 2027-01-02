@@ -178,3 +178,18 @@ jobs:
           ALMIGHTY_NO_BOXES=1 bash $D/install.sh; mkdir -p srv/config/almighty; echo made-up > srv/config/almighty/token
           grep "^sudo sh -c" contributing/design/one-step-install/SPIKE.md > line.sh; cat line.sh; bash line.sh | tail -2
           R=~/.almighty-gm-host/runtime; $R/node-*/bin/node $D/boxes.mjs $R/host-*/node_modules/almighty-gm-host $PWD/srv
+  keychain:
+    if: contains(github.event.head_commit.message, '[key]')
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+        with: { persist-credentials: false }
+      - run: |
+          bash $D/install.sh; mkdir -p srv/config/almighty; echo made-up > srv/config/almighty/token
+          K=~/Library/Keychains/login.keychain-db; ls $K; security default-keychain
+          security add-generic-password -a spike -s almighty-spike -w made-up-secret -A $K
+          echo "== outside"; security find-generic-password -s almighty-spike -w $K
+          R=~/.almighty-gm-host/runtime; $R/node-*/bin/node $D/boxes.mjs $R/host-*/node_modules/almighty-gm-host $PWD/srv
+          security delete-generic-password -s almighty-spike $K > /dev/null

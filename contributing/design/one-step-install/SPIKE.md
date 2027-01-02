@@ -18,7 +18,7 @@ needed for the mod's functionality" (read). So:
   `~/.almighty-gm-host/runtime` and hands over to `install.mjs`, one code for every system: the host package with
   install scripts off; in a server's folder the Almighty jar for its game and loader, on Fabric also Fabric API; on
   Linux what boxes need.
-- **The mod** (`HostRuntime.java`, 120 lines of plain Java) looks in `<server>/almighty-host/runtime`, then in the
+- **The mod** (`HostRuntime.java`, 108 lines of plain Java) looks in `<server>/almighty-host/runtime`, then in the
   user's own folder, starts `launch.mjs` with the server, stops it with the server, starts it again when it dies. It
   downloads nothing.
 - **The launcher** (`launch.mjs`) belongs to the host. It brings the host to the jar's version, removes versions no
@@ -30,7 +30,7 @@ The mod side ran as a companion mod beside the released Almighty jar (alpha.6, a
 
 | # | Question | Answer | Numbers (run) |
 |---|---|---|---|
-| 1 | Linux without Node | **Works** | Install 8 s. Connected 0.4 s after the server is up (10.8 s from its start command, later starts 10 s). 215 MB for the host and about 55 MB for Node.js downloaded, 528 MB on disk. Idle host 91 MB, each busy Claude Code 165 MB more |
+| 1 | Linux without Node | **Works** | Install 8 s. Connected 0.4 s after the server is up (10.8 s from its start command, later starts 10 s). 215 MB for the host and 57 MB for Node.js downloaded, 528 MB on disk. Idle host 91 MB, each busy Claude Code 165 MB more |
 | 1 | Stop, `kill -9`, JVM crash | **Clean** | Nothing of the host left after 0.0 s, 0.3 s, 0.2 s; the next start is clean |
 | 1 | Server and host killed in one moment | **One Claude Code stays** until its turn ends or the next start | Linux: the next start ends it (`leftovers.ts`). macOS: nothing does. Windows: none stayed |
 | 2 | Windows | **Works** | Install 72 to 115 s, nearly all of it npm writing 12,000 small files; the same tree from one archive unpacks in 9 to 13 s. Connected 0.4 s after the server is up. Idle host 67 MB. Clean after stop and kill |
@@ -68,13 +68,13 @@ next start: [(3578, 'node'), (3614, 'claude')]  # the old one is gone
 ```
 
 On macOS the host killed alone left its Claude Code working beside the new one. The mod can end it: it notes the host's
-descendants while the host lives (@ORPHAN@). For both killed at once the host should write down the processes it starts
+descendants while the host lives and ends them when it dies (run on macOS: `ending what it left: 3207`). For both killed at once the host should write down the processes it starts
 and end them at its next start, on every system, in place of reading `/proc`.
 
 The installer recognised NeoForge 1.21.1, Fabric 1.21.1 and Fabric 26.4.1 servers from their own files; for the last
 it put in the Almighty jar and Fabric API, for Fabric 1.21.1 it said there is no jar (run). NeoForge 26.x and a folder
-where the server never ran were not tried. Two installs at one moment collided once; fixed in the launcher, the fix
-was not run again.
+where the server never ran were not tried. Two installs at one moment collided once; after the fix
+two servers asking for the same version at once both started (run).
 
 ## 2. Windows and macOS
 
@@ -121,7 +121,7 @@ sudo sh -c 'apt-get install -y bubblewrap socat ripgrep; printf "abi <abi/4.0>,\
 ```
 
 The install command does the same, and also turns off `bwrap-userns-restrict` where a newer Ubuntu ships it (that
-branch did not run: the runner has no such file). This exact line was not run; its steps were, from `install.mjs`.
+branch did not run: the runner has no such file). The line above was run as it stands.
 
 - **Carrying the three programs** (5.7 MB unpacked) removes `apt`, not `sudo`: `bwrap: setting up uid map: Permission
   denied`. With a profile for the carried path the canary box started. CurseForge would not allow them in the jar; the
@@ -152,8 +152,16 @@ after:  host-1.0.0-alpha.7  node-22.24.0  servers      host.toml: max_live = 3 (
 session before 32d901b0-…, the mind's next start resumes 32d901b0-…
 ```
 
-Each server names the version it uses, and a version goes when no server names it. If the new host cannot be
-fetched, the old one is meant to run on; that path and two servers on different versions were not run. A new Node.js version is not handled by the spike's launcher.
+Each server names the version it uses, and a version goes when no server names it. Two servers on two versions kept
+both; a version that cannot be fetched left the old host running; with one server's folder gone its version was removed
+(all run, launcher alone):
+
+```text
+almighty-host: host 9.9.9 could not be fetched, so 1.0.0-alpha.6 runs on: npm error code E404
+almighty-host: host-1.0.0-alpha.7 removed
+```
+
+A new Node.js version is not handled by the spike's launcher.
 
 ## 8. Signing in
 
@@ -193,7 +201,7 @@ A code typed as a command may also reach the server's log, so the console or a h
 | Servers often have no Node.js | No longer holds: it comes with the host |
 | The host shares the server's user | Holds. In a box a mind reaches neither the server nor the token (run). The host itself can, as it can today when an owner runs the one command in the server's folder |
 | The host ends with the server | Holds, and is what an owner expects. Minds resume (run). Background work in a mind ends at each restart |
-| Process care moves into the jar | Holds, but it is small: 120 lines, with the stdin rule doing most of it |
+| Process care moves into the jar | Holds, but it is small: 108 lines, with the stdin rule doing most of it |
 
 A server that runs as a user of its own (systemd, `minecraft`) does not see a host installed for another user. The
 installer should compare the folder's owner with its own user and say so, or install into the server's folder.

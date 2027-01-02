@@ -35,7 +35,7 @@ It is done when the game master answers `/gm hello` in the game.
 | Part | What it does | Where it is |
 |---|---|---|
 | The mod | Sees and changes the world, keeps the rights, records every change | One jar in `mods/` |
-| The [GM host](gm-host.md) | Thinks: runs Claude Code for each player who talks to the game master | `almighty-host` in the server's folder; for single player, in your home folder |
+| The [GM host](gm-host.md) | Thinks: runs Claude Code for each player who talks to the game master | `almighty-host` in the server's folder; for single player, `.almighty-host` in your home folder |
 
 The mod starts the host with the server or the world, stops it with them, and starts it again if it dies. The mod itself
 downloads nothing and never sees your sign-in or key. Players install nothing; the same jar in a player's client adds

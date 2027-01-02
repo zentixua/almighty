@@ -145,8 +145,7 @@ host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md).
 - **Long work** leaves the conversation, so that it stays free to answer: a line that comes while the model thinks or
   writes is read only when that ends. The mod's base instruction tells each mind to hand such work over at once, to
   a helper of its choice: a fork of itself (Claude Code's own background subagent with the whole conversation, on the mind's
-  model and effort), the `worker` or another. Only the mind speaks: a helper's `say` is refused, and its report, which the
-  mind reads when it comes, says what to tell.
+  model and effort), the `worker` or another. Its report comes to the mind, which reads it when it comes.
 - **Models.** A mind the mod names no model for gets no `model` option: it runs on Claude Code's default model. A
   model the mod names (an alias such as `opus`, or a full id) reaches Claude Code as it is; when Claude Code refuses
   it (`model_not_found`), the mod hears `host.limit failed` once, with what to change, and the game master reads it

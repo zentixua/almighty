@@ -708,35 +708,24 @@ const helped = (type: string, helper: (r: ModelRequest) => Answer, mind: (r: Mod
 };
 const speak = { name: 'mcp__almighty__say', input: { text: 'done' } };
 
-for (const type of ['fork', 'general-purpose']) {
-  test(`one voice: what a ${type} or a helper of its own says reaches nobody, it is told why, and its result wakes the mind, which speaks`, async () => {
-    const nested = (r: ModelRequest) => said(r).includes('Lay the floor.') && !said(r).includes('Build it.');
-    const { model, bridge, host, acked } = await setup(helped(type,
-      r => (nested(r) ? (results(r).length ? { text: 'FLOOR' } : { tools: [speak] })
-        : [{ tools: [speak] }, { tools: [{ name: 'Agent', input: { description: 'f', prompt: 'Lay the floor.', subagent_type: 'general-purpose', run_in_background: false } }] }][
-          results(r).filter(t => /Only the conversation|FLOOR/.test(t)).length] ?? { text: 'TOWER-STANDS' }),
-      r => (!said(r).includes('TOWER-STANDS') ? { text: 'on it' } : results(r).length > 1 ? { text: 'told' } : { tools: [speak] })));
+for (const type of ['fork', 'general-purpose', 'almighty:worker']) {
+  test(`a ${type} speaks as the mind does, in a scope of its own, with what \`say\` says of itself; its result wakes the mind`, async () => {
+    const { model, bridge, host, acked } = await setup(helped(type, r => (results(r).some(t => t.includes('said')) ? { text: 'TOWER-STANDS' } : { tools: [speak] }),
+      () => ({ text: 'ok' })));
     bridge.push(line('d1', 'a tower of birch'));
     await acked('d1');
-    await waitFor(() => model.requests.some(r => said(r).includes('TOWER-STANDS') && results(r).length > 1), 'the mind told of the result', SLOW);
+    await waitFor(() => model.requests.some(r => said(r).includes('delivery d1') && said(r).includes('TOWER-STANDS')), 'the mind told of the result', SLOW);
     await waitFor(() => !host.minds.get('alex')!.busy, 'rest', SLOW);
     const calls = bridge.of('tools/call').filter(c => c.name === 'say');
-    assert.equal(calls.length, 1, 'one word to the person');
-    assert.equal(calls[0].arguments.scope, undefined, 'from the mind');
-    assert.ok(model.requests.filter(nested).some(r => /Only the conversation you work for speaks/.test(results(r)[0] ?? '')), 'a nested one is told too');
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].arguments.scope, new RegExp(`^mind:alex/${type.split(':').pop()}-[0-9a-f]{8}$`));
+    // Only a fork has the mind's instruction and the server's: what every speaker has is the description of `say`.
+    const own = model.requests.find(r => said(r).includes('Build it.') && (said(r).includes('Your directive') || !said(r).includes('delivery d1')))!;
+    assert.equal(own.tools!.find(t => t.name === 'mcp__almighty__say')?.description, 'Say.');
+    for (const text of ['BASE INSTRUCTION', 'SERVER INSTRUCTIONS'])
+      assert.equal(JSON.stringify([own.system, own.messages]).includes(text), type === 'fork', text);
   });
 }
-
-test('one voice: the plugin\'s worker is not even offered `say`', async () => {
-  const { model, bridge, acked } = await setup(helped('almighty:worker', () => ({ text: 'built' }), () => ({ text: 'ok' })));
-  bridge.push(line('d1', 'a tower of birch'));
-  await acked('d1');
-  const offered = (r: ModelRequest) => r.tools!.map(t => t.name).filter(n => n.startsWith('mcp__'));
-  await waitFor(() => model.requests.some(r => !said(r).includes('delivery d1') && said(r).includes('Build it.')), 'the worker', SLOW);
-  assert.ok(offered(model.requests[0]).includes('mcp__almighty__say'));
-  const worker = offered(model.requests.find(r => !said(r).includes('delivery d1') && said(r).includes('Build it.'))!);
-  assert.ok(worker.length && !worker.includes('mcp__almighty__say'), worker.join());
-});
 
 test('a helper\'s result that comes while the mind is in a long step is read at its next one, once', async () => {
   const { model, bridge, host, acked } = await setup(helped('fork', () => ({ text: 'TOWER-STANDS', delay: 1500 }),

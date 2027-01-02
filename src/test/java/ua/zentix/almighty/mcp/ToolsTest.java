@@ -281,6 +281,10 @@ class ToolsTest {
             JsonObject t = e.getAsJsonObject();
             String d = t.get("description").getAsString();
             assertTrue(d.length() <= 2048, t.get("name") + " description " + d.length() + " chars (aim: under 2 KB)");
+            // The one text every speaker has, a mind's subagents of any kind included.
+            if (t.get("name").getAsString().equals("say")) {
+                assertTrue(d.contains("all minds and their helpers are one game master") && d.contains("is in to/<name> (events)"), d);
+            }
         }
     }
 

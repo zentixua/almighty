@@ -8,7 +8,7 @@ export interface ModelRequest {
   system?: { text: string; cache_control?: { ttl?: string } }[];
   output_config?: { effort?: string };
   messages: { role: string; content: string | Record<string, any>[] }[];
-  tools?: { name: string }[];
+  tools?: { name: string; description?: string }[];
 }
 export interface Answer {
   text?: string;

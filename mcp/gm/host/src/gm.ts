@@ -77,8 +77,6 @@ async function call(tool: string, args: Record<string, unknown>): Promise<Result
   const url = process.env.ALMIGHTY_URL, token = process.env.ALMIGHTY_TOKEN;
   if (!url || !token) throw new Unusable('no ALMIGHTY_URL and ALMIGHTY_TOKEN here: gm works in a game master\'s own shell');
   const scope = process.env.ALMIGHTY_SCOPE;
-  // One voice (subscopes.ts): a helper's shell has no `say`, as the helper itself has none.
-  if (scope && tool === 'say') throw new Error('only the conversation you work for speaks: put this in your report, or send it to `main` with SendMessage');
   const { status, text } = await post(new URL(`${url.replace(/\/+$/, '')}/mcp`), token, JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: tool, arguments: scope ? { ...args, scope } : args } }));
   let answer: { result?: Result; error?: { message?: string } } | undefined;

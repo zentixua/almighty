@@ -57,8 +57,18 @@ the server folder; `<world>` is the world folder (`world/` by default).
 
 ## The GM host
 
-In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the systemd unit
-`/var/lib/almighty-gm-host`):
+The command installs it into `almighty-host/` in the server's folder, or `~/.almighty-host/` for single player:
+
+| Path | What | Secret | Back up |
+|---|---|---|---|
+| `host.toml` | Your settings of the host ([keys](gm-host.md)) | No | Yes |
+| `host.env` | The API key or subscription token | Yes | Yes |
+| `claude/` | Claude Code's own sign-in, in a server's folder; for single player it is your `~/.claude/` | Yes | No: sign in again |
+| `host.json`, `host-<version>/` | The program with its own Node.js and Claude Code | No | No: the command brings it back |
+| `state/` | The `state_dir` of each server, below | No | Optional |
+| `/etc/almighty/`: `host.toml`, `host.env` | The settings and the credential of a host you run [as a service](../install/service.md) | `host.env`: yes | Yes |
+
+In its `state_dir` (as a service `/var/lib/almighty-gm-host`):
 
 | Path | What | Secret | Back up |
 |---|---|---|---|
@@ -66,8 +76,6 @@ In its `state_dir` (`~/.local/state/almighty-gm-host` by default; under the syst
 | `host.jsonl` | The host's log: one line per event (deliveries, results, stops, limits, errors) | No | No |
 | `minds/<name>.<id>/` | Each mind's box folders: workspace, home, Claude Code's settings and transcripts, temp; removed when the mind closes | No | No |
 | `transcripts/<name>.<id>-<closed at>/` | A closed mind's Claude Code transcripts, for looking into a complaint; deleted after 30 days ([`cleanupPeriodDays`](gm-host.md#claude_code)). Not counted toward `disk_mb` | No | No |
-| `~/.almighty-gm-host/`: `host.toml`, `host.env`, `token` | What the first run saved, for this user only: the settings, the API key, a server token you typed in | `host.env`, `token`: yes | Yes |
-| `/etc/almighty/`: `host.toml`, `host.env` | The same for the systemd unit | `host.env`: yes | Yes |
 
 Back up `config/almighty/` with the server; anyone who reads a token file controls the server. The change journal is
 for undo, not a backup of the world.

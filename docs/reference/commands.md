@@ -143,8 +143,8 @@ sign-in.
 
 **Who:** the player asked, admins who may decide it, the console.
 
-The exact call behind a question you were asked (the same as `[Details]`). A call longer than 1,000 characters comes page
-by page; the later pages can be read until the question ends.
+The exact call behind a question you were asked (the same as `[Details]`). A call longer than 1,000 characters comes
+page by page; the later pages can be read until the question ends.
 
 ### /almighty undo
 
@@ -244,9 +244,9 @@ Reread `policy.toml` and the agent token files. A file with a mistake is refused
 
 **Who:** level-4 operators, the console.
 
-The game master's minds: whether the GM host is connected (if not, the one command that starts it, with this mod's
-version; in game a click copies it), why it builds no boxes if it does not, and for each mind who opened
-it, its model, what waits in its inbox and what it spent.
+Whether the game master is connected, or why not and what to do (where none is installed, the command that installs
+it; in game a click copies it), why it has no workspace if it has none, and for each mind who opened it, its model,
+what waits in its inbox and what it spent.
 
 ### /almighty log
 

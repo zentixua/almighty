@@ -1,7 +1,7 @@
 {
   "slug": "almighty",
   "title": "Almighty: AI Game Master",
-  "description": "An AI game master for your Minecraft server: connect Claude Code, Codex or any MCP app, and it sees the world, talks to players, builds with undo and plays alongside you, within the rights you set. Server-side.",
+  "description": "An AI game master for your Minecraft server or your own world: it sees the world, talks to players, builds with undo and plays alongside you, within the rights you set. Runs on your Claude subscription or API key.",
   "categories": [
     "management",
     "utility"

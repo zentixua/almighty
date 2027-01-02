@@ -2,8 +2,8 @@
 
 English · [Русский](../ru/install/uninstalling.md)
 
-Remove Almighty from a server: undo what you want gone first, stop the GM host, remove the jar, and decide what to do
-with the files it leaves. For the server owner.
+Remove Almighty: undo what you want gone first, run one command, and decide what to do with the files it leaves. For the
+server owner.
 
 ## Before you begin
 
@@ -15,24 +15,25 @@ Undo needs the mod: once the jar is gone, nothing the game master built can be u
 - ask the game master to remove its datapacks: they live in `<world>/datapacks/almighty-<name>/`, and vanilla keeps
   loading them and running their functions without the mod (or delete those folders with the server stopped).
 
-## Stop the agents
+## Remove it
 
-1. `/almighty stop` ends everything the agents run: minds' work, rules, jobs, bots and areas.
-2. Stop the GM host: Ctrl+C in its window. Under systemd:
+Stop the server and run [the command](README.md#the-command) in its folder with `--remove`:
 
-   ```sh
-   systemctl disable --now almighty-gm-host
-   systemctl disable --now almighty-gm-host-update.timer    # if you enabled the update timer
-   rm -r /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
-   ```
+```sh
+curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --remove
+```
 
-3. Remove the server from each agent app (for example `claude mcp remove almighty`, `codex mcp remove almighty`), and
-   the Almighty plugin if you installed it.
+On Windows:
 
-## Remove the mod
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --remove"
+```
 
-Stop the server, delete the Almighty jar from `mods/`, and start it. On Fabric, keep Fabric API if other mods need it.
-Players who installed the jar may remove it from their clients; a client with it still joins any server.
+It removes the jar and the host with its sign-in. For single player, run it in any other folder: it removes the host;
+delete the jar from the game's `mods/` yourself.
+
+Also remove the server from each agent app you connected (for example `claude mcp remove almighty`,
+`codex mcp remove almighty`). A host you run as a service: [its page](service.md).
 
 ## Decide what to keep
 
@@ -49,10 +50,7 @@ Almighty again. Every file: [Files](../reference/files.md).
 
 ## Revoke the keys
 
-- The model credential the GM host used: delete the key in the [Claude Console](https://platform.claude.com) or end the
-  subscription token. Then remove the host's settings and state: in the home folder of the user who ran the command,
-  `.almighty-gm-host` and `.local/state/almighty-gm-host`; of a service, `/etc/almighty`, `/srv/almighty-gm-host` and
-  `/var/lib/almighty-gm-host`.
+- An API key: delete it in the [Claude Console](https://platform.claude.com).
 - The voice key: `/almighty voice key clear` in the server console before you remove the mod (or delete
   `config/almighty/voice.key`), then delete the key in your ElevenLabs account.
 

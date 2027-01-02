@@ -7,8 +7,8 @@ work](permissions.md).
 
 ## Approve another app
 
-The first app you approve on a new server gets your rights ([Quick
-start](../start/quick-start.md#4-approve-the-sign-in)). Later approvals give an app less unless you say otherwise:
+The first app you approve on a new server gets your rights ([Connect
+your agent](../connect/README.md#connect-and-approve)). Later approvals give an app less unless you say otherwise:
 
 | You type | The app gets |
 |---|---|

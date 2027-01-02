@@ -18,29 +18,29 @@ Quiet players and an empty server cost no model usage: a mind works only when so
 
 ## Choose how to pay for the model
 
-The GM host's [first run](../install/gm-host.md#start-it-with-one-command) asks for an API key or takes Claude Code's
-own sign-in. Its minds are Claude Code processes and sign in as Claude Code does for the user the host runs as:
+[The command](../install/README.md#the-command) asks it once. Both ways give the same game master.
 
-| Pay with | Do this |
-|---|---|
-| API credits ([Claude Console](https://platform.claude.com)) | Create a key and set `ANTHROPIC_API_KEY` |
-| Your Claude subscription (Pro, Max, Team, Enterprise) | `claude setup-token` once and set `CLAUDE_CODE_OAUTH_TOKEN`, or `claude auth login` as the host's user (not under the systemd unit) |
-| Amazon Bedrock, Google Vertex AI, Microsoft Foundry | Claude Code's own variables, such as `CLAUDE_CODE_USE_BEDROCK=1` |
+| | API key | Claude subscription (Pro, Max, Team, Enterprise) |
+|---|---|---|
+| You pay | For what is used, in the [Claude Console](https://platform.claude.com/settings/keys) | Your plan, whose usage limits it shares with your own use of Claude |
+| When it runs out | At the cap you set, 5 US dollars an hour at first | At the plan's limit; the game master says when it is back |
+| Take it for | A server open to anyone, or many players | Yourself and a few friends |
 
-An API key in the environment wins over a subscription token. `--check` and the host's first log line say which one
-the minds use. A subscription has its own usage limits and terms. Where each goes:
-[Credentials](../install/gm-host.md#credentials).
+For a public server take the key: Anthropic's plans are meant for
+[ordinary, individual use](https://code.claude.com/docs/en/legal-and-compliance). To change your choice:
+[Change how you pay](../install/gm-host.md#change-how-you-pay).
 
 ## Set a budget
 
 1. Cap the whole host: `budget_usd_per_hour` in `host.toml` (US dollars over a sliding hour, every mind together; `0` is
-   none). The first run asks for it and suggests 5; a `host.toml` without it has none. Once reached, no new turn starts,
+   none). With an API key the command sets 5, which can come to 120 dollars in a day of play without a break. With a
+   subscription it sets none, since no dollars are charged. Once reached, no new turn starts,
    background helpers are stopped, and players whose lines wait read "\<name> has used its budget for now · you are
    #\<n> in line". Their lines go in once the last hour's spend falls below the cap. A restart does not reset it.
 2. Cap each player: `minds.person_budget_usd` in `config/almighty-common.toml` (`0`, the default, is none) is what one
    person's companion mind may spend in total, with everything it opens, not per hour. Past it their lines wait.
-3. Restart the host after changing `host.toml`; `minds.person_budget_usd` applies to companions opened after the
-   change (an open companion keeps the cap it opened with).
+3. Restart the server after changing `host.toml`, and the host with it; `minds.person_budget_usd` applies to
+   companions opened after the change (an open companion keeps the cap it opened with).
 
 The host counts the US dollars Claude Code reports for each model call. Your own agent app has no budget in Almighty:
 set limits with its maker.
@@ -73,5 +73,5 @@ ElevenLabs bills your key by audio time ([Voice](../features/voice.md#set-it-up)
 `/almighty minds` in the console shows what each mind spent. In the project's live measurement, 10 players talking to
 Opus minds at low effort for 20 minutes cost about $4.
 
-See also: [Install the GM host](../install/gm-host.md) · [GM host settings](../reference/gm-host.md) ·
+See also: [The GM host](../install/gm-host.md) · [GM host settings](../reference/gm-host.md) ·
 [Performance](performance.md) · [Voice](../features/voice.md)

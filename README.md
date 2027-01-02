@@ -5,7 +5,8 @@
 <h1 align="center">Almighty</h1>
 
 <p align="center"><b>An AI game master for your Minecraft server.</b><br>
-Minecraft 1.21.1 (NeoForge), 26.1.2, 26.3 and 26.4.1 (NeoForge and Fabric; NeoForge for 26.4.1 is itself a beta). Server-side.</p>
+Minecraft 1.21.1 (NeoForge), 26.1.2, 26.3 and 26.4.1 (NeoForge and Fabric; NeoForge for 26.4.1 is itself a beta).
+Server-side.</p>
 
 <p align="center">
 <a href="https://github.com/zentixua/almighty/releases"><img alt="Latest release"
@@ -25,9 +26,8 @@ Minecraft 1.21.1 (NeoForge), 26.1.2, 26.3 and 26.4.1 (NeoForge and Fabric; NeoFo
 </p>
 
 Almighty gives your Minecraft server an AI game master that sees the world, talks to players, builds, runs events and
-plays with its own bots. It is for owners who want a game master their players can talk to, run by the GM host or by
-an agent app they already use, such as Claude Code or Codex. You decide how much of its power it uses, for whom and
-where, and every block it changes is recorded and can be put back.
+plays with its own bots. It thinks with Claude, on your own subscription or API key. You decide how much of its power it
+uses, for whom and where, and every block it changes is recorded and can be put back.
 
 <table>
 <tr>
@@ -46,7 +46,7 @@ where, and every block it changes is recorded and can be put back.
 ## Features
 
 - **[Game master mode](docs/features/game-master.md):** players talk with `/gm` or its name; it answers in chat.
-- **[A mind for each player](docs/features/games.md):** with the GM host, each player and game is answered apart.
+- **[A mind for each player](docs/features/games.md):** each player and each game is answered apart.
 - **[Permissions](docs/admin/permissions.md):** one rights table, presets, roles, zones, quotas, claims, LuckPerms.
 - **[Building with undo](docs/features/building.md):** millions of blocks, all journaled.
 - **[Maps and views](docs/features/views.md):** maps, side views and a bot's eyes of any place.
@@ -60,12 +60,30 @@ where, and every block it changes is recorded and can be put back.
 
 ## Quick start
 
-1. Put the jar for your Minecraft version and loader ([requirements](#requirements)) into `mods/` and start the server.
-2. Tell your agent app, on the same machine: "connect to my Minecraft server at <http://127.0.0.1:25650/mcp>".
-3. The app opens a sign-in page with a code; type `/almighty approve <code>` in the game as a verified level-4
-   operator. On a new server this makes you its owner and the app your own.
+Almighty has two parts. The mod lives in your Minecraft server or game and sees and changes the world. The GM host runs
+beside it and thinks for the game master. One command installs both.
 
-Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quick-start.md).
+On Linux and macOS, in a terminal in your server's folder:
+
+```sh
+curl -fsSL https://zentixua.github.io/almighty/install.sh | bash
+```
+
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://zentixua.github.io/almighty/install.ps1 | iex"
+```
+
+It asks how you want to pay: your Claude subscription or an API key. Then start the server and write `/gm hello`: when
+the game master answers, you are done. To update, run the same command again.
+
+- **Alone, in your own world:** run it in any folder and add the mod in your launcher
+  ([single player](docs/install/single-player.md)).
+- **A server** for friends or for anyone: [server](docs/install/server.md).
+- **A rented panel** without a terminal: [rented panel](docs/install/panel.md).
+- **Or tell your AI agent:** "Install Almighty on my server, follow
+  <https://github.com/zentixua/almighty/blob/main/docs/install/agents.md>".
 
 ## Requirements
 
@@ -82,18 +100,16 @@ Then ask it "show me a map of spawn". Walkthrough: [Quick start](docs/start/quic
 <!-- /generated -->
 
 Players join with an unmodified client; the same jar on a client adds [voice](docs/players/voice.md) and
-[client programs](docs/features/client-programs.md). The game
-master's minds need the [GM host](docs/install/gm-host.md)
-(Node.js <!-- generated:host-node -->22.12<!-- /generated --> or newer, Claude API credits or a Claude
-subscription); any other agent is an [MCP app](docs/connect/README.md) on a computer you control.
+[client programs](docs/features/client-programs.md). You need a Claude subscription or a Claude API key
+([what it costs](docs/admin/costs.md)).
 
 ## Documentation
 
 | I want to… | Read |
 |---|---|
 | Play on a server that has Almighty | [For players](docs/players/README.md) |
-| Install it and connect my first agent | [Quick start](docs/start/quick-start.md) |
-| Connect a particular app | [Connect your agent](docs/connect/README.md) |
+| Install it | [Quick start](docs/start/quick-start.md) |
+| Connect an agent app of my own | [Connect your agent](docs/connect/README.md) |
 | Decide who may make the agent do what | [Permissions and policy](docs/admin/permissions.md) |
 | Know what can go wrong and what protects the server | [Safety and security](docs/admin/safety.md) |
 | Look up a command or a setting | [Commands](docs/reference/commands.md) · [Configuration](docs/reference/configuration.md) |
@@ -101,7 +117,7 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
 
 ## About the AI
 
-- **The mod contains no AI model and calls no AI service.** The GM host's minds run under your own Anthropic
+- **The mod contains no AI model and calls no AI service.** The GM host runs Claude Code under your own Anthropic
   account, and any other agent is an app you run under your own account with its maker (Anthropic, OpenAI, or a
   model on your own computer); its usage and terms are yours.
 - **What the agent reads goes to its model provider.** The agent can read the world, player names, UUIDs, positions and
@@ -111,9 +127,9 @@ subscription); any other agent is an [MCP app](docs/connect/README.md) on a comp
   ([Privacy](docs/admin/privacy.md)).
 - **Bots are marked** `[bot]` unless you lift the `almighty.bots.disguise` right (yours alone by default); then
   joining players are told, and a bot still has its own UUID and gives a name up when the player who owns it joins.
-- **Almighty itself contacts nothing on the internet** but an app's public sign-in description, a Mojang skin lookup
-  for a bot with a player's skin and, with voice on, ElevenLabs (a one-time token on your key; players' clients
-  stream speech there). No telemetry ([privacy](docs/admin/privacy.md)).
+- **The mod contacts nothing on the internet** but an app's public sign-in description, a Mojang skin lookup for a bot
+  with a player's skin and, with voice on, ElevenLabs (a one-time token on your key; players' clients stream speech
+  there). The GM host talks to Anthropic and fetches its own updates. No telemetry ([privacy](docs/admin/privacy.md)).
 
 ## Help
 

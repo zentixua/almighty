@@ -33,8 +33,8 @@ can read:
   whether a chat, a container, a menu or another screen was open or the game was in the background, and which settings
   hide something the server sends (interface, chat, volumes, particles, outlines). Nothing typed or read, and no
   position. A player stops this with `[record] to_servers = false`. The server itself adds, for every player, which
-  things with an outline were too far away to be sent to them, and how far; who that was and how far away is told only with
-  `almighty.observe.players`. `[clients] record = false` switches off both;
+  things with an outline were too far away to be sent to them, and how far; who that was and how far away is told only
+  with `almighty.observe.players`. `[clients] record = false` switches off both;
 - what players say to it: `/gm`, its name in chat, a conversation after it answers, and voice messages as text.
 
 Private messages between players (`/msg`, `/tell`, `/w`, `/teammsg`) and `/almighty` commands do not reach it from the
@@ -65,10 +65,10 @@ The mod sends no telemetry and checks for no updates. The server connects out in
 | The game master names a player who is not in the server's cache (a bot with an account's skin, a role it gives, whose blocks to look up in the history, `whitelist`, `op`, `ban` and `pardon`) | Mojang, through the server's own profile lookup | The name |
 | A player sends a voice message, with your ElevenLabs key set | ElevenLabs (`api.elevenlabs.io`) | Your key, to get a single-use token for that message |
 
-With voice, the player's client streams the speech to ElevenLabs with that token, and names the languages to listen for
-by their codes (from the player's setting, or their computer, keyboard layouts and game); the audio never passes
-through the server, and the text that comes back goes to the game master as `/gm <text>` would ([Voice](../features/voice.md)).
-Without a key, voice is off and nothing is sent.
+With voice, the player's client streams the speech to ElevenLabs with that token, and names the languages to listen
+for by their codes (from the player's setting, or their computer, keyboard layouts and game); the audio never passes
+through the server, and the text that comes back goes to the game master as `/gm <text>` would
+([Voice](../features/voice.md)). Without a key, voice is off and nothing is sent.
 
 ## What players are told
 
@@ -111,7 +111,7 @@ remove them.
   nobody is verified, the name decides. One
   request covers every map: memory about players is kept once for the server, and no world's change journal holds a copy
   of it. Changing or deleting the map does not erase it. Your backups and the archives of `/almighty export` still hold
-  it, and so do files of an older version you have not [moved](../install/updating.md#before-you-update).
+  it, and so do files of an older version you have not [moved](../install/updating.md#from-100-alpha6-or-older).
 - **The streams and the change journal** go by themselves after the times above; lower the keys to keep less.
 - **The audit log:** delete old `logs/almighty/audit-<date>.jsonl` files.
 - **Everything:** stop the server and delete `<world>/almighty/` of every map, `config/almighty/files/`,

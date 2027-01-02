@@ -43,4 +43,4 @@ line. So:
 - **The Minecraft server**: keep it on its own cores (`CPUAffinity=` in the unit, or `taskset`), so the GM never
   takes its CPU. The minds are first for the out-of-memory killer, never the server.
 
-See also: [Install the GM host](../install/gm-host.md) · [Configuration](../reference/configuration.md)
+See also: [The GM host](../install/gm-host.md) · [Configuration](../reference/configuration.md)

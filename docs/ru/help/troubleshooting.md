@@ -15,9 +15,20 @@
 
 ### В консоли нет строки «Almighty ready»
 
-Мост работает только на выделенном сервере, не в одиночной игре (смотрите `bridge.integrated`). Проверьте
-`bridge.enabled` в `config/almighty-common.toml` и поищите в логе «Almighty bridge failed to start»: часто порт 25650
-уже занят, тогда поменяйте `bridge.port`.
+Проверьте в `config/almighty-common.toml` настройку `bridge.enabled`, а в одиночной игре и `bridge.integrated`, и
+поищите в логе «Almighty bridge failed to start». Если порт 25650 занят, берётся следующий свободный; порт, который вы
+задали сами, должен быть свободен, иначе выберите другой `bridge.port`.
+
+### Ведущий не отвечает
+
+Наберите `/almighty minds` в консоли сервера или в своём мире. Она ответит одно из этого:
+
+- `no game master is installed here`: ведущий не установлен, выполните команду, которую она выведет.
+- `it ended` и причина: хост завершился; подробности в логе, в строках с пометкой `[game master]`. Если Claude не вошёл,
+  [войдите заново](../install/gm-host.md#сменить-способ-оплаты).
+- `the bridge is off in single player`: прежняя версия записала `integrated = false` в разделе `[bridge]` файла
+  `config/almighty-common.toml`. Поставьте `true` и откройте мир заново.
+- `the one that was runs apart from this server (a service)`: запустите эту [службу](../install/service.md) снова.
 
 ### Лог пишет «bridge.host is … without TLS», и мост не запускается
 
@@ -141,8 +152,8 @@ offline за Velocity укажите `identity = "proxy"`.
 
 ### Игроки получают «Almighty сейчас не на месте; ваше сообщение он прочтёт, когда вернётся.»
 
-Агент не прочитал их сообщение за `feed.away_seconds`. Запустите хост ведущего ([Установка хоста
-ведущего](../install/gm-host.md)) или держите своё приложение запущенным ([Режим ведущего](../features/game-master.md)).
+Их сообщение никто не прочитал за `feed.away_seconds`. Наберите `/almighty minds` в консоли сервера: она скажет,
+подключён ли хост ведущего и почему нет. Если он не установлен, выполните [команду](../install/README.md#команда).
 
 ### Игроки получают «Владелец сервера приостановил Almighty; ваше сообщение он прочтёт, когда вернётся.»
 

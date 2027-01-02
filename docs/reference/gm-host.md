@@ -3,32 +3,30 @@
 English · [Русский](../ru/reference/gm-host.md)
 
 Every setting of the GM host: the keys of `host.toml`, the environment variables that set some of them, and the
-command's flags. Installing it: [Install the GM host](../install/gm-host.md).
+command's flags. Installing it: [The GM host](../install/gm-host.md).
 
 ## Command
 
 ```sh
-almighty-gm-host [--server <server folder> | --config <host.toml>] [--check]
+almighty-gm-host [--config <host.toml>] [--check]
 ```
 
-[One command](../install/gm-host.md#start-it-with-one-command) downloads and runs it, and takes the same flags. In a
-folder the package is installed into: `npx almighty-gm-host`; in a clone: `node dist/src/main.js` in `mcp/gm/host`.
+The mod starts an installed host by itself, and you need no command for it. This one is for a host you run [as a
+service](../install/service.md): `npx almighty-gm-host` in the folder the package is in, or `node dist/src/main.js` in
+`mcp/gm/host` of a clone. The arguments of the install command: [Install Almighty for your
+user](../install/agents.md#arguments).
 
-- `--config` names the settings file (TOML, or the same keys in a `.json` file), as does `ALMIGHTY_HOST_CONFIG`. Then
-  nothing is asked and nothing saved.
-- Without it the host uses this user's own settings, `~/.almighty-gm-host/host.toml` and the API key in `host.env`
-  beside it. The first run writes them: it takes the server from the current folder, or from `--server`, and asks for
-  what neither that folder nor the environment gives. Run for another server than the saved one, it stops.
-- Without a terminal it asks nothing: it stops and names what is missing. With the token in the environment and nothing
-  saved, it runs on the environment and the defaults below.
-
-`--check` checks the bridge, the host protocol, the base instruction, the plugin, a test box and
-the credential, names anything missing with its fix, and exits without a model call. On Windows and
-macOS, which have no boxes, it says so and only names the credential.
+- `--config` names the settings file (TOML, or the same keys in a `.json` file), as does `ALMIGHTY_HOST_CONFIG`. Without
+  it the settings come from the environment and the defaults below.
+- `--check` checks the bridge, the host protocol, the base instruction, the plugin, a test box and the credential, names
+  anything missing with its fix, and exits without a model call. On Windows and macOS, which have no boxes, it says so
+  and only names the credential.
 
 ## `host.toml`
 
-Only `token_file` has to be set, and the first run does that. `host.example.toml` holds the keys most owners look at. A
+The file is `almighty-host/host.toml` in the server's folder, `~/.almighty-host/host.toml` for single player, and
+`/etc/almighty/host.toml` for a service. You need not set anything: the mod gives an installed host its `url`,
+`token_file` and `state_dir`, which only a service has to set. Changes apply when the host starts again. A
 key the host does not know, or no longer, is named at the start and in `--check` and does nothing; a wrong value of a
 key it knows stops the start, and the message names it.
 
@@ -38,7 +36,7 @@ key it knows stops the start, and the message names it.
 | `token_file` | `ALMIGHTY_TOKEN_FILE` (or the token itself in `ALMIGHTY_TOKEN`) | none | The host agent's token, the server's `config/almighty/token`. |
 | `state_dir` | `ALMIGHTY_HOST_STATE_DIR` | `~/.local/state/almighty-gm-host` | The state file, the log and each mind's folder ([Files](files.md#the-gm-host)). Keep it on a local disk. |
 | `max_live` | `ALMIGHTY_HOST_MAX_LIVE` | `8` | Live Claude Code processes at once (0: no cap); past it the idlest mind is parked. |
-| `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | `0` (none) | US dollars every mind together may spend over a sliding hour. |
+| `budget_usd_per_hour` | `ALMIGHTY_HOST_BUDGET_USD_PER_HOUR` | `0` (none); the install command writes `5` with an API key | US dollars every mind together may spend over a sliding hour. |
 | `plugin_dir` | `ALMIGHTY_HOST_PLUGIN_DIR` | the one that came with the host | The Almighty plugin. |
 | `effort` | | `low` | For a mind the server names no effort for. Measured on conversations with the default model; re-measured when that model changes. |
 | `time_zone` | | the machine's | The clock in what minds read. |
@@ -82,16 +80,18 @@ say so.
 
 Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, a cloud provider's variables such as `CLAUDE_CODE_USE_BEDROCK=1`, or the user's
-`claude auth login` ([Credentials](../install/gm-host.md#credentials)).
+`claude auth login` ([Change how you pay](../install/gm-host.md#change-how-you-pay)).
 
 ## Models
 
-You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself. While it is
-overloaded or missing, Sonnet answers for Opus and Opus for Sonnet. What most owners choose is the [`effort`](#hosttoml).
+You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself. While it
+is overloaded or missing, Sonnet answers for Opus and Opus for Sonnet. What most owners choose is the
+[`effort`](#hosttoml).
 
 [Which model is the default](https://code.claude.com/docs/en/model-config#default-model-setting) depends on how you pay.
 With an API key or a `claude auth login` it is Opus today. With a token from `claude setup-token` it is Sonnet, because
-Claude Code cannot see the plan behind such a token. If you want Opus there, write `model = "opus"` in `[claude_code]`.
+Claude Code cannot see the plan behind such a token. The install command
+writes `model = "opus"` in `[claude_code]` for such a token; for a service write it yourself.
 
 To choose the models yourself, name a family (`opus`, `sonnet`, `haiku`: always its newest model) or an exact model id:
 
@@ -106,8 +106,8 @@ to the game master on the `system` stream.
 
 ### Helpers and limits
 
-Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the host's
-environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
+Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the
+host's environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
 
 | What | How |
 |---|---|
@@ -118,4 +118,4 @@ environment. Those for models, requests and limits reach boxed minds as well. Th
 | With an API key, a conversation cached through pauses of up to an hour, for dearer cache writes | `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` (a subscription has this by itself) |
 | Headers for a gateway | `ANTHROPIC_CUSTOM_HEADERS` |
 
-See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)
+See also: [The GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

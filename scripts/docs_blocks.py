@@ -26,8 +26,7 @@ FABRIC_API = "[Fabric API](https://modrinth.com/mod/fabric-api)"
 REQUIRED = {
     "requirements": ("README.md", "README.ru.md", "docs/install/README.md", "docs/ru/install/README.md"),
     "requirements-store": ("publish/store/description.md", "publish/store/description.ru.md"),
-    "host-node": ("docs/install/gm-host.md", "docs/ru/install/gm-host.md", "docs/install/README.md",
-                  "docs/ru/install/README.md", "README.md", "README.ru.md"),
+    "host-node": ("docs/install/service.md", "docs/ru/install/service.md"),
 }
 WORDS = {
     "en": {"loader": "Loader", "newer": "or newer", "with": "with", "or": "or", "version": "version"},

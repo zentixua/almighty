@@ -98,7 +98,7 @@ All nodes: [Permission nodes](../reference/permission-nodes.md).
 
 ## How to use it
 
-- Start the GM host: [Install the GM host](../install/gm-host.md).
+- Install it: [one command](../install/README.md#the-command) sets up the GM host that runs the minds.
 - Pick a role: "be Story from now on", "be a calm helper who never pranks".
 - See the minds: `/almighty minds` lists them with who opened them, their model, what waits in their inbox and what
   they spent.
@@ -126,4 +126,4 @@ The GM host's own settings (models, the hourly budget): [GM host settings](../re
   budget is used.
 
 See also: [Talking to players](chat.md) · [Games and scopes](games.md) · [Memory, notes and files](memory.md) ·
-[Install the GM host](../install/gm-host.md)
+[The GM host](../install/gm-host.md)

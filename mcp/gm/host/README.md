@@ -233,7 +233,7 @@ unattended runs.
   boxes (table above), with the failed step and its fix.
 
 **Prerequisites** (bubblewrap, socat, ripgrep, user namespaces, with and without root): [Install the GM
-host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#boxes).
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#the-workspace).
 
 ## Settings
 
@@ -251,12 +251,12 @@ model. Never set it on a server people play on: nobody would answer them.
 
 The minds sign in exactly as Claude Code does for the user the host runs as; the host never asks for a
 login of its own. Which credential applies, and which boxed minds need: [Install the GM
-host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#credentials).
+host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#change-how-you-pay).
 
 ## Running as a service
 
 `almighty-gm-host.service` is an example systemd unit; installing it: [Install the GM
-host](https://github.com/zentixua/almighty/blob/main/docs/install/gm-host.md#run-it-as-a-service). On SIGTERM the
+host](https://github.com/zentixua/almighty/blob/main/docs/install/service.md). On SIGTERM the
 host ends every process at once; the mod redelivers what was not acked and the next start tells each mind which tasks
 ended. Boxes create user, mount, PID and network namespaces, so the unit leaves namespaces and the mount system calls
 allowed (no `RestrictNamespaces`, `PrivateUsers` or `SystemCallFilter`; `AF_NETLINK` for each box's loopback). It also leaves

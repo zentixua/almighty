@@ -2,8 +2,8 @@
 
 [English](../../install/uninstalling.md) · Русский
 
-Как убрать Almighty с сервера: сначала откатить то, что вам не нужно, остановить хост ведущего, убрать jar и решить,
-что делать с файлами, которые он оставляет. Для владельца сервера.
+Как убрать Almighty: сначала откатить то, что вам не нужно, выполнить одну команду и решить, что делать с файлами,
+которые он оставляет. Для владельца сервера.
 
 ## Что нужно
 
@@ -15,25 +15,25 @@
 - попросите ведущего убрать его датапаки: они лежат в `<world>/datapacks/almighty-<name>/`, и ванилла продолжает
   загружать их и выполнять их функции без мода (или удалите эти папки, остановив сервер).
 
-## Остановите агентов
+## Уберите его
 
-1. `/almighty stop` завершает всё, что запустили агенты: работу разумов, правила, задачи, ботов и районы.
-2. Остановите хост ведущего: Ctrl+C в его окне. Под systemd:
+Остановите сервер и выполните [команду](README.md#команда) в его папке с `--remove`:
 
-   ```sh
-   systemctl disable --now almighty-gm-host
-   systemctl disable --now almighty-gm-host-update.timer    # если включали таймер обновления
-   rm -r /etc/systemd/system/almighty-gm-host* && systemctl daemon-reload
-   ```
+```sh
+curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --remove
+```
 
-3. Уберите сервер из каждого приложения-агента (например, `claude mcp remove almighty`, `codex mcp remove almighty`)
-   и плагин Almighty, если вы его ставили.
+В Windows:
 
-## Уберите мод
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --remove"
+```
 
-Остановите сервер, удалите jar Almighty из `mods/` и запустите сервер. На Fabric оставьте Fabric API, если он нужен
-другим модам. Игроки, которые ставили jar, могут убрать его из клиента; клиент с ним и так заходит на любой
-сервер.
+Она убирает jar и хост вместе со входом. Для одиночной игры выполните её в любой другой папке: она уберёт хост; jar из
+`mods/` игры удалите сами.
+
+Ещё уберите сервер из каждого приложения-агента, которое подключали (например, `claude mcp remove almighty`,
+`codex mcp remove almighty`). Хост, который работает как служба: [его страница](service.md).
 
 ## Решите, что оставить
 
@@ -50,10 +50,7 @@
 
 ## Отзовите ключи
 
-- Доступ к модели, которым пользовался хост ведущего: удалите ключ в [Claude Console](https://platform.claude.com) или
-  отзовите токен подписки. Затем удалите настройки и состояние хоста: в домашней папке пользователя, который запускал
-  команду, — `.almighty-gm-host` и `.local/state/almighty-gm-host`; у службы — `/etc/almighty`, `/srv/almighty-gm-host`
-  и `/var/lib/almighty-gm-host`.
+- Ключ API: удалите его в [Claude Console](https://platform.claude.com).
 - Ключ голоса: `/almighty voice key clear` в консоли сервера, пока мод ещё стоит (или удалите
   `config/almighty/voice.key`), затем удалите ключ в своём аккаунте ElevenLabs.
 

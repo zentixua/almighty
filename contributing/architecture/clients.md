@@ -120,7 +120,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
 - **Whose a text is** stays with the field when a window makes its widgets anew (`Guard.rebuild`); an empty text is nobody's.
 - **Lines for later** are refused where they are made: the history of the chat and its file (`Guard.kept`; a program gets a copy of the list), a draft, what Tab offers, a click that acts
   as the player (`Guard.click`). A command a program's line suggests is typed into the chat as the program's (`Guard.clicked`): the game suggests by itself too, so the making goes through.
-  A line a program makes has no insertion for a shift-click.
+  A line a program makes has no insertion for a shift-click. What Tab takes into the line is a program's where programs brought every word of it and it is more than one name or id (`Guard.suggested`): one name is the player's pick.
 - **Not held in the chat**: a sign's or a book's text written straight into its arrays and lists (text without rights); a sign a program typed into stays the program's until it is closed;
   the line the chat keeps while the arrows walk the history (`ChatScreen.historyBuffer`). On 26.x the player's own unfinished line is no draft any more when a program's window
   takes the place of the chat.

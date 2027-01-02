@@ -2,6 +2,7 @@ package ua.zentix.almighty.client.door;
 
 import com.google.gson.JsonElement;
 import com.google.gson.stream.JsonWriter;
+import com.mojang.brigadier.suggestion.Suggestion;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
@@ -336,8 +337,21 @@ public final class Guard {
         Rebuild now = rebuild;
         if (now != null && now.thread == Thread.currentThread() && calls == now.calls) return; // the window fills its new fields itself
         sweep();
+        String taken = suggested;
+        suggested = null;
+        boolean programs = taken != null && text instanceof String line && !line.isEmpty() && taken.startsWith(line);
         Ref ref = new Ref(field, GONE);
-        if ("".equals(text) ? !FIELDS.isEmpty() && FIELDS.remove(ref) : (held() ? !key() : touched() || brought(field, text)) && FIELDS.add(ref)) asked = null;
+        if ("".equals(text) ? !FIELDS.isEmpty() && FIELDS.remove(ref) : (held() ? !key() : programs || touched() || brought(field, text)) && FIELDS.add(ref)) asked = null;
+    }
+
+    /** What the line becomes by a suggestion of a program's making, until it stands there. */
+    private static volatile String suggested;
+
+    /** In place of a suggestion's own work, as the player takes it into the line: the offer may be a program's, by whatever list it came there. */
+    public static String suggested(Suggestion offer, String line) {
+        String made = offer.apply(line);
+        suggested = Words.sentence(offer.getText()) || Given.text(offer.getText()) != null && offer.getText().indexOf(' ') >= 0 ? made : null;
+        return made;
     }
 
     /** Does a text come into the field that a program gave the game some time? By more than a letter: those the player types. */

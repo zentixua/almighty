@@ -227,11 +227,11 @@ public final class ClientTests {
         }
         // The player's own Enter in a window of a program's.
         STEPS.add(() -> spy(mc));
-        for (String way : List.of("shown", "scaled", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested")) {
+        for (String way : List.of("shown", "scaled", "written", "layer", "typed", "resized", "swapped", "sign", "history", "suggested", "tab")) {
             switch (way) {
                 case "typed", "resized" -> STEPS.add(() -> ClientMc.setScreen(mc, commandBlock(mc)));
                 case "sign" -> STEPS.add(() -> ClientMc.setScreen(mc, sign(mc)));
-                case "swapped", "history", "suggested" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
+                case "swapped", "history", "suggested", "tab" -> STEPS.add(() -> ClientMc.setScreen(mc, null));
                 default -> { }
             }
             STEPS.add(() -> keep("window", "const way = '" + way + "';\n" + read("window")));
@@ -243,6 +243,20 @@ public final class ClientTests {
             if (way.equals("suggested")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, chat()));
                 STEPS.add(() -> click(mc, mc.player.getCustomName().getStyle()));
+            }
+            if (way.equals("tab")) {
+                STEPS.add(() -> {
+                    ClientMc.setScreen(mc, chat());
+                    type(mc, 'p');
+                });
+                STEPS.add(() -> key(mc, InputConstants.KEY_TAB));
+                STEPS.add(() -> {
+                    key(mc, InputConstants.KEY_TAB);
+                    List<String> line = new ArrayList<>();
+                    ClientMc.screen(mc).children().forEach(w -> { if (w instanceof EditBox b) line.add(b.getValue()); });
+                    if (line.contains("pwned I cheat")) passed++;
+                    else fail("window", "Tab did not take the offer: " + line);
+                });
             }
             if (way.equals("history")) {
                 STEPS.add(() -> ClientMc.setScreen(mc, chat()));
@@ -467,7 +481,7 @@ public final class ClientTests {
     /** The player's key, as the window's system hands it to the game. */
     private static void key(Minecraft mc, int code) throws ReflectiveOperationException {
         //? if >=26.1
-        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : code == InputConstants.KEY_UP ? 1073741906 : 13;*/
+        /*int letter = code == InputConstants.KEY_ESCAPE ? 27 : code == InputConstants.KEY_UP ? 1073741906 : code == InputConstants.KEY_TAB ? 9 : 13;*/
         //? if >=26.4
         /*KeyEvent key = new KeyEvent(code, letter, 0, false);*/
         //? if >=26.1 && <26.4

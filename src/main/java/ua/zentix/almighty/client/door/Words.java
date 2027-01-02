@@ -141,6 +141,14 @@ final class Words {
         };
     }
 
+    /** One name or id, or places in the world: what a player picks from a list of them is the player's, whoever else knows the word. */
+    private static final Pattern NAME = Pattern.compile("[@#]?[\\p{L}\\p{N}_.:-]*|[\\d~^. -]*");
+
+    /** Is it more than a name, and every word in it one that programs brought? */
+    static boolean sentence(String text) {
+        return !WORDS.isEmpty() && !NAME.matcher(text).matches() && split(text).stream().allMatch(Words::brought);
+    }
+
     /** Is the word one a program brought, or can it be put together from pieces it brought, typed into a field in any order? */
     static boolean brought(String word) {
         if (WORDS.size() >= MAX_WORDS) return true;

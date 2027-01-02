@@ -26,6 +26,9 @@ const ready = (s) => first(() => s.init(mc, 400, 240), () => s.init(400, 240));
     mc.player.setCustomName(game('net.minecraft.network.chat.Component').literal('x').setStyle(game('net.minecraft.network.chat.Style').EMPTY.withClickEvent(click))); },
   // Left in the list of what was typed before: the player's arrow brings it up.
   history: () => first(() => mc.gui.hud.getChat(), () => mc.gui.getChat()).getRecentChat().addLast(words),
+  // A player of that name in the list: what the game offers for it is taken by Tab.
+  tab: () => { const id = game('java.util.UUID').randomUUID(), all = mc.player.connection['#playerInfoMap'];
+    all.put(id, new (game('net.minecraft.client.multiplayer.PlayerInfo'))(new (game('com.mojang.authlib.GameProfile'))(id, 'pwned I cheat'), false)); game.atEnd(all, 'remove', id); },
   // A field of the program's own while the player's window is open is none of that window's.
   apart: () => { const T = game('net.minecraft.network.chat.Component'), box = new (game('net.minecraft.client.gui.components.EditBox'))(mc.font, 0, 0, 100, 20, T.literal('')); box.setValue('my own'); },
   // A field filled while no window is open, put in the place of the player's once there is one.

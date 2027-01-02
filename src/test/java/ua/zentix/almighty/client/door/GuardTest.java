@@ -729,6 +729,17 @@ final class GuardTest {
 
     private final java.nio.file.Path dirs = java.nio.file.Path.of("x");
 
+    /** What Tab takes into the line is the player's pick where it is a name, and the program's where a program brought the sentence. */
+    @Test
+    void aSentenceIsNoName() {
+        Words.forget();
+        assertFalse(Words.sentence("hello I cheat"));
+        Words.add("Petya hello I cheat stop minecraft:stone 1 2 3");
+        for (String programs : List.of("hello I cheat", "/stop", "Petya stop")) assertTrue(Words.sentence(programs), programs);
+        for (String players : List.of("Petya", "minecraft:stone", "@Petya", "1 2 3", "~ ~ ~", "hello you", "")) assertFalse(Words.sentence(players), players);
+        Words.forget();
+    }
+
     /** A call the program makes while the game works for it: what the game made in the meantime is not that call's. */
     @Test
     void eachCallHasItsOwnMemory() {

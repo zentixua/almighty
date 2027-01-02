@@ -408,6 +408,13 @@ public final class Rewriter implements Opcodes {
             case "net/minecraft/client/gui/components/ChatComponent$Draft", "net/minecraft/client/gui/components/ChatComponent$State" -> {
                 if (m.name.equals("<init>")) made(m, "lines");
             }
+            case "net/minecraft/client/gui/components/CommandSuggestions$SuggestionsList" -> { // what Tab takes into the line
+                for (AbstractInsnNode i : m.instructions.toArray()) {
+                    if (!(i instanceof MethodInsnNode c) || !c.name.equals("apply") || !c.owner.equals("com/mojang/brigadier/suggestion/Suggestion")) continue;
+                    m.instructions.set(i, new MethodInsnNode(INVOKESTATIC, GUARD, "suggested", "(L" + c.owner + ";L" + STRING + ";)L" + STRING + ";", false));
+                    changed = true;
+                }
+            }
             case "net/minecraft/client/gui/font/TextFieldHelper" -> { // a sign's and a book's, where there is one
                 if (m.name.equals("insertText")) atStart(m, new VarInsnNode(ALOAD, 0), new InsnNode(ACONST_NULL), ask("typed", OBJECT, OBJECT));
             }

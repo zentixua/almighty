@@ -10,3 +10,5 @@ agent sees adds its line here and to the Russian twin; at release this file beco
   write an object's final fields, use functions the game made, be asked from the game's other threads, and use Java's
   zip, streams, digests and futures. What it gives the game never leads to the player's files, network, other programs
   or chat. Esc held for 3 seconds ends every program that does this.
+- A sentence a program brought into the game and the player takes into the chat line with Tab counts as the program's: it
+  is not sent in the player's name. A single name or id from the list is the player's own choice, as before.

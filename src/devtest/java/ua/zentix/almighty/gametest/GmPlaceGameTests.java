@@ -263,4 +263,25 @@ public final class GmPlaceGameTests {
         letGo();
         h.succeed();
     }
+
+    /** What a command held the server for is said of it, a mod's too, by whatever way it came; of one that took less than a tick nothing is said. */
+    @GameTest(template = "floor", batch = "gm_place_cost")
+    public static void aCommandSaysWhatItHeld(GameTestHelper h) {
+        GmServer gm = gm(h);
+        Gt.command(gm.server(), net.minecraft.commands.Commands.literal("gm_test_slow").executes(c -> {
+            GmGameTests.pace(80);
+            return 1;
+        }));
+        String[] both = {"gm_test_slow", "time query day"};
+        JsonArray command = lines(h, "command", both).join().getAsJsonArray();
+        JsonArray function = lines(h, "function", both).join().getAsJsonObject().getAsJsonArray("results");
+        // A rule's script and gm.sync.
+        JsonArray script = CommandRunner.run(gm.server(), h.getLevel(), Vec3.ZERO, null, List.of(both), true);
+        for (JsonArray out : List.of(command, function, script)) {
+            check(line(out, 0).has("held_server_ms") && line(out, 0).get("held_server_ms").getAsLong() >= 80, "the slow one: " + out);
+            // A busy machine may make any command slow.
+            check(!line(out, 1).has("held_server_ms") || line(out, 1).get("held_server_ms").getAsLong() >= 50, "no word of a quick one: " + out);
+        }
+        h.succeed();
+    }
 }

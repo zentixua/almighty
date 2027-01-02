@@ -68,6 +68,12 @@ public final class Searches {
     /**
      * The searches, by the literals they start with. Java, not data: that a command may leave the server thread is a
      * property of its code, which no datapack can grant.
+     *
+     * <p>Names, here and in {@link #PLACES}, as the game has no sign to go by. A command is opaque code: neither Brigadier, vanilla nor a loader
+     * says what it reads and writes. What vanilla does itself on its workers are methods of world generation, not commands, and a command that calls
+     * one is safe there only if all the rest of it is: these four were read for that, and their only writes to the world are two methods that can
+     * be kept for later. A mod's command may touch the world on either side of such a call. Stopping any command at the call and going on
+     * with it later would take running commands on a thread that is not the server's, where chunks are refused or waited for without end.
      */
     public static final Set<List<String>> COMMANDS = Set.of(List.of("locate", "biome"), List.of("locate", "structure"));
     /** Those that put a structure together and then write it. Java, not data, as {@link #COMMANDS}. */
@@ -266,6 +272,8 @@ public final class Searches {
         private final Deque<Structure> structures = new ArrayDeque<>();
         private int pieces;
         private BoundingBox box;
+        /** The longest of its steps in the world: what it held the server thread at a stretch. */
+        private long longest;
         /** What goes on once it is done: the lines after one that places. */
         private Runnable then;
 
@@ -578,8 +586,10 @@ public final class Searches {
                     continue;
                 }
                 taken++;
+                long start = System.nanoTime();
                 try {
                     now.steps.remove().run();
+                    placing.longest = Math.max(placing.longest, System.nanoTime() - start);
                 } catch (RuntimeException | LinkageError | StackOverflowError e) {
                     LOG.warn("GM: /{} failed", placing.command, e);
                     ends("It stands in part: " + e);
@@ -613,6 +623,7 @@ public final class Searches {
             Line line = placing;
             placing = null;
             line.done();
+            CommandRunner.held(gm.server(), line.result, line.longest);
             if (line.then != null) {
                 batch.waiting = List.of();
                 begun.within(() -> {

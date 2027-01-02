@@ -242,6 +242,21 @@ public final class CommandRunner {
 
     /** As above for a line of a function: {@code returned} hears what its {@code return} said, once it was reached. */
     public JsonObject run(String command, CommandResultCallback returned) {
+        long start = System.nanoTime();
+        JsonObject result = line(command, returned);
+        held(server, result, System.nanoTime() - start);
+        return result;
+    }
+
+    /**
+     * A line's result says how long it held the server thread at a stretch, when that is a tick or more: whoever sent it sees what it cost,
+     * whatever the command and whoever's. What runs off the tick or over several is not held, so it is not counted.
+     */
+    static void held(MinecraftServer server, JsonObject result, long nanos) {
+        if (nanos >= server.tickRateManager().nanosecondsPerTick()) result.addProperty("held_server_ms", nanos / 1_000_000);
+    }
+
+    private JsonObject line(String command, CommandResultCallback returned) {
         if (DenyList.plainStop(command)) return stop();
         String text = CommandWalk.unslash(command);
         Capture capture = new Capture();

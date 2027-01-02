@@ -1,0 +1,71 @@
+# Temporary (#1132): a real client on Windows and macOS looks at the keyboard layouts. Goes before the merge.
+name: trial-layouts
+on:
+  push:
+    branches: [claude/elegant-franklin-hus0br]
+permissions:
+  contents: read
+jobs:
+  trial:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+        node: [1.21.1-neoforge, 26.4.1-fabric]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: {run: {shell: bash}}
+    env: {CI: 'true', NODE: '${{ matrix.node }}'}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: '25'}
+      - name: Layouts (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $l = New-WinUserLanguageList en-US; $l.Add('ru-RU'); $l.Add('uk-UA'); Set-WinUserLanguageList $l -Force
+          Get-WinUserLanguageList | Format-Table LanguageTag, InputMethodTips
+          Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class K{[DllImport("user32.dll",CharSet=CharSet.Unicode)]public static extern IntPtr LoadKeyboardLayout(string id,uint f);[DllImport("user32.dll")]public static extern int GetKeyboardLayoutList(int n,IntPtr[] l);}'
+          [K]::LoadKeyboardLayout('00000419',0x80); [K]::LoadKeyboardLayout('00000422',0x80)
+          "layouts here: " + [K]::GetKeyboardLayoutList(0,$null)
+      - name: OpenGL (Windows)
+        if: runner.os == 'Windows'
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          gh release download -R pal1000/mesa-dist-win -p '*release-msvc.7z' -D mesa --clobber
+          cd mesa && 7z x -y *.7z > /dev/null && ls x64 | head -50
+      - name: Layouts (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          cat > on.swift <<'S'
+          import Carbon
+          for id in ["com.apple.keylayout.Russian", "com.apple.keylayout.Ukrainian-PC"] {
+            let all = TISCreateInputSourceList([kTISPropertyInputSourceID as String: id] as CFDictionary, true).takeRetainedValue() as! [TISInputSource]
+            for s in all { print(id, TISEnableInputSource(s)) }
+          }
+          for s in TISCreateInputSourceList(nil, false).takeRetainedValue() as! [TISInputSource] {
+            func p(_ k: CFString) -> Any? { TISGetInputSourceProperty(s, k).map { Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() } }
+            print(p(kTISPropertyInputSourceID) ?? "-", p(kTISPropertyInputSourceCategory) ?? "-", ((p(kTISPropertyInputSourceLanguages) as? [String]) ?? []).prefix(3))
+          }
+          S
+          swift on.swift
+      - name: Build
+        run: ./gradlew :$NODE:build -x test -x check :$NODE:downloadAssets -Dorg.gradle.configureondemand=true --console=plain || ./gradlew :$NODE:assemble -Dorg.gradle.configureondemand=true --console=plain
+      - name: A real client
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            for j in "$JAVA_HOME" "$JAVA_HOME_21_X64" "$JAVA_HOME_25_X64" ~/.gradle/jdks/*; do [ -d "$j/bin" ] && cp mesa/x64/*.dll "$(cygpath -u "$j")/bin/" || true; done
+            export GALLIUM_DRIVER=llvmpipe
+          fi
+          s=run/$NODE/server t=run/$NODE/clienttest; mkdir -p $s $t
+          echo eula=true > $s/eula.txt
+          printf 'server-ip=127.0.0.1\nonline-mode=false\nwhite-list=false\nlevel-type=minecraft\\:flat\ndifficulty=peaceful\n' > $s/server.properties
+          printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > $t/options.txt
+          ./gradlew :$NODE:runServer -Dorg.gradle.configureondemand=true --no-daemon --console=plain < /dev/null > server.log 2>&1 &
+          for i in $(seq 300); do grep -q 'bridge listening' server.log && break; sleep 1; done
+          export ALMIGHTY_CLIENT_TESTS=layouts ALMIGHTY_TEST_LAYOUTS=en,ru,uk
+          ./gradlew :$NODE:runClientTest -PquickPlay=127.0.0.1 -Dorg.gradle.configureondemand=true --no-daemon --console=plain < /dev/null > tests.log 2>&1 &
+          for i in $(seq 420); do grep -q 'CLIENT TESTS [PF]' tests.log && break; sleep 1; done
+          grep 'client tests' tests.log || { tail -40 server.log; tail -120 tests.log; }
+          grep -q 'CLIENT TESTS PASSED' tests.log

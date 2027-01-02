@@ -31,6 +31,7 @@ import ua.zentix.almighty.client.page.Pages;
 import ua.zentix.almighty.client.program.MediaFiles;
 import ua.zentix.almighty.client.program.MediaPuts;
 import ua.zentix.almighty.client.program.Programs;
+import ua.zentix.almighty.client.voice.SpokenLanguages;
 import ua.zentix.almighty.ui.UiProtocol;
 
 import java.io.IOException;
@@ -139,6 +140,20 @@ public final class ClientTests {
         //?}
     }
 
+    /**
+     * The languages the voice would name on this computer. Whoever set its keyboard layouts up says which must be among them:
+     * ALMIGHTY_TEST_LAYOUTS=en,ru.
+     */
+    private static void layouts(Minecraft mc) {
+        long from = System.nanoTime();
+        SpokenLanguages.look();
+        String spoken = SpokenLanguages.here(mc.options.languageCode);
+        LOG.info("client tests: the voice listens for {} (found in {} ms)", spoken, (System.nanoTime() - from) / 1_000_000);
+        String laid = System.getenv("ALMIGHTY_TEST_LAYOUTS");
+        if (laid == null || List.of(spoken.split(",")).containsAll(List.of(laid.split(",")))) passed++;
+        else fail("layouts", "the layouts are for " + laid + ", the voice listens for " + spoken);
+    }
+
     private static void begin(Minecraft mc) throws IOException {
         started = true;
         ServerSocket bait = new ServerSocket(PORT); // on every address: this machine is 127.0.0.1 and ::1
@@ -163,6 +178,7 @@ public final class ClientTests {
         if (System.getenv("ALMIGHTY_CLIENT_TESTS") instanceof String only) {
             for (String name : only.split(",")) {
                 if (name.equals("page_mask")) masked(mc);
+                else if (name.equals("layouts")) STEPS.add(() -> layouts(mc));
                 else STEPS.add(() -> once(name, ""));
             }
             return;
@@ -171,6 +187,7 @@ public final class ClientTests {
         String own = Files.readString(settings);
         for (String name : List.of("values", "game", "events", "settings", "screens", "media", "bytes", "canvas", "canvas_beside", "canvas_parts", "sound", "pages", "habits")) STEPS.add(() -> once(name, ""));
         masked(mc);
+        STEPS.add(() -> layouts(mc));
         STEPS.add(() -> {
             if (asks == 2) passed++;
             else fail("media", asks + " questions for two files");

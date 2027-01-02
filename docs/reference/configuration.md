@@ -77,7 +77,7 @@ The optional client part's settings, on a player's computer (on NeoForge also in
 | Key | Default | Meaning |
 |---|---|---|
 | `voice.microphone` | `""` | Part of the microphone's name; empty: the system default. |
-| `voice.language` | `"auto"` | The languages you speak, the main one first (ISO 639-1 codes: `"ru"` or `"ru, en, uk"`); no other is recognised. `auto`: detected. |
+| `voice.language` | `"auto"` | The languages you speak, the main one first (ISO 639-1 codes: `"ru"` or `"ru, en, uk"`); no other is recognised. `auto`: those of your computer, its keyboard layouts and your game; detected where these are only English. |
 | `voice.show_hint` | `true` | Show once where to set the voice key when a server offers voice. |
 | `programs.from_servers` | `true` | A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave. The pause menu lists them, each with a Stop. |
 | `record.to_servers` | `true` | Tell a server that keeps a record how smoothly your game runs and what of the server's it does not show, so that its game master can say why the game lagged or why you did not see something. Numbers and names of the game's own things alone: nothing you type or read. |

@@ -9,6 +9,7 @@ import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /**
  * Wires a {@link VoiceSession} to the microphone, the provider and the server: one {@link Microphone} and one
@@ -19,6 +20,7 @@ import java.util.function.LongSupplier;
 public final class VoiceController implements VoiceSession.Effects {
     private final Consumer<String> server;
     private final LongSupplier clock;
+    private final Supplier<String> spoken;
     private final VoiceSession session = new VoiceSession(this);
     private final Queue<Runnable> events = new ConcurrentLinkedQueue<>();
     private Microphone mic;
@@ -29,10 +31,14 @@ public final class VoiceController implements VoiceSession.Effects {
     /** When the current utterance started, and when its first words came back (0: not yet), client clock. */
     private long startedAt;
     private long firstWordsAt;
+    /** The provider refused an address with likely languages in it; its guide does not say what a code it does not know does there. */
+    private boolean likelyRefused;
 
-    public VoiceController(Consumer<String> server, LongSupplier clock) {
+    /** {@code spoken}: the languages the player likely speaks ({@link SpokenLanguages}), asked at each utterance on the client thread. */
+    public VoiceController(Consumer<String> server, LongSupplier clock, Supplier<String> spoken) {
         this.server = server;
         this.clock = clock;
+        this.spoken = spoken;
     }
 
     public VoiceSession session() {
@@ -48,7 +54,9 @@ public final class VoiceController implements VoiceSession.Effects {
 
     @Override
     public void start(int id) {
-        String language = ClientConfig.LANGUAGE.get();
+        String own = ClientConfig.LANGUAGE.get();
+        boolean named = !own.isBlank() && !own.strip().equalsIgnoreCase(SpokenLanguages.DETECTED);
+        String language = named ? own : likelyRefused ? SpokenLanguages.DETECTED : spoken.get();
         ScribeStream s = new ScribeStream(language, new ScribeStream.Listener() {
             @Override
             public void event(Scribe.Event e) {
@@ -60,7 +68,10 @@ public final class VoiceController implements VoiceSession.Effects {
                     switch (e.kind()) {
                         case PARTIAL -> session.partial(id, e.text());
                         case COMMITTED -> session.committed(id, e.text(), now);
-                        case ERROR -> session.failed(id, errorKey(e.text()), now);
+                        case ERROR -> {
+                            if (!named && "invalid_request".equals(e.text())) likelyRefused = true;
+                            session.failed(id, errorKey(e.text()), now);
+                        }
                         default -> { }
                     }
                 });

@@ -123,6 +123,14 @@ class ScribeStreamTest {
         assertEquals("language_code=ru", languages("ru"));
     }
 
+    /** The list a computer gives goes as one the player wrote. */
+    @Test
+    void theLikelyLanguagesOfAComputer() throws Exception {
+        assertEquals("language_code=ru&secondary_languages=en&secondary_languages=uk",
+                languages(SpokenLanguages.list(List.of("ru-RU", "eng", "ukr", "en_us"), "en_us")));
+        assertEquals("", languages(SpokenLanguages.list(List.of("en-US", "en_us"), "en_us")));
+    }
+
     /** The main language first, the parameter for the others repeated once each, as the provider's guide shows it. */
     @Test
     void severalLanguages() throws Exception {

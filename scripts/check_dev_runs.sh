@@ -58,7 +58,9 @@ echo "$node: the server starts"
 
 screen=()
 # 26.4's window (SDL) asks for an sRGB framebuffer, which Xvfb offers through EGL only, not through GLX.
-[ -n "${DISPLAY:-}" ] || screen=(env SDL_VIDEO_FORCE_EGL=1 xvfb-run -a -s '-screen 0 854x480x24')
+# Its keyboard has two layouts, which the client tests look for; without -noreset the keymap goes with the program that set it.
+[ -n "${DISPLAY:-}" ] || screen=(env SDL_VIDEO_FORCE_EGL=1 ALMIGHTY_TEST_LAYOUTS=en,ru xvfb-run -a -s '-screen 0 854x480x24 -noreset'
+  sh -c 'setxkbmap -layout us,ru && exec "$@"' sh)
 if [ "${2:-}" != tests ]; then
   start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
   await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"

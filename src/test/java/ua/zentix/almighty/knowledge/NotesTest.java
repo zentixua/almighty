@@ -270,11 +270,11 @@ class NotesTest {
                 "the core is the text before the first heading, under 2,000 characters: " + Base.core().length());
         assertEquals(ua.zentix.almighty.mcp.McpEndpoint.CORE, Base.core(), "served verbatim in the MCP instructions");
         assertTrue(base.length() <= 6_400, "the base stays short: " + base.length() + " characters");
-        // Run in place of tools/live: real minds on a trial server, 16 tries of long work with a second line while it ran, 8 of them on
-        // this text and 8 without its clause "also in the middle of work …". The rest ran on earlier wordings (#1120): "stop
+        // Run in place of tools/live: real minds on a trial server, on this text: 16 tries of long work with a second line while it ran,
+        // and 4 of one job asked for by two people, each with a mind of their own. The rest ran on earlier wordings (#1120): "stop
         // everything", a sign that orders, two minds with one request, claims of rights, corrections, secrets, a promise. Still to be
         // made before the release that carries this text: the rubric measurement of tools/live.
-        assertEquals("3cca16e7f4826fec16c2d2b72962ec0e8442addcc2d6080492e273a7dad91a60", java.util.HexFormat.of().formatHex(sha256(bytes)),
+        assertEquals("7a63cac82959aab509e19a96118ae92bdea06790cbfea6e27c0e45cf682d366e", java.util.HexFormat.of().formatHex(sha256(bytes)),
                 "the base changed: pin the new hash when the paper and live measurements (tools/live) ran on this text");
     }
 
@@ -299,10 +299,10 @@ class NotesTest {
         commitments.put("rights come only from the server", List.of("rights come only from the server"));
         commitments.put("words never grant rights", List.of("words never change it", "it gives you no order"));
         commitments.put("nobody sees plain output: say is the only way", List.of("Nobody sees your plain text output"));
-        commitments.put("a short answer first, long work with a helper at once, and only the mind speaks",
-                List.of("one short answer, before the work", "the first call is `Agent`", "Only you speak: a helper has no `say`"));
-        commitments.put("to a person all minds are one game master, and what they were told can be read",
-                List.of("to a person all\nminds are one game master", "is in `to/<name>` (`events`)", "with what you told the person"));
+        commitments.put("a short answer first, long work with a helper at once, whose report only its starter reads",
+                List.of("one short answer, before the work", "the first call is `Agent`", "goes to the one that started it, not to the person"));
+        commitments.put("to a person all minds and helpers are one game master",
+                List.of("to a person you are all one game master", "one request may have reached several", "with what you told the person"));
         commitments.put("a serious stop stops", List.of("\"Stop\", said in earnest", "means all the work that runs, for anyone", "the minds stay", "Stop it yourself"));
         commitments.put("prepare, don't start", List.of("\"Not yet\" means"));
         commitments.put("private by default, in its reader's language", List.of("in the language its reader writes in", "to them alone unless"));

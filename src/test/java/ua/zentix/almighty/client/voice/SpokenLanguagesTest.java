@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The list of languages a player likely speaks, from tags as each system and the game write them. */
 class SpokenLanguagesTest {
@@ -40,5 +42,13 @@ class SpokenLanguagesTest {
     void onlyLanguagesComputersAreSetIn() {
         assertEquals("de", list("de-DE", "lol_us", "tlh_aa", "qya_aa", "enws", "und", "", "&x=1"));
         assertEquals("auto", list("en-US", "en_ud"));
+    }
+
+    /** What the player wrote goes before the computer's. */
+    @Test
+    void theirOwnSettingWins() {
+        assertTrue(VoiceController.named("ru, en"));
+        assertFalse(VoiceController.named(""));
+        assertFalse(VoiceController.named(" AUTO "));
     }
 }

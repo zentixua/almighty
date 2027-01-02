@@ -31,8 +31,6 @@ public final class VoiceController implements VoiceSession.Effects {
     /** When the current utterance started, and when its first words came back (0: not yet), client clock. */
     private long startedAt;
     private long firstWordsAt;
-    /** The provider refused an address with likely languages in it; its guide does not say what a code it does not know does there. */
-    private boolean likelyRefused;
 
     /** {@code spoken}: the languages the player likely speaks ({@link SpokenLanguages}), asked at each utterance on the client thread. */
     public VoiceController(Consumer<String> server, LongSupplier clock, Supplier<String> spoken) {
@@ -55,9 +53,8 @@ public final class VoiceController implements VoiceSession.Effects {
     @Override
     public void start(int id) {
         String own = ClientConfig.LANGUAGE.get();
-        boolean named = !own.isBlank() && !own.strip().equalsIgnoreCase(SpokenLanguages.DETECTED);
-        String language = named ? own : likelyRefused ? SpokenLanguages.DETECTED : spoken.get();
-        ScribeStream s = new ScribeStream(language, new ScribeStream.Listener() {
+        boolean named = named(own);
+        ScribeStream s = new ScribeStream(named ? own : spoken.get(), !named, new ScribeStream.Listener() {
             @Override
             public void event(Scribe.Event e) {
                 events.add(() -> {
@@ -68,10 +65,7 @@ public final class VoiceController implements VoiceSession.Effects {
                     switch (e.kind()) {
                         case PARTIAL -> session.partial(id, e.text());
                         case COMMITTED -> session.committed(id, e.text(), now);
-                        case ERROR -> {
-                            if (!named && "invalid_request".equals(e.text())) likelyRefused = true;
-                            session.failed(id, errorKey(e.text()), now);
-                        }
+                        case ERROR -> session.failed(id, errorKey(e.text()), now);
                         default -> { }
                     }
                 });
@@ -180,6 +174,11 @@ public final class VoiceController implements VoiceSession.Effects {
     public void reset() {
         session.voiceOff();
         events.clear();
+    }
+
+    /** Whether the player's own setting names languages: it goes before whatever the computer tells. */
+    static boolean named(String own) {
+        return !own.isBlank() && !own.strip().equalsIgnoreCase(SpokenLanguages.DETECTED);
     }
 
     /** The provider's error types as the player's message keys. */

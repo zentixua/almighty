@@ -23,7 +23,7 @@ public final class ClientConfig {
         b.section("voice");
         MICROPHONE = b.string("microphone", "", "Part of the microphone's name; empty: the system default.");
         LANGUAGE = b.string("language", "auto", "Languages you speak, the main one first (ISO 639-1 codes: \"ru\" or \"ru, en, uk\"); no other is recognised.",
-                "auto: those of your computer, its keyboard layouts and your game; detected where they tell nothing.");
+                "auto: those of your computer, its keyboard layouts and your game; detected where these are only English.");
         SHOW_HINT = b.bool("show_hint", true, "Show once where to set the voice key when a server offers voice.");
         b.section("programs");
         PROGRAMS = b.bool("from_servers", true, "A server's game master may run programs in your game: windows, effects, help with settings.", "They reach the game alone, not your computer, and end when you leave. The pause menu lists them.");

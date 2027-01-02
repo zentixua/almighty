@@ -9,7 +9,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** How Linux's list of layouts is read; the systems' own calls need a real one (the client tests, {@code ClientTests}). */
+/** How Linux's list of layouts is read; the systems' own calls need a real one: on Linux the client
+ * tests ({@code ClientTests}); Windows and macOS were tried by hand on a real client (02.01.2027), no check runs them. */
 class KeyboardLayoutsTest {
     /** As xkeyboard-config writes it, its DTD (not there) included. */
     private static final String LIST = """

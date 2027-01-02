@@ -38,18 +38,38 @@ class ScribeStreamTest {
     }
 
     private static Sent speak(String language) throws Exception {
+        return speak(language, false);
+    }
+
+    /** {@code likely}: the languages are the computer's, and the provider refuses them at the first connection. */
+    private static Sent speak(String language, boolean likely) throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             ScribeStream.api = URI.create("http://127.0.0.1:" + server.getLocalPort());
             CompletableFuture<Sent> sent = CompletableFuture.supplyAsync(() -> {
-                try (Socket s = server.accept()) {
-                    return serve(s);
+                try {
+                    if (likely) {
+                        try (Socket s = server.accept()) {
+                            assertEquals(3, serve(s).messages().size());
+                            byte[] refusal = "{\"message_type\":\"invalid_request\",\"error\":\"Invalid language code received\"}".getBytes(StandardCharsets.UTF_8);
+                            s.getOutputStream().write(new byte[]{(byte) 0x81, (byte) refusal.length});
+                            s.getOutputStream().write(refusal);
+                            s.getInputStream().readAllBytes(); // until the client leaves
+                        } catch (java.net.SocketException left) {
+                            // Cut off rather than closed: it has left too.
+                        }
+                    }
+                    try (Socket s = server.accept()) {
+                        return serve(s);
+                    }
                 } catch (Exception e) {
                     throw new IllegalStateException(e);
                 }
             });
-            ScribeStream stream = new ScribeStream(language, new ScribeStream.Listener() {
+            ScribeStream stream = new ScribeStream(language, likely, new ScribeStream.Listener() {
                 @Override
-                public void event(Scribe.Event event) {}
+                public void event(Scribe.Event event) {
+                    sent.completeExceptionally(new IOException("the refusal came through: " + event));
+                }
 
                 @Override
                 public void closed() {}
@@ -121,6 +141,14 @@ class ScribeStreamTest {
     @Test
     void oneLanguage() throws Exception {
         assertEquals("language_code=ru", languages("ru"));
+    }
+
+    /** A likely language the provider does not take costs no word: the same token, the same audio, no languages. */
+    @Test
+    void aRefusedLikelyLanguageLosesNothing() throws Exception {
+        Sent plain = speak("auto"), again = speak("gsw,de", true);
+        assertEquals(plain.request(), again.request());
+        assertEquals(plain.messages(), again.messages());
     }
 
     /** The list a computer gives goes as one the player wrote. */

@@ -150,7 +150,8 @@ public final class ClientTests {
         String spoken = SpokenLanguages.here(mc.options.languageCode);
         LOG.info("client tests: the voice listens for {} (found in {} ms)", spoken, (System.nanoTime() - from) / 1_000_000);
         String laid = System.getenv("ALMIGHTY_TEST_LAYOUTS");
-        if (laid == null || List.of(spoken.split(",")).containsAll(List.of(laid.split(",")))) passed++;
+        if (laid == null) skipped++;
+        else if (List.of(spoken.split(",")).containsAll(List.of(laid.split(",")))) passed++;
         else fail("layouts", "the layouts are for " + laid + ", the voice listens for " + spoken);
     }
 

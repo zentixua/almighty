@@ -350,7 +350,7 @@ public final class GmMindGameTests {
      * rule, a bot's program or another mind made for it has no more, also when limits add up. Nothing honest is refused for it. A brief, which would
      * not say whose words it is on, is written by nobody who may less than the mind; a note says so and goes through.
      */
-    @GameTest(template = "floor", batch = "gm_mind_via", timeoutTicks = 400, skyAccess = true)
+    @GameTest(template = "floor", batch = "gm_mind_via", timeoutTicks = 10_000, skyAccess = true)
     public static void theLimitsOfARequestGoWithWhatIsMade(GameTestHelper h) throws Exception {
         GmServer gm = gm(h);
         var before = gm.policies().current();

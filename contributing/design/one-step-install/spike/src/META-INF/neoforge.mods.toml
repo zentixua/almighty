@@ -1,0 +1,13 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="GPL-3.0-only"
+[[mods]]
+modId="almighty_host_spike"
+version="0.0.1"
+displayName="Almighty host spike"
+[[dependencies.almighty_host_spike]]
+modId="almighty"
+type="required"
+versionRange="[0,)"
+ordering="AFTER"
+side="BOTH"

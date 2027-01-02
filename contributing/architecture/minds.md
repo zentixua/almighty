@@ -221,7 +221,7 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
 ## The installed host
 
 The mod starts the host that is installed and ends it with the server; what the two know of each other is in
-[harness](harness.md#the-installed-host-and-the-mod-that-starts-it).
+[harness](harness.md), "The installed host and the mod that starts it".
 
 - `HostRunner`: one thread that looks every 500 ms and no server work: finds `host.json`, starts it, notes what it starts (a host
   that is killed leaves its Claude Code running), starts it again. Whether it is connected it reads from `Host.seenAt`; calls

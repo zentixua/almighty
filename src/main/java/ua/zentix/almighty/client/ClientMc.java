@@ -83,7 +83,9 @@ public final class ClientMc {
 
     /** Opens a page in the player's browser. */
     static void browse(String url) {
-        //? if >=26.1 {
+        //? if >=26.3 {
+        /*com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(url));
+        *///?} else if >=26.1 {
         /*net.minecraft.util.Util.getPlatform().openUri(url);
         *///?} else
         net.minecraft.Util.getPlatform().openUri(url);

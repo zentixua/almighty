@@ -96,6 +96,7 @@ final class WorldTests {
         step("with none installed the window says so", () -> shown(mc, "almighty.host.missing"), () -> press(mc, "almighty.host.never"));
         step("it is put away for good", () -> ClientMc.screen(mc) == null && !ClientConfig.HOST_WINDOW.get(), () -> {
             ClientConfig.HOST_WINDOW.set(true);
+            ClientConfig.save.run();
             leave(mc);
         });
         open(mc, "B");
@@ -154,8 +155,10 @@ final class WorldTests {
     private static void press(Minecraft mc, String key) {
         for (var w : ClientMc.screen(mc).children()) {
             if (!(w instanceof Button b) || !is(b.getMessage(), key)) continue;
-            //? if >=26.1 {
-            /*b.onPress(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 0, 0));
+            //? if >=26.4 {
+            /*b.onPress(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 13, 0, false));
+            *///?} else if >=26.1 {
+            /*b.onPress(new net.minecraft.client.input.KeyEvent(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN, 13, 0));
             *///?} else
             b.onPress();
             return;

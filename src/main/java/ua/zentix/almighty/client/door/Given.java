@@ -63,8 +63,26 @@ final class Given {
         return h;
     }
 
+    /** Whose value decides what is done, and whether it is more than a number or a yes: that could name a thing outside the game. */
+    record Steer(Program by, boolean text) {}
+
     /** @param depth of the outermost method that counts, from the thread's first */
-    private record Near(int depth, String method, Program by) {}
+    private record Near(int depth, String method, Steer by) {}
+
+    /** What the thread does for as long as a function of the game's own runs that was made near such a value, or its method with a program's arguments. */
+    private static final ThreadLocal<Steer> WHOLE = new ThreadLocal<>();
+
+    /** Answers what was there before, for {@link #steered} to bring back. */
+    static Steer steer(Steer by) {
+        Steer was = WHOLE.get();
+        WHOLE.set(by);
+        any = true;
+        return was;
+    }
+
+    static void steered(Steer was) {
+        WHOLE.set(was);
+    }
 
     /** What still counts on this thread, never more than its stack is deep for each program: one whose method has returned goes with the next question. */
     private static final ThreadLocal<List<Near>> NEAR = ThreadLocal.withInitial(ArrayList::new);
@@ -89,19 +107,22 @@ final class Given {
         if (at >= all.size() || !text && all.get(first).startsWith(loop)) return;
         List<Near> near = NEAR.get();
         near.removeIf(n -> !runs(n, all));
-        Near n = new Near(all.size() - at, all.get(at), by);
+        Near n = new Near(all.size() - at, all.get(at), new Steer(by, text));
         if (!near.contains(n)) near.add(n);
         any = true;
     }
 
-    /** Whose value decides what is done here, or null. */
-    static Program near() {
+    /** Whose value decides what is done here, or null. One that is more than a number comes first. */
+    static Steer near() {
         if (!any) return null;
+        Steer whole = WHOLE.get();
+        if (whole != null && whole.text) return whole;
         List<Near> near = NEAR.get();
-        if (near.isEmpty()) return null;
+        if (near.isEmpty()) return whole;
         List<String> all = stack();
         near.removeIf(n -> !runs(n, all));
-        return near.isEmpty() ? null : near.getFirst().by;
+        for (Near n : near) if (n.by.text) return n.by;
+        return whole != null || near.isEmpty() ? whole : near.getFirst().by;
     }
 
     /** A new frame of the client thread's: of the last one hardly anything runs any more, and what is called again by the same way is another call. */

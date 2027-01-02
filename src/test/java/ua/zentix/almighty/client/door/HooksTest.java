@@ -366,17 +366,23 @@ class HooksTest {
         assertEquals(List.of(false, true, false), List.of(deaf[0], deaf[1], deaf[2]));
     }
 
-    /** After an answer the game's own functions are held, and what they call is heard all the same: a player's own collision asks through one. */
+    /**
+     * After an answer the game's own functions are steered as the work that made them is, and what they call is heard all the same: a player's own collision asks
+     * through one. A yes does not get past a file; it is no reason to break a mod that uses reflection.
+     */
     @Test
     void theGamesOwnFunctionIsHeardAfterAnAnswer() throws Exception {
         stand(stood, "down", null, (args, result) -> new Hooks.Result(1));
         boolean[] held = {false};
         stand(stood, "twice", (self, args) -> {
             held[0] = Guard.held();
+            Guard.out("closed", "some/library/Class.method");
+            assertThrows(java.io.FileNotFoundException.class, () -> Guard.out("write", "java/nio/file/Files.delete"));
             return new Hooks.Result(100);
         }, null);
         assertEquals(101, run("through"));
-        assertTrue(held[0]);
+        assertFalse(held[0]);
+        assertTrue(ended != null && ended.contains("write"), String.valueOf(ended));
     }
 
     /** What a program answers in such a function is known as its text like any other answer. */

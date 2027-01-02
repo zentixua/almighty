@@ -77,7 +77,9 @@ final class Exits {
             new Out("java/lang/Thread\\.(ofVirtual|ofPlatform|startVirtualThread|setDefaultUncaughtExceptionHandler)|java/lang/Thread\\$Builder.*", "thread"),
             new Out("java/lang/reflect/(Method\\.invoke|Constructor\\.newInstance|Field\\.(set|get).*)|java/lang/Class\\.newInstance", "reflect"),
             new Out("java/lang/(Module|invoke/MethodHandles\\$Lookup)\\.(add|define|find|unreflect|ensure).*"
-                    + "|java/lang/invoke/(MethodHandles\\.privateLookupIn|MethodHandle\\.invoke.*)", "code"),
+                    + "|java/lang/invoke/MethodHandles\\.privateLookupIn", "code"),
+            // What it leads to nobody sees: what it is given decides.
+            new Out("java/lang/invoke/MethodHandle\\.invoke.*", "handle"),
             new Out("java/io/(FileInputStream|FileReader)\\.<init>|java/io/File\\.(exists|is(File|Directory|Hidden)|length|list.*|lastModified|can.*|getCanonical.*)"
                     + "|java/util/zip/ZipFile\\.<init>|java/nio/file/Path\\.toRealPath", "read"),
             new Out("java/nio/file/Files\\.(newInputStream|newBufferedReader|newByteChannel|read.*|lines|list|walk.*|find|newDirectoryStream|exists|notExists|is.*|size"

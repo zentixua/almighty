@@ -167,7 +167,7 @@ public final class Guard {
     private static final int HOLD = 3, KEYS = 4, SAYING = 5, SECRETS = 6, OWN = 7, LENT = 8;
 
     /** Whose value decides what is done here, or null: as what the box and the game do for themselves. */
-    private static Given.Program near() {
+    private static Given.Steer near() {
         return HELD.get()[OWN] > 0 ? null : Given.near();
     }
 
@@ -176,11 +176,18 @@ public final class Guard {
         return HELD.get()[KEYS] == 2 || near() != null;
     }
 
+    /**
+     * Where a number or a yes of a program's is refused too: it could say that something is to be done. At what else leads out (a file of their own they read, reflection, a class that
+     * was there before the guard) mods pass all the time with things of their own, and a refusal there would only break the game.
+     */
+    private static final Set<String> WAYS = Set.of("write", "file", "network", "process", "clipboard", "microphone", "native", "system", "define");
+
     /** Who steers an unheld thread at a way out, or null. A command or a copied text further from its giver is known by its words. */
     private static Given.Program steers(String kind, Object[] args) {
         if (kind.equals("start")) return null; // what the thread does was made here, and is held
-        Given.Program by = near();
-        return by == null && (kind.equals("process") || kind.equals("clipboard") && HELD.get()[KEYS] == 2) ? Given.in(args) : by;
+        Given.Steer by = near();
+        if (by != null) return by.text() || WAYS.contains(kind) ? by.by() : null;
+        return kind.equals("process") || kind.equals("clipboard") && HELD.get()[KEYS] == 2 ? Given.in(args) : null;
     }
 
     /** The guard's refusal of what a program steered ends that program; the game hears it as a failure of its own. */
@@ -227,8 +234,12 @@ public final class Guard {
 
     /** After every lambda and method reference: one made while held stays held. */
     public static Object carry(Object made) {
-        if (made == null || !held() && near() == null || starting()) return made;
-        return carried(made, made.getClass().getInterfaces());
+        if (made == null) return null;
+        boolean programs = held() && !games();
+        Given.Steer by = programs ? null : near();
+        if (!programs && by == null || starting()) return made;
+        // Made by the game's own work, which a program only steers, it goes on as that work does; made in a program's call it is the program's.
+        return programs ? carried(made, made.getClass().getInterfaces()) : carried(made, made.getClass().getInterfaces(), new Hooks.Games(made, by));
     }
 
     /** An argument on its way to an executor of the JDK's or a library's. */
@@ -239,8 +250,11 @@ public final class Guard {
     }
 
     private static Object carried(Object to, Class<?>[] as) {
-        // Made by the game's own work, which a program only steers, it is the game's own: held, and no call of the program's.
-        return Proxy.newProxyInstance(as[0].getClassLoader(), as, held() && !games() ? new Carried(to, key()) : new Hooks.Games(to));
+        return carried(to, as, new Carried(to, key()));
+    }
+
+    private static Object carried(Object to, Class<?>[] as, InvocationHandler how) {
+        return Proxy.newProxyInstance(as[0].getClassLoader(), as, how);
     }
 
     /** @param key made by the player's key in a program's window, which it then goes on being */
@@ -291,7 +305,7 @@ public final class Guard {
 
     /** Holds the thread for a method the game itself called, with a program's arguments. {@link #lent} ends it, with what this answers. */
     static int lend() {
-        hold();
+        hold(); // the one whose arguments they are: Given.steer
         int[] held = HELD.get();
         int was = held[LENT];
         held[LENT] = held[0];
@@ -553,6 +567,9 @@ public final class Guard {
             case "define" -> {
                 if (args[0] instanceof ClassLoader) refuse("code", what);
             }
+            case "handle" -> {
+                for (int i = 1; i < args.length; i++) if (!games(args[i])) refuse("code", what + " " + args[i].getClass().getName());
+            }
             // Gson writes out the private fields of any object; a JSON tree has none.
             case "serialize" -> {
                 for (int i = 1; i < args.length; i++) if (!plain(args[i])) refuse("reflection", what + " " + args[i].getClass().getName());
@@ -804,6 +821,12 @@ public final class Guard {
     public static int within(int at, int vertex) {
         if (at < 0 || at >= vertex) throw new IllegalArgumentException("a part at " + at + " of a vertex of " + vertex + " bytes");
         return at;
+    }
+
+    /** A thing of the game's or a number: no text, file or class, and nothing of the JDK's that could lead out of the game. */
+    private static boolean games(Object o) {
+        return o == null || o instanceof Number || o instanceof Boolean || o.getClass().getClassLoader() != null && !o.getClass().isArray() && !(o instanceof Class<?>) && !Proxy.isProxyClass(o.getClass())
+                && !Exits.library.test(org.objectweb.asm.Type.getInternalName(o.getClass()));
     }
 
     private static boolean plain(Object o) {

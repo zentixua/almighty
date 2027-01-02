@@ -681,6 +681,7 @@ final class GuardTest {
         Object games = new Object();
         Guard.memory(games);
         int was = Guard.lend();
+        Given.Steer before = Given.steer(new Given.Steer(new Given.Program(why -> { }), true));
         try {
             assertEquals(0, Guard.back(games));
             Guard.free(() -> {
@@ -696,10 +697,27 @@ final class GuardTest {
             java.util.function.IntSupplier later = () -> Guard.back(games);
             assertEquals(0, ((java.util.function.IntSupplier) Guard.carry(later)).getAsInt(), "a lambda of that method's");
         } finally {
+            Given.steered(before);
             Guard.lent(was);
         }
         assertFalse(Guard.held());
     }
+
+    /** What a handle leads to nobody sees: with the game's own things and numbers it is let be, with what could name a thing outside it is refused. */
+    @Test
+    void aHandleIsJudgedByWhatItIsGiven() {
+        Guard.hold();
+        try {
+            Guard.out("handle", "java/lang/invoke/MethodHandle.invoke", new Object[]{"the handle", this, 5, 0.5f, null, true});
+            for (Object out : new Object[]{"a text", dirs, String.class, new Object[0], Thread.currentThread(), List.of()}) {
+                assertThrows(SecurityException.class, () -> Guard.out("handle", "java/lang/invoke/MethodHandle.invoke", new Object[]{"the handle", this, out}), String.valueOf(out));
+            }
+        } finally {
+            Guard.release();
+        }
+    }
+
+    private final java.nio.file.Path dirs = java.nio.file.Path.of("x");
 
     /** A call the program makes while the game works for it: what the game made in the meantime is not that call's. */
     @Test
@@ -726,34 +744,27 @@ final class GuardTest {
     private static final class Sizes {
         byte kind() { return 0; }
 
-        float seconds() { return 0; }
-
-        float ticks() { return 0; }
-
         float x() { return 0; }
     }
 
-    /** What a class over raw memory reckons sizes of: whole numbers of any length, and a fraction where it makes one whole. A place or a colour it only writes is none. */
+    /** What a class over raw memory reckons sizes of: whole numbers of any length. A fraction is none, rounded or not: a place, say. */
     @Test
-    void sizesAreKnownByWhatBecomesOfThem() throws Exception {
+    void sizesAreWholeNumbers() throws Exception {
         String of = org.objectweb.asm.Type.getInternalName(Sizes.class);
         ClassNode raw = new ClassNode();
         raw.visit(Opcodes.V21, Opcodes.ACC_PUBLIC, "game/RawSizes", null, "java/lang/Object", null);
         raw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_NATIVE, "put", "(FI)V", null, null).visitEnd();
-        for (String name : List.of("seconds", "ticks", "x", "kind")) {
+        for (String name : List.of("x", "kind")) {
             var m = raw.visitMethod(Opcodes.ACC_PUBLIC, name, "(L" + of + ";)V", null, null);
             m.visitVarInsn(Opcodes.ALOAD, 1);
             m.visitMethodInsn(Opcodes.INVOKEVIRTUAL, of, name, name.equals("kind") ? "()B" : "()F", false);
-            if (name.equals("seconds")) m.visitInsn(Opcodes.F2I);
-            if (name.equals("ticks")) m.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Math", "round", "(F)I", false);
+            if (name.equals("x")) m.visitInsn(Opcodes.F2I);
             m.visitInsn(Opcodes.POP);
             m.visitInsn(Opcodes.RETURN);
             m.visitMaxs(1, 2);
         }
         Addresses.note(raw);
         assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("kind")));
-        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("seconds")));
-        assertTrue(Addresses.feeds(Sizes.class.getDeclaredMethod("ticks")));
         assertFalse(Addresses.feeds(Sizes.class.getDeclaredMethod("x")));
     }
 

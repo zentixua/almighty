@@ -342,6 +342,7 @@ public final class Hooks {
         Object result = null;
         boolean refused = false;
         int was = Guard.lend();
+        Given.Steer before = Given.steer(new Given.Steer(by.program(), true));
         try {
             result = own(p, with);
         } catch (Throwable t) {
@@ -350,6 +351,7 @@ public final class Hooks {
             by.program().end(refusal);
             refused = true;
         } finally {
+            Given.steered(before);
             Guard.lent(was);
         }
         if (!refused) {
@@ -369,19 +371,19 @@ public final class Hooks {
         }
     }
 
-    /** A function of the game's own, made where a program only steered: it runs held, and programs hear what it calls as they hear the rest of the game. Here, for {@link #ours} looks for the other frames. */
-    record Games(Object to) implements InvocationHandler {
+    /** A function of the game's own, made where a program only steered: nobody holds it, what steered its making steers it ({@link Guard}), and programs hear what it calls as they hear the rest of the game. Here, for {@link #ours} looks for the other frames. */
+    record Games(Object to, Given.Steer by) implements InvocationHandler {
         @Override
         public Object invoke(Object self, Method m, Object[] args) throws Throwable {
             if (m.getDeclaringClass() == Object.class) return Guard.plain(self, to, m, args);
             if (!m.trySetAccessible()) throw new IllegalAccessException(m.toString());
-            int was = Guard.lend();
+            Given.Steer was = Given.steer(by);
             try {
                 return m.invoke(to, args);
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             } finally {
-                Guard.lent(was);
+                Given.steered(was);
             }
         }
     }

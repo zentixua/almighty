@@ -73,7 +73,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   gave nothing that could be measured, so they have one too.
 - **What a program gives the game** goes to a caller nobody holds: a hook's answer, a function's, a method's of an extended class. `Guard.touch` is
   the one place for all, `Given` keeps it: while the asking method and the two of the game above it run (Java's own frames do not count), they are
-  refused at every way out what a held thread is, and their lambdas are held, which programs hear as the rest of the game (`Hooks.Games`): a player's collision asks through one; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
+  refused at every way out what a held thread is, and a function of the game's made there goes on by the same rule wherever it runs (`Hooks.Games`): steered, not held, and heard by hooks, for a player's collision asks through one. A number or a yes is refused only where something would be written, sent, started or taken from the clipboard (`Guard.WAYS`): in a pack mods use reflection and read their own files all the time, and a refusal there broke the game; the game's own sending and reloading goes on (`Guard.alone`). After more than a number
   nothing is said for the player until the player's key at work ends. A text is known by its hash, the last 200,000 at least, until the program ends: as a command, on its way to the clipboard, or put
   into a line at once, it is still the program's. Refused, the program ends. A method with arguments a program changed, or with an array or a list of the game's it wrote into meanwhile, by whoever's method, runs held (`Hooks.wrote`, `called`).
   A setter it calls on an object of the game's own is as at any other time: a known limit, like a field.
@@ -83,7 +83,7 @@ name, as Groovy has them on the server. No list of reachable things exists; what
   the keys and the server's messages come through (`Hooks.lifeline`, learned from the stack) is never left out. Esc held for 3 s ends every program that hooks.
 - **Extended classes** (`Extended`, `game.extend`): a hidden class beside its parent, made with the loader's ASM; it holds only questions to the program.
 - **Final fields**: an object's own, by reflection; not where a constructor asks the guard (`Rewriter.asks`), nor a record's or a static one, which Java keeps.
-- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads, whole or made whole there (`Addresses.feeds`) is neither written nor hooked nor answered by an extended class; such a table reaches a program as a copy.
+- **Numbers that shape raw memory**: a size, an offset or a table that a raw class reads (`Addresses.feeds`; whole numbers alone: mods round places all the time) is neither written nor hooked nor answered by an extended class; such a table reaches a program as a copy.
 - **Put back at the end**: every field and array element a program wrote, unless the game itself has written there since; every
   setting by its own setter. Meanwhile the player's `options.txt` is written with the player's values (`Kept`, `OptionsMixin`),
   so a save in the middle or a crash leaves nothing behind. `game.atEnd` adds a call of the program's.

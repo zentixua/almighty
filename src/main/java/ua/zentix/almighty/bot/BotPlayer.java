@@ -28,13 +28,19 @@ public final class BotPlayer extends ServerPlayer {
     }
 
     /**
-     * Two bots, one of them in flight, do not push each other, as if their team said so ({@code collisionRule}): head on in a doorway the push,
-     * twice a tick, is as strong as the key of flight, and both hung there. Who pushes at all is asked before, so a team's own rule still holds;
-     * people, mobs and bots on foot push and are pushed as ever.
+     * Two bots push each other apart only while both stand. The server lets each of two bodies push both, every tick and the more the more
+     * bodies there are, which is as strong as a key: bots that met in a doorway held each other there. One on its way steers by its keys, and in
+     * the air nothing would stop it once pushed. Who pushes at all is asked before, so a team's own rule ({@code collisionRule}) still holds;
+     * people and mobs push and are pushed as ever.
      */
     @Override
     public void push(net.minecraft.world.entity.Entity other) {
-        if (!(other instanceof BotPlayer bot && (getAbilities().flying || bot.getAbilities().flying))) super.push(other);
+        if (!(other instanceof BotPlayer bot) || stands() && bot.stands()) super.push(other);
+    }
+
+    /** On the ground, without a key that moves it along. */
+    private boolean stands() {
+        return onGround() && xxa == 0 && zza == 0;
     }
 
     @Override

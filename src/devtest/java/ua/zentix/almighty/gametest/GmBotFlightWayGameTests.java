@@ -218,7 +218,7 @@ public final class GmBotFlightWayGameTests {
         }).thenSucceed();
     }
 
-    /** Two bots and eight, half of them in a hut and half outside, change places three times through its one doorway: nobody hangs in it. */
+    /** Two bots and eight, half of them in a hut and half outside, change places three times through its one doorway, in flight, on foot and mixed: nobody hangs in it. */
     @GameTest(template = "field", batch = "gm_bot_flight_way_doorway", timeoutTicks = 8000, skyAccess = true)
     public static void fromBothSidesThroughOneDoorway(GameTestHelper h) {
         h.onEachTick(Lookout::awaitSearches);
@@ -227,42 +227,77 @@ public final class GmBotFlightWayGameTests {
         place(h, 25, 3, 20, "minecraft:air");
         List<String> wrong = new ArrayList<>();
         GameTestSequence seq = h.startSequence();
-        for (int n : new int[] {2, 8}) {
-            List<CompletableFuture<JsonElement>> f = new ArrayList<>();
-            int[] ticks = {0};
-            seq = seq.thenExecute(() -> {
-                for (int i = 0; i < n; i++) {
-                    Vec3 in = new Vec3(22.2 + i / 2 * 1.8, 3, 26), out = new Vec3(20.5 + i / 2 * 3, 3, 14);
-                    boolean inside = i % 2 == 0;
-                    Vec3 at = h.absoluteVec(inside ? in : out);
-                    Bot bot = spawn(h, "GmFlyDoor" + i, 5.5, 5.5 + i);
-                    bot.player().teleportTo(at.x, at.y, at.z);
-                    f.add(act(h, "GmFlyDoor" + i, "{\"fly\":true}," + walkTo(h, inside ? out : in, "") + "," + walkTo(h, inside ? in : out, "") + "," + walkTo(h, inside ? out : in, "")));
-                }
-            }).thenWaitUntil(() -> {
-                ticks[0]++;
-                f.forEach(GmBotFlightWayGameTests::done);
-            }).thenExecute(() -> {
-                LogUtils.getLogger().info("Almighty flight way doorway: {} bots, 3 trips each, in {} ticks", n, ticks[0]);
-                for (int i = 0; i < n; i++) {
-                    for (JsonElement step : done(f.get(i))) if (step.toString().contains("\"reached\":false")) wrong.add(n + " bots: " + step);
-                    leave(h, "GmFlyDoor" + i);
-                }
-                // Alone a bot needs about 200.
-                if (ticks[0] > 600) wrong.add(n + " bots took " + ticks[0] + " ticks");
-            }).thenIdle(5);
+        for (String how : new String[] {"fly", "walk", "mixed"}) for (int n : new int[] {2, 8}) {
+            List<Vec3[]> ways = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                double y = flies(how, i) ? 3 : 2;
+                Vec3 in = new Vec3(22.2 + i / 2 * 1.8, y, 26), out = new Vec3(20.5 + i / 2 * 3, y, 14);
+                ways.add(i % 2 == 0 ? new Vec3[] {in, out} : new Vec3[] {out, in});
+            }
+            // Two need about 240, which is as good as alone.
+            seq = changePlaces(h, seq, how, ways, 350, wrong);
         }
         seq.thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
     }
 
-    /** Only two bots, one of them in flight, do not push each other; anybody else is pushed as ever, and a team's rule against it still holds. */
+    /** Eight swimmers, half on each side of a wall in a pool, change places three times through its one gap. */
+    @GameTest(template = "field", batch = "gm_bot_flight_way_pool", timeoutTicks = 8000, skyAccess = true)
+    public static void fromBothSidesOfAPool(GameTestHelper h) {
+        h.onEachTick(Lookout::awaitSearches);
+        GmBotWalkGameTests.box(h, Blocks.STONE, 10, 2, 20, 40, 5, 34);
+        GmBotWalkGameTests.box(h, Blocks.WATER, 11, 2, 21, 39, 4, 33);
+        GmBotWalkGameTests.box(h, Blocks.AIR, 11, 5, 21, 39, 5, 33);
+        GmBotWalkGameTests.box(h, Blocks.STONE, 25, 2, 21, 25, 7, 33);
+        GmBotWalkGameTests.box(h, Blocks.WATER, 25, 2, 27, 25, 4, 27);
+        GmBotWalkGameTests.box(h, Blocks.AIR, 25, 5, 27, 25, 7, 27);
+        List<Vec3[]> ways = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            Vec3 west = new Vec3(17.5, 4, 22.5 + i / 2 * 3), east = new Vec3(33.5, 4, 22.5 + i / 2 * 3);
+            ways.add(i % 2 == 0 ? new Vec3[] {west, east} : new Vec3[] {east, west});
+        }
+        List<String> wrong = new ArrayList<>();
+        changePlaces(h, h.startSequence().thenIdle(20), "swim", ways, 900, wrong).thenExecute(() -> check(wrong.isEmpty(), wrong.toString())).thenSucceed();
+    }
+
+    private static boolean flies(String how, int i) {
+        return how.equals("fly") || how.equals("mixed") && i / 2 % 2 == 0;
+    }
+
+    /** Each bot goes its way there, back and there again, all at once; what does not arrive or takes longer than {@code most} ticks goes into {@code wrong}. */
+    private static GameTestSequence changePlaces(GameTestHelper h, GameTestSequence seq, String how, List<Vec3[]> ways, int most, List<String> wrong) {
+        int n = ways.size();
+        // A name of its own each time: who comes back flies on if they flew when they left.
+        String name = "GmMeet" + how + n + "_";
+        List<CompletableFuture<JsonElement>> f = new ArrayList<>();
+        int[] ticks = {0};
+        return seq.thenExecute(() -> {
+            for (int i = 0; i < n; i++) {
+                Vec3 from = ways.get(i)[0], to = ways.get(i)[1], at = h.absoluteVec(from);
+                Bot bot = spawn(h, name + i, 5.5, 5.5 + i);
+                bot.player().teleportTo(at.x, at.y, at.z);
+                f.add(act(h, name + i, (flies(how, i) ? "{\"fly\":true}," : "{\"wait\":3},") + walkTo(h, to, "") + "," + walkTo(h, from, "") + "," + walkTo(h, to, "")));
+            }
+        }).thenWaitUntil(() -> {
+            ticks[0]++;
+            f.forEach(GmBotFlightWayGameTests::done);
+        }).thenExecute(() -> {
+            LogUtils.getLogger().info("Almighty bots meet: {} {}, 3 trips each, in {} ticks", n, how, ticks[0]);
+            for (int i = 0; i < n; i++) {
+                for (JsonElement step : done(f.get(i))) if (step.toString().contains("\"reached\":false")) wrong.add(n + " " + how + ": " + step);
+                leave(h, name + i);
+            }
+            if (ticks[0] > most) wrong.add(n + " " + how + " took " + ticks[0] + " ticks");
+        }).thenIdle(5);
+    }
+
+    /** Two bots push each other only while both stand; anybody else is pushed as ever, and a team's rule against it still holds. */
     @GameTest(template = "field", batch = "gm_bot_flight_way_pushes", timeoutTicks = 2000, skyAccess = true)
-    public static void onlyBotsInFlightSlipByEachOther(GameTestHelper h) {
+    public static void botsPushEachOtherOnlyWhileBothStand(GameTestHelper h) {
         record Pair(String what, boolean flies, boolean otherFlies, String other, String rule, boolean pushed) {}
         List<Pair> all = List.of(new Pair("two bots in flight", true, true, "bot", null, false), new Pair("one in flight, one on foot", true, false, "bot", null, false),
-                new Pair("two bots on foot", false, false, "bot", null, true), new Pair("one in flight and a villager", true, false, "villager", null, true),
+                new Pair("two bots that stand", false, false, "bot", null, true), new Pair("one that stands and one on its way", false, false, "walker", null, false), new Pair("one in flight and a villager", true, false, "villager", null, true),
                 new Pair("one on foot and a villager", false, false, "villager", null, true), new Pair("one in flight and a player", true, false, "player", null, true),
-                new Pair("two on foot whose team does not push", false, false, "bot", "never", false), new Pair("one in flight and a villager, in a team that does not push", true, false, "villager", "never", false));
+                new Pair("two that stand whose team does not push", false, false, "bot", "never", false), new Pair("one in flight and a villager, in a team that does not push", true, false, "villager", "never", false));
         run(h, "team add fly_push");
         run(h, "team modify fly_push collisionRule never");
         List<String> wrong = new ArrayList<>();
@@ -274,6 +309,11 @@ public final class GmBotFlightWayGameTests {
                 bot[0].player().getAbilities().flying = pair.flies;
                 Vec3 at = h.absoluteVec(new Vec3(10.8, 2, 10.5));
                 if (pair.other.equals("bot")) spawn(h, "GmFlyPushed", 10.8, 10.5).player().getAbilities().flying = pair.otherFlies;
+                // Against its side and on past it: a push would take the one that stands along.
+                if (pair.other.equals("walker")) {
+                    spawn(h, "GmFlyPushed", 8.5, 10.7);
+                    act(h, "GmFlyPushed", "{\"hold\":\"forward\",\"ticks\":18}");
+                }
                 if (pair.other.equals("villager")) run(h, String.format(Locale.ROOT, "summon minecraft:villager %.2f %.2f %.2f {NoAI:1b,Tags:[\"fly_push\"]}", at.x, at.y, at.z));
                 if (pair.rule != null) {
                     run(h, "team join fly_push GmFlyPush");
@@ -293,7 +333,11 @@ public final class GmBotFlightWayGameTests {
                 LogUtils.getLogger().info("Almighty flight way pushed: {}", line);
                 if (off > 0.05 != pair.pushed) wrong.add(line);
                 leave(h, "GmFlyPush");
-                if (pair.other.equals("bot")) leave(h, "GmFlyPushed");
+                if (pair.other.equals("walker")) {
+                    double past = gm(h).bots().find("GmFlyPushed").player().getX() - bot[0].player().getX();
+                    if (past < 0.7) wrong.add(pair.what + ": it did not get past, " + past);
+                }
+                if (pair.other.equals("bot") || pair.other.equals("walker")) leave(h, "GmFlyPushed");
                 run(h, "kill @e[tag=fly_push]");
             }).thenIdle(2);
         }

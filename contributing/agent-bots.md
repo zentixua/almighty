@@ -105,8 +105,8 @@ again (a new click for `attack`/`use`).
     - Somebody in the way: vanilla pushes two touching bodies apart by 0.1 a tick, and a walk presses with 0.098, so two whose
       middles are a block or more apart when they touch hold each other for good; players' bodies slip past. After 12 ticks
       without getting nearer the way is searched again with the living things around counted as taken (`PathingBehavior.goRound`);
-      with no way round, the body stands aside for 30 ticks without a key, which lets it be pushed along. Of two that meet the
-      later spawned does so first, or both would step to the same side. A player's body has no such search: it keeps the core's moves.
+      with no way round, the body stands aside for 30 ticks without a key, which lets it be pushed along. A player's body has no such
+      search: it keeps the core's moves. Another bot holds nobody up (below).
     - A jump always goes its full height, so one whose top is further above the landing than the body falls unhurt is no way.
     - The body changes on the way: path, copy and search are dropped in that tick and begun anew (`PathingBehavior.tick`).
       `Body.Gauge.unable` names what no plan helps against (speed or gravity 0, asleep).
@@ -116,6 +116,30 @@ again (a new click for `attack`/`use`).
   - No headway: 160 ticks on a way within one block of one place end the step, whatever holds the body (`Walk`), and `stuck`
     names the block or the one it stands against (`WalkTo.against`). A body that never comes down to the ground
     (levitation) ends it after 100. Searching, waiting for chunks and standing beside whom it follows do not count.
+- Bots that meet (`BotPlayer.push`): two bots push each other only while both stand, on the ground and without a key of walking.
+  - Why they hung: on the server each of two touching bodies pushes both, in its own turn. That is up to 0.077 a tick for ordinary bodies
+    that touch, against 0.049 of a key of flight, 0.02 of a swimmer's and 0.098 of a walker's, and it adds up with each body more. The push is
+    there as long as they touch, so nobody gets through by pressing on.
+  - Measured (2.1.2027), a doorway one wide and two high, half the bots on each side, four trips each (trips done, ticks):
+
+    | | Vanilla's push | Not between two in flight (#1119) | While both stand |
+    |---|---|---|---|
+    | 12 on foot | 48 of 48, 1203 | as vanilla | 48 of 48, 820 |
+    | 12 in flight | 47 of 48, 1311 | 48 of 48, 515 | 48 of 48, 516 |
+    | 12 mixed | 47 of 48, 1129 | 48 of 48, 892 | 48 of 48, 737 |
+    | 100 on foot | 347 of 400, 1517 | as vanilla | 400 of 400, 1066 |
+    | 100 in flight | 264 of 400, 3009 | 400 of 400, 600 | 400 of 400, 638 |
+    | 100 mixed | 322 of 400, 2572 | 384 of 400, 1345 | 400 of 400, 1114 |
+    | 12 swimming | 30 of 48, 2758 | as vanilla | 48 of 48, 1779 |
+    | 12 up and down a ladder | 47 of 48, 1282 | as vanilla | 48 of 48, 1000 |
+
+    Stairs, a bridge and a passage one wide and big bodies gain 14 to 48 % of the ticks. Ridden mounts are the same: vanilla never pushes one.
+    With 100 on foot a server tick takes 6.1 to 6.7 ms, 9.0 to 9.2 with vanilla's push.
+  - Other rules measured. Never between bots: as quick, but 20 sent to one spot on foot stand in one another for good, 0.05 blocks apart
+    (now 0.78, with vanilla's push 0.78). While neither holds a key, in the air too: those who hover at one spot slide 2 to 10 blocks
+    off it, since nothing stops them. Each pushed only in the other's turn, as a person's client has it: 355 of 400 with 100 in
+    flight. Standing aside for who comes (#1119): 32 of 39 trips with 8.
+  - The price: in flight and in water bots can stay in one place, and a bot on its way goes through one that stands.
 - Flight (`FlyTo`, `Flight`, #689): `walk_to` takes it when `abilities.flying` and not riding, chosen as the step starts.
   - The body's numbers come from the game each tick (`Flight.of`): a key's push from its flying speed, and the part of the
     speed kept: 0.91 across (26.4: by `air_drag_modifier`) and 0.6 up or down. Let go at speed `v`, an ordinary bot glides
@@ -138,8 +162,6 @@ again (a new click for `attack`/`use`).
       lava lake (`Room.spare`, `spread`). A portal only when the body is in it at the start or its point is: beside one it stops
       a little off (`Room.aside`).
     - A way is left for the straight line only where that is seen free to its end, or past what shut it (`Airway.past`).
-    - Two bots, one of them in flight, do not push each other (`BotPlayer.push`): of 48 trips of 8 bots from both sides of one doorway all
-      arrived in 453 ticks, before 46 in 1847. Standing aside for who comes was tried and was worse.
     - Held up by something for half a second it searches anew with fresh copies, never straight again from there, and from
       the second time on without joined steps round that place; after eight times it says `stuck`.
   - It flies no faster than the opposite key can still stop it at the goal (`Flight.fastest`, reckoned back from the

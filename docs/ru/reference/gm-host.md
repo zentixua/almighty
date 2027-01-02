@@ -11,7 +11,7 @@
 almighty-gm-host [--server <папка сервера> | --config <host.toml>] [--check]
 ```
 
-[Одна команда](../install/gm-host.md#запустите-одной-командой) скачивает и запускает хост и принимает те же флаги. В
+[Одна команда](../install/README.md#команда) скачивает и запускает хост и принимает те же флаги. В
 папке, куда поставлен пакет: `npx almighty-gm-host`; в клоне: `node dist/src/main.js` в `mcp/gm/host`.
 
 - `--config` называет файл настроек (TOML или те же ключи в файле `.json`), как и `ALMIGHTY_HOST_CONFIG`. Тогда ничего
@@ -83,7 +83,7 @@ fallbackModel = ["sonnet", "haiku"]
 
 Это не настройки: их хост берёт из своего окружения: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, переменные облачного поставщика, например `CLAUDE_CODE_USE_BEDROCK=1`, или `claude auth
-login` пользователя ([Доступ к Claude](../install/gm-host.md#доступ-к-claude)).
+login` пользователя ([Доступ к Claude](../install/gm-host.md#сменить-способ-оплаты)).
 
 ## Модели
 

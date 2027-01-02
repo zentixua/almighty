@@ -11,7 +11,7 @@ command's flags. Installing it: [The GM host](../install/gm-host.md).
 almighty-gm-host [--server <server folder> | --config <host.toml>] [--check]
 ```
 
-[One command](../install/gm-host.md#start-it-with-one-command) downloads and runs it, and takes the same flags. In a
+[One command](../install/README.md#the-command) downloads and runs it, and takes the same flags. In a
 folder the package is installed into: `npx almighty-gm-host`; in a clone: `node dist/src/main.js` in `mcp/gm/host`.
 
 - `--config` names the settings file (TOML, or the same keys in a `.json` file), as does `ALMIGHTY_HOST_CONFIG`. Then
@@ -82,7 +82,7 @@ say so.
 
 Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
 `CLAUDE_CODE_OAUTH_TOKEN`, a cloud provider's variables such as `CLAUDE_CODE_USE_BEDROCK=1`, or the user's
-`claude auth login` ([Credentials](../install/gm-host.md#credentials)).
+`claude auth login` ([Credentials](../install/gm-host.md#change-how-you-pay)).
 
 ## Models
 

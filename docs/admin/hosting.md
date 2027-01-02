@@ -2,6 +2,9 @@
 
 English · [Русский](../ru/admin/hosting.md)
 
+The game master needs nothing from this page: the GM host runs beside the server
+([Installation](../install/README.md)). Read it to connect an agent app of your own from another computer.
+
 The bridge listens on `127.0.0.1:25650` by default: only programs on the server machine reach it. That is the safe
 setup, and it is enough when your agent app runs on the same computer as the server. Otherwise, bring the agent to
 the bridge without opening the bridge to the internet:
@@ -25,9 +28,9 @@ ssh -N -L 25650:127.0.0.1:25650 you@server
 ```
 
 Then start the host on your computer in any folder that is not a server's: press Enter for the address
-`http://127.0.0.1:25650` and paste the token from the server's `config/almighty/token`. It is saved for your user only.
-While your computer is off, the game master does not answer. Without SSH the bridge needs its own HTTPS (below); give the
-host that address.
+`http://127.0.0.1:25650` and paste the token from the server's `config/almighty/token`. It is saved for your user
+only. While your computer is off, the game master does not answer. Without SSH the bridge needs its own HTTPS (below);
+give the host that address.
 
 ## A public HTTPS address
 
@@ -73,8 +76,8 @@ or the server's terminal over SSH; RCON counts as the console). On a fresh serve
 approves in game becomes the owner, and that first app becomes the owner's own. From the console, the same
 `/almighty approve <code>` makes the first app the owner's own; add yourself with
 `/almighty owner add <your player name>` after you have joined once. Once the server has an owner, only the console
-and owners who are also level-4 operators approve sign-ins ([Quick
-start](../start/quick-start.md#4-approve-the-sign-in)).
+and owners who are also level-4 operators approve sign-ins ([Connect
+your agent](../connect/README.md#connect-and-approve)).
 
 An agent token used from a known machine can be limited to its addresses in `policy.toml`:
 

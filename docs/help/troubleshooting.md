@@ -139,8 +139,8 @@ Its chunks are not loaded yet; it waits up to 2 minutes. A place on a Sable ship
 
 ### Players get "Almighty is away right now; it will read your message when it is back."
 
-The agent has not read their message within `feed.away_seconds`. Start the GM host ([Install the GM
-host](../install/gm-host.md)), or keep your app running ([Game master mode](../features/game-master.md)).
+Nobody has read their message within `feed.away_seconds`. Type `/almighty minds` in the server console: it says whether
+the GM host is connected, and why not. If none is installed, run [the command](../install/README.md#the-command).
 
 ### Players get "Almighty is paused by the server owner; it will read your message when it is back."
 

@@ -2,13 +2,40 @@
 
 English · [Русский](../ru/connect/README.md)
 
+Besides the game master, you can connect an agent app of your own, such as Claude Code or Codex: to look at the world,
+build or change settings from it. Nobody needs this for the game master to work ([Quick
+start](../start/quick-start.md)).
+
+## Connect and approve
+
+1. Say to your app, on the same machine as the server:
+
+   ```text
+   Connect to my Minecraft server (Almighty) at http://127.0.0.1:25650/mcp
+   ```
+
+   It adds the server to its own settings; some apps show the new tools only in a new session. For a server elsewhere:
+   [Hosting and remote access](../admin/hosting.md).
+2. The app opens a sign-in page with a four-digit code. Type it in the game as the server's owner, or in the server
+   console:
+
+   ```text
+   /almighty approve 4821
+   ```
+
+3. Ask it "show me a map of spawn".
+
+On a server without an owner, the first verified level-4 operator who approves in game becomes the owner, and that first
+app gets the owner's rights. With `online-mode=false` type the command in the console ([Verified
+players](../admin/permissions.md#verified-players)).
+
+## Every app
+
 The server speaks MCP at `http://<address>:25650/mcp` (from the same machine: `http://127.0.0.1:25650/mcp`). Every app
 below can add it when you ask in plain words ("connect to my Minecraft server (Almighty) at ..."); each page also
 gives the one line to run yourself. No key or token is needed: an app that reaches the address without signing in is
 told so, with the commands that connect Claude Code and Codex. Sign-in is the same everywhere: the app opens a page
-with a four-digit code, and you type `/almighty approve <code>` in the server console or, as an owner, in game. On a
-new server the first level-4 operator who approves in game becomes its owner, and that first app becomes the owner's
-own ([Quick start](../start/quick-start.md#4-approve-the-sign-in)).
+with a four-digit code, and you type `/almighty approve <code>` in the server console or, as an owner, in game.
 
 An app connected here gets the same 15 tools as the game master's minds, but it is not a mind: it acts with its own
 token's rights, and players' lines reach your own app only while the GM host is not running. The minds themselves run in

@@ -12,29 +12,33 @@ programs](../features/client-programs.md), which players may install or not.
 
 ## Which Minecraft versions and loaders?
 
-1.21.1 on NeoForge; 26.1.2, 26.3 and 26.4.1 on NeoForge and on Fabric. NeoForge for 26.4.1 is itself a beta. See [Requirements](../install/README.md#requirements).
-Forge, Quilt, Paper and Spigot are not supported.
+1.21.1 on NeoForge; 26.1.2, 26.3 and 26.4.1 on NeoForge and on Fabric. NeoForge for 26.4.1 is itself a beta. See
+[Requirements](../install/README.md#requirements). Forge, Quilt, Paper and Spigot are not supported.
 
 ## Does it work in single-player or on LAN?
 
-The bridge starts on dedicated servers. Set `bridge.integrated = true` to start it in single-player and LAN worlds;
-it then listens on the local machine only.
+Yes. Run the command once, add the mod in your launcher, and the game master starts with every world you open
+([Single player](../install/single-player.md)).
 
 ## Which AI does it use?
 
-Whichever you connect. Almighty is a bridge: any app that speaks MCP can be the agent, from Claude Code and Codex to a
-model running on your own computer ([Connect your agent](../connect/README.md)). You need your own account or plan with
-that app's maker.
+Claude, through Claude Code, which the command installs. You can also connect an agent app of your own that speaks MCP,
+such as Codex or one with a model on your own computer ([Connect your agent](../connect/README.md)).
 
-## Do I need an API key or a token?
+## Do I need an API key?
 
-No. An agent app signs in through the browser with a four-digit code that you approve on the server; a request without
-a sign-in is told so, with the command to run. Tokens are only for scripts and CI ([headless](../connect/headless.md)).
+No, a Claude subscription works as well: you sign in once in the browser. For a server open to anyone take a key
+([Who pays](../admin/costs.md#choose-how-to-pay-for-the-model)).
 
 ## Does it cost anything?
 
-Almighty is free and open source. The AI app is billed by its maker as usual; a local model costs nothing but your
-hardware.
+Almighty is free and open source. You pay Anthropic for the model, by your plan or by use, and a new install with a key
+stops at 5 US dollars an hour ([Control what it costs](../admin/costs.md)).
+
+## Does it update itself?
+
+The GM host does: it follows the version of the mod. The mod is updated by you, your launcher or your modpack
+([Update Almighty](../install/updating.md)).
 
 ## Can I use it in a modpack?
 

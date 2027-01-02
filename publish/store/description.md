@@ -4,9 +4,9 @@
 
 An AI game master for your Minecraft server. Minecraft 1.21.1, 26.1.2, 26.3 and 26.4.1, on NeoForge and Fabric.
 
-Almighty connects an AI agent, such as Claude Code or Codex, to your server. The agent becomes the game master: it
-sees the world, talks to players, builds, runs events and plays alongside you with its own bot players. You decide
-how much of that it may do, for whom and where. Players install nothing.
+Almighty puts an AI game master into your Minecraft, on a server or in your own world. It thinks with Claude, on your own
+Claude subscription or API key. It sees the world, talks to players, builds, runs events and plays alongside you with its
+own bot players. You decide how much of that it may do, for whom and where. Other players install nothing.
 
 ## Features
 
@@ -70,7 +70,7 @@ how much of that it may do, for whom and where. Players install nothing.
 ## What it is, plainly
 
 Almighty is remote control of your server by an AI agent that you, the owner, run. It opens a small web endpoint on
-the server, by default only on `127.0.0.1`, the server machine itself. An app you choose connects to it and signs in
+the server, by default only on `127.0.0.1`, the server machine itself. The program that runs the game master connects to it from the same machine. An app of your own may connect too: it signs in
 with a four-digit code that you type on the server, or with a token you made for it with `/almighty agent add`; no app
 gets in otherwise, and you can revoke one at any time with `/almighty revoke`. `allow_from` in
 `config/almighty/policy.toml` limits the addresses an app may connect from. The endpoint is reachable from the
@@ -84,24 +84,46 @@ on the server machine with the rights of the user running the server: files, pro
 `scripts.enabled = false` if you do not need them. The server itself goes online only to read a signing-in app's
 public description and to look up a Minecraft skin when the agent asks for a bot with a player's skin.
 
+### The program beside the mod
+
+The mod cannot think by itself. The game master runs in a separate program, the GM host, on the same machine:
+
+- **What it is:** an open source Node.js program from the same repository, which runs Claude Code, Anthropic's own agent.
+  It takes about 530 MB on disk.
+- **Why it is needed:** it holds the conversation with each player and asks the AI model what to do. Without it the mod
+  works, but nobody answers.
+- **How it gets there:** you install it yourself, with one command from our site. The mod downloads nothing. It only
+  starts the installed program with your server or world and stops it with them.
+- **It updates itself:** when the mod has a new version, the program downloads its own matching version, from this
+  project's GitHub releases and Anthropic's package.
+- **Your sign-in stays out of the mod:** you sign in to Claude in the installer. The mod never sees the sign-in or key.
+
 ## Getting started
 
-1. Put the jar for your Minecraft version and loader into the server's `mods` folder and start the server.
-2. Tell your AI app: "connect to my Minecraft server at http://127.0.0.1:25650/mcp". For Claude Code that sentence
-   is enough. `/almighty connect` shows the exact line or link for each app.
-3. The app opens a sign-in page with a four-digit code and the command to type. Type it in game as a level-4
-   operator with a verified Minecraft account: `/almighty approve <code>`. On a new server this makes you its owner
-   and gives your app your rights; there is no other step. Later apps get less (no scripts, only the commands their
-   rights allow) unless you approve them with `/almighty approve <code> <name> owner`.
+1. Stop the server and open a terminal in its folder. To play alone, open a terminal anywhere.
+2. Run the command, on Linux and macOS:
 
-Players' `/gm` messages then reach your app, with nothing more to set up.
+   ```
+   curl -fsSL https://zentixua.github.io/almighty/install.sh | bash
+   ```
 
-Once connected, the game master gets a check of your server's setup (preset, owners, identity, claims, HTTPS) and
-tells you about any problem, with its fix.
+   On Windows, in PowerShell or the command prompt:
 
-Claude Code, Codex (also in the ChatGPT desktop app), Cursor, VS Code, opencode, Gemini CLI, Antigravity and local
-models all work. For a server on a VPS or a hosting panel, see
-[Hosting](../../docs/admin/hosting.md).
+   ```
+   powershell -ExecutionPolicy ByPass -c "irm https://zentixua.github.io/almighty/install.ps1 | iex"
+   ```
+
+   It asks how you want to pay: your Claude subscription or an API key. On a server it also puts the right jar into
+   `mods`; to play alone, add this mod in your launcher.
+3. Start the server or open your world and write `/gm hello`. When the game master answers, you are done.
+
+To update, run the same command again, or update the mod as usual: the program follows it.
+
+A rented panel without a terminal works too: the command makes one archive on your own PC, and you upload it. Steps for
+every case: [Installation](../../docs/install/README.md).
+
+You can also connect an agent app of your own, such as Claude Code, Codex, Cursor or a local model:
+[Connect your agent](../../docs/connect/README.md).
 
 ## Requirements and dependencies
 
@@ -115,7 +137,7 @@ models all work. For a server on a VPS or a hosting panel, see
 **Minecraft 26.4.1 · NeoForge 26.4.1.5-beta+ or Fabric Loader 0.20.1+ with Fabric API 0.170.0+ · Java 25**
 <!-- /generated -->
 
-Almighty runs on the server; players join with a plain client. The same jar on a client is optional and adds voice and programs in that player's game. No other mods are required (on Fabric, only Fabric API). Immersive
+Almighty needs its GM host, which the command in "Getting started" installs, and a Claude subscription or API key. Players join with a plain client. The same jar on a client is optional and adds voice and programs in that player's game. No other mods are required (on Fabric, only Fabric API). Immersive
 Aircraft (1.21.1, 26.1.2), Sable (1.21.1), Open Parties and Claims (up to 26.3), FTB Chunks (1.21.1, 26.1.2), protection mods
 that use the Common Protection API (Fabric) and LuckPerms are optional; their support loads only when they are
 installed.
@@ -124,11 +146,13 @@ installed.
 
 **NeoForge or Fabric?** Both, from 26.1.2. Minecraft 1.21.1 is NeoForge only. NeoForge for 26.4.1 is itself a beta, and LuckPerms is not tested there yet.
 
-**Does it include an AI?** No. You bring the AI app, with its own subscription or a local model. The mod is the
-bridge between the app and your server.
+**Does it include an AI?** No. The mod contains no AI model. The program beside it runs Claude Code on your own Claude
+subscription or API key. You can connect another agent app or a local model as well.
 
-**Client or server?** Server. Players need nothing; installed on a client too, the jar adds voice and programs in that player's game. It starts on dedicated servers; for a single-player or LAN world, set
-`bridge.integrated = true` in `config/almighty-common.toml`.
+**What does it cost?** The mod is free. Anthropic bills the model, by your plan or by use. A new install with an API key
+stops at 5 US dollars an hour. For a public server take the key: a subscription is meant for personal use.
+
+**Client or server?** Server, or your own single-player and LAN world. Players who join need nothing; installed on their client too, the jar adds voice and programs in that player's game.
 
 **How demanding is it?** Game master work is capped at 3 ms per tick, whatever the server's load. Each bot
 costs about as much as a player.
@@ -149,9 +173,10 @@ how much of it is used), the principles it is built on, the way permissions work
 are mine. I play it with friends on my own server and decide what goes into each version. The mod is developed with the
 use of AI: the code and texts are written with Claude Code under my direction.
 
-- **AI functionality:** the mod exists so that an AI agent, chosen and run by the server owner, can act on the
-  server. The mod itself contains no AI model and sends nothing to any AI service.
-- **External system interactions:** the web endpoint described above; the sign-in, which reads the signing-in app's
+- **AI functionality:** the mod exists so that an AI agent, run by the server owner, can act on the server. The mod
+  itself contains no AI model and sends nothing to any AI service; the program beside it, which you install, talks to
+  Anthropic under your own account.
+- **External system interactions:** the web endpoint described above; starting and stopping the installed GM host; the sign-in, which reads the signing-in app's
   public HTTPS description; Mojang profile lookups for bot skins given as an account name; and code on the server
   machine through Groovy scripts, on by default and, unless you grant them, for the owner's agent only.
 - **Images:** the icon and banners are pixel art drawn by small programs, with no image generation; the other

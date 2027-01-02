@@ -14,7 +14,7 @@ Every file, with whether it is a secret and whether to back it up, is in [Files]
 | The world folder, with `<world>/almighty/` inside it | Rules, a profile and house norms of the world's own, the game masters' games and facts about places, minds, the change journal, packs |
 | `config/almighty/` | The profile and house norms, the game masters' memory, skills and notes, the policy and its history, roles, grants, rules, approved scripts, agents' tokens, signed-in apps, the voice key |
 | `config/almighty-common.toml` | The mod's settings |
-| The GM host's `host.toml` and its credential file (`/etc/almighty/host.env` under the systemd unit) | The host's settings and its model credential |
+| The GM host's `host.toml` and its credential file ([where](../reference/files.md#the-gm-host)) | The host's settings and its model credential |
 | The GM host's `state_dir` (optional) | The cursor, each mind's session id, cost totals and the hour's spend |
 
 `logs/almighty/` (the audit log) is optional. Back up the world and `<world>/almighty/` together: the change journal
@@ -51,9 +51,9 @@ Changes made after the backup are gone, and so is their undo: the journal is the
 ## Move the server to another machine
 
 1. Stop the server and the host, and copy the server folder (the world, `config/`, `mods/`) with its permissions.
-2. Install Java and the loader as before ([Install on a dedicated server](../install/server.md)).
+2. Install Java and the loader as before ([requirements](../install/README.md#requirements)).
 3. If the GM host moves too, copy `host.toml`, its credential file and its `state_dir`, and point `token_file` (or the
-   unit's `LoadCredential`) and `url` at the new places ([Install the GM host](../install/gm-host.md)).
+   unit's `LoadCredential`) and `url` at the new places ([The GM host](../install/gm-host.md)).
 4. If the bridge's address changes, update `bridge.public_url` and any `allow_from` in `policy.toml`, and add the
    server again in each agent app with the new address.
 

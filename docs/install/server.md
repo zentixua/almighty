@@ -1,52 +1,59 @@
-# Install on a dedicated server
+# Install on a server
 
 English · [Русский](../ru/install/server.md)
 
-Put Almighty on a Minecraft server that runs NeoForge or Fabric, start it and check the bridge is up. This page is
-for the server owner.
+Put the game master on a server you run on a machine with a terminal: your own PC, a VPS or a self-hosted panel such as
+Crafty. For the server's owner.
 
 ## Before you begin
 
-- A dedicated server you can stop, start and copy files to, with the loader and Java for your version
-  ([requirements](README.md#requirements)).
-- The jar for that Minecraft version and loader, from the [releases](https://github.com/zentixua/almighty/releases).
+- The server runs NeoForge or Fabric on a [supported version](README.md#requirements) and has been started at least
+  once.
+- You can open a terminal on its machine: over SSH for a VPS. Without one, see [Rented panel](panel.md).
 
-## NeoForge
-
-1. Stop the server.
-2. Put `almighty-<version>+<minecraft>-neoforge.jar` into the server's `mods/` folder.
-3. Start the server.
-
-## Fabric
+## Install
 
 1. Stop the server.
-2. Put `almighty-<version>+<minecraft>-fabric.jar` and [Fabric API](https://modrinth.com/mod/fabric-api) for the
-   same Minecraft version (at least the one in the [requirements](README.md#requirements)) into `mods/`.
-3. Start the server.
+2. Open a terminal in the server's folder, the one with `server.properties` and `mods/`, and run the command from
+   [Installation](README.md#the-command). On a VPS run it as the user the server runs as.
+3. Answer its questions ([below](#what-it-asks)).
+4. Start the server, join it and write:
 
-## Hosting panels
+   ```text
+   /gm hello
+   ```
 
-On Crafty, Pterodactyl, Pelican and similar panels, upload the jar with the panel's file manager into the server's
-`mods/` folder, then restart the server from the panel. The panel's console is the server console: the "Almighty
-ready" line appears there, and commands typed there count as the console's. How an agent reaches a bridge inside a
-panel: [Hosting and remote access](../admin/hosting.md).
+The game master answers in chat. `/almighty minds` in the console says `host connected`.
 
-## The first start
+## What it asks
 
-Players install nothing. When the server is ready, the console says:
+- **How to pay:** your Claude subscription or a Claude API key. This one is always asked. For a server open to anyone
+  take the key: a subscription is meant for your own use ([Who pays](../admin/costs.md)).
+- **Who plays:** friends or anyone. Asked only when the server's files do not say; with a whitelist on, it is friends.
+- **Who owns the server:** your player name. Asked only when the server's files do not say; with one level-4 operator,
+  it is that player.
+- **Your password for `sudo`,** once, on Linux, and only where it gives the game master a
+  [workspace of its own](gm-host.md#the-workspace). Refuse it and everything else still works.
 
-```text
-Almighty ready - tell your AI agent: "connect to my Minecraft server at http://127.0.0.1:25650/mcp" (all ways: /almighty connect)
-```
+What the answers set is yours to change later: [presets](../admin/permissions.md#presets),
+[owners](../admin/permission-tasks.md#add-another-owner), [the sign-in](gm-host.md#change-how-you-pay).
 
-The first start writes `config/almighty-common.toml` ([settings](../reference/configuration.md)) and
-`config/almighty/policy.toml` ([permissions](../admin/permissions.md)). A fresh install is a friends' server: every
-verified player may talk to the game master, and on its own it acts as an ordinary member would.
+## A server for friends
 
-## Check that it works
+Verified players talk to the game master, build with it and undo. You, the owner, may have it do anything.
 
-Type `/almighty connect` in the server console: it prints the bridge's MCP address and how to add it in each agent app.
-If the console has no "Almighty ready" line, see
-[Troubleshooting](../help/troubleshooting.md#installing-and-connecting).
+With `online-mode=false` and no login mod the server cannot tell who anyone is. The command then lets everybody play as
+a friend and writes no owner, since anyone could join under your name. Act as the owner from the server console, or add
+the login mod MixAuth on NeoForge ([Login mods](../admin/permissions.md#login-mods)).
 
-Next: [connect your agent](../start/quick-start.md#3-tell-your-agent-to-connect).
+## A server for anyone
+
+Everyone may talk to the game master, and on its own it acts as a guest would. Read
+[Before opening the server to strangers](../admin/public-server.md) first.
+
+## If nothing was installed
+
+The command says what is missing and changes nothing when the folder is not a server's, when the server is Paper, Spigot
+or Forge, or when Almighty has no jar for its Minecraft version.
+
+Next: [Your first session](../start/first-session.md)

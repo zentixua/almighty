@@ -3,7 +3,7 @@
 English · [Русский](../ru/reference/gm-host.md)
 
 Every setting of the GM host: the keys of `host.toml`, the environment variables that set some of them, and the
-command's flags. Installing it: [Install the GM host](../install/gm-host.md).
+command's flags. Installing it: [The GM host](../install/gm-host.md).
 
 ## Command
 
@@ -86,8 +86,9 @@ Not settings, but read from the host's environment: `ANTHROPIC_API_KEY`, `ANTHRO
 
 ## Models
 
-You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself. While it is
-overloaded or missing, Sonnet answers for Opus and Opus for Sonnet. What most owners choose is the [`effort`](#hosttoml).
+You need not set anything. Minds run on Claude Code's default model, which moves on to new models by itself. While it
+is overloaded or missing, Sonnet answers for Opus and Opus for Sonnet. What most owners choose is the
+[`effort`](#hosttoml).
 
 [Which model is the default](https://code.claude.com/docs/en/model-config#default-model-setting) depends on how you pay.
 With an API key or a `claude auth login` it is Opus today. With a token from `claude setup-token` it is Sonnet, because
@@ -106,8 +107,8 @@ to the game master on the `system` stream.
 
 ### Helpers and limits
 
-Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the host's
-environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
+Everything else is Claude Code's too, through its own [variables](https://code.claude.com/docs/en/env-vars) in the
+host's environment. Those for models, requests and limits reach boxed minds as well. The ones owners ask about:
 
 | What | How |
 |---|---|
@@ -118,4 +119,4 @@ environment. Those for models, requests and limits reach boxed minds as well. Th
 | With an API key, a conversation cached through pauses of up to an hour, for dearer cache writes | `CLAUDE_CODE_PROMPT_CACHE_TTL=1h` (a subscription has this by itself) |
 | Headers for a gateway | `ANTHROPIC_CUSTOM_HEADERS` |
 
-See also: [Install the GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)
+See also: [The GM host](../install/gm-host.md) · [Game master mode](../features/game-master.md)

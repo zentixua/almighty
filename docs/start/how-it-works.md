@@ -22,10 +22,12 @@ flowchart LR
 - **The bridge** is an HTTP server the mod starts beside the game, on port 25650 of `127.0.0.1` by default. It speaks
   MCP at `/mcp`, so any agent app that speaks MCP can connect. Every call through it passes one gate: rights, the deny
   list, pause, the journal and the audit log.
-- **Agents** are what connect to the bridge: your own agent app (Claude Code, Codex and others), signed in once with a
-  code you approve in game, and the GM host. Each agent has a name and its own rights in `policy.toml`. Every agent gets
-  the same [tools](../reference/tools.md) (English only): look, build, run commands, speak, bots, rules, files and more.
-- **The GM host** is a separate program beside the server that runs the game master's **minds**. A mind is one Claude
+- **Agents** are what connect to the bridge: the GM host and, if you want, your own agent app (Claude Code, Codex and
+  others), signed in once with a code you approve in game. Each agent has a name and its own rights in `policy.toml`.
+  Every agent gets the same [tools](../reference/tools.md) (English only): look, build, run commands, speak, bots,
+  rules, files and more.
+- **The GM host** is a separate program beside the server that runs the game master's **minds**. The mod starts it with
+  the server and stops it with it. A mind is one Claude
   Code session with its own brief, model and budget. Each player who talks to the game master gets a companion mind of
   their own, and a mind can open another for a game, a judge or a quest character. On Linux, where a box can be built
   (the default `isolation = "box"`), each mind runs in a box that holds only its own workspace; the bridge is its only
@@ -33,8 +35,8 @@ flowchart LR
 - **The model provider** runs the AI model behind the host or your app, under your own account. What the agent reads
   from the server goes there ([Safety and security](../admin/safety.md#what-the-ai-is)).
 
-Without the host, your own app can answer players while it runs. With the host, each player is answered by a mind of
-their own, in parallel.
+Each player is answered by a mind of their own, in parallel. While no host is connected, your own app can answer players
+instead.
 
 ## From a line to an action
 
@@ -91,6 +93,6 @@ Details: [How permissions work](../admin/permissions.md).
 
 Details: [Audit, undo and the stop button](../admin/audit-and-undo.md).
 
-See also: [Quick start](quick-start.md) · [Install the GM host](../install/gm-host.md) ·
+See also: [Quick start](quick-start.md) · [The GM host](../install/gm-host.md) ·
 [Features](../features/README.md) · [Safety and security](../admin/safety.md) ·
 [For players](../players/README.md)

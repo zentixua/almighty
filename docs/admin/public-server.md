@@ -4,9 +4,11 @@ English · [Русский](../ru/admin/public-server.md)
 
 What to check before people you do not know join a server with Almighty.
 
-- Set `preset = "public"` in `config/almighty/policy.toml` and make sure you are an owner (`/almighty whoami`; the
-  first level-4 operator who approves a sign-in becomes one, or `/almighty owner add <name>` in the console, for a
-  player who has joined). Check `identity` matches how players join ([verified
+- Pay with an API key and keep its spending cap: a Claude subscription is meant for personal use
+  ([Who pays](costs.md#choose-how-to-pay-for-the-model)).
+- Answer "anyone" when the command asks who plays. On a server already set up, set `preset = "public"` in
+  `config/almighty/policy.toml` and make sure you are an owner (`/almighty whoami`; `/almighty owner add <name>` in
+  the console adds one who has joined). Check `identity` matches how players join ([verified
   players](permissions.md#verified-players)).
 - Keep the bridge on loopback; reach it through an SSH tunnel or a reverse proxy with HTTPS
   ([Hosting](hosting.md)).

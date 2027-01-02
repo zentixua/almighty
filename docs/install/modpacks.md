@@ -25,7 +25,7 @@ Almighty runs on the server; mark it server-only so launchers do not download it
 The jar's own metadata loads on both sides: a client with it joins servers without Almighty, and a server with it
 accepts clients without it.
 
-## The client part (optional)
+## The client part
 
 The same jar on a player's client adds [voice](../players/voice.md) and lets the game master run
 [programs](../features/client-programs.md) in that player's game. To offer it, ship the jar on
@@ -34,8 +34,8 @@ Voice works only where the server owner has set an ElevenLabs key ([Voice](../fe
 
 ## What the pack does not carry
 
-- **The GM host** is a separate program on the server's machine ([Install the GM host](gm-host.md)); the pack cannot
-  install it. Without it or an agent app, players are told the game master is away.
+- **The GM host** and its sign-in. Each server's owner runs [the command](README.md#the-command) once in the server's
+  folder; where the pack is packwiz it leaves the pack's jar alone. Until then players are told the game master is away.
 - **Secrets.** Never ship `config/almighty/` from your own test server: it holds agents' tokens, signed-in apps and the
   voice key. The mod writes a fresh one on first start. Ship only `config/almighty-common.toml` if you want other
   defaults ([Configuration](../reference/configuration.md)).

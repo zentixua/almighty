@@ -3,7 +3,7 @@
 English · [Русский](ru/README.md)
 
 Almighty gives your Minecraft server an AI game master, within the rights you set: minds (Claude Code sessions)
-that the GM host runs, one for each player who talks to it, or any agent you connect. These pages describe `main`, the
+that the GM host runs beside the server, one for each player who talks to it. These pages describe `main`, the
 next release; for the docs of a release, open its tag on GitHub (for example
 [v1.0.0-alpha.1](https://github.com/zentixua/almighty/tree/v1.0.0-alpha.1/docs)).
 
@@ -12,7 +12,7 @@ next release; for the docs of a release, open its tag on GitHub (for example
 - **I run a server:** [Quick start](start/quick-start.md), then [Installation](install/README.md) and
   [Server administration](admin/README.md).
 - **I play on a server that has Almighty:** [For players](players/README.md).
-- **I connect an agent app:** [Connect your agent](connect/README.md).
+- **I want to connect an agent app of my own:** [Connect your agent](connect/README.md).
 - **I make a mod, a datapack or code for Almighty:** [For developers](develop/README.md) (English only).
 
 ## Contents
@@ -23,8 +23,8 @@ next release; for the docs of a release, open its tag on GitHub (for example
 
 ### Installation
 
-[Installation](install/README.md): requirements, a dedicated server, single-player, the GM host, modpacks, updating,
-uninstalling.
+[Installation](install/README.md): the one command for single player, a server and a rented panel, a page for AI agents,
+the GM host, modpacks, updating, uninstalling.
 
 ### Connect an agent
 

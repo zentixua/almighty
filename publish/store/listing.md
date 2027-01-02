@@ -47,10 +47,10 @@ and CurseForge), and the house style of Artem's Incoming, which this page follow
 - **Slug:** `almighty` on Modrinth. On CurseForge `almighty` is taken by a 2023 Fabric modpack named "Almighty"
   (https://www.curseforge.com/minecraft/modpacks/almighty), so CurseForge uses `almighty-ai-game-master` (its default from the title; project ID 1836284, created 28.11.2026); the title with
   "AI Game Master" keeps the two apart.
-- **Summary** (210 of 256 characters; one sentence, as CurseForge prefers; the same on both sites):
+- **Summary** (213 of 256 characters; one sentence, as CurseForge prefers; the same on both sites):
 
   ```
-  An AI game master for your Minecraft server: connect Claude Code, Codex or any MCP app, and it sees the world, talks to players, builds with undo and plays alongside you, within the rights you set. Server-side.
+  An AI game master for your Minecraft server or your own world: it sees the world, talks to players, builds with undo and plays alongside you, within the rights you set. Runs on your Claude subscription or API key.
   ```
 
 ## Classification
@@ -104,9 +104,9 @@ has no such field) shows them too. On Modrinth, set by hand in Settings → Disc
   Claude through Claude Code under the author's direction, review and tests). Not **Assets**: the icon, banners and
   gallery are code-drawn pixel art and the mod's own renders, with no image generation (`publish/brand/README.md`).
 - *AI functionality*: yes. The mod exists for an external AI agent the owner runs; it contains no model and calls
-  no AI service.
+  no AI service. The GM host beside it, which the owner installs, calls Anthropic under the owner's account.
 - *External system interactions*: yes. An HTTP/MCP endpoint (loopback by default), OAuth sign-in (the server fetches
-  the signing-in app's public HTTPS client metadata), Mojang profile lookups for bot skins, and owner-only code
+  the signing-in app's public HTTPS client metadata), starting and stopping the GM host its owner installed, Mojang profile lookups for bot skins, and owner-only code
   execution (Groovy scripts, on by default; `scripts.enabled`) on the server machine.
 - *Telemetry*: none.
 

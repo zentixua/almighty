@@ -24,7 +24,7 @@ operator level, or at the level of their role if that is higher (owner 4, admin 
 never above the agent's ceiling. Unasked, the agent runs commands at the level of its floor.
 
 Owners are listed by UUID, never by name. On a server with no owner yet, the first verified level-4 operator who
-approves a sign-in in game becomes the owner ([Quick start](../start/quick-start.md#4-approve-the-sign-in)). Add more
+approves a sign-in in game becomes the owner ([Connect your agent](../connect/README.md#connect-and-approve)). Add more
 with `/almighty owner add <player>` in the console or in game as an owner (the player must have joined once).
 `/almighty role <player> <role> [duration]` raises a verified player to a role for a while, for example
 `/almighty role Alex builder 3h`; admins may give only roles below their own, nobody can give owner this way, and it
@@ -55,8 +55,8 @@ permission plugin says; commands they ask for still run at their vanilla operato
 A login mod lets players without a licence in with a password on a server with `online-mode=false`. Almighty supports
 [MixAuth](https://modrinth.com/mod/mixauth) on NeoForge: leave `identity = "auto"`.
 
-- Everyone it lets in is verified, by licence or by password, so an owner who types a password keeps their rights. If the
-  mod is ever missing, nobody is verified.
+- Everyone it lets in is verified, by licence or by password, so an owner who types a password keeps their rights. If
+  the mod is ever missing, nobody is verified.
 - Until a player has logged in, they are not here for Almighty: nothing they send is taken, they do not see what is
   meant for that name (lines kept for their next join included), and their join is not announced to the game master.
   Rules do not hear them either: a rule on `PlayerLoggedInEvent` runs once they have logged in. Only a command the
@@ -75,9 +75,9 @@ does](../features/compatibility.md#supported-mods)), it cannot tell who has type
 players with a licence, whatever `identity` says; the server log says so at start, and players with a password are
 told when they write `/gm`.
 
-With another login mod, `auto` verifies nobody. `proxy` fits one that gives a Mojang account's UUID only after a check with
-Mojang: players with a licence are then verified, and those with a password are guests. `offline` trusts every name, also
-when the login mod is missing. With both, Almighty cannot tell who has not typed their password yet.
+With another login mod, `auto` verifies nobody. `proxy` fits one that gives a Mojang account's UUID only after a check
+with Mojang: players with a licence are then verified, and those with a password are guests. `offline` trusts every
+name, also when the login mod is missing. With both, Almighty cannot tell who has not typed their password yet.
 
 ### Whose rights a request uses
 
@@ -90,13 +90,13 @@ What is the mind's own needs nobody's right: whoever's words it acts on, it may 
 player it works for (where they stand, what they carry and see). So another person who reaches your mind may talk it
 into stopping its work or telling them where you are.
 
-Another risk remains. While your own request, or a rule made for you, is being worked on in a mind that others can reach,
-their words or their minds' notes may persuade the AI to do something for them with your rights. The audit records
-whom each call acted for, and a role or a policy change made this way brings you a receipt with `[Undo]`. Two ways are
-stricter:
+Another risk remains. While your own request, or a rule made for you, is being worked on in a mind that others can
+reach, their words or their minds' notes may persuade the AI to do something for them with your rights. The audit
+records whom each call acted for, and a role or a policy change made this way brings you a receipt with `[Undo]`. Two
+ways are stricter:
 
-- Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do this
-  on a server open to strangers.
+- Lower the agent's [`ceiling`](#agents-ceiling-and-floor): nobody, you included, gets more than that through it. Do
+  this on a server open to strangers.
 - Ask for a shared game's mind to be opened without the rights it does not need (`drop`): it lacks them for everyone.
   Without `build` its bots change no block either.
   That can be a kind of effect too: "may build, but never with TNT". It then does not do it for you either, and runs
@@ -291,10 +291,10 @@ waiting request is never asked again. The rest wait in `/almighty inbox`, announ
 minutes. An approved request runs once with that admin's rights. Empty `ask_admin` (the default) means such requests are
 simply refused.
 
-Ask the game master what waits for a yes and what was refused, and why: a player hears about their own, whoever may decide
-a request hears about it too, the owner about all; refusals of everybody are for whoever may read the audit log. A player
-who no longer wants what they asked for says so, and the question is taken back: nobody can allow it any more, unless
-somebody else asked for the same.
+Ask the game master what waits for a yes and what was refused, and why: a player hears about their own, whoever may
+decide a request hears about it too, the owner about all; refusals of everybody are for whoever may read the audit
+log. A player who no longer wants what they asked for says so, and the question is taken back: nobody can allow it any
+more, unless somebody else asked for the same.
 
 See also: [Permission tasks](permission-tasks.md) · [`policy.toml`](../reference/policy.md) ·
 [Permission nodes](../reference/permission-nodes.md) · [Zones, quotas and limits](limits.md) · [LuckPerms](luckperms.md)

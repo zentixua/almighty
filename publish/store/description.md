@@ -89,7 +89,7 @@ public description and to look up a Minecraft skin when the agent asks for a bot
 The mod cannot think by itself. The game master runs in a separate program, the GM host, on the same machine:
 
 - **What it is:** an open source Node.js program from the same repository, which runs Claude Code, Anthropic's own agent.
-  It takes about 530 MB on disk.
+  It takes about 500 MB on disk.
 - **Why it is needed:** it holds the conversation with each player and asks the AI model what to do. Without it the mod
   works, but nobody answers.
 - **How it gets there:** you install it yourself, with one command from our site. The mod downloads nothing. It only

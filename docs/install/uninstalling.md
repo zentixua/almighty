@@ -23,8 +23,14 @@ Stop the server and run [the command](README.md#the-command) in its folder with 
 curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --remove
 ```
 
-It removes the jar and the host with its sign-in. The Windows form is in [the arguments](agents.md#arguments). For
-single player it removes the host; delete the jar from the game's `mods/` yourself.
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --remove"
+```
+
+It removes the jar and the host with its sign-in. For single player, run it in any other folder: it removes the host;
+delete the jar from the game's `mods/` yourself.
 
 Also remove the server from each agent app you connected (for example `claude mcp remove almighty`,
 `codex mcp remove almighty`). A host you run as a service: [its page](service.md).

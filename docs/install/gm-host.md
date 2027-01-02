@@ -17,8 +17,19 @@ such as one you run [as a service](service.md), the mod starts none.
 
 ## Change how you pay
 
-Run [the command](README.md#the-command) again with your new choice ([the arguments](agents.md#arguments)), then restart
-the server.
+Run the command again in the same folder with `--pay key` or `--pay subscription`, then restart the server:
+
+```sh
+curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --pay key
+```
+
+On Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --pay key"
+```
+
+It also sets the hourly cap anew: 5 US dollars with a key, none with a subscription.
 
 A subscription and a key work the same in the game. The minds sign in as Claude Code does, so the host also takes a
 cloud provider or a gateway from its environment, such as `CLAUDE_CODE_USE_BEDROCK=1` ([Claude Code's

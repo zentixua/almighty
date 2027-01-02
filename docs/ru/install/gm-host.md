@@ -17,8 +17,19 @@
 
 ## Сменить способ оплаты
 
-Выполните [команду](README.md#команда) ещё раз с новым выбором ([аргументы](agents.md#аргументы)) и перезапустите
-сервер.
+Выполните команду ещё раз в той же папке с `--pay key` или `--pay subscription` и перезапустите сервер:
+
+```sh
+curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --pay key
+```
+
+В Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --pay key"
+```
+
+Она заново задаёт и предел в час: 5 долларов США с ключом, без предела с подпиской.
 
 С подпиской и с ключом в игре всё одинаково. Разумы входят так же, как Claude Code, поэтому хост берёт из своего
 окружения и облачного провайдера или шлюз, например `CLAUDE_CODE_USE_BEDROCK=1`

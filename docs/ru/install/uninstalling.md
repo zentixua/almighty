@@ -23,8 +23,14 @@
 curl -fsSL https://zentixua.github.io/almighty/install.sh | bash -s -- --remove
 ```
 
-Она убирает jar и хост вместе со входом. Как это сделать в Windows, сказано в [аргументах](agents.md#аргументы). Для
-одиночной игры она убирает хост; jar из `mods/` игры удалите сами.
+В Windows:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "& ([scriptblock]::Create((irm https://zentixua.github.io/almighty/install.ps1))) --remove"
+```
+
+Она убирает jar и хост вместе со входом. Для одиночной игры выполните её в любой другой папке: она уберёт хост; jar из
+`mods/` игры удалите сами.
 
 Ещё уберите сервер из каждого приложения-агента, которое подключали (например, `claude mcp remove almighty`,
 `codex mcp remove almighty`). Хост, который работает как служба: [его страница](service.md).

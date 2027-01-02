@@ -16,7 +16,8 @@ Crafty. For the server's owner.
 1. Stop the server.
 2. Open a terminal in the server's folder, the one with `server.properties` and `mods/`, and run the command from
    [Installation](README.md#the-command). On a VPS run it as the user the server runs as.
-3. Answer its questions ([below](#what-it-asks)).
+3. Answer its questions ([below](#what-it-asks)) and sign in. On Linux a subscription sign-in prints a token: copy it
+   and paste it when the command asks.
 4. Start the server, join it and write:
 
    ```text
@@ -53,7 +54,9 @@ Everyone may talk to the game master, and on its own it acts as a guest would. R
 
 ## If nothing was installed
 
-The command says what is missing and changes nothing when the folder is not a server's, when the server is Paper, Spigot
-or Forge, or when Almighty has no jar for its Minecraft version.
+The command changes nothing and says what is missing when the server is Paper, Spigot, Forge or plain Minecraft, or when
+Almighty has no jar for its Minecraft version. When there is no server in the folder, it asks where yours is. When the
+folder belongs to another user, it says how to run it as that user or with `sudo`; the files then belong to the
+folder's owner all the same.
 
 Next: [Your first session](../start/first-session.md)

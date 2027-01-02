@@ -72,6 +72,8 @@ public final class UiProtocol {
     public static final String VOICE_TOKEN_RESULT = "voice.token_result";
     public static final String VOICE_USED = "voice.used";
     public static final String COMPOSE = "compose";
+    public static final String HOST = "host";
+    public static final String HOST_MISSING = "missing", HOST_STARTING = "starting", HOST_ENDED = "ended", HOST_CONNECTED = "connected";
     /** The client's span of its player's game, and the server's feature that takes it. */
     public static final String SEEN = "seen";
     /** The client feature (in {@code hello}) that opens the long-text box when told {@code compose}. */
@@ -273,6 +275,14 @@ public final class UiProtocol {
         if (seen) f.addProperty(SEEN, true);
         o.add("features", f);
         return emit(WELCOME, o);
+    }
+
+    /** To a server's owner: how its game master stands ({@code HOST_*}), and what its host said last. */
+    public static String host(String state, String detail) {
+        JsonObject o = new JsonObject();
+        o.addProperty("state", state);
+        if (!detail.isEmpty()) o.addProperty("detail", detail);
+        return emit(HOST, o);
     }
 
     public static String ask(String text, String via) {

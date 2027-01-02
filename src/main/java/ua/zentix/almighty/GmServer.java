@@ -144,8 +144,10 @@ public final class GmServer {
     /** The ownership tree: what each call makes joins its caller's current scope. */
     private final ua.zentix.almighty.scope.Scopes scopes;
     private final Audit audit;
-    /** Null on integrated servers, in GameTest or when disabled. */
+    /** Null in GameTest or when disabled. */
     private BridgeStart.Running running;
+    /** The game master's host and how it stands; null where there is no bridge. */
+    private ua.zentix.almighty.mind.HostStatus host;
     /** The GM's share of each tick: its budget, queued world calls, the tick rate. */
     private final Ticks ticks;
     /** The GM's reload and datapack enable|disable, off the server thread; each run ends in a reload feed event. */
@@ -436,15 +438,17 @@ public final class GmServer {
         GmServer gm = new GmServer(server, configDir);
         current = gm;
         // A new install starts as a friends' server.
-        gm.policies.load(gametest ? Policy.Preset.PRIVATE : Policy.Preset.FRIENDS);
+        ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
+        ua.zentix.almighty.policy.Logins.start(server);
+        if (gametest) gm.policies.load(Policy.template(Policy.Preset.PRIVATE));
+        else ua.zentix.almighty.policy.InstallAnswers.load(gm.policies, configDir, server.usesAuthentication()
+                || ua.zentix.almighty.policy.Logins.check() != ua.zentix.almighty.policy.Logins.Check.NONE);
         Nodes.start(server, gm.policies::current);
         // The method kinds' default rows (the mod's, datapacks', the owner's), read again after /reload or an edit.
         ua.zentix.almighty.policy.rights.MethodDefaults.refresh(server.getResourceManager(), gm.rightsDir, System.currentTimeMillis());
         // A world that chose no profile starts on the template its facts suggest, setup open.
         gm.setup.fresh();
         Nodes.refresh(server);
-        ua.zentix.almighty.policy.Identity.onlineMode(server.usesAuthentication());
-        ua.zentix.almighty.policy.Logins.start(server);
         gm.rules.load();
         // The owner's rules as files (the default route of people's lines among them), the mod's, datapacks', then config's.
         gm.rules.files(server.getResourceManager(), gm.rulesDir, System.currentTimeMillis());
@@ -458,6 +462,7 @@ public final class GmServer {
         if (!gametest && server.isDedicatedServer() && GmConfig.PACKS_HOST.get()) ua.zentix.almighty.packs.PackHost.install(server, gm.packs.dir());
         // GameTest never runs the bridge (Fabric API's test server calls itself dedicated).
         if (!gametest) gm.running = BridgeStart.start(gm, configDir);
+        if (gm.running != null) gm.host = ua.zentix.almighty.mind.HostStatus.start(gm, gm.running.bridge(), gm.running.mcp().ownUrl(), configDir);
         return gm;
     }
 
@@ -559,6 +564,7 @@ public final class GmServer {
     void stop() {
         reloads.stop();
         stopped = true;
+        if (host != null) host.end();
         ua.zentix.almighty.packs.PackHost.uninstall();
         ua.zentix.almighty.documents.DocumentStore.listen(null);
         if (running != null) running.bridge().stop();
@@ -588,7 +594,10 @@ public final class GmServer {
     static void stopped(MinecraftServer server) {
         Nodes.stop(server);
         ua.zentix.almighty.policy.rights.MethodDefaults.reset();
-        if (current != null && current.server == server) current = null;
+        GmServer gm = of(server);
+        if (gm == null) return;
+        if (gm.host != null) gm.host.stop();
+        current = null;
     }
 
     public MinecraftServer server() {
@@ -982,7 +991,12 @@ public final class GmServer {
         return running == null ? null : running.mcp();
     }
 
-    /** The running bridge; null on integrated servers, in GameTest or when disabled. */
+    /** The game master's host; null where there is no bridge. */
+    public ua.zentix.almighty.mind.HostStatus host() {
+        return host;
+    }
+
+    /** The running bridge; null in GameTest or when disabled. */
     public Bridge bridge() {
         return running == null ? null : running.bridge();
     }

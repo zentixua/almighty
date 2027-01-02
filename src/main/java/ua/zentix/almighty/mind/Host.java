@@ -135,6 +135,11 @@ public final class Host {
         return seenAt > 0 && minds.clock.getAsLong() - seenAt < PRESENT_MS;
     }
 
+    /** When the host last made a call (epoch ms), 0: never since the server started. */
+    public long seenAt() {
+        return seenAt;
+    }
+
     private void seen() {
         seenAt = minds.clock.getAsLong();
     }

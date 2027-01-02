@@ -248,7 +248,7 @@ public final class Inbox {
         }
         if (known == null) {
             String line = noBridge(server instanceof GameTestServer);
-            // No bridge on a real server (single-player without bridge.integrated, the bridge off, refused or its port
+            // No bridge on a real server (bridge.integrated off in single-player, the bridge off, refused or its port
             // taken): nobody can answer, so the player hears that, never "thinking". GameTest has no bridge by
             // design: presence unknown, the message counts as taken.
             if (line != null) tell(player, line);

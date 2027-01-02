@@ -76,6 +76,8 @@ loom {
             source sourceSets.clienttest
             runDir "../../run/${project.name}/clienttest"
             programArgs '--accessToken', '<test-token>-e2f7c9a0-almighty-client-test', '--username', 'Tester'
+            // A home without a game master, whoever runs this.
+            vmArg "-Duser.home=${rootProject.file("run/${project.name}/clienttest/home")}"
             if (project.hasProperty('quickPlay')) programArgs '--quickPlayMultiplayer', project.quickPlay
         }
         // GameTest: Fabric API's headless test server (fabric-api.gametest), only this mod's tests.

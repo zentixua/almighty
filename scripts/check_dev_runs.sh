@@ -5,7 +5,9 @@
 # play on (tools/client/programs.py). The game exits with 0 after a crash too, so the
 # logs decide. The client needs a screen: without one it runs in Xvfb, drawn by Mesa on the processor.
 # Then the tests on a client with the jar players get (src/clienttest: programs, the door into the game and its guard).
-# Usage: scripts/check_dev_runs.sh <node> [tests]   (tests: without the development client)
+# And that client alone in two worlds of its own: the window for a game master that is not installed, and a host that comes and
+# goes with each world (WorldTests).
+# Usage: scripts/check_dev_runs.sh <node> [tests|worlds]   (tests: without the development client; worlds: that last part too)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node=$1
@@ -61,7 +63,7 @@ screen=()
 # Its keyboard has two layouts, which the client tests look for; without -noreset the keymap goes with the program that set it.
 [ -n "${DISPLAY:-}" ] || screen=(env SDL_VIDEO_FORCE_EGL=1 ALMIGHTY_TEST_LAYOUTS=en,ru xvfb-run -a -s '-screen 0 854x480x24 -noreset'
   sh -c 'setxkbmap -layout us,ru && exec "$@"' sh)
-if [ "${2:-}" != tests ]; then
+if [ -z "${2:-}" ]; then
   start "$logs/client" "${screen[@]}" ./gradlew ":$node:runClient" -PquickPlay=127.0.0.1
   await 300 'joined the game' "$logs/server" "$!" "$logs/client" || fail "runClient did not join the server ($server/server.properties needs online-mode=false and no whitelist)" "$logs/server" "$logs/client"
   client_run=$!
@@ -74,7 +76,26 @@ fi
 tests=run/$node/clienttest
 mkdir -p "$tests"
 printf 'onboardAccessibility:false\npauseOnLostFocus:false\nsoundCategory_master:0.0\nmaxFps:60\nrenderDistance:4\n' > "$tests/options.txt"
+if [ "${2:-}" != worlds ]; then
 start "$logs/tests" "${screen[@]}" ./gradlew ":$node:runClientTest" -PquickPlay=127.0.0.1
 await 420 'CLIENT TESTS [PF]' "$logs/tests" "$!" "$logs/tests" || fail "the client tests gave no verdict" "$logs/tests"
 grep 'client tests[/)]' "$logs/tests" || true
 grep -q 'CLIENT TESTS PASSED' "$logs/tests" || fail "client tests failed" /dev/null
+fi
+
+# A save needs its level.dat alone: the development server's flat world.
+rm -rf "$tests/saves" "$tests/almighty-host" "$tests/config/almighty" "$tests/config/almighty-client.toml"
+for w in A B; do
+  mkdir -p "$tests/saves/$w"
+  cp "$server/world/level.dat" "$tests/saves/$w/"
+done
+start "$logs/worlds" "${screen[@]}" env ALMIGHTY_CLIENT_TESTS=worlds ./gradlew ":$node:runClientTest"
+worlds_run=$!
+await 420 'CLIENT TESTS [PF]' "$logs/worlds" "$worlds_run" "$logs/worlds" || fail "the worlds' tests gave no verdict" "$logs/worlds"
+grep 'client tests[/)]' "$logs/worlds" || true
+grep -q 'CLIENT TESTS PASSED' "$logs/worlds" || fail "the worlds' tests failed" /dev/null
+for _ in $(seq 60); do kill -0 "$worlds_run" 2> /dev/null || break; sleep 1; done
+while read -r p; do
+  if kill -0 "$p" 2> /dev/null; then fail "the host (process $p) outlived the game" "$logs/worlds"; fi
+done < "$tests/almighty-host/runs"
+echo "$node: the host comes and goes with the worlds"

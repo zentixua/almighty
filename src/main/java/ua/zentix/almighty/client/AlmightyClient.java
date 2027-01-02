@@ -119,6 +119,7 @@ public final class AlmightyClient {
         MediaFiles.left();
         MediaPuts.left();
         ComposeScreen.forget();
+        HostScreen.left();
         if (voice != null) voice.reset();
         StatusLine.clear(SOURCE);
     }
@@ -139,6 +140,7 @@ public final class AlmightyClient {
                 else voice.askResult(m);
             }
             case UiProtocol.COMPOSE -> ComposeScreen.open((int) Math.max(1, Math.min(UiProtocol.MAX_ASK, m.number("max", UiProtocol.MAX_ASK))));
+            case UiProtocol.HOST -> HostScreen.receive(m);
             case UiProtocol.PROGRAM_PUT, UiProtocol.PROGRAM_DATA, UiProtocol.PROGRAM_STOP, UiProtocol.PROGRAM_RUN -> Programs.receive(m);
             case UiProtocol.MEDIA_PART, UiProtocol.MEDIA_CHANGED -> MediaFiles.receive(m);
             case UiProtocol.MEDIA_WANT, UiProtocol.MEDIA_DONE -> MediaPuts.receive(m);
@@ -180,6 +182,7 @@ public final class AlmightyClient {
         MediaFiles.tick();
         MediaPuts.tick();
         Pages.tick();
+        HostScreen.openOwed();
         Minecraft mc = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         VoiceSession s = voice.session();

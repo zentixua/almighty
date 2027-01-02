@@ -218,6 +218,26 @@ to everyone it serves; a line tells it when the speaker lacks one (`lacks`, belo
   give way and are counted; what a script calls belongs to the script. After a restart of the server, whose jobs are gone, a call that had not ended
   at the last save is named as not known to have ended. Other agents still pass a line's ticket as `for`.
 
+## The installed host
+
+The mod starts the host that is installed and ends it with the server; what the two know of each other is in
+[harness](harness.md#the-installed-host-and-the-mod-that-starts-it).
+
+- `HostRunner`: one thread that looks every 500 ms and no server work: finds `host.json`, starts it, notes what it starts (a host
+  that is killed leaves its Claude Code running), starts it again. Whether it is connected it reads from `Host.seenAt`; calls
+  from before its own child started are not its child's. One that connects without being started here is a service: from then on
+  nothing is started in this run, even after it leaves, as it comes back by itself. `GmServer.stop` closes the host's input, `GmServer.stopped`
+  waits for its end, so the save of the world lies between and two worlds never have a host at once.
+- `HostStatus`: what people are told. `/almighty minds` and the console have it in English like their other lines. An owner's client gets
+  `host {state, detail}` (`UiProtocol.host`) after its hello and at every change; only `missing` opens the window (`client/HostScreen`),
+  the rest changes one that is open. It is sent by `server.execute`, never at a tick: the window pauses a single-player game, which then runs no ticks.
+  No window and no line where an agent app plays: an agent with a token of its own, or a call with the host agent's.
+- While an installed host is on its way a person's line is taken and kept (`RuleActions.hostPresent`). Where none is installed, what someone alone
+  says in chat is not answered with "nobody is listening"; `/gm` is.
+- `policy/InstallAnswers`: the installer's two answers, taken in when `policy.toml` is first written.
+- Tests: `HostRunnerTest` (a program of the test's own as the host), `HostStatusTest`, `InstallAnswersTest`, `BridgeStartTest`; on a real client
+  `WorldTests`: the window, and worlds B, A, B with a host each.
+
 ## The host protocol
 
 `host.poll/minds/session/ack/report/stopped/limit` on `/rpc` only, for the host agent only (a mind or another agent is

@@ -123,6 +123,8 @@ public final class UiChannel {
     /** {@code fresh}: the client offers programs anew; a hello said again does not send them all once more. */
     private static void greet(ServerPlayer player, Voice voice, boolean fresh) {
         send(player, welcome(player, voice));
+        GmServer gm = GmServer.of(Mc.server(player));
+        if (gm != null && gm.host() != null) gm.host().show(player);
         Programs p = programs;
         if (fresh && p != null && runsPrograms(player)) p.ready(player);
     }

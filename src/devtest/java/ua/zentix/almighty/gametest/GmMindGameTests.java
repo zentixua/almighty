@@ -1323,21 +1323,17 @@ public final class GmMindGameTests {
         h.succeed();
     }
 
-    /**
-     * {@code /almighty minds} says how to start the GM host only while none is connected: a release (its gate runs this
-     * with {@code docs_ref=v...}) gives its own command, a development build no release file, which cannot exist.
-     */
+    /** {@code /almighty minds} says whether the game master is connected, and with none installed the one command that installs it. */
     @GameTest(template = "floor", batch = "gm_mind_start_host")
-    public static void mindsSaysHowToStartTheHost(GameTestHelper h) {
+    public static void mindsSaysHowTheGameMasterStands(GameTestHelper h) {
         GmServer gm = gm(h);
-        String off = ua.zentix.almighty.command.AlmightyCommand.minds(gm, false).getString();
-        String on = ua.zentix.almighty.command.AlmightyCommand.minds(gm, true).getString();
-        check(off.contains("host not connected") && off.contains("Start the GM host"), off);
-        String command = ua.zentix.almighty.Docs.hostCommand();
-        if (command != null) check(off.contains(command), "the release's own command: " + off);
-        else check(off.contains("install/gm-host.md") && !off.contains("releases/download") && !off.contains("npx"),
-                "no link that cannot exist: " + off);
-        check(on.contains("host connected") && !on.contains("Start the GM host"), on);
+        var absent = new ua.zentix.almighty.mind.HostRunner.State(ua.zentix.almighty.mind.HostRunner.Phase.ABSENT, "");
+        var connected = new ua.zentix.almighty.mind.HostRunner.State(ua.zentix.almighty.mind.HostRunner.Phase.CONNECTED, "");
+        String off = ua.zentix.almighty.command.AlmightyCommand.minds(gm, ua.zentix.almighty.mind.HostStatus.line(absent, true, false)).getString();
+        String on = ua.zentix.almighty.command.AlmightyCommand.minds(gm, ua.zentix.almighty.mind.HostStatus.line(connected, true, false)).getString();
+        String command = ua.zentix.almighty.Docs.installCommand(System.getProperty("os.name"));
+        check(off.contains("no game master is installed here") && off.contains(command) && off.contains("Minds: "), off);
+        check(on.contains("game master connected") && !on.contains(command), on);
         h.succeed();
     }
 

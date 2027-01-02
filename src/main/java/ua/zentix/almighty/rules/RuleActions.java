@@ -59,7 +59,7 @@ public final class RuleActions implements Guard {
 
     private boolean hostPresent() {
         java.util.function.BooleanSupplier p = hostPresent;
-        return p != null ? p.getAsBoolean() : gm.inbox() == null || gm.inbox().present(gm.minds().hostAgent());
+        return p != null ? p.getAsBoolean() : gm.inbox() == null || gm.inbox().present(gm.minds().hostAgent()) || gm.host() != null && gm.host().coming();
     }
 
     /** When each player was last told that a rule stopped them (player and rule), at most once a minute. */

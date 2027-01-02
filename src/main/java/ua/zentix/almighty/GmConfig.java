@@ -76,10 +76,10 @@ public final class GmConfig {
     static {
         Setting.Declarer b = new Setting.Declarer();
         b.section("bridge");
-        BRIDGE_ENABLED = b.bool("enabled", true, "HTTP bridge on a dedicated server (the integrated server of single-player never starts it).");
+        BRIDGE_ENABLED = b.bool("enabled", true, "The HTTP bridge the game master comes through.");
         BRIDGE_HOST = b.string("host", "127.0.0.1", "Address the bridge listens on. The bridge grants operator rights: use loopback or a network that only",
                         "the host can reach (for example, the address of a Docker container whose port is not published).");
-        BRIDGE_PORT = b.integer("port", 25650, 1, 65535, "Bridge port.");
+        BRIDGE_PORT = b.integer("port", 25650, 1, 65535, "Bridge port. While it is the default and another server of this machine has it, the next free one is used.");
         BRIDGE_ALLOWED_ORIGINS = b.strings("allowed_origins", "", o -> o instanceof String, "Browser origins allowed to call the bridge (for example \"https://example.org\"). Requests from a browser",
                         "page carry an Origin header and are refused unless it is listed here; agents and command-line clients send none.");
         BRIDGE_PUBLIC_URL = b.string("public_url", "", "The bridge's public address when a reverse proxy or tunnel puts it on the internet, for example",
@@ -91,8 +91,8 @@ public final class GmConfig {
         BRIDGE_PLAIN_OFF_LOOPBACK = b.bool("allow_plain_http_off_loopback", false, "Without TLS the bridge starts only on loopback (127.0.0.1, ::1, localhost): elsewhere the token would",
                         "cross the network in plain text, so a host such as 0.0.0.0 is refused. true: start anyway, for a network only this",
                         "machine reaches (a container's private address whose port is not published). Never on a public address.");
-        BRIDGE_INTEGRATED = b.bool("integrated", false, "Also start the bridge on the integrated server of single-player and LAN worlds (for mod developers and",
-                        "filming). Loopback only: with another host the bridge does not start there.");
+        BRIDGE_INTEGRATED = b.bool("integrated", true, "Also start the bridge, and with it the installed game master, in single-player and LAN worlds. Loopback only:",
+                        "with another host the bridge does not start there.");
         // No ceiling on players from our side, only the owner's defaults; every queue stays bounded.
         BRIDGE_CALL_THREADS = b.integer("call_threads", 8, 1, 1024, "Threads for ordinary calls (answered at once or after one world call). Measured: 8 serve hundreds of",
                         "conversations at 275 calls a second.");

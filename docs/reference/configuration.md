@@ -20,15 +20,15 @@ which change only by hand. The game master's names are in `policy.toml` (`[agent
 
 | Key | Default | Applies | Meaning |
 |---|---|---|---|
-| `bridge.enabled` | `true` | Restart | Start the bridge (the HTTP server the agents connect to) on a dedicated server. |
+| `bridge.enabled` | `true` | Restart | Start the bridge (the HTTP server the game master and other agents connect to). |
 | `bridge.host` | `"127.0.0.1"` | Restart | Address the bridge listens on. Keep it on loopback, or on a network only the server machine reaches, such as a Docker container address whose port is not published ([Hosting](../admin/hosting.md)). |
-| `bridge.port` | `25650` | Restart | Bridge port. |
+| `bridge.port` | `25650` | Restart | Bridge port. While it is this default and another server of the machine has it, the next free one is used. |
 | `bridge.allowed_origins` | `[]` | Restart | Browser origins allowed to call the bridge, for example `"https://example.org"`. Requests from other web pages are refused; agents send no origin. |
 | `bridge.public_url` | `""` | Restart | The public HTTPS address when a reverse proxy or tunnel puts the bridge on the internet, for example `"https://mc.example.org"`. Sign-in pages and `/almighty connect` use it. |
 | `bridge.tls_cert` | `""` | Restart | Your certificate chain (PEM, for example `fullchain.pem`), relative to the server folder. With `tls_key`, the bridge speaks only HTTPS. |
 | `bridge.tls_key` | `""` | Restart | The matching unencrypted PKCS#8 private key (PEM, `BEGIN PRIVATE KEY`). |
 | `bridge.allow_plain_http_off_loopback` | `false` | Restart | Without TLS the bridge starts only on loopback. `true` starts it on another `bridge.host` without TLS, for a network only the server machine reaches (a container's private address whose port is not published). Never on a public address. |
-| `bridge.integrated` | `false` | Restart | Also start the bridge in single-player and LAN worlds, on loopback only. |
+| `bridge.integrated` | `true` | Restart | Start the bridge, and with it the installed game master, in single-player and LAN worlds too, on loopback only. |
 | `bridge.call_threads`, `bridge.call_queue` | `8`, `64` | Restart | Threads for ordinary calls and how many may wait for one; past the queue the bridge answers busy (503) at once. Measured: 8 threads serve hundreds of conversations. |
 | `bridge.wait_threads`, `bridge.wait_queue` | `64`, `64` | Restart | Threads for calls that wait for a job or a player's answer: one per call waiting at once. |
 | `bridge.poll_threads`, `bridge.poll_queue` | `128`, `128` | Restart | Threads for standing polls (`events` and the GM host's `host.poll` with a wait): one per standing poll. Keep the queue at least the threads. |
@@ -80,6 +80,7 @@ The optional client part's settings, on a player's computer (on NeoForge also in
 | `voice.language` | `"auto"` | The languages you speak, the main one first (ISO 639-1 codes: `"ru"` or `"ru, en, uk"`); no other is recognised. `auto`: those of your computer, its keyboard layouts and your game; detected where these are only English. |
 | `voice.show_hint` | `true` | Show once where to set the voice key when a server offers voice. |
 | `programs.from_servers` | `true` | A server's game master may run programs in your game: windows, effects, help with settings. They reach the game alone, not your computer, and end when you leave. The pause menu lists them, each with a Stop. |
+| `host.show_window` | `true` | Show a window when the game master of your world, or of a server you own, is not installed yet. |
 | `record.to_servers` | `true` | Tell a server that keeps a record how smoothly your game runs and what of the server's it does not show, so that its game master can say why the game lagged or why you did not see something. Numbers and names of the game's own things alone: nothing you type or read. |
 
 See also: [`policy.toml`](policy.md) · [Files](files.md) · [Performance](../admin/performance.md)

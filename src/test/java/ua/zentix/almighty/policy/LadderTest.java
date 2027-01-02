@@ -128,7 +128,7 @@ class LadderTest {
     @Test
     void freshInstallTemplateIsFriends(@TempDir Path dir) {
         Policies p = new Policies(dir.resolve("policy.toml"));
-        p.load(Policy.Preset.FRIENDS);
+        p.load(Policy.template(Policy.Preset.FRIENDS));
         assertEquals(Policy.Preset.FRIENDS, p.current().preset());
         assertEquals(Role.MEMBER, p.current().floor("gm"));
     }

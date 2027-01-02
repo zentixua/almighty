@@ -92,6 +92,10 @@ public final class ClientTests {
     private ClientTests() {}
 
     public static void tick() {
+        if (WorldTests.ON) {
+            WorldTests.tick();
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (done || mc.player == null) return;
         if (mc.player.isDeadOrDying()) {

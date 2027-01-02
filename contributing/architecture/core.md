@@ -32,7 +32,7 @@ The loader seam, the server run, the method table, jobs, chunk leases, building,
   it makes the parts, joins them and runs their tick. What has a job of its own is a class beside its subject: who a name
   means (`policy/People`), what a player missed (`feed/KeptLines`), receipts of calls (`feed/CallReceipts`), the change
   around a call (`audit/CallChanges`), rules' open changes (`rules/RuleChanges`), a new world's profile
-  (`policy/WorldSetup`), the minds' hooks (`mind/MindWiring`, `mind/PersonLines`), the bridge's start (`BridgeStart`). The bridge runs only on a dedicated server (`isDedicatedServer`), not in singleplayer or GameTest.
+  (`policy/WorldSetup`), the minds' hooks (`mind/MindWiring`, `mind/PersonLines`), the bridge's start (`BridgeStart`). The bridge runs on a dedicated server and in single player, not in GameTest; the host runs beside it (`mind/HostRunner`, [minds](minds.md#the-installed-host)).
 
 - `Api`: the methods' handlers; `policy/Methods`: one row each (the right it needs, whether it only reads, its pool). A new
   method is its handler and its row (`GmGateGameTests.everyMethodHasItsRow`). Parse parameters on the bridge thread; access the world only on the server thread:

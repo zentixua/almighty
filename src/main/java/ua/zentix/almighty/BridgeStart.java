@@ -11,6 +11,7 @@ import ua.zentix.almighty.mcp.Mcp;
 
 import javax.net.ssl.SSLContext;
 import java.io.IOException;
+import java.net.BindException;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
@@ -53,7 +54,8 @@ final class BridgeStart {
                         + " the network in plain text, so keep that address reachable only from this machine", host);
             }
             Set<String> origins = new HashSet<>(GmConfig.BRIDGE_ALLOWED_ORIGINS.get());
-            Bridge bridge = new Bridge(new InetSocketAddress(host, GmConfig.BRIDGE_PORT.get()), agents, gm.dispatch(), lanes(), origins, tls);
+            Bridge bridge = open(GmConfig.BRIDGE_PORT.get(), GmConfig.BRIDGE_PORT.fallback(),
+                    port -> new Bridge(new InetSocketAddress(host, port), agents, gm.dispatch(), lanes(), origins, tls));
             // A mind's token is the host agent acting as that mind.
             bridge.minds(new Bridge.MindTokens() {
                 @Override
@@ -74,6 +76,22 @@ final class BridgeStart {
         } catch (IOException | RuntimeException e) {
             LOG.error("Almighty bridge failed to start", e);
             return null;
+        }
+    }
+
+    interface Opening<T> {
+        T at(int port) throws IOException;
+    }
+
+    /** Opens at {@code port}, or, where the owner named none, at the next free one: another server of this machine has it. */
+    static <T> T open(int port, int fallback, Opening<T> opening) throws IOException {
+        for (int p = port; ; p++) {
+            try {
+                return opening.at(p);
+            } catch (BindException e) {
+                if (port != fallback || p == port + 99) throw e;
+                LOG.info("Almighty bridge: port {} is taken, trying the next", p);
+            }
         }
     }
 

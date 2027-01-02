@@ -166,6 +166,10 @@ public final class Rewriter implements Opcodes {
         boolean isInterface = (node.access & ACC_INTERFACE) != 0, any = false;
         for (MethodNode m : node.methods) {
             if (m.instructions.size() == 0 || (m.access & ACC_BRIDGE) != 0 || NOBODY.matcher(m.name).matches()) continue;
+            if (GETTERS && hands(m)) {
+                CLOSED.add(node.name + "." + m.name + m.desc);
+                continue;
+            }
             if (closed.contains(m) || (node.version & 0xffff) < V1_8 || tooLong(m)) {
                 CLOSED.add(node.name + "." + m.name + m.desc);
                 continue;
@@ -176,6 +180,20 @@ public final class Rewriter implements Opcodes {
         if (!any) return;
         if (!isInterface) node.fields.add(new FieldNode(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, Hooks.FIELD, "Z", null, null));
         changed = true;
+    }
+
+    static final boolean GETTERS = !Boolean.getBoolean("almighty.getters");
+
+    /** Does it only hand out a field? */
+    private static boolean hands(MethodNode m) {
+        boolean field = false;
+        for (AbstractInsnNode i : m.instructions) {
+            int op = i.getOpcode();
+            if (op == GETFIELD || op == GETSTATIC) field = true;
+            else if (op >= IRETURN && op <= ARETURN) return field;
+            else if (op >= 0 && op != ALOAD && op != CHECKCAST) return false;
+        }
+        return false;
     }
 
     private static boolean tooLong(MethodNode m) {
@@ -189,12 +207,14 @@ public final class Rewriter implements Opcodes {
     private void point(MethodNode m, boolean isInterface) {
         boolean isStatic = (m.access & ACC_STATIC) != 0;
         Type[] args = Type.getArgumentTypes(m.desc);
-        Object[] about = {m.name, Type.getMethodType(m.desc)};
+        // By its name alone where the class has one of that name: what is said of each method weighs on every player's memory.
+        boolean only = node.methods.stream().filter(x -> x.name.equals(m.name)).count() == 1;
+        Object[] about = only ? new Object[0] : new Object[]{Type.getMethodType(m.desc)};
         LabelNode body = new LabelNode();
         InsnList l = new InsnList();
         l.add(isInterface ? new FieldInsnNode(GETSTATIC, HOOKS, "interfaces", "Z") : new FieldInsnNode(GETSTATIC, node.name, Hooks.FIELD, "Z"));
         l.add(new JumpInsnNode(IFEQ, body));
-        l.add(new InvokeDynamicInsnNode("here", "()Z", HERE, about));
+        l.add(new InvokeDynamicInsnNode(m.name, "()Z", HERE, about));
         l.add(new JumpInsnNode(IFEQ, body));
         List<Object> locals = new ArrayList<>();
         int at = 0;
@@ -207,8 +227,8 @@ public final class Rewriter implements Opcodes {
             at += t.getSize();
             locals.add(frame(t));
         }
-        String desc = isStatic ? m.desc : "(L" + node.name + ";" + m.desc.substring(1);
-        l.add(new InvokeDynamicInsnNode("around", desc, AROUND, m.name, about[1], isStatic ? 0 : 1));
+        // Its "this" as any object: so the types are texts that many classes share.
+        l.add(new InvokeDynamicInsnNode(m.name, isStatic ? m.desc : "(L" + OBJECT + ";" + m.desc.substring(1), isStatic ? AROUND_STATIC : AROUND));
         l.add(new InsnNode(Type.getReturnType(m.desc).getOpcode(IRETURN)));
         l.add(body);
         // The frames that follow count from this one, which is the method's own beginning: written the way the others are.
@@ -229,10 +249,10 @@ public final class Rewriter implements Opcodes {
     }
 
     private static final String HOOKS = OURS + "Hooks";
-    private static final Handle HERE = new Handle(H_INVOKESTATIC, HOOKS, "here",
-            "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;", false),
-            AROUND = new Handle(H_INVOKESTATIC, HOOKS, "around",
-                    "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;Ljava/lang/invoke/MethodType;I)Ljava/lang/invoke/CallSite;", false);
+    private static final String LINK = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;";
+    private static final Handle HERE = new Handle(H_INVOKESTATIC, HOOKS, "here", LINK + "[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;", false),
+            AROUND = new Handle(H_INVOKESTATIC, HOOKS, "around", LINK + ")Ljava/lang/invoke/CallSite;", false),
+            AROUND_STATIC = new Handle(H_INVOKESTATIC, HOOKS, "aroundStatic", LINK + ")Ljava/lang/invoke/CallSite;", false);
 
     private boolean all() {
         for (MethodNode m : node.methods) sizes(m); // as it came: what is added below would not be followed

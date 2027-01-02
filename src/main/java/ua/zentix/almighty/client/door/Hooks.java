@@ -127,21 +127,36 @@ public final class Hooks {
 
     // ---- called by rewritten code ----
 
-    /** Links the question of a method, the first time something stands in its class. */
-    public static CallSite here(MethodHandles.Lookup in, String name, MethodType type, String method, MethodType of) throws ReflectiveOperationException {
+    /** Links the question of a method, the first time something stands in its class. {@code of}: its type, where others have its name. */
+    public static CallSite here(MethodHandles.Lookup in, String name, MethodType type, Object... of) {
         try {
-            return new ConstantCallSite(HERE.bindTo(point(in.lookupClass().getDeclaredMethod(method, of.parameterArray()))));
+            return new ConstantCallSite(HERE.bindTo(point(declared(in.lookupClass(), name, of.length == 0 ? null : (MethodType) of[0]))));
         } catch (ReflectiveOperationException | LinkageError e) {
             // A class that names one of a mod that is not here tells nobody its methods, and works all the same.
             return new ConstantCallSite(MethodHandles.constant(boolean.class, false));
         }
     }
 
-    /** Links the call around it. {@code self}: it has a {@code this}, first of the arguments. */
-    public static CallSite around(MethodHandles.Lookup in, String name, MethodType type, String method, MethodType of, int self) throws ReflectiveOperationException {
+    private static Method declared(Class<?> in, String name, MethodType of) throws NoSuchMethodException {
+        for (Method m : in.getDeclaredMethods()) {
+            if (m.getName().equals(name) && (of == null || of.returnType() == m.getReturnType() && Arrays.equals(of.parameterArray(), m.getParameterTypes()))) return m;
+        }
+        throw new NoSuchMethodException(in.getName() + "." + name);
+    }
+
+    /** Links the call around it. Its {@code this} is the first of the arguments. */
+    public static CallSite around(MethodHandles.Lookup in, String name, MethodType type) throws ReflectiveOperationException {
+        return around(in, name, type, type.dropParameterTypes(0, 1), false);
+    }
+
+    public static CallSite aroundStatic(MethodHandles.Lookup in, String name, MethodType type) throws ReflectiveOperationException {
+        return around(in, name, type, type, true);
+    }
+
+    private static CallSite around(MethodHandles.Lookup in, String name, MethodType type, MethodType of, boolean isStatic) throws ReflectiveOperationException {
         Class<?> c = in.lookupClass();
-        Point p = point(c.getDeclaredMethod(method, of.parameterArray()));
-        MethodHandle own = self == 0 ? in.findStatic(c, method, of) : in.findSpecial(c, method, of, c);
+        Point p = point(declared(c, name, of));
+        MethodHandle own = isStatic ? in.findStatic(c, name, of) : in.findSpecial(c, name, of, c);
         p.own = own.asType(own.type().generic()).asSpreader(Object[].class, own.type().parameterCount());
         return new ConstantCallSite(AROUND.bindTo(p).asCollector(Object[].class, type.parameterCount()).asType(type));
     }

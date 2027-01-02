@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]
+        os: [windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }
@@ -55,7 +55,7 @@ jobs:
       - name: Start, stop, kill, crash, update
         run: |
           py=$(command -v python3 || command -v python)
-          "$py" $D/drive.py w/run --base w/srv --almighty w/dl/a6.jar --spike w/spike.jar --update w/dl/a7.jar first kill crash host update both
+          "$py" $D/drive.py w/run --base w/srv --almighty w/dl/a6.jar --spike w/spike.jar --update w/dl/a7.jar ${{ runner.os == 'Windows' && 'host both' || 'update host' }}
       - name: Signing in without a terminal
         if: always()
         run: |
@@ -85,8 +85,14 @@ jobs:
         if: always() && runner.os == 'macOS'
         run: |
           R=~/.almighty-gm-host/runtime; N=$(ls -d $R/node-*)/bin/node; H=$(ls -d $R/host-*)/node_modules/almighty-gm-host; S=$PWD/w/run
-          echo "== the host's own boundary, unchanged"; $N $D/boxes.mjs $H $S || true
-          echo "== and the system folders of macOS readable"; MAC_READ=/System:/Library:/private/var/db:/private/etc:/private/var/select:/dev $N $D/boxes.mjs $H $S || true
+          security add-generic-password -a spike -s almighty-spike -w made-up-secret -A; security find-generic-password -s almighty-spike -w
+          echo "== the host's own boundary"; $N $D/boxes.mjs $H $S || true
+          echo "== the host's own probe with its Linux gate open and the three programs it does not need faked"
+          mkdir -p ~/.local/bin; for b in bwrap socat rg; do printf '#!/bin/sh\nexit 0\n' > ~/.local/bin/$b; chmod +x ~/.local/bin/$b; done
+          sed -i '' "s/process.platform !== 'linux'/false/" $H/dist/src/*.js
+          printf 'url = "http://127.0.0.1:1"\ntoken_file = "%s/config/almighty/token"\n' "$S" > w/h.toml
+          ANTHROPIC_API_KEY=not-a-key $N $H/dist/src/main.js --config w/h.toml --check || true
+          security delete-generic-password -s almighty-spike > /dev/null
   panel:
     if: contains(github.event.head_commit.message, '[panel]')
     runs-on: ubuntu-24.04

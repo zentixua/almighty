@@ -59,8 +59,12 @@ public final class HostRuntime {
                 child = launch(root);
                 say("host started, pid " + child.pid());
                 if (stopping) { child.destroy(); return; }
-                int code = child.waitFor();
+                // What it started is known before it dies: a host killed hard leaves its Claude Code running (macOS, Windows).
+                var started = new HashSet<ProcessHandle>();
+                while (!child.waitFor(500, TimeUnit.MILLISECONDS)) child.descendants().forEach(started::add);
+                int code = child.exitValue();
                 if (stopping) return;
+                started.stream().filter(ProcessHandle::isAlive).forEach(h -> { say("ending what it left: " + h.pid()); h.destroyForcibly(); });
                 if (System.currentTimeMillis() - at > 60_000) wait = 1000;
                 say("host ended with " + code + ", again in " + wait + " ms");
             } catch (InterruptedException e) {

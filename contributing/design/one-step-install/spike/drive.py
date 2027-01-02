@@ -172,7 +172,7 @@ def phase_crash():
     else: s.p.send_signal(signal.SIGSEGV); s.p.wait(); left("after a JVM crash (SIGSEGV)"); return
     s.stop(); left("after stop")
 def phase_host():
-    say("== the host alone killed hard"); s = Server(); s.connected(); busy(); n = len(s.lines)
+    say("== the host alone killed hard"); s = Server(); s.connected(); busy(); time.sleep(1); n = len(s.lines)
     before = {p.pid for p in ours()}
     for p in ours():
         if p.name().startswith("node") and "launch.mjs" in " ".join(p.cmdline()): p.kill()

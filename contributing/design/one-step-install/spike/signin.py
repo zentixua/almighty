@@ -14,7 +14,7 @@ hide = lambda s: re.sub(r"(state|code_challenge)=[^&\s\"]+", r"\1=...", re.sub(r
 def names():
     try: import psutil
     except ImportError: return {}
-    return {p.pid: p.name() for p in psutil.process_iter()}
+    return {p.pid: p.info['name'] or '' for p in psutil.process_iter(['name'])}
 def run(args, code):
     was = names()
     print(f"\n$ claude {' '.join(args)}   (stdin and stdout are pipes)", flush=True)

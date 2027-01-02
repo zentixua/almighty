@@ -16,6 +16,7 @@ ap.add_argument("phases", nargs="*")
 a = ap.parse_intermixed_args()
 W = os.path.abspath(a.work); HOME = os.path.abspath(a.home or os.path.expanduser("~"))
 RT = os.path.join(W, "almighty-host/runtime") if a.image else os.path.join(HOME, ".almighty-gm-host/runtime")
+RT = os.path.normpath(RT)
 WIN = os.name == "nt"
 
 
@@ -121,7 +122,7 @@ def ours():
             cmd = " ".join(p.info["cmdline"] or [])
             try: cwd = p.cwd()
             except (psutil.Error, OSError): cwd = ""
-            if p.pid != os.getpid() and "drive.py" not in cmd and not (p.info["name"] or "").startswith("java") and p.info["name"] not in ("docker", "docker.exe") and any(t in x for x in (cmd, cwd) for t in (["/home/container/almighty-host"] if a.image else [RT])): out.append(p)
+            if p.pid != os.getpid() and "drive.py" not in cmd and not (p.info["name"] or "").startswith("java") and p.info["name"] not in ("docker", "docker.exe") and any(t.lower() in x.lower() for x in (cmd, cwd) for t in (["/home/container/almighty-host"] if a.image else [RT])): out.append(p)
         except psutil.Error: pass
     return out
 
